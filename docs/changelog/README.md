@@ -181,6 +181,7 @@ docs/changelog/
 | [CR-20261202-036](2026/CR-20261202-036-review-async.md) | 2026-12-02 | v0.17.0 → v0.18.0 | feat | 审查改后台异步执行，前端轮询进度并回显失败原因 | src/idca、apps/web、eval、tests | A | 生效 |
 | [CR-20261202-037](2026/CR-20261202-037-auth-cookie.md) | 2026-12-02 | v0.18.0 → v0.19.0 | feat | 令牌改 httpOnly Cookie，新增刷新与登出接口 | src/idca、apps/web | A | 生效 |
 | [CR-20261202-038](2026/CR-20261202-038-login-lockout.md) | 2026-12-02 | v0.19.0 → v0.20.0 | feat | 登录失败锁定与刷新令牌吊销（jti 黑名单 + 轮换） | src/idca、alembic、tests | A | 生效 |
+| [CR-20261202-039](2026/CR-20261202-039-robust-set.md) | 2026-12-02 | v0.20.0 → v0.20.1 | test | 新增 robust-1 同义改写封存集，首跑精确率 0.000 暴露关键词判定脆弱面 | eval、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

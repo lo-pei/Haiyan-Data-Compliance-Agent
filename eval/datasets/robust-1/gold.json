@@ -1,0 +1,115 @@
+{
+  "version": "robust-1-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "口径：每份文档在该规则上都以同义或口语表述实质满足义务，因此全部标 compliant；未列出的规则视为该文档不涉及，不计入指标。运行后不得据结果修改规则词表或本文件，误报清单只作为下一批修复的输入。",
+  "labels": {
+    "r1-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001"
+      ],
+      "note": "保留三年+期满清除；调阅/副本/订正/抹除；隐私中心提交请求；两周内答复；密文与密钥托管；专职隐私官"
+    },
+    "r1-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-24-001",
+        "CN-PIPL-24-002",
+        "CN-PIPL-24-003",
+        "CN-PIPL-29-001",
+        "CN-PIPL-30-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-15-001"
+      ],
+      "note": "指纹单独征求许可并说明为何需要；停用推荐、参数公开；期满生成统计结果并清除；查看/副本/修正/抹去；协助交接；密文与密钥托管；外泄 72 小时内处置并通知；收回授权"
+    },
+    "r1-03": {
+      "doc_type": "dpa",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-21-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "书面合同+每半年现场审计；结束后三十日归还；彻底清除；密文存储与密钥轮换"
+    },
+    "r1-04": {
+      "doc_type": "cross_border",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-38-001",
+        "CN-PIPL-38-002",
+        "CN-PIPL-39-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "已完成出境合规程序并给出备案编号；数据接收方名称、国家与邮箱；逐一征得许可并告知目的与种类；密文通道"
+    },
+    "r1-05": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-31-001",
+        "CN-PIPL-31-002",
+        "CN-PIPL-51-001"
+      ],
+      "note": "请家长或监护人确认许可；《儿童个人信息处理专项规则》；最长保留六个月；期满自动清除；密文存储与授权查询"
+    },
+    "r1-06": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001"
+      ],
+      "note": "保留三年、到期清理并去识别；查看/副本/修正/抹去；资料转交其他平台；可询问规则适用方式；十日内处理"
+    },
+    "r1-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001"
+      ],
+      "note": "App 在线客服为受理渠道；隐私保护专员；保留两年；到期清除；密文与密钥隔离；前台撤回许可；查看/修正/抹去"
+    },
+    "r1-08": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-25-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-58-001"
+      ],
+      "note": "外部专家监督委员会与年度透明度报告；公开披露前逐一取得授权、可要求撤下；注销后九十日保留；随后清除；密文存储"
+    }
+  }
+}
