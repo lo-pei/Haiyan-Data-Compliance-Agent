@@ -4,22 +4,39 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 
 from idca import __version__
-from idca.api.routers import documents, health
-from idca.platform.config import get_settings
-from idca.platform.db import init_db
+from idca.api.routers import auth, documents, health, reviews
+from idca.domains.auth.service import AuthService
+from idca.platform.config import DEV_JWT_SECRET, get_settings
+from idca.platform.db import get_session_factory
 from idca.platform.errors import AppError, app_error_handler
+from idca.platform.responses import UTF8JSONResponse
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    get_settings().storage_root.mkdir(parents=True, exist_ok=True)
-    await init_db()
+    settings = get_settings()
+    settings.storage_root.mkdir(parents=True, exist_ok=True)
+    if settings.bootstrap_email and settings.bootstrap_password:
+        async with get_session_factory()() as session:
+            await AuthService(session).bootstrap(
+                tenant_id=settings.default_tenant_id,
+                email=settings.bootstrap_email,
+                password=settings.bootstrap_password,
+            )
     yield
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
+    if settings.env != "dev" and settings.jwt_secret == DEV_JWT_SECRET:
+        raise RuntimeError("非开发环境必须设置 IDCA_JWT_SECRET，禁止使用默认密钥")
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=__version__,
+        lifespan=lifespan,
+        default_response_class=UTF8JSONResponse,
+    )
     app.add_exception_handler(AppError, app_error_handler)
 
     @app.middleware("http")
@@ -31,7 +48,9 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(health.router)
+    app.include_router(auth.router, prefix="/api/v1")
     app.include_router(documents.router, prefix="/api/v1")
+    app.include_router(reviews.router, prefix="/api/v1")
     return app
 
 

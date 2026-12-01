@@ -3,6 +3,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEV_JWT_SECRET = "dev-only-change-me-0123456789abcdef"
+
 
 class Settings(BaseSettings):
     """全局配置，环境变量统一使用 IDCA_ 前缀。"""
@@ -18,6 +20,15 @@ class Settings(BaseSettings):
     storage_root: Path = Path("./var/storage")
     max_upload_mb: int = 200
     default_tenant_id: str = "00000000-0000-0000-0000-000000000001"
+
+    # 认证
+    jwt_secret: str = DEV_JWT_SECRET
+    jwt_algorithm: str = "HS256"
+    access_token_minutes: int = 480
+
+    # 首次启动时创建管理员，留空则不创建
+    bootstrap_email: str = ""
+    bootstrap_password: str = ""
 
 
 @lru_cache

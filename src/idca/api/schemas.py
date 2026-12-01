@@ -3,6 +3,8 @@ from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
+from idca.platform.models import User
+
 T = TypeVar("T")
 
 
@@ -46,3 +48,77 @@ class HealthRead(BaseModel):
     version: str
     edition: str
     env: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserRead(BaseModel):
+    id: str
+    tenant_id: str
+    email: str
+    display_name: str
+    roles: list[str]
+    is_superuser: bool
+
+    @classmethod
+    def from_user(cls, user: User) -> "UserRead":
+        return cls(
+            id=user.id,
+            tenant_id=user.tenant_id,
+            email=user.email,
+            display_name=user.display_name,
+            roles=[role.code for role in user.roles],
+            is_superuser=user.is_superuser,
+        )
+
+
+class TokenRead(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserRead
+
+
+class ReviewCreate(BaseModel):
+    document_id: str
+
+
+class EvidenceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    quote: str
+    char_start: int
+    char_end: int
+
+
+class FindingRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    rule_id: str
+    rule_name: str
+    severity: str
+    law: str
+    article: str
+    source: str
+    confidence: float
+    suggestion: str
+    segment_index: int | None
+    char_start: int
+    char_end: int
+    evidences: list[EvidenceRead]
+
+
+class ReviewRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    document_id: str
+    status: str
+    rule_set_version: str
+    findings_count: int
+    created_at: datetime
+    findings: list[FindingRead]

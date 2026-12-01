@@ -1,7 +1,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -11,6 +22,45 @@ def new_id() -> str:
 
 class Base(DeclarativeBase):
     pass
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    display_name: Mapped[str] = mapped_column(String(100), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_superuser: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    roles: Mapped[list["Role"]] = relationship(secondary="user_roles", lazy="selectin")
+
+
+class Role(Base):
+    __tablename__ = "roles"
+    __table_args__ = (UniqueConstraint("tenant_id", "code", name="uq_roles_tenant_code"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    code: Mapped[str] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(String(100), default="")
+    permissions: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class UserRole(Base):
+    __tablename__ = "user_roles"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    role_id: Mapped[str] = mapped_column(
+        ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class Document(Base):
@@ -44,11 +94,15 @@ class Document(Base):
 
 
 class Segment(Base):
-    """条款片段。char_start/char_end 指向原文，用于证据回跳。"""
+    """条款片段。char_start/char_end 指向原文，用于证据回跳。
+
+    tenant_id 冗余存储，便于 PostgreSQL RLS 直接按租户隔离。
+    """
 
     __tablename__ = "segments"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
     document_id: Mapped[str] = mapped_column(
         ForeignKey("documents.id", ondelete="CASCADE"), index=True
     )
@@ -59,3 +113,80 @@ class Segment(Base):
     char_end: Mapped[int] = mapped_column(Integer, default=0)
 
     document: Mapped[Document] = relationship(back_populates="segments")
+
+
+class Review(Base):
+    """一次审查任务。规则集版本随结果固化，保证结论可复现。"""
+
+    __tablename__ = "reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    # pending / running / completed / failed
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    rule_set_version: Mapped[str] = mapped_column(String(50), default="")
+    findings_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(36), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    findings: Mapped[list["Finding"]] = relationship(
+        back_populates="review",
+        cascade="all, delete-orphan",
+        order_by="Finding.rule_id",
+        lazy="selectin",
+    )
+
+
+class Finding(Base):
+    """风险项。必须能回溯到具体法条与原文位置。"""
+
+    __tablename__ = "findings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    rule_id: Mapped[str] = mapped_column(String(64), index=True)
+    rule_name: Mapped[str] = mapped_column(String(255), default="")
+    # high / medium / low
+    severity: Mapped[str] = mapped_column(String(10), default="medium")
+    law: Mapped[str] = mapped_column(String(200), default="")
+    article: Mapped[str] = mapped_column(String(100), default="")
+    # rule / llm / both
+    source: Mapped[str] = mapped_column(String(10), default="rule")
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    suggestion: Mapped[str] = mapped_column(Text, default="")
+    segment_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_start: Mapped[int] = mapped_column(Integer, default=0)
+    char_end: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    review: Mapped[Review] = relationship(back_populates="findings")
+    evidences: Mapped[list["Evidence"]] = relationship(
+        back_populates="finding", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class Evidence(Base):
+    """证据：从原文截取的引用片段。"""
+
+    __tablename__ = "evidences"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    finding_id: Mapped[str] = mapped_column(
+        ForeignKey("findings.id", ondelete="CASCADE"), index=True
+    )
+    quote: Mapped[str] = mapped_column(Text)
+    char_start: Mapped[int] = mapped_column(Integer, default=0)
+    char_end: Mapped[int] = mapped_column(Integer, default=0)
+
+    finding: Mapped[Finding] = relationship(back_populates="evidences")

@@ -1,0 +1,79 @@
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from idca.domains.documents.service import DocumentService
+from idca.platform.errors import AppError, NotFoundError
+from idca.platform.models import Evidence, Finding, Review
+from idca.rules.engine import RuleEngine, load_rules
+
+
+class ReviewService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def _load(self, tenant_id: str, review_id: str) -> Review:
+        statement = (
+            select(Review)
+            .options(selectinload(Review.findings).selectinload(Finding.evidences))
+            .where(Review.id == review_id, Review.tenant_id == tenant_id)
+        )
+        review = await self.session.scalar(statement)
+        if review is None:
+            raise NotFoundError("审查任务不存在")
+        return review
+
+    async def create(self, tenant_id: str, document_id: str, created_by: str) -> Review:
+        document = await DocumentService(self.session).get(tenant_id, document_id)
+        if document.status != "parsed":
+            raise AppError("文档未完成解析，无法发起审查")
+        if not document.segments:
+            raise AppError("文档未切分出任何条款，无法发起审查")
+
+        version, rules = load_rules()
+        review = Review(
+            tenant_id=tenant_id,
+            document_id=document.id,
+            status="running",
+            rule_set_version=version,
+            created_by=created_by,
+        )
+        self.session.add(review)
+        await self.session.flush()
+
+        hits = RuleEngine(rules).run(document.segments)
+        for hit in hits:
+            finding = Finding(
+                tenant_id=tenant_id,
+                review_id=review.id,
+                rule_id=hit.rule.id,
+                rule_name=hit.rule.name,
+                severity=hit.rule.severity,
+                law=hit.rule.law,
+                article=hit.rule.article,
+                source="rule",
+                confidence=0.99,
+                suggestion=hit.rule.suggestion,
+                segment_index=hit.segment_index,
+                char_start=hit.char_start,
+                char_end=hit.char_end,
+            )
+            self.session.add(finding)
+            await self.session.flush()
+            self.session.add(
+                Evidence(
+                    tenant_id=tenant_id,
+                    finding_id=finding.id,
+                    quote=hit.quote,
+                    char_start=hit.char_start,
+                    char_end=hit.char_end,
+                )
+            )
+
+        review.status = "completed"
+        review.findings_count = len(hits)
+        await self.session.commit()
+        return await self._load(tenant_id, review.id)
+
+    async def get(self, tenant_id: str, review_id: str) -> Review:
+        return await self._load(tenant_id, review_id)

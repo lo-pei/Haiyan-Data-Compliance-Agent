@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -33,8 +34,19 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 async def init_db() -> None:
-    """建表。产品化后由 Alembic 迁移替代，此处仅保证空环境可直接启动。"""
+    """仅供测试与本地快速验证使用；生产与开发统一走 Alembic 迁移。"""
     from idca.platform.models import Base
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+
+async def set_tenant_context(session: AsyncSession, tenant_id: str) -> None:
+    """PostgreSQL 下把租户写入事务局部变量，供 RLS 策略读取；其他方言为空操作。"""
+    bind = session.get_bind()
+    if bind.dialect.name != "postgresql" or not tenant_id:
+        return
+    await session.execute(
+        text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+        {"tenant_id": tenant_id},
+    )

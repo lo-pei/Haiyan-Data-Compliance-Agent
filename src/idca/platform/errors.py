@@ -3,6 +3,8 @@
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from idca.platform.responses import UTF8JSONResponse
+
 
 class AppError(Exception):
     code = 1000
@@ -39,8 +41,20 @@ class TenantMissingError(AppError):
     message = "缺少租户标识 X-Tenant-Id"
 
 
+class UnauthorizedError(AppError):
+    code = 1004
+    status_code = 401
+    message = "未认证或凭证已失效"
+
+
+class ForbiddenError(AppError):
+    code = 1005
+    status_code = 403
+    message = "无权执行该操作"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
-    return JSONResponse(
+    return UTF8JSONResponse(
         status_code=exc.status_code,
         content={
             "code": exc.code,

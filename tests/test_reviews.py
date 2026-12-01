@@ -1,0 +1,99 @@
+from conftest import auth_header
+
+from idca.rules.engine import SEVERITY_ORDER
+
+BAD_POLICY = """一、我们收集的信息
+我们会收集您的姓名与手机号，并与第三方共享。
+
+二、其他
+本政策自发布之日起生效。
+""".encode()
+
+
+async def _upload(client, token: str) -> str:
+    response = await client.post(
+        "/api/v1/documents",
+        files={"file": ("bad_policy.txt", BAD_POLICY, "text/plain")},
+        headers=auth_header(token),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["data"]["id"]
+
+
+async def test_review_produces_findings_with_evidence(client, tokens):
+    document_id = await _upload(client, tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 201, response.text
+
+    review = response.json()["data"]
+    assert review["status"] == "completed"
+    assert review["rule_set_version"]
+    assert review["findings_count"] >= 3
+
+    rule_ids = {finding["rule_id"] for finding in review["findings"]}
+    assert {"CN-PIPL-17-001", "CN-PIPL-23-001", "CN-PIPL-39-001"} <= rule_ids
+
+    severities = [SEVERITY_ORDER[finding["severity"]] for finding in review["findings"]]
+    assert severities == sorted(severities)
+
+    first = review["findings"][0]
+    assert first["law"] and first["article"] and first["suggestion"]
+    assert first["evidences"], "风险项必须携带证据"
+    evidence = first["evidences"][0]
+    assert evidence["quote"]
+    assert evidence["char_start"] < evidence["char_end"]
+
+
+async def test_review_list_findings(client, tokens):
+    document_id = await _upload(client, tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    review_id = created.json()["data"]["id"]
+
+    response = await client.get(
+        f"/api/v1/reviews/{review_id}/findings", headers=auth_header(tokens["reviewer"])
+    )
+    assert response.status_code == 200
+    assert len(response.json()["data"]) == created.json()["data"]["findings_count"]
+
+
+async def test_auditor_cannot_create_review(client, tokens):
+    document_id = await _upload(client, tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert response.status_code == 403
+
+
+async def test_review_on_missing_document(client, tokens):
+    response = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": "not-exist"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 404
+
+
+async def test_cross_tenant_review_invisible(client, tokens):
+    document_id = await _upload(client, tokens["outsider"])
+    created = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert created.status_code == 201
+    review_id = created.json()["data"]["id"]
+
+    response = await client.get(
+        f"/api/v1/reviews/{review_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert response.status_code == 404

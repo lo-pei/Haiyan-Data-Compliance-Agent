@@ -1,24 +1,56 @@
+from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import Depends, Header
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.platform.config import get_settings
-from idca.platform.db import get_session
-from idca.platform.errors import TenantMissingError
-
-
-async def get_tenant_id(
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
-) -> str:
-    """单租户形态下固定回落到默认租户，多租户形态强制要求显式传入。"""
-    settings = get_settings()
-    if x_tenant_id:
-        return x_tenant_id
-    if settings.edition == "single":
-        return settings.default_tenant_id
-    raise TenantMissingError()
-
+from idca.platform.db import get_session, set_tenant_context
+from idca.platform.errors import ForbiddenError, UnauthorizedError
+from idca.platform.models import User
+from idca.platform.security import decode_access_token
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-TenantDep = Annotated[str, Depends(get_tenant_id)]
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+async def get_current_user(
+    request: Request,
+    session: SessionDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> User:
+    if credentials is None:
+        raise UnauthorizedError()
+    payload = decode_access_token(credentials.credentials)
+    user = await session.get(User, payload.get("sub", ""))
+    if user is None or not user.is_active:
+        raise UnauthorizedError()
+    await set_tenant_context(session, user.tenant_id)
+    request.state.user_id = user.id
+    request.state.tenant_id = user.tenant_id
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require(*permissions: str) -> Callable[..., User]:
+    """要求同时具备全部权限码；超级管理员直接放行。"""
+
+    async def checker(user: CurrentUser) -> User:
+        if user.is_superuser:
+            return user
+        granted = {perm for role in user.roles for perm in role.permissions or []}
+        missing = sorted(set(permissions) - granted)
+        if missing:
+            raise ForbiddenError(f"缺少权限：{', '.join(missing)}")
+        return user
+
+    return checker
+
+
+DocumentReadUser = Annotated[User, Depends(require("document:read"))]
+DocumentWriteUser = Annotated[User, Depends(require("document:write"))]
+ReviewReadUser = Annotated[User, Depends(require("review:read"))]
+ReviewWriteUser = Annotated[User, Depends(require("review:write"))]

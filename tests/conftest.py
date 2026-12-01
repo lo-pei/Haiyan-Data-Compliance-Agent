@@ -10,13 +10,58 @@ _TMP = Path(tempfile.mkdtemp(prefix="idca-test-"))
 os.environ["IDCA_DATABASE_URL"] = f"sqlite+aiosqlite:///{(_TMP / 'test.db').as_posix()}"
 os.environ["IDCA_STORAGE_ROOT"] = str(_TMP / "storage")
 
+TENANT_A = "00000000-0000-0000-0000-000000000001"
+TENANT_B = "00000000-0000-0000-0000-000000000002"
+
+ACCOUNTS = {
+    "admin": ("admin@idca.local", "Admin#12345", ("tenant_admin",), TENANT_A),
+    "reviewer": ("reviewer@idca.local", "Reviewer#12345", ("reviewer",), TENANT_A),
+    "auditor": ("auditor@idca.local", "Auditor#12345", ("auditor",), TENANT_A),
+    "outsider": ("outsider@idca.local", "Outsider#12345", ("reviewer",), TENANT_B),
+}
+
+
+async def _seed() -> None:
+    from idca.domains.auth.service import AuthService
+    from idca.platform.db import get_session_factory, init_db
+
+    await init_db()
+    async with get_session_factory()() as session:
+        service = AuthService(session)
+        for email, password, roles, tenant_id in ACCOUNTS.values():
+            try:
+                await service.create_user(
+                    tenant_id=tenant_id,
+                    email=email,
+                    password=password,
+                    display_name=email.split("@")[0],
+                    role_codes=roles,
+                )
+            except ValueError:
+                continue
+
 
 @pytest_asyncio.fixture
 async def client():
     from idca.api.main import create_app
-    from idca.platform.db import init_db
 
-    await init_db()
+    await _seed()
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         yield http
+
+
+@pytest_asyncio.fixture
+async def tokens(client):
+    result: dict[str, str] = {}
+    for key, (email, password, _, _) in ACCOUNTS.items():
+        response = await client.post(
+            "/api/v1/auth/login", json={"email": email, "password": password}
+        )
+        assert response.status_code == 200, response.text
+        result[key] = response.json()["data"]["access_token"]
+    return result
+
+
+def auth_header(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}

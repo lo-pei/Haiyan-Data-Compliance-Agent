@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Request, UploadFile, status
 
-from idca.api.deps import SessionDep, TenantDep
+from idca.api.deps import DocumentReadUser, DocumentWriteUser, SessionDep
 from idca.api.schemas import ApiResponse, DocumentRead, SegmentRead
 from idca.domains.documents.service import DocumentService
 from idca.platform.config import get_settings
@@ -19,7 +19,7 @@ def _trace(request: Request) -> str:
 async def upload_document(
     request: Request,
     session: SessionDep,
-    tenant_id: TenantDep,
+    user: DocumentWriteUser,
     file: Annotated[UploadFile, File()],
 ) -> ApiResponse[DocumentRead]:
     data = await file.read()
@@ -27,7 +27,7 @@ async def upload_document(
         raise PayloadTooLargeError()
 
     document = await DocumentService(session).ingest(
-        tenant_id=tenant_id,
+        tenant_id=user.tenant_id,
         filename=file.filename or "unnamed",
         content_type=file.content_type or "",
         data=data,
@@ -37,17 +37,17 @@ async def upload_document(
 
 @router.get("/{document_id}", response_model=ApiResponse[DocumentRead])
 async def get_document(
-    request: Request, session: SessionDep, tenant_id: TenantDep, document_id: str
+    request: Request, session: SessionDep, user: DocumentReadUser, document_id: str
 ) -> ApiResponse[DocumentRead]:
-    document = await DocumentService(session).get(tenant_id, document_id)
+    document = await DocumentService(session).get(user.tenant_id, document_id)
     return ApiResponse(data=DocumentRead.model_validate(document), trace_id=_trace(request))
 
 
 @router.get("/{document_id}/segments", response_model=ApiResponse[list[SegmentRead]])
 async def list_segments(
-    request: Request, session: SessionDep, tenant_id: TenantDep, document_id: str
+    request: Request, session: SessionDep, user: DocumentReadUser, document_id: str
 ) -> ApiResponse[list[SegmentRead]]:
-    segments = await DocumentService(session).segments(tenant_id, document_id)
+    segments = await DocumentService(session).segments(user.tenant_id, document_id)
     return ApiResponse(
         data=[SegmentRead.model_validate(segment) for segment in segments],
         trace_id=_trace(request),

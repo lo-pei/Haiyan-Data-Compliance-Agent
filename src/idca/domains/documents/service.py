@@ -39,6 +39,7 @@ class DocumentService:
         for draft in segmenter.split(parsed.text):
             self.session.add(
                 Segment(
+                    tenant_id=tenant_id,
                     document_id=document.id,
                     index=draft.index,
                     heading=draft.heading,

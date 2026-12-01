@@ -1,0 +1,57 @@
+version: "2026.12.1"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-17-001
+    name: 未告知个人信息处理目的、方式与种类
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第十七条
+    suggestion: 在隐私政策中逐项列明处理目的、处理方式、涉及的个人信息种类与保存期限。
+    detect:
+      none_match:
+        - 处理目的
+        - 收集目的
+        - 使用目的
+        - 处理方式
+
+  - id: CN-PIPL-23-001
+    name: 向第三方提供个人信息未告知并取得单独同意
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第二十三条
+    suggestion: 逐项列明接收方名称、联系方式、处理目的与信息种类，并取得个人的单独同意。
+    detect:
+      all_of:
+        - any_match: [共享, 转让, 对外提供, 第三方]
+        - none_match: [单独同意, 单独取得同意]
+
+  - id: CN-PIPL-24-001
+    name: 自动化决策未提供不针对个人特征的选项或便捷拒绝方式
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十四条
+    suggestion: 说明自动化决策逻辑，并提供不针对个人特征的选项，或提供便捷的拒绝方式。
+    detect:
+      all_of:
+        - any_match: [自动化决策, 个性化推荐, 算法推荐]
+        - none_match: [不针对其个人特征, 便捷的拒绝, 关闭个性化]
+
+  - id: CN-PIPL-31-001
+    name: 处理未成年人个人信息未取得监护人同意
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第三十一条
+    suggestion: 明确不满十四周岁未成年人信息的处理规则，并取得监护人单独同意，制定专门处理规则。
+    detect:
+      all_of:
+        - any_match: [未成年人, 儿童, 不满十四周岁]
+        - none_match: [监护人]
+
+  - id: CN-PIPL-39-001
+    name: 未提供查阅、复制、更正、删除个人信息的途径
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第三十九条至第四十七条
+    suggestion: 提供行使查阅、复制、更正、补充、删除权利的具体方式与响应时限。
+    detect:
+      none_match: [查阅, 复制, 更正, 删除]
