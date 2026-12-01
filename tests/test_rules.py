@@ -154,6 +154,16 @@ def test_contact_requires_real_channel():
     assert evaluate(rule.detect, "座机 010-88886666 可工作日咨询").matched is False
 
 
+def test_id_card_requires_necessity_statement():
+    """30-001：身份证号码也属敏感信息，未说明必要性即违规。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-30-001")
+
+    assert evaluate(rule.detect, "我们收集身份证号码用于实名核验").matched is True
+    text = "身份证号码属敏感个人信息，我们会说明处理的必要性与对个人权益的影响"
+    assert evaluate(rule.detect, text).matched is False
+
+
 def test_face_feature_activates_sensitive_trait():
     """「面部特征」是生物识别的同义表述，必须激活 sensitive 画像。"""
     _, rules = load_rules()
