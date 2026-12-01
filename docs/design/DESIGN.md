@@ -138,7 +138,18 @@
 
 自动化截图：`node apps/web/scripts/shoot.mjs`（需前后端已启动），输出到 `.screenshots/`，同时检测各档位是否存在横向滚动。
 
-后续可接入 `npx impeccable detect` 做确定性扫描；当前以本清单人工执行。
+**Impeccable 门禁（已接入 CI）**
+
+`web` 任务在构建完成后启动生产服务，用 `impeccable detect` 扫描渲染页，命中 primary finding 即 exit 2，流水线失败：
+
+```bash
+npx impeccable@4.12.1 detect "http://127.0.0.1:3000/login" --viewport 1280x800
+npx impeccable@4.12.1 detect "http://127.0.0.1:3000/login" --viewport 390x844
+```
+
+版本锁定为 `4.12.1`，避免上游规则变更导致流水线漂移。
+
+已知边界：登录页是唯一未授权可访问的页面，工作台与审查详情需要令牌，暂未纳入自动扫描；源码模式只做正则匹配，对 TSX 检出能力有限，因此不作为门禁依据。补齐登录态扫描需在 CI 内用 CDP 挂载已登录浏览器，列为后续项。
 
 ---
 

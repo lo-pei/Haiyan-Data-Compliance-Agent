@@ -106,13 +106,13 @@ export default function ReviewPage() {
           <h1 className="font-serif text-2xl text-ink">
             {document?.filename ?? "加载中…"}
           </h1>
-          <p className="mt-1 font-mono text-[11px] text-ink-muted">
+          <p className="mt-1 font-mono text-xs text-ink-muted">
             规则集 {review?.rule_set_version ?? "—"} · 文本 {document?.char_count ?? 0} 字 ·
             条款 {segments.length} 条
           </p>
         </div>
         <div className="text-right">
-          <p className="text-[11px] text-ink-muted">风险项</p>
+          <p className="text-xs text-ink-muted">风险项</p>
           <p className="font-mono text-2xl text-ink">{review?.findings_count ?? 0}</p>
         </div>
       </div>
@@ -128,7 +128,7 @@ export default function ReviewPage() {
       ) : (
         <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
           <section aria-label="原文条款">
-            <h2 className="mb-3 text-[11px] uppercase tracking-wider text-ink-muted">
+            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
               原文
             </h2>
             <div className="max-h-[68vh] overflow-y-auto border-t border-line pr-2">
@@ -150,7 +150,7 @@ export default function ReviewPage() {
                     } ${isSelected ? "bg-accent-weak/40" : ""}`}
                   >
                     <div className="flex items-baseline gap-3">
-                      <span className="font-mono text-[11px] text-ink-muted">
+                      <span className="font-mono text-xs text-ink-muted">
                         {String(segment.index + 1).padStart(2, "0")}
                       </span>
                       <h3 className="font-serif text-[15px] text-ink">{segment.heading}</h3>
@@ -167,7 +167,7 @@ export default function ReviewPage() {
           </section>
 
           <section aria-label="风险清单" className="xl:border-l xl:border-line xl:pl-8">
-            <h2 className="mb-3 text-[11px] uppercase tracking-wider text-ink-muted">
+            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
               风险清单
             </h2>
             {findings.length === 0 ? (
@@ -196,13 +196,13 @@ export default function ReviewPage() {
                         <div className="flex items-center justify-between gap-3">
                           <span className="text-sm text-ink">{finding.rule_name}</span>
                           <span
-                            className="font-mono text-[11px]"
+                            className="font-mono text-xs"
                             style={{ color: severity.color }}
                           >
                             {severity.label}
                           </span>
                         </div>
-                        <div className="mt-1 font-mono text-[11px] text-ink-muted">
+                        <div className="mt-1 font-mono text-xs text-ink-muted">
                           {finding.rule_id} · {finding.article}
                         </div>
                       </button>
@@ -214,35 +214,35 @@ export default function ReviewPage() {
           </section>
 
           <section aria-label="证据" className="xl:border-l xl:border-line xl:pl-8">
-            <h2 className="mb-3 text-[11px] uppercase tracking-wider text-ink-muted">
+            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
               证据与依据
             </h2>
             {selected ? (
               <div className="space-y-6">
                 <div>
-                  <p className="text-[11px] text-ink-muted">法条</p>
+                  <p className="text-xs text-ink-muted">法条</p>
                   <p className="mt-1 text-sm text-ink">{selected.law}</p>
                   <p className="font-mono text-[13px] text-ink">{selected.article}</p>
                 </div>
 
                 <div>
-                  <p className="text-[11px] text-ink-muted">原文引用</p>
+                  <p className="text-xs text-ink-muted">原文引用</p>
                   <blockquote className="mt-1 border-l-2 border-line pl-4 text-[13px] leading-7 text-ink">
                     {selected.evidences[0]?.quote ?? "该规则为缺失项判定，无对应原文引用。"}
                   </blockquote>
                   {selected.evidences[0] ? (
-                    <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                    <p className="mt-1 font-mono text-xs text-ink-muted">
                       位置 {selected.evidences[0].char_start}–{selected.evidences[0].char_end}
                     </p>
                   ) : null}
                 </div>
 
                 <div>
-                  <p className="text-[11px] text-ink-muted">整改建议</p>
+                  <p className="text-xs text-ink-muted">整改建议</p>
                   <p className="mt-1 text-[13px] leading-7 text-ink">{selected.suggestion}</p>
                 </div>
 
-                <dl className="grid grid-cols-2 gap-3 border-t border-line pt-4 text-[11px] text-ink-muted">
+                <dl className="grid grid-cols-2 gap-3 border-t border-line pt-4 text-xs text-ink-muted">
                   <div>
                     <dt>判定来源</dt>
                     <dd className="font-mono text-ink">{selected.source}</dd>

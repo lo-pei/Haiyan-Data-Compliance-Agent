@@ -91,3 +91,26 @@ jobs:
 
       - name: 生产构建
         run: npm run build
+
+      - name: 启动生产服务
+        run: |
+          nohup npm run start > /tmp/idca-web.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/login > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "前端未在 60 秒内就绪" >&2
+          cat /tmp/idca-web.log >&2
+          exit 1
+
+      - name: 设计规则检测（桌面 1280）
+        run: npx --yes impeccable@4.12.1 detect "http://127.0.0.1:3000/login" --viewport 1280x800
+
+      - name: 设计规则检测（移动 390）
+        run: npx --yes impeccable@4.12.1 detect "http://127.0.0.1:3000/login" --viewport 390x844
+
+      - name: 停止前端
+        if: always()
+        run: pkill -f "next start" || true

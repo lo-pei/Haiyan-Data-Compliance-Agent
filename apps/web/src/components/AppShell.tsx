@@ -81,7 +81,7 @@ export default function AppShell({
                 title="尚未开放"
               >
                 {item.label}
-                <span className="hidden font-mono text-[10px] tracking-wider sm:inline">
+                <span className="hidden font-mono text-[11px] tracking-wider sm:inline">
                   未开放
                 </span>
               </span>

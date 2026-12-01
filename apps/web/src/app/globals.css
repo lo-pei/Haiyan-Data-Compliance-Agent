@@ -53,6 +53,11 @@ body {
   background: var(--accent-weak);
 }
 
+::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
 @keyframes rise {
   from {
     opacity: 0;

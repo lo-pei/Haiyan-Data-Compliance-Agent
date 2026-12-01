@@ -102,7 +102,7 @@ export default function WorkbenchPage() {
             上传隐私政策或数据协议，系统切分条款后执行内置规则集，输出可举证的风险清单。
           </p>
         </div>
-        <div className="font-mono text-[11px] text-ink-muted">
+        <div className="font-mono text-xs text-ink-muted">
           {documents.length} 份文档 · 规则集 2026.12.1
         </div>
       </div>
@@ -161,7 +161,7 @@ export default function WorkbenchPage() {
       <section className="mt-8">
         <div className="flex items-center justify-between border-b border-line pb-2">
           <h2 className="text-sm text-ink">最近文档</h2>
-          <span className="text-[11px] text-ink-muted">按上传时间倒序</span>
+          <span className="text-xs text-ink-muted">按上传时间倒序</span>
         </div>
 
         {loading ? (
@@ -176,7 +176,7 @@ export default function WorkbenchPage() {
         ) : (
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-line text-[11px] uppercase tracking-wider text-ink-muted">
+              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
                 <th className="py-2 pr-4 font-normal">文档</th>
                 <th className="hidden py-2 pr-4 font-normal sm:table-cell">状态</th>
                 <th className="hidden py-2 pr-4 text-right font-normal md:table-cell">字符</th>
@@ -192,7 +192,7 @@ export default function WorkbenchPage() {
                     <span className="block max-w-[36ch] truncate text-sm text-ink">
                       {document.filename}
                     </span>
-                    <span className="font-mono text-[11px] text-ink-muted">
+                    <span className="font-mono text-xs text-ink-muted">
                       {formatSize(document.size_bytes)}
                     </span>
                   </td>

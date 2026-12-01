@@ -32,7 +32,7 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <section className="rise hidden flex-col justify-between border-r border-line px-10 py-12 lg:flex xl:px-16">
-        <div className="font-mono text-[11px] tracking-[0.24em] text-ink-muted">
+        <div className="font-mono text-xs tracking-[0.24em] text-ink-muted">
           IDCA / 智能数据合规
         </div>
 
@@ -57,7 +57,7 @@ export default function LoginPage() {
               >
                 <dt className="whitespace-nowrap text-ink">{term}</dt>
                 <dd className="text-xs text-ink-muted">{desc}</dd>
-                <span className="font-mono text-[11px] text-ink-muted">
+                <span className="font-mono text-xs text-ink-muted">
                   {String(index + 1).padStart(2, "0")}
                 </span>
               </div>
@@ -65,7 +65,7 @@ export default function LoginPage() {
           </dl>
         </div>
 
-        <p className="font-mono text-[11px] tracking-wider text-ink-muted">
+        <p className="font-mono text-xs tracking-wider text-ink-muted">
           私有化部署 · 数据不出域
         </p>
       </section>
@@ -73,8 +73,7 @@ export default function LoginPage() {
       <section className="flex items-center justify-center px-6 py-16">
         <div className="w-full max-w-[360px]">
           <div className="lg:hidden">
-            <div className="font-mono text-[11px] tracking-[0.24em] text-ink-muted">IDCA</div>
-            <h1 className="mt-3 font-serif text-2xl">智能数据合规工作台</h1>
+            <h1 className="font-serif text-2xl">智能数据合规工作台</h1>
           </div>
 
           <h2 className="font-serif text-xl text-ink lg:mt-0">登录</h2>
@@ -130,7 +129,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-8 text-[11px] leading-relaxed text-ink-muted">
+          <p className="mt-8 text-xs leading-relaxed text-ink-muted">
             登录行为会记录在当前租户的审计日志中。连续失败 5 次将锁定账号。
           </p>
         </div>
