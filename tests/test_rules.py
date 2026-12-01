@@ -56,5 +56,19 @@ def test_negation_guard_prevents_false_positive():
     assert evaluate(rule.detect, "我们会与合作伙伴共享您的个人信息。").matched is True
 
 
+def test_near_match_detects_variant():
+    predicate = Predicate.model_validate(
+        {"near": [{"left": ["提供"], "right": ["合作方", "第三方"], "window": 30}]}
+    )
+    assert evaluate(predicate, "我们可能将您的浏览记录提供给合作方").matched is True
+    assert evaluate(predicate, "我们提供客户支持服务，联系方式见首页").matched is False
+
+
+def test_regex_match_detects_business_days():
+    predicate = Predicate.model_validate({"regex_match": [r"\d+\s*个?\s*工作日"]})
+    assert evaluate(predicate, "我们将在 10 个工作日内处理").matched is True
+    assert evaluate(predicate, "我们将在十五个工作日内处理").matched is False
+
+
 def test_severity_order_constant():
     assert SEVERITY_ORDER["high"] < SEVERITY_ORDER["medium"] < SEVERITY_ORDER["low"]

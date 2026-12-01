@@ -12,10 +12,16 @@ rules:
     semantic: 向第三方提供个人信息时，文档是否说明接收方信息并将取得单独同意？
     detect:
       all_of:
-        - any_match: [共享, 转让, 对外提供]
+        - any_of:
+            - any_match: [共享, 转让, 对外提供]
+            - near:
+                - left: [提供, 传输, 推送]
+                  right: [合作方, 第三方, 关联公司, 供应商]
+                  window: 30
         - none_match: [单独同意, 单独取得同意]
         - not:
-            any_match: [不会共享, 不会向, 不对外提供, 不向任何第三方, 不会向第三方]
+            any_match:
+              [不会共享, 不会向, 不会对外提供, 不对外提供, 不向任何第三方, 不会向第三方]
 
   - id: CN-PIPL-23-002
     name: 未说明个人信息接收方的名称与联系方式
@@ -27,7 +33,12 @@ rules:
     suggestion: 以清单方式列明接收方名称、联系方式、处理目的与处理方式。
     detect:
       all_of:
-        - any_match: [共享, 对外提供, 第三方]
+        - any_of:
+            - any_match: [共享, 对外提供, 第三方]
+            - near:
+                - left: [提供, 传输]
+                  right: [合作方, 第三方]
+                  window: 20
         - none_match: [接收方, 合作方名称, 第三方名称]
 
   - id: CN-PIPL-25-001

@@ -3,12 +3,22 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class NearPair(BaseModel):
+    """邻近匹配：left 与 right 在 window 字符内共现即视为命中。"""
+
+    left: list[str]
+    right: list[str]
+    window: int = 30
+
+
 class Predicate(BaseModel):
     """文本谓词。命中语义：
 
     - any_match：任一词出现即为真
     - all_match：全部词出现才为真
     - none_match：全部词都不出现才为真（用于「缺失条款」类判断）
+    - near：任一词对在窗口内共现即为真（用于「提供给合作方」这类变体）
+    - regex_match：任一正则命中即为真（用于「10 个工作日」这类数值表达）
     - all_of / any_of / not：组合
     """
 
@@ -17,6 +27,8 @@ class Predicate(BaseModel):
     any_match: list[str] | None = None
     all_match: list[str] | None = None
     none_match: list[str] | None = None
+    near: list[NearPair] | None = None
+    regex_match: list[str] | None = None
     all_of: list["Predicate"] | None = None
     any_of: list["Predicate"] | None = None
     not_: "Predicate | None" = Field(default=None, alias="not")

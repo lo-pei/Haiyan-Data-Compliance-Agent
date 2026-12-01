@@ -40,4 +40,7 @@ rules:
     article: 第五十条
     suggestion: 建立便捷的申请受理机制，明确响应时限（如十五个工作日内答复）。
     detect:
-      none_match: [十五日, 15日, 十五个工作日, 响应时限, 答复期限]
+      not:
+        any_of:
+          - any_match: [十五日, 15日, 十五个工作日, 响应时限, 答复期限]
+          - regex_match: ['\d+\s*个?\s*工作日']

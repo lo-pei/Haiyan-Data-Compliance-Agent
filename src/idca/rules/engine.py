@@ -1,9 +1,10 @@
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from idca.rules.dsl import Predicate, Rule, RuleSet
+from idca.rules.dsl import NearPair, Predicate, Rule, RuleSet
 
 BUILTIN_DIR = Path(__file__).parent / "builtin"
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -51,6 +52,21 @@ class RuleHit:
     matched_terms: list[str]
 
 
+def _near_hits(text: str, pair: NearPair) -> list[str]:
+    """返回首组共现的词对；窗口以 left 出现位置为中心向两侧扩展。"""
+    for left in pair.left:
+        start = text.find(left)
+        while start != -1:
+            begin = max(0, start - pair.window)
+            end = start + len(left) + pair.window
+            window_text = text[begin:end]
+            for right in pair.right:
+                if right in window_text:
+                    return [left, right]
+            start = text.find(left, start + 1)
+    return []
+
+
 def evaluate(predicate: Predicate, text: str) -> EvalResult:
     if predicate.any_match is not None:
         hits = [term for term in predicate.any_match if term in text]
@@ -61,6 +77,14 @@ def evaluate(predicate: Predicate, text: str) -> EvalResult:
     if predicate.none_match is not None:
         hits = [term for term in predicate.none_match if term in text]
         return EvalResult(not hits, hits)
+    if predicate.near is not None:
+        terms: list[str] = []
+        for pair in predicate.near:
+            terms.extend(_near_hits(text, pair))
+        return EvalResult(bool(terms), terms)
+    if predicate.regex_match is not None:
+        hits = [pattern for pattern in predicate.regex_match if re.search(pattern, text)]
+        return EvalResult(bool(hits), hits)
     if predicate.all_of is not None:
         results = [evaluate(item, text) for item in predicate.all_of]
         return EvalResult(
