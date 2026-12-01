@@ -70,6 +70,29 @@ class RevokedToken(Base):
     )
 
 
+class AuditLog(Base):
+    """安全审计流水，只追加不修改。
+
+    覆盖登录成功/失败、账号锁定、登出与刷新令牌吊销。写入是旁路行为，
+    失败只记日志，不影响主流程。
+    """
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
+    # login_success / login_failed / account_locked / logout / token_revoked
+    event: Mapped[str] = mapped_column(String(40), index=True)
+    actor_id: Mapped[str] = mapped_column(String(36), default="")
+    actor_email: Mapped[str] = mapped_column(String(255), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(255), default="")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
 class UserRole(Base):
     __tablename__ = "user_roles"
 

@@ -1,8 +1,18 @@
 import uuid
 
 from conftest import TENANT_A, auth_header
+from sqlalchemy import select
+
+from idca.platform.models import AuditLog
 
 LOCK_PASSWORD = "Lock#12345"
+
+
+async def _audit_rows(session, **filters) -> list[AuditLog]:
+    stmt = select(AuditLog)
+    for key, value in filters.items():
+        stmt = stmt.where(getattr(AuditLog, key) == value)
+    return list((await session.scalars(stmt)).all())
 
 
 async def _new_account(session) -> str:
@@ -188,3 +198,64 @@ async def test_refresh_rotation_rejects_replay(client):
     client.cookies.set("idca_refresh", old_refresh)
     replay = await client.post("/api/v1/auth/refresh")
     assert replay.status_code == 401
+
+
+async def test_login_success_writes_audit(client, session):
+    email = await _new_account(session)
+    response = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+    assert response.status_code == 200
+    user_id = response.json()["data"]["user"]["id"]
+
+    rows = await _audit_rows(session, actor_email=email)
+    assert [row.event for row in rows] == ["login_success"]
+    assert rows[0].actor_id == user_id
+    assert rows[0].tenant_id == TENANT_A
+    # 审计要能回答「谁、从哪、哪次请求」，缺一项事后就查不动
+    assert rows[0].user_agent
+    assert rows[0].detail["trace_id"]
+
+
+async def test_lockout_writes_audit(client, session):
+    email = await _new_account(session)
+    for _ in range(5):
+        await client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"})
+    # 锁定期内密码正确也拒绝，这次尝试同样要留痕
+    await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+
+    rows = await _audit_rows(session, actor_email=email)
+    events = [row.event for row in rows]
+    assert events.count("login_failed") == 6
+    assert events.count("account_locked") == 1
+    assert any(row.detail.get("reason") == "locked" for row in rows)
+
+
+async def test_logout_writes_audit(client, session):
+    email = await _new_account(session)
+    login = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+    user_id = login.json()["data"]["user"]["id"]
+
+    assert (await client.post("/api/v1/auth/logout")).status_code == 200
+
+    rows = await _audit_rows(session, actor_id=user_id)
+    events = {row.event for row in rows}
+    assert {"login_success", "token_revoked", "logout"} <= events
+
+
+async def test_refresh_rotation_writes_audit(client, session):
+    email = await _new_account(session)
+    login = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+    user_id = login.json()["data"]["user"]["id"]
+
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 200
+
+    rows = await _audit_rows(session, actor_id=user_id)
+    revoked = [row for row in rows if row.event == "token_revoked"]
+    assert any(row.detail.get("reason") == "rotation" for row in revoked)

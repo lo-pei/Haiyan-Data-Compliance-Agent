@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.errors import UnauthorizedError
 from idca.platform.models import RevokedToken, Role, User, UserRole
@@ -19,24 +20,77 @@ def _aware(value: datetime | None) -> datetime | None:
 
 
 class AuthService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, context: AuditContext | None = None) -> None:
         self.session = session
+        self.context = context
+
+    async def _audit(
+        self,
+        event: str,
+        *,
+        tenant_id: str = "",
+        actor_id: str = "",
+        actor_email: str = "",
+        detail: dict | None = None,
+    ) -> None:
+        await record_audit(
+            self.session,
+            event=event,
+            context=self.context,
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            actor_email=actor_email,
+            detail=detail,
+        )
 
     async def authenticate(self, email: str, password: str) -> User:
-        user = await self.session.scalar(select(User).where(User.email == email.strip().lower()))
+        normalized = email.strip().lower()
+        user = await self.session.scalar(select(User).where(User.email == normalized))
         if user is None:
+            await self._audit("login_failed", actor_email=normalized, detail={"reason": "unknown"})
             raise UnauthorizedError("邮箱或密码错误")
 
         now = datetime.now(UTC)
         locked_until = _aware(user.locked_until)
         if locked_until is not None and locked_until > now:
             minutes = max(1, math.ceil((locked_until - now).total_seconds() / 60))
+            await self._audit(
+                "login_failed",
+                tenant_id=user.tenant_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                detail={"reason": "locked", "minutes": minutes},
+            )
             raise UnauthorizedError(f"账号已锁定，请 {minutes} 分钟后重试")
 
         if not user.is_active:
+            await self._audit(
+                "login_failed",
+                tenant_id=user.tenant_id,
+                actor_id=user.id,
+                actor_email=user.email,
+                detail={"reason": "inactive"},
+            )
             raise UnauthorizedError("邮箱或密码错误")
         if not verify_password(password, user.password_hash):
-            await self._record_failure(user)
+            locked = await self._record_failure(user)
+            # 先取好字段：审计写失败会回滚并让 ORM 对象过期，后续不能再读属性
+            tenant_id, actor_id, actor_email = user.tenant_id, user.id, user.email
+            await self._audit(
+                "login_failed",
+                tenant_id=tenant_id,
+                actor_id=actor_id,
+                actor_email=actor_email,
+                detail={"reason": "bad_password"},
+            )
+            if locked:
+                await self._audit(
+                    "account_locked",
+                    tenant_id=tenant_id,
+                    actor_id=actor_id,
+                    actor_email=actor_email,
+                    detail={"minutes": get_settings().login_lock_minutes},
+                )
             raise UnauthorizedError("邮箱或密码错误")
 
         if user.failed_attempts or user.locked_until is not None:
@@ -45,23 +99,35 @@ class AuthService:
             await self.session.commit()
         return user
 
-    async def _record_failure(self, user: User) -> None:
+    async def audit_login_success(self, user: User) -> None:
+        """登录成功的流水放在路由层最后写，避免审计失败牵连已签发的响应。"""
+        await self._audit(
+            "login_success",
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+        )
+
+    async def _record_failure(self, user: User) -> bool:
+        """累计失败次数，达到阈值即锁定；返回本次是否触发锁定。"""
         settings = get_settings()
         user.failed_attempts = (user.failed_attempts or 0) + 1
-        if user.failed_attempts >= settings.login_max_attempts:
+        locked = user.failed_attempts >= settings.login_max_attempts
+        if locked:
             user.locked_until = datetime.now(UTC) + timedelta(
                 minutes=settings.login_lock_minutes
             )
             # 计数清零，锁定期结束后重新从 0 开始累计
             user.failed_attempts = 0
         await self.session.commit()
+        return locked
 
     async def is_refresh_revoked(self, jti: str | None) -> bool:
         if not jti:
             return False
         return await self.session.get(RevokedToken, jti) is not None
 
-    async def revoke_refresh(self, payload: dict) -> None:
+    async def revoke_refresh(self, payload: dict, reason: str = "logout") -> None:
         """把刷新令牌的 jti 写入吊销名单；旧版本无 jti 的令牌不做记录。"""
         jti = payload.get("jti")
         if not jti or await self.session.get(RevokedToken, jti):
@@ -80,6 +146,12 @@ class AuthService:
             )
         )
         await self.session.commit()
+        await self._audit(
+            "token_revoked",
+            tenant_id=payload.get("tid", ""),
+            actor_id=payload.get("sub", ""),
+            detail={"reason": reason},
+        )
 
     async def ensure_roles(self, tenant_id: str) -> dict[str, Role]:
         roles = (
