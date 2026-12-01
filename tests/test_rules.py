@@ -70,5 +70,30 @@ def test_regex_match_detects_business_days():
     assert evaluate(predicate, "我们将在十五个工作日内处理").matched is False
 
 
+def test_shared_near_words_are_consistent():
+    """23-001 与 23-002 对同一变体表述必须同时命中。"""
+    _, rules = load_rules()
+    text = "我们可能将您的手机号提供给供应商，由其完成权益发放。"
+    for rule_id in ("CN-PIPL-23-001", "CN-PIPL-23-002"):
+        rule = next(item for item in rules if item.id == rule_id)
+        assert evaluate(rule.detect, text).matched is True
+
+
+def test_purpose_requires_specific_object():
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-17-001")
+    assert evaluate(rule.detect, "为了向您提供服务，我们需要使用您的信息").matched is True
+    assert evaluate(rule.detect, "我们收集手机号，用于账号注册与身份核验").matched is False
+
+
+def test_minors_and_entrust_variants():
+    _, rules = load_rules()
+    minors = next(item for item in rules if item.id == "CN-PIPL-31-001")
+    assert evaluate(minors.detect, "若您未满14周岁，请使用本服务").matched is True
+
+    entrust = next(item for item in rules if item.id == "CN-PIPL-21-001")
+    assert evaluate(entrust.detect, "我们委托服务商处理订单信息").matched is True
+
+
 def test_severity_order_constant():
     assert SEVERITY_ORDER["high"] < SEVERITY_ORDER["medium"] < SEVERITY_ORDER["low"]

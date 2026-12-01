@@ -37,9 +37,9 @@ rules:
         - any_of:
             - any_match: [共享, 对外提供, 第三方]
             - near:
-                - left: [提供, 传输]
-                  right: [合作方, 第三方]
-                  window: 20
+                - left: [提供, 传输, 推送]
+                  right: [合作方, 第三方, 关联公司, 供应商]
+                  window: 30
         - none_match: [接收方, 合作方名称, 第三方名称]
 
   - id: CN-PIPL-25-001
@@ -67,7 +67,7 @@ rules:
     suggestion: 与受托方约定处理目的、期限、方式与保护措施，并对受托方进行监督。
     detect:
       all_of:
-        - any_match: [委托处理, 受托方, 受托人]
+        - any_match: [委托处理, 受托方, 受托人, 委托服务商, 委托供应商, 委托第三方]
         - none_match: [协议, 监督]
 
   - id: CN-PIPL-20-001
