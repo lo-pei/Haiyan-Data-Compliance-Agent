@@ -5,7 +5,14 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request, Response, status
 
 from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep
-from idca.api.schemas import ApiResponse, FindingRead, ReviewCreate, ReviewRead
+from idca.api.schemas import (
+    ApiResponse,
+    FindingRead,
+    ReviewCreate,
+    ReviewPage,
+    ReviewRead,
+    ReviewSummary,
+)
 from idca.domains.reviews.report import build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
 from idca.llm import build_semantic_channel
@@ -33,7 +40,7 @@ async def create_review(
     return ApiResponse(data=ReviewRead.model_validate(review), trace_id=_trace(request))
 
 
-@router.get("", response_model=ApiResponse[list[ReviewRead]])
+@router.get("", response_model=ApiResponse[ReviewPage])
 async def list_reviews(
     request: Request,
     session: SessionDep,
@@ -41,12 +48,17 @@ async def list_reviews(
     document_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> ApiResponse[list[ReviewRead]]:
-    reviews = await ReviewService(session).list_reviews(
+) -> ApiResponse[ReviewPage]:
+    items, total = await ReviewService(session).list_review_summaries(
         user.tenant_id, limit=limit, offset=offset, document_id=document_id
     )
     return ApiResponse(
-        data=[ReviewRead.model_validate(review) for review in reviews],
+        data=ReviewPage(
+            items=[ReviewSummary.model_validate(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
         trace_id=_trace(request),
     )
 

@@ -1,4 +1,4 @@
-import type { DocumentItem, Finding, Review, Segment, User } from "@/lib/types";
+import type { DocumentItem, Finding, Review, ReviewPage, Segment, User } from "@/lib/types";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 const TOKEN_KEY = "idca.token";
@@ -83,8 +83,8 @@ export function listDocuments(): Promise<DocumentItem[]> {
   return request<DocumentItem[]>("/api/v1/documents");
 }
 
-export function listReviews(limit = 20): Promise<Review[]> {
-  return request<Review[]>(`/api/v1/reviews?limit=${limit}`);
+export function listReviews(limit = 10, offset = 0): Promise<ReviewPage> {
+  return request<ReviewPage>(`/api/v1/reviews?limit=${limit}&offset=${offset}`);
 }
 
 export function getRuleSetVersion(): Promise<string> {

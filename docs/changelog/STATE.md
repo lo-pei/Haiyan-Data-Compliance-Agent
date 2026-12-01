@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-01 · 对应版本 `v0.14.0` · 对应 CR [CR-20261201-032](2026/CR-20261201-032-review-list-ui.md)
+> 最后更新：2026-12-01 · 对应版本 `v0.15.0` · 对应 CR [CR-20261201-033](2026/CR-20261201-033-review-list-pagination.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.14.0` |
+| 当前版本 | `v0.15.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -58,7 +58,7 @@
 | GET | `/api/v1/documents/{id}` | `document:read` |
 | GET | `/api/v1/documents/{id}/segments` | `document:read` |
 | POST | `/api/v1/reviews` | `review:write` |
-| GET | `/api/v1/reviews` | `review:read` |
+| GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings |
 | GET | `/api/v1/reviews/{id}` | `review:read` |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
 | GET | `/api/v1/reviews/{id}/report` | `review:read` |
@@ -119,7 +119,7 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 - 报告为固定结构，无客户模板、签章与页码。
 - 审查同步执行，规则集扩充后会阻塞请求。
 - RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。
-- 列表无分页 UI，默认 20 条；`GET /api/v1/reviews` 会带回每条审查的完整 findings，响应偏大。
+- 列表分页每页 10 条，只有上一页／下一页，无页码跳转与页大小切换；筛选仅支持 document_id。
 - Impeccable 门禁只覆盖登录页；工作台与审查详情需登录态，暂未纳入渲染扫描。
 - 高风险召回已由 0.857 修复至 1.000（test-v4 定向验证）；依据是补「面部特征/刷脸」同义词与排除留存语境的「删除」，尚未在完整基准上复测。
 - `24-003` 仍只认「自动化决策」「算法推荐」；`17-003`/`19-001` 对「保存五年／到期后删除」类表述仍会误报。

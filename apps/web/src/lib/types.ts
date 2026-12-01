@@ -79,3 +79,12 @@ export type Review = {
   created_at: string;
   findings: Finding[];
 };
+
+export type ReviewSummary = Omit<Review, "findings">;
+
+export type ReviewPage = {
+  items: ReviewSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};

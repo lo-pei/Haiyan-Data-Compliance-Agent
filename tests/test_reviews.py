@@ -115,6 +115,36 @@ async def test_list_reviews_filtered_by_document(client, tokens):
         headers=auth_header(tokens["reviewer"]),
     )
     assert response.status_code == 200
-    reviews = response.json()["data"]
-    assert len(reviews) == 1
-    assert reviews[0]["document_id"] == document_id
+    page = response.json()["data"]
+    assert page["total"] == 1
+    assert page["limit"] == 20
+    assert page["offset"] == 0
+    assert len(page["items"]) == 1
+    assert page["items"][0]["document_id"] == document_id
+    assert "findings" not in page["items"][0]
+
+
+async def test_list_reviews_paginates(client, tokens):
+    document_id = await _upload(client, tokens["reviewer"])
+    for _ in range(2):
+        await client.post(
+            "/api/v1/reviews",
+            json={"document_id": document_id},
+            headers=auth_header(tokens["reviewer"]),
+        )
+
+    first = await client.get(
+        "/api/v1/reviews",
+        params={"document_id": document_id, "limit": 1, "offset": 0},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    second = await client.get(
+        "/api/v1/reviews",
+        params={"document_id": document_id, "limit": 1, "offset": 1},
+        headers=auth_header(tokens["reviewer"]),
+    )
+
+    assert first.json()["data"]["total"] == 2
+    assert len(first.json()["data"]["items"]) == 1
+    assert len(second.json()["data"]["items"]) == 1
+    assert first.json()["data"]["items"][0]["id"] != second.json()["data"]["items"][0]["id"]

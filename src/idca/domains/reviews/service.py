@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,6 +15,24 @@ from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
 DECISIONS = {"accepted", "rejected", "pending"}
 RULE_CONFIDENCE = 0.99
+
+
+@dataclass(slots=True)
+class ReviewSummaryRow:
+    """列表用轻量结构：不带 findings，只带统计。"""
+
+    id: str
+    document_id: str
+    document_filename: str
+    status: str
+    rule_set_version: str
+    semantic_status: str
+    document_profile: dict
+    findings_count: int
+    pending_count: int
+    accepted_count: int
+    rejected_count: int
+    created_at: datetime
 
 
 @dataclass(slots=True)
@@ -268,3 +286,57 @@ class ReviewService:
         for review in items:
             _sort_findings(review)
         return items
+
+    async def list_review_summaries(
+        self,
+        tenant_id: str,
+        limit: int = 20,
+        offset: int = 0,
+        document_id: str | None = None,
+    ) -> tuple[list[ReviewSummaryRow], int]:
+        """轻量列表：不加载 findings，统计走一次分组查询。"""
+        conditions = [Review.tenant_id == tenant_id]
+        if document_id:
+            conditions.append(Review.document_id == document_id)
+
+        total = await self.session.scalar(
+            select(func.count()).select_from(Review).where(*conditions)
+        )
+        reviews = list(
+            await self.session.scalars(
+                select(Review)
+                .where(*conditions)
+                .order_by(Review.created_at.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        )
+
+        counts: dict[str, dict[str, int]] = {}
+        if reviews:
+            rows = await self.session.execute(
+                select(Finding.review_id, Finding.status, func.count())
+                .where(Finding.review_id.in_([review.id for review in reviews]))
+                .group_by(Finding.review_id, Finding.status)
+            )
+            for review_id, status, amount in rows:
+                counts.setdefault(review_id, {})[status] = amount
+
+        items = [
+            ReviewSummaryRow(
+                id=review.id,
+                document_id=review.document_id,
+                document_filename=review.document_filename,
+                status=review.status,
+                rule_set_version=review.rule_set_version,
+                semantic_status=review.semantic_status,
+                document_profile=review.document_profile or {},
+                findings_count=sum(counts.get(review.id, {}).values()),
+                pending_count=counts.get(review.id, {}).get("pending", 0),
+                accepted_count=counts.get(review.id, {}).get("accepted", 0),
+                rejected_count=counts.get(review.id, {}).get("rejected", 0),
+                created_at=review.created_at,
+            )
+            for review in reviews
+        ]
+        return items, int(total or 0)

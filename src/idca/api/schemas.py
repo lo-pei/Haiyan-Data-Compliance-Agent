@@ -137,6 +137,32 @@ class ReviewRead(BaseModel):
     findings: list[FindingRead]
 
 
+class ReviewSummary(BaseModel):
+    """轻量列表项：不返回 findings。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    document_id: str
+    document_filename: str
+    status: str
+    rule_set_version: str
+    semantic_status: str
+    document_profile: dict
+    findings_count: int
+    pending_count: int
+    accepted_count: int
+    rejected_count: int
+    created_at: datetime
+
+
+class ReviewPage(BaseModel):
+    items: list[ReviewSummary]
+    total: int
+    limit: int
+    offset: int
+
+
 class FindingDecisionRequest(BaseModel):
     decision: Literal["accepted", "rejected", "pending"]
     note: str = ""

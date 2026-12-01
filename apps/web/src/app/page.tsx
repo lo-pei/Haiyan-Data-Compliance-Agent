@@ -13,7 +13,9 @@ import {
   listReviews,
   uploadDocument,
 } from "@/lib/api";
-import type { DocumentItem, Review } from "@/lib/types";
+import type { DocumentItem, ReviewSummary } from "@/lib/types";
+
+const PAGE_SIZE = 10;
 
 const STATUS_LABEL: Record<string, string> = {
   parsed: "已解析",
@@ -43,25 +45,31 @@ export default function WorkbenchPage() {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<ReviewSummary[]>([]);
+  const [reviewTotal, setReviewTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
   const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (index = pageIndex) => {
     try {
-      const [documentList, reviewList] = await Promise.all([listDocuments(), listReviews()]);
+      const [documentList, reviewPage] = await Promise.all([
+        listDocuments(),
+        listReviews(PAGE_SIZE, index * PAGE_SIZE),
+      ]);
       setDocuments(documentList);
-      setReviews(reviewList);
+      setReviews(reviewPage.items);
+      setReviewTotal(reviewPage.total);
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载文档失败");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pageIndex]);
 
   useEffect(() => {
     if (!getToken()) {
@@ -118,7 +126,7 @@ export default function WorkbenchPage() {
           </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">
-          {documents.length} 份文档 · {reviews.length} 次审查
+          {documents.length} 份文档 · {reviewTotal} 次审查
           {ruleVersion ? ` · 规则集 ${ruleVersion}` : ""}
         </div>
       </div>
@@ -242,6 +250,35 @@ export default function WorkbenchPage() {
             </tbody>
           </table>
         )}
+
+        {reviews.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+            <span className="font-mono">
+              共 {reviewTotal} 条 · 每页 {PAGE_SIZE} 条
+            </span>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                disabled={pageIndex === 0}
+                className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+              >
+                上一页
+              </button>
+              <span className="font-mono">
+                第 {pageIndex + 1} / {Math.max(1, Math.ceil(reviewTotal / PAGE_SIZE))} 页
+              </span>
+              <button
+                type="button"
+                onClick={() => setPageIndex((index) => index + 1)}
+                disabled={(pageIndex + 1) * PAGE_SIZE >= reviewTotal}
+                className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <section className="mt-8">
