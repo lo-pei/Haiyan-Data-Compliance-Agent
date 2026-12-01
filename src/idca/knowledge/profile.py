@@ -18,6 +18,46 @@ TRAIT_LABELS: dict[str, str] = {
     "large_platform": "大型平台",
 }
 
+# 章节识别词表：只用于判断「这份文档覆盖了哪些章节」，与规则的判定词表分开维护，
+# 避免为了判完整性去改规则。
+# 格式：章节键 → (中文名, 触发词)
+SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "notice": ("告知与收集", ("收集", "处理", "使用", "目的", "告知")),
+    "rights": ("权利行使", ("查阅", "复制", "更正", "删除", "权利", "申请", "请求")),
+    "security": ("安全保障", ("安全", "加密", "访问控制", "泄露", "应急", "防护")),
+    "retention": ("保存与删除", ("保存", "存储", "留存", "保留", "期限")),
+    "sharing": (
+        "共享与委托",
+        ("共享", "委托", "第三方", "合作方", "关联公司", "供应商", "对外提供"),
+    ),
+    "sensitive": (
+        "敏感个人信息",
+        ("敏感个人信息", "生物识别", "人脸", "面部特征", "指纹", "医疗健康", "金融账户",
+         "行踪轨迹", "身份证", "银行卡"),
+    ),
+    "minors": ("未成年人", ("未成年人", "儿童", "监护人")),
+    "cross_border": ("数据跨境", ("跨境", "出境", "境外", "海外")),
+    "automation": ("自动化决策", ("自动化决策", "算法推荐", "个性化推荐", "定向推送")),
+    "platform": ("平台治理", ("大型平台", "用户数量巨大")),
+    "contact": ("联系与主体", ("联系方式", "联系我们", "邮箱", "电话", "地址")),
+}
+
+# 一份完整隐私政策至少应覆盖这四章；缺任一章即按片段处理
+CORE_SECTIONS = ("notice", "rights", "security", "retention")
+
+# 规则分类 → 章节，用于判断某条结论是否属于「文档未覆盖该章节」的缺失类结论
+CATEGORY_SECTIONS: dict[str, str] = {
+    "告知与同意": "notice",
+    "个人权利": "rights",
+    "敏感个人信息": "sensitive",
+    "共享与委托": "sharing",
+    "未成年人保护": "minors",
+    "数据跨境": "cross_border",
+    "自动化决策": "automation",
+    "安全与留存": "security",
+    "平台治理": "platform",
+}
+
 # 邻近匹配的左侧多为泛动词（提供、传输），单独出现不足以说明场景，
 # 因此只取右侧的对象词作为场景词表。
 def _collect_terms(predicate: Predicate, bucket: set[str]) -> None:
@@ -45,17 +85,41 @@ def build_trait_terms(rules: list[Rule]) -> dict[str, set[str]]:
 @dataclass(slots=True)
 class DocumentProfile:
     traits: set[str] = field(default_factory=set)
+    sections: list[str] = field(default_factory=list)
 
     @property
     def labels(self) -> list[str]:
         return [TRAIT_LABELS.get(trait, trait) for trait in sorted(self.traits)]
 
+    @property
+    def scope(self) -> str:
+        """全文或片段：缺失核心章节即视为片段，避免把节选当完整政策审。"""
+        return "full" if set(CORE_SECTIONS) <= set(self.sections) else "fragment"
+
+    @property
+    def section_labels(self) -> list[str]:
+        return [SECTIONS[key][0] for key in self.sections]
+
+    def covers(self, category: str) -> bool:
+        """文档是否覆盖了该规则分类对应的章节。"""
+        section = CATEGORY_SECTIONS.get(category)
+        return section is None or section in self.sections
+
     def to_dict(self) -> dict:
-        return {"traits": sorted(self.traits), "labels": self.labels}
+        return {
+            "traits": sorted(self.traits),
+            "labels": self.labels,
+            "sections": self.sections,
+            "section_labels": self.section_labels,
+            "scope": self.scope,
+        }
 
 
 def profile_text(text: str, trait_terms: dict[str, set[str]]) -> DocumentProfile:
     traits = {
         trait for trait, terms in trait_terms.items() if any(term in text for term in terms)
     }
-    return DocumentProfile(traits)
+    sections = [
+        key for key, (_, terms) in SECTIONS.items() if any(term in text for term in terms)
+    ]
+    return DocumentProfile(traits, sections)

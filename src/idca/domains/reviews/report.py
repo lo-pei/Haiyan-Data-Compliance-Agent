@@ -3,6 +3,7 @@
 from datetime import datetime
 from io import BytesIO
 
+from idca.knowledge.profile import CATEGORY_SECTIONS
 from idca.platform.models import Review
 
 SEVERITY_LABEL = {"high": "高", "medium": "中", "low": "低"}
@@ -20,10 +21,41 @@ def _profile_label(profile: dict) -> str:
     return "、".join(labels) if labels else "未识别到特定场景"
 
 
+def _profile_dict(profile) -> dict:
+    return profile if isinstance(profile, dict) else {}
+
+
+def _scope_label(profile) -> str:
+    data = _profile_dict(profile)
+    covered = "、".join(data.get("section_labels") or []) or "未识别"
+    kind = "片段" if data.get("scope") == "fragment" else "全文"
+    return f"{kind}（覆盖章节：{covered}）"
+
+
+def is_coverage_gap(finding, profile) -> bool:
+    """该结论对应章节在文档中不存在，属「缺失类」结论。"""
+    section = CATEGORY_SECTIONS.get(finding.category)
+    if section is None:
+        return False
+    return section not in (_profile_dict(profile).get("sections") or [])
+
+
+def split_findings(review: Review) -> tuple[list, list]:
+    profile = review.document_profile
+    gaps = [item for item in review.findings if is_coverage_gap(item, profile)]
+    gap_ids = {id(item) for item in gaps}
+    evidence = [item for item in review.findings if id(item) not in gap_ids]
+    return evidence, gaps
+
+
 def summarize(review: Review) -> dict:
     findings = review.findings
+    _, gaps = split_findings(review)
     return {
         "total": len(findings),
+        "gaps": len(gaps),
+        "evidence": len(findings) - len(gaps),
+        "fragment": _profile_dict(review.document_profile).get("scope") == "fragment",
         "severity": {
             level: sum(1 for item in findings if item.severity == level)
             for level in ("high", "medium", "low")
@@ -37,6 +69,7 @@ def summarize(review: Review) -> dict:
 
 def build_markdown(review: Review) -> str:
     data = summarize(review)
+    evidence, gaps = split_findings(review)
     lines = [
         "# 个人信息保护合规审查报告",
         "",
@@ -49,12 +82,14 @@ def build_markdown(review: Review) -> str:
         f"| 规则集版本 | {review.rule_set_version} |",
         f"| 语义通道 | {SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)} |",
         f"| 文档画像 | {_profile_label(review.document_profile)} |",
+        f"| 文档完整性 | {_scope_label(review.document_profile)} |",
         f"| 生成时间 | {datetime.now().strftime('%Y-%m-%d %H:%M')} |",
         "",
         "## 二、结论摘要",
         "",
         (
-            f"共发现 {data['total']} 项风险：高风险 {data['severity']['high']} 项、"
+            f"共发现 {data['total']} 项：证据类风险 {data['evidence']} 项、"
+            f"覆盖缺口 {data['gaps']} 项。其中高风险 {data['severity']['high']} 项、"
             f"中风险 {data['severity']['medium']} 项、低风险 {data['severity']['low']} 项。"
         ),
         (
@@ -62,15 +97,21 @@ def build_markdown(review: Review) -> str:
             f"已采纳 {data['status']['accepted']} 项、"
             f"已驳回 {data['status']['rejected']} 项。"
         ),
-        "",
-        "## 三、风险明细",
-        "",
     ]
 
-    if not review.findings:
-        lines += ["规则集未发现风险项。", ""]
+    if data["fragment"]:
+        lines.append("")
+        lines.append(
+            "本文档未覆盖全部核心章节，按片段审查处理；覆盖缺口类结论仅供参考，"
+            "请结合完整政策确认。"
+        )
 
-    for index, finding in enumerate(review.findings, start=1):
+    lines += ["", "## 三、风险明细" if not gaps else "## 三、证据类风险", ""]
+
+    if not evidence:
+        lines += ["未在文档已覆盖的章节中发现风险项。", ""]
+
+    for index, finding in enumerate(evidence, start=1):
         lines.append(f"### {index}. {finding.rule_name}")
         lines.append("")
         lines.append(f"- 严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}")
@@ -96,8 +137,29 @@ def build_markdown(review: Review) -> str:
         lines.append(f"整改建议：{finding.suggestion}")
         lines.append("")
 
+    if gaps:
+        lines += [
+            "## 四、覆盖缺口（片段审查，仅供参考）",
+            "",
+            "下列章节未在文档中出现，无法区分「确实缺失」与「未包含在本片段中」，"
+            "请对照完整文档确认后再决定是否整改。",
+            "",
+            "| # | 规则 | 严重度 | 分类 | 整改建议 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for index, finding in enumerate(gaps, start=1):
+            lines.append(
+                f"| {index} | {finding.rule_id} {finding.rule_name} | "
+                f"{SEVERITY_LABEL.get(finding.severity, finding.severity)} | "
+                f"{finding.category} | {finding.suggestion} |"
+            )
+        lines.append("")
+        note_index = "五"
+    else:
+        note_index = "四"
+
     lines += [
-        "## 四、说明",
+        f"## {note_index}、说明",
         "",
         "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。",
         "未命中的条款不代表不存在风险；语义判定尚未接入，人工复核结论以复核状态为准。",
@@ -110,6 +172,7 @@ def build_docx(review: Review) -> bytes:
     from docx import Document as DocxDocument
 
     data = summarize(review)
+    evidence, gaps = split_findings(review)
     document = DocxDocument()
     document.add_heading("个人信息保护合规审查报告", level=1)
 
@@ -121,6 +184,7 @@ def build_docx(review: Review) -> bytes:
         ("规则集版本", review.rule_set_version),
         ("语义通道", SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)),
         ("文档画像", _profile_label(review.document_profile)),
+        ("文档完整性", _scope_label(review.document_profile)),
         ("生成时间", datetime.now().strftime("%Y-%m-%d %H:%M")),
     ]:
         row = table.add_row().cells
@@ -129,7 +193,8 @@ def build_docx(review: Review) -> bytes:
 
     document.add_heading("二、结论摘要", level=2)
     document.add_paragraph(
-        f"共发现 {data['total']} 项风险：高风险 {data['severity']['high']} 项、"
+        f"共发现 {data['total']} 项：证据类风险 {data['evidence']} 项、"
+        f"覆盖缺口 {data['gaps']} 项。其中高风险 {data['severity']['high']} 项、"
         f"中风险 {data['severity']['medium']} 项、低风险 {data['severity']['low']} 项。"
     )
     document.add_paragraph(
@@ -137,9 +202,14 @@ def build_docx(review: Review) -> bytes:
         f"已采纳 {data['status']['accepted']} 项、"
         f"已驳回 {data['status']['rejected']} 项。"
     )
+    if data["fragment"]:
+        document.add_paragraph(
+            "本文档未覆盖全部核心章节，按片段审查处理；覆盖缺口类结论仅供参考，"
+            "请结合完整政策确认。"
+        )
 
-    document.add_heading("三、风险明细", level=2)
-    for index, finding in enumerate(review.findings, start=1):
+    document.add_heading("三、风险明细" if not gaps else "三、证据类风险", level=2)
+    for index, finding in enumerate(evidence, start=1):
         document.add_heading(f"{index}. {finding.rule_name}", level=3)
         document.add_paragraph(
             f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
@@ -158,7 +228,18 @@ def build_docx(review: Review) -> bytes:
         if finding.decision_note:
             document.add_paragraph(f"复核意见：{finding.decision_note}")
 
-    document.add_heading("四、说明", level=2)
+    if gaps:
+        document.add_heading("四、覆盖缺口（片段审查，仅供参考）", level=2)
+        document.add_paragraph(
+            "下列章节未在文档中出现，无法区分「确实缺失」与「未包含在本片段中」，"
+            "请对照完整文档确认后再决定是否整改。"
+        )
+        for finding in gaps:
+            document.add_paragraph(
+                f"{finding.rule_id} {finding.rule_name}：{finding.suggestion}", style="List Bullet"
+            )
+
+    document.add_heading("五、说明" if gaps else "四、说明", level=2)
     document.add_paragraph(
         "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。"
         "未命中的条款不代表不存在风险；人工复核结论以复核状态为准。"

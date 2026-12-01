@@ -17,6 +17,8 @@ from pathlib import Path
 
 import httpx
 
+from idca.knowledge.profile import CATEGORY_SECTIONS
+
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DOCS = ROOT / "datasets" / "dev" / "docs.json"
 DEFAULT_GOLD = ROOT / "datasets" / "dev" / "gold.json"
@@ -119,6 +121,14 @@ def compare(doc_result: dict, gold: dict, rules: dict[str, dict]) -> dict:
     locatable = sum(1 for quote in quotes if quote and quote in doc_result["text"])
     conflicts = sum(1 for finding in review["findings"] if finding.get("conflict"))
 
+    sections = (review.get("document_profile") or {}).get("sections") or []
+    gaps = sum(
+        1
+        for finding in review["findings"]
+        if finding["category"] in CATEGORY_SECTIONS
+        and CATEGORY_SECTIONS[finding["category"]] not in sections
+    )
+
     return {
         "doc_id": doc_result["doc_id"],
         "quality": doc_result["quality"],
@@ -131,6 +141,8 @@ def compare(doc_result: dict, gold: dict, rules: dict[str, dict]) -> dict:
         "locatable": locatable,
         "conflicts": conflicts,
         "findings": len(review["findings"]),
+        "gaps": gaps,
+        "scope": (review.get("document_profile") or {}).get("scope", ""),
         "semantic_status": review.get("semantic_status", "disabled"),
         "elapsed": doc_result["elapsed"],
     }
@@ -214,7 +226,7 @@ def build_report(
         f"| 召回率 Recall | {recall} |",
         f"| F1 | {f1} |",
         f"| 高风险召回率 | {high_recall} |",
-        f"| 输出风险项 | {findings} 条 |",
+        f"| 输出风险项 | {findings} 条（其中覆盖缺口 {sum(item['gaps'] for item in results)} 条） |",
         f"| 冲突项 | {conflicts} 条（{ratio(conflicts, findings)}） |",
         f"| 语义通道状态 | {dict(semantic)} |",
         f"| 引用可定位率 | {ratio(locatable, quotes)}（{locatable}/{quotes}） |",
@@ -249,12 +261,13 @@ def build_report(
         "",
         "## 逐份结果",
         "",
-        "| 文档 | 质量 | TP | FP | FN | TN | 耗时(s) |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| 文档 | 质量 | 完整性 | 输出 | 缺口 | TP | FP | FN | TN | 耗时(s) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for item in results:
         lines.append(
-            f"| {item['doc_id']} | {item['quality']} | {item['tp']} | {item['fp']} | "
+            f"| {item['doc_id']} | {item['quality']} | {item['scope']} | {item['findings']} | "
+            f"{item['gaps']} | {item['tp']} | {item['fp']} | "
             f"{item['fn']} | {item['tn']} | {item['elapsed']} |"
         )
 

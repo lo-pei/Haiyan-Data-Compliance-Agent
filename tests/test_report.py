@@ -44,6 +44,19 @@ async def test_markdown_report(client, tokens):
     assert "attachment" in response.headers["content-disposition"]
 
 
+async def test_markdown_report_marks_fragment(client, tokens):
+    """片段文档须标注完整性，并把缺失类结论归入覆盖缺口。"""
+    review_id = await _review_id(client, tokens["reviewer"])
+    response = await client.get(
+        f"/api/v1/reviews/{review_id}/report?format=md",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200
+    assert "文档完整性" in response.text
+    assert "片段" in response.text
+    assert "覆盖缺口" in response.text
+
+
 async def test_docx_report(client, tokens):
     review_id = await _review_id(client, tokens["reviewer"])
     response = await client.get(

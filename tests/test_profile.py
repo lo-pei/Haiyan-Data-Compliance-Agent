@@ -37,6 +37,25 @@ def test_profile_serialization():
     payload = profile_text("我们会与第三方共享", _trait_terms()).to_dict()
     assert payload["traits"] == ["sharing"]
     assert payload["labels"] == ["第三方共享"]
+    assert payload["scope"] == "fragment"
+
+
+def test_profile_scope_full_and_fragment():
+    full = (
+        "我们收集手机号用于账号注册。您可以查阅、复制、更正或删除信息。"
+        "我们采用加密与访问控制保护信息安全。信息保存三年，保存期限届满后删除。"
+    )
+    assert profile_text(full, _trait_terms()).scope == "full"
+
+    fragment = "我们会将您的手机号提供给供应商。"
+    assert profile_text(fragment, _trait_terms()).scope == "fragment"
+
+
+def test_profile_sections_drive_category_coverage():
+    profile = profile_text("我们会与第三方共享您的手机号", _trait_terms())
+    assert profile.sections == ["sharing"]
+    assert profile.covers("共享与委托") is True
+    assert profile.covers("安全与留存") is False
 
 
 def test_engine_skips_rules_without_required_trait():

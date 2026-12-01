@@ -165,6 +165,7 @@ docs/changelog/
 | [CR-20261201-020](2026/CR-20261201-020-p0-fixes.md) | 2026-12-01 | v0.10.1 → v0.10.2 | fix | P0 三项缺陷修复：词表统一、漏词、目的具体性 | src/idca/rules | A | 生效 |
 | [CR-20261201-021](2026/CR-20261201-021-test-v3-sealed-eval.md) | 2026-12-01 | v0.10.2 → v0.11.0 | test | test-v3 封存评测：P=0.935 / R=0.915，高风险 0.857 未达标 | eval | A | 生效 |
 | [CR-20261201-022](2026/CR-20261201-022-high-risk-calibration.md) | 2026-12-01 | v0.11.0 → v0.11.1 | fix | 高风险校准：敏感信息同义词门控、权利条款删除歧义，test-v4 高风险召回 1.0 | src/idca/rules、eval | A | 生效 |
+| [CR-20261201-023](2026/CR-20261201-023-fragment-scope.md) | 2026-12-01 | v0.11.1 → v0.12.0 | feat | 文档完整性判定与片段审查拆分，dev 主清单 155→43 条 | src/idca/knowledge、domains/reviews、eval | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
