@@ -1,0 +1,114 @@
+import uuid
+
+from conftest import TENANT_B, auth_header
+
+from idca.domains.auth.service import AuthService
+
+AUDIT_PATH = "/api/v1/audit-logs"
+
+
+async def _tenant_b_admin(session) -> tuple[str, str]:
+    """租户 B 的管理员：用于验证跨租户不可见。"""
+    email = f"b-admin-{uuid.uuid4().hex[:8]}@idca.local"
+    password = "BAdmin#12345"
+    await AuthService(session).create_user(
+        tenant_id=TENANT_B,
+        email=email,
+        password=password,
+        role_codes=("tenant_admin",),
+    )
+    return email, password
+
+
+async def test_admin_can_list_audit_logs(client, tokens):
+    response = await client.get(AUDIT_PATH, headers=auth_header(tokens["admin"]))
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] >= 1
+    assert data["limit"] == 20
+    assert data["offset"] == 0
+    assert data["items"]
+    first = data["items"][0]
+    expected_fields = {
+        "id",
+        "event",
+        "actor_email",
+        "actor_id",
+        "ip",
+        "user_agent",
+        "detail",
+        "created_at",
+    }
+    assert expected_fields <= set(first)
+    created = [item["created_at"] for item in data["items"]]
+    assert created == sorted(created, reverse=True)
+
+
+async def test_auditor_can_list_audit_logs(client, tokens):
+    response = await client.get(AUDIT_PATH, headers=auth_header(tokens["auditor"]))
+    assert response.status_code == 200, response.text
+
+
+async def test_reviewer_forbidden(client, tokens):
+    response = await client.get(AUDIT_PATH, headers=auth_header(tokens["reviewer"]))
+    assert response.status_code == 403
+    assert response.json()["code"] == 1005
+
+
+async def test_filter_by_event_and_actor(client, tokens):
+    response = await client.get(
+        AUDIT_PATH,
+        headers=auth_header(tokens["admin"]),
+        params={"event": "login_success", "actor_email": "admin@idca.local"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["items"]
+    for item in data["items"]:
+        assert item["event"] == "login_success"
+        assert item["actor_email"] == "admin@idca.local"
+
+
+async def test_filter_by_time_range(client, tokens):
+    headers = auth_header(tokens["admin"])
+    future = await client.get(AUDIT_PATH, headers=headers, params={"since": "2999-01-01T00:00:00"})
+    assert future.status_code == 200, future.text
+    assert future.json()["data"]["total"] == 0
+
+    past = await client.get(AUDIT_PATH, headers=headers, params={"since": "2000-01-01T00:00:00"})
+    assert past.status_code == 200, past.text
+    assert past.json()["data"]["total"] >= 1
+
+
+async def test_cross_tenant_isolated(client, tokens, session):
+    email, password = await _tenant_b_admin(session)
+    login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert login.status_code == 200, login.text
+    token = login.json()["data"]["access_token"]
+
+    response = await client.get(AUDIT_PATH, headers=auth_header(token))
+    assert response.status_code == 200, response.text
+    items = response.json()["data"]["items"]
+    assert items
+    # 只应看到租户 B 自己的流水，看不到 conftest 中租户 A 的登录记录
+    assert {item["actor_email"] for item in items} <= {email, "outsider@idca.local"}
+    assert all(item["actor_email"] != "admin@idca.local" for item in items)
+
+
+async def test_pagination(client, tokens):
+    headers = auth_header(tokens["admin"])
+    full = await client.get(AUDIT_PATH, headers=headers)
+    total = full.json()["data"]["total"]
+
+    page = await client.get(AUDIT_PATH, headers=headers, params={"limit": 1, "offset": 1})
+    assert page.status_code == 200, page.text
+    data = page.json()["data"]
+    assert data["total"] == total
+    assert len(data["items"]) == min(1, max(total - 1, 0))
+
+
+async def test_rejects_invalid_pagination(client, tokens):
+    response = await client.get(
+        AUDIT_PATH, headers=auth_header(tokens["admin"]), params={"limit": 0}
+    )
+    assert response.status_code == 422

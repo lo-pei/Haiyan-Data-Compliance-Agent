@@ -1,12 +1,14 @@
-"""审计日志写入。
+"""审计日志写入与查询。
 
-审计是旁路：调用方给什么会话就用什么会话，写入或提交失败只记日志并回滚，
+写入是旁路：调用方给什么会话就用什么会话，写入或提交失败只记日志并回滚，
 不向上抛异常，避免登录、刷新、登出因为审计失败而失败。
 """
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import AuditLog
@@ -58,3 +60,38 @@ async def record_audit(
             await session.rollback()
         except Exception:
             logger.warning("审计日志回滚失败", exc_info=True)
+
+
+async def list_audit_logs(
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    event: str | None = None,
+    actor_email: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[AuditLog], int]:
+    """按租户查询审计流水，时间倒序（同一时刻按 id 兜底，保证分页稳定）。"""
+    conditions = [AuditLog.tenant_id == tenant_id]
+    if event:
+        conditions.append(AuditLog.event == event)
+    if actor_email:
+        conditions.append(AuditLog.actor_email == actor_email)
+    if since is not None:
+        conditions.append(AuditLog.created_at >= since)
+    if until is not None:
+        conditions.append(AuditLog.created_at <= until)
+
+    total = await session.scalar(
+        select(func.count()).select_from(AuditLog).where(*conditions)
+    )
+    rows = await session.scalars(
+        select(AuditLog)
+        .where(*conditions)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(rows), int(total or 0)

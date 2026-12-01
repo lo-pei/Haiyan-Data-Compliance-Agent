@@ -190,6 +190,7 @@ docs/changelog/
 | [CR-20261202-045](2026/CR-20261202-045-rules-doc-index.md) | 2026-12-02 | v0.21.1 → v0.21.2 | docs+fix | 语法文档补画像与语义章节，建 docs 索引，词表抽取补 unless 分支 | src/idca/knowledge、docs、tests | A | 生效 |
 | [CR-20261202-046](2026/CR-20261202-046-audit-log.md) | 2026-12-02 | v0.21.2 → v0.22.0 | feat | 新增认证审计日志：登录成功/失败、账号锁定、登出、令牌吊销 | src/idca/platform、domains/auth、api/routers、alembic、tests | A | 生效 |
 | [CR-20261202-047](2026/CR-20261202-047-review-job-queue.md) | 2026-12-02 | v0.22.0 → v0.23.0 | feat | 审查改任务表 + 进程内 worker，启动回收中断任务，单任务超时判定失败 | src/idca/domains/reviews、api、platform、alembic、tests | A | 生效 |
+| [CR-20261202-048](2026/CR-20261202-048-audit-log-query.md) | 2026-12-02 | v0.23.0 → v0.24.0 | feat | 新增审计日志查询接口与只读页面，支持事件/操作者/时间范围过滤与分页 | src/idca/api、platform、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

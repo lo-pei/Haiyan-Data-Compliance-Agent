@@ -11,7 +11,7 @@ const NAV = [
   { key: "workbench", label: "工作台", href: "/" },
   { key: "rules", label: "规则库", href: null },
   { key: "assets", label: "数据资产", href: null },
-  { key: "audit", label: "审计日志", href: null },
+  { key: "audit", label: "审计日志", href: "/audit" },
 ] as const;
 
 export default function AppShell({

@@ -1,0 +1,299 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import { ApiError, getUser, listAuditLogs } from "@/lib/api";
+import type { AuditLogItem } from "@/lib/types";
+
+const PAGE_SIZE = 20;
+
+const EVENT_OPTIONS = [
+  { value: "", label: "全部事件" },
+  { value: "login_success", label: "登录成功" },
+  { value: "login_failed", label: "登录失败" },
+  { value: "account_locked", label: "账号锁定" },
+  { value: "logout", label: "登出" },
+  { value: "token_revoked", label: "令牌吊销" },
+] as const;
+
+const EVENT_LABEL: Record<string, string> = Object.fromEntries(
+  EVENT_OPTIONS.filter((option) => option.value).map((option) => [option.value, option.label]),
+);
+
+const EVENT_COLOR: Record<string, string> = {
+  login_success: "text-ok",
+  login_failed: "text-danger",
+  account_locked: "text-danger",
+  logout: "text-ink-muted",
+  token_revoked: "text-warn",
+};
+
+const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];
+
+type Filters = { event: string; actorEmail: string; since: string; until: string };
+
+const EMPTY_FILTERS: Filters = { event: "", actorEmail: "", since: "", until: "" };
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function summarize(detail: Record<string, unknown>): string {
+  const entries = Object.entries(detail ?? {});
+  if (entries.length === 0) return "—";
+  return entries.map(([key, value]) => `${key}=${String(value)}`).join(" · ");
+}
+
+export default function AuditPage() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [items, setItems] = useState<AuditLogItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const user = getUser();
+    setAllowed(
+      Boolean(
+        user && (user.is_superuser || user.roles.some((role) => AUDIT_ROLES.includes(role))),
+      ),
+    );
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const page = await listAuditLogs({
+        event: filters.event || undefined,
+        actorEmail: filters.actorEmail.trim() || undefined,
+        since: filters.since ? `${filters.since}T00:00:00` : undefined,
+        until: filters.until ? `${filters.until}T23:59:59` : undefined,
+        limit: PAGE_SIZE,
+        offset: pageIndex * PAGE_SIZE,
+      });
+      setItems(page.items);
+      setTotal(page.total);
+      setError("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setAllowed(false);
+      } else {
+        setError(err instanceof ApiError ? err.message : "加载审计日志失败");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [filters, pageIndex]);
+
+  useEffect(() => {
+    if (allowed) void refresh();
+  }, [allowed, refresh]);
+
+  function applyFilters() {
+    setPageIndex(0);
+    setFilters(draft);
+  }
+
+  function resetFilters() {
+    setDraft(EMPTY_FILTERS);
+    setPageIndex(0);
+    setFilters(EMPTY_FILTERS);
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <AppShell active="audit">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">审计日志</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            登录、锁定、登出与令牌吊销等安全事件流水，只追加不修改，可按租户内事件与操作者检索。
+          </p>
+        </div>
+        <div className="font-mono text-xs text-ink-muted">共 {total} 条流水</div>
+      </div>
+
+      {allowed === false ? (
+        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+          <p className="text-sm text-ink">当前角色无权查看审计日志</p>
+          <p className="mt-2 text-xs text-ink-muted">
+            审计日志仅对租户管理员与只读审计员开放，请联系管理员调整角色。
+          </p>
+        </div>
+      ) : (
+        <>
+          <section className="mt-8 flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              事件
+              <select
+                value={draft.event}
+                onChange={(event) => setDraft({ ...draft, event: event.target.value })}
+                className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              >
+                {EVENT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              操作者邮箱
+              <input
+                type="email"
+                value={draft.actorEmail}
+                onChange={(event) => setDraft({ ...draft, actorEmail: event.target.value })}
+                placeholder="完整邮箱"
+                className="h-9 w-[220px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              起始日期
+              <input
+                type="date"
+                value={draft.since}
+                onChange={(event) => setDraft({ ...draft, since: event.target.value })}
+                className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              截止日期
+              <input
+                type="date"
+                value={draft.until}
+                onChange={(event) => setDraft({ ...draft, until: event.target.value })}
+                className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <div className="flex items-center gap-3 pb-0.5">
+              <button
+                type="button"
+                onClick={applyFilters}
+                className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+              >
+                查询
+              </button>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                重置
+              </button>
+            </div>
+          </section>
+
+          {error ? (
+            <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+              {error}
+            </p>
+          ) : null}
+
+          <section className="mt-8">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <h2 className="text-sm text-ink">安全事件</h2>
+              <span className="text-xs text-ink-muted">按发生时间倒序</span>
+            </div>
+
+            {loading ? (
+              <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+            ) : items.length === 0 ? (
+              <div className="py-14 text-center">
+                <p className="text-sm text-ink">没有匹配的审计流水</p>
+                <p className="mt-2 text-xs text-ink-muted">
+                  调整事件或时间范围后重试；流水由登录、登出等操作自动产生。
+                </p>
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                    <th className="hidden py-2 pr-4 font-normal lg:table-cell">时间</th>
+                    <th className="py-2 pr-4 font-normal">事件</th>
+                    <th className="py-2 pr-4 font-normal">操作者</th>
+                    <th className="hidden py-2 pr-4 font-normal sm:table-cell">IP</th>
+                    <th className="hidden py-2 font-normal xl:table-cell">详情</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <tr key={item.id} className="border-b border-line align-top">
+                      <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                        {formatTime(item.created_at)}
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        <span className={EVENT_COLOR[item.event] ?? "text-ink"}>
+                          {EVENT_LABEL[item.event] ?? item.event}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                          {formatTime(item.created_at)}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span className="block max-w-[28ch] truncate font-mono text-xs text-ink">
+                          {item.actor_email || "—"}
+                        </span>
+                        {item.actor_id ? (
+                          <span className="block max-w-[28ch] truncate font-mono text-[11px] text-ink-muted">
+                            {item.actor_id}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted sm:table-cell">
+                        {item.ip || "—"}
+                      </td>
+                      <td className="hidden py-3 font-mono text-[11px] text-ink-muted xl:table-cell">
+                        <span
+                          className="block max-w-[46ch] truncate"
+                          title={summarize(item.detail)}
+                        >
+                          {summarize(item.detail)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {items.length > 0 ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+                <span className="font-mono">
+                  共 {total} 条 · 每页 {PAGE_SIZE} 条
+                </span>
+                <div className="flex items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                    disabled={pageIndex === 0}
+                    className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                  >
+                    上一页
+                  </button>
+                  <span className="font-mono">
+                    第 {pageIndex + 1} / {pageCount} 页
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPageIndex((index) => index + 1)}
+                    disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                    className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        </>
+      )}
+    </AppShell>
+  );
+}

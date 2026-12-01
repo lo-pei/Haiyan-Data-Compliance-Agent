@@ -1,4 +1,12 @@
-import type { DocumentItem, Finding, Review, ReviewPage, Segment, User } from "@/lib/types";
+import type {
+  AuditLogPage,
+  DocumentItem,
+  Finding,
+  Review,
+  ReviewPage,
+  Segment,
+  User,
+} from "@/lib/types";
 
 const CONFIGURED_BASE = process.env.NEXT_PUBLIC_API_BASE;
 const USER_KEY = "idca.user";
@@ -148,6 +156,24 @@ export function createReview(documentId: string): Promise<Review> {
 
 export function getReview(reviewId: string): Promise<Review> {
   return request<Review>(`/api/v1/reviews/${reviewId}`);
+}
+
+export function listAuditLogs(params: {
+  event?: string;
+  actorEmail?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<AuditLogPage> {
+  const query = new URLSearchParams();
+  if (params.event) query.set("event", params.event);
+  if (params.actorEmail) query.set("actor_email", params.actorEmail);
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<AuditLogPage>(`/api/v1/audit-logs?${query.toString()}`);
 }
 
 export function getSegments(documentId: string): Promise<Segment[]> {

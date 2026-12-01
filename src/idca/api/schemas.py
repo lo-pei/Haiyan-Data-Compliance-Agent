@@ -190,3 +190,23 @@ class RuleCatalogRead(BaseModel):
     version: str
     count: int
     rules: list[RuleRead]
+
+
+class AuditLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    event: str
+    actor_id: str
+    actor_email: str
+    ip: str
+    user_agent: str
+    detail: dict
+    created_at: datetime
+
+
+class AuditLogPage(BaseModel):
+    items: list[AuditLogRead]
+    total: int
+    limit: int
+    offset: int

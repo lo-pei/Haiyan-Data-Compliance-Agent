@@ -93,3 +93,21 @@ export type ReviewPage = {
   limit: number;
   offset: number;
 };
+
+export type AuditLogItem = {
+  id: string;
+  event: string;
+  actor_id: string;
+  actor_email: string;
+  ip: string;
+  user_agent: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+};
+
+export type AuditLogPage = {
+  items: AuditLogItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
