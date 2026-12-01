@@ -1,4 +1,4 @@
-version: "2026.12.9"
+version: "2026.12.10"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-24-001

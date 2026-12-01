@@ -218,3 +218,52 @@ def test_security_measure_synonyms():
     assert evaluate(rule.detect, "运单数据全程以密文流转，密钥由独立模块保管").matched is False
     assert evaluate(rule.detect, "我们按最小权限分配账号，并保留完整审计日志").matched is False
     assert evaluate(rule.detect, "我们会妥善保管您的信息").matched is True
+
+
+def test_withdrawal_synonyms_need_action_verb():
+    """15-001：收回授权／撤回许可／取消授权都算撤回方式，裸「授权」不算。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-15-001")
+
+    assert evaluate(rule.detect, "您可以随时收回授权，我们将停止相关推送").matched is False
+    assert evaluate(rule.detect, "您可在设置页撤回许可").matched is False
+    assert evaluate(rule.detect, "如需停止同步，可在设备中取消授权").matched is False
+    # 只有「授权」二字，没有任何撤回动作，仍判未提供撤回方式
+    assert evaluate(rule.detect, "我们会在获得授权后处理您的信息").matched is True
+    assert evaluate(rule.detect, "您不得反悔").matched is True
+
+
+def test_explanation_channel_by_meaning_question():
+    """48-001：询问／了解条款含义是解释说明入口，「最终解释权」不是。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-48-001")
+
+    text = "如对本政策任何条款的含义有疑问，可随时来函询问。"
+    assert evaluate(rule.detect, text).matched is False
+    assert evaluate(rule.detect, "如需了解本条款的具体含义，可致电客服咨询。").matched is False
+    assert evaluate(rule.detect, "本公司保留对上述条款的最终解释权。").matched is True
+    assert evaluate(rule.detect, "如有疑问请联系客服。").matched is True
+
+
+def test_response_deadline_accepts_colloquial_units():
+    """50-001：两周内／七个工作日／十日内都算明确时限，「合理期限内」不算。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-50-001")
+
+    assert evaluate(rule.detect, "我们将在两周内完成核查并书面回复。").matched is False
+    assert evaluate(rule.detect, "我们会在七个工作日内答复您的请求。").matched is False
+    assert evaluate(rule.detect, "我们将在十日内给出处理结果。").matched is False
+    assert evaluate(rule.detect, "我们会在合理期限内处理您的请求。").matched is True
+    assert evaluate(rule.detect, "我们会尽快答复。").matched is True
+
+
+def test_separate_consent_requires_qualifier_before_verb():
+    """39-001：逐一征得／分别征求算单独同意；只有「告知」或裸「同意」不算。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-39-001")
+
+    assert evaluate(rule.detect, "数据出境前我们会逐一征得您的同意").matched is False
+    assert evaluate(rule.detect, "出境前将分别征求您的许可").matched is False
+    assert evaluate(rule.detect, "传输至境外前我们会取得您的同意").matched is True
+    text = "境外传输前我们会单独告知您接收方信息，并取得同意"
+    assert evaluate(rule.detect, text).matched is True

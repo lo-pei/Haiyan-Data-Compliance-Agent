@@ -1,0 +1,95 @@
+{
+  "version": "robust-3-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "口径同 robust-2：compliant 项在该规则上以同义或口语表述实质满足义务；violated 项是刻意缺失的违规文档，用于检查上轮放宽是否引入漏判。本文件先于两次运行（基线 / 修复后）完成。未列出的规则视为该文档不涉及。",
+  "labels": {
+    "r3-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-003",
+        "CN-PIPL-51-001"
+      ],
+      "note": "保存十八个月；加密存放；随时收回授权"
+    },
+    "r3-02": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001"
+      ],
+      "note": "查阅、更正；对条款含义有疑问可询问；两周内回复"
+    },
+    "r3-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001"
+      ],
+      "note": "保存两年；届满后销毁；设置页撤回许可"
+    },
+    "r3-04": {
+      "doc_type": "cross_border",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-38-001",
+        "CN-PIPL-38-002",
+        "CN-PIPL-39-001",
+        "CN-PIPL-50-001"
+      ],
+      "note": "标准合同；境外接收方名称与国家；逐一征得同意；七个工作日内答复"
+    },
+    "r3-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "调阅、获取副本；了解条款具体含义可咨询；加密传输、分级授权"
+    },
+    "r3-06": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001"
+      ],
+      "compliant": [
+        "CN-PIPL-50-001"
+      ],
+      "note": "漏判检查：只写「业务所必需期间内保有」，既无保存期限也无期满处置；十日答复合规"
+    },
+    "r3-07": {
+      "doc_type": "app_privacy",
+      "violated": [
+        "CN-PIPL-44-001",
+        "CN-PIPL-51-001"
+      ],
+      "compliant": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-003"
+      ],
+      "note": "漏判检查：无任何查阅/更正/删除途径；只写「妥善保管」，无具体安全措施；取消授权合规"
+    },
+    "r3-08": {
+      "doc_type": "cross_border",
+      "violated": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-39-001",
+        "CN-PIPL-50-001"
+      ],
+      "compliant": [
+        "CN-PIPL-38-001",
+        "CN-PIPL-38-002"
+      ],
+      "note": "漏判检查：全文无撤回方式；只写「取得您的同意」未单独同意；只写「合理期限内」无具体时限"
+    }
+  }
+}
