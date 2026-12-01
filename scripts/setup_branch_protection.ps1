@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     为 GitHub 仓库的 main 分支配置保护规则（幂等，可重复执行）。
 
@@ -46,10 +46,26 @@ function Resolve-Repo {
 function Resolve-Token {
     if ($Token) { return $Token }
     if ($env:GITHUB_TOKEN) { return $env:GITHUB_TOKEN }
-    $cred = @("protocol=https", "host=github.com", "") | git credential fill 2>$null
-    $line = $cred | Where-Object { $_ -like "password=*" } | Select-Object -First 1
-    if (-not $line) { throw "未取到令牌，请设置 GITHUB_TOKEN 或传入 -Token" }
-    return $line.Substring(9)
+
+    # 通过重定向标准输入读取本机凭据，避免依赖 PowerShell 管道到原生命令的行为差异
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = "git"
+    $psi.Arguments = "credential fill"
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.Write("protocol=https`nhost=github.com`n`n")
+    $proc.StandardInput.Close()
+    $out = $proc.StandardOutput.ReadToEnd()
+    $proc.WaitForExit()
+
+    $match = [regex]::Match($out, "(?m)^password=(.+)$")
+    if (-not $match.Success) { throw "未取到令牌，请设置 GITHUB_TOKEN 或传入 -Token" }
+    return $match.Groups[1].Value.Trim()
 }
 
 $repoPath = Resolve-Repo
@@ -104,12 +120,17 @@ try {
 }
 catch {
     $code = $_.Exception.Response.StatusCode.value__
+    $detail = $_.ErrorDetails.Message
     Write-Host "`n应用失败：HTTP $code" -ForegroundColor Red
-    Write-Host $_.ErrorDetails.Message
-    if ($code -eq 403) {
+    Write-Host $detail
+    if ($detail -match "Upgrade to GitHub Pro") {
+        Write-Host "原因：GitHub 免费账号的私有仓库不支持分支保护。"
+        Write-Host "处理：申请 GitHub Student Developer Pack 或升级 Pro 后重跑本脚本；或改用公开仓库。"
+    }
+    elseif ($code -eq 403) {
         Write-Host "提示：令牌需具备该仓库的 Administration 写权限（经典令牌需 repo 范围，且为仓库管理员）。"
     }
-    if ($code -eq 404) {
+    elseif ($code -eq 404) {
         Write-Host "提示：仓库、分支或权限不可见。确认分支已推送且令牌可访问该仓库。"
     }
     exit 1
