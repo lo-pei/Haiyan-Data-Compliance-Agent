@@ -11,6 +11,23 @@ class NearPair(BaseModel):
     window: int = 30
 
 
+class NegatedAction(BaseModel):
+    """否定作用域：行为词前 window 字内出现否定词，即视为「没有做这个动作」。
+
+    用于替代「不会向第三方提供」这类逐条枚举的短语表。
+    excluded 里是含否定字但不是否定的搭配，如「不得不」「不论」。
+    """
+
+    terms: list[str]
+    negators: list[str] = Field(
+        default_factory=lambda: ["不", "未", "不得", "禁止", "严禁", "绝不", "永不", "无"]
+    )
+    window: int = 12
+    excluded: list[str] = Field(
+        default_factory=lambda: ["不得不", "不论", "不仅", "不断", "不同", "不久", "不少", "无论"]
+    )
+
+
 class Predicate(BaseModel):
     """文本谓词。命中语义：
 
@@ -19,6 +36,7 @@ class Predicate(BaseModel):
     - none_match：全部词都不出现才为真（用于「缺失条款」类判断）
     - near：任一词对在窗口内共现即为真（用于「提供给合作方」这类变体）
     - regex_match：任一正则命中即为真（用于「10 个工作日」这类数值表达）
+    - negated：行为词被否定词修饰即为真（用于识别「不会对外提供」这类否定承诺）
     - all_of / any_of / not：组合
     """
 
@@ -29,6 +47,7 @@ class Predicate(BaseModel):
     none_match: list[str] | None = None
     near: list[NearPair] | None = None
     regex_match: list[str] | None = None
+    negated: NegatedAction | None = None
     all_of: list["Predicate"] | None = None
     any_of: list["Predicate"] | None = None
     not_: "Predicate | None" = Field(default=None, alias="not")

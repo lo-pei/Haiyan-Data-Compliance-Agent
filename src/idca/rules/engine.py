@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from idca.rules.dsl import NearPair, Predicate, Rule, RuleSet
+from idca.rules.dsl import NearPair, NegatedAction, Predicate, Rule, RuleSet
 
 BUILTIN_DIR = Path(__file__).parent / "builtin"
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -67,6 +67,41 @@ def _near_hits(text: str, pair: NearPair) -> list[str]:
     return []
 
 
+def _is_excluded(window: str, index: int, spec: NegatedAction) -> bool:
+    """该位置的否定字是否落在「不得不」「不论」这类非否定搭配里。"""
+    for word in spec.excluded:
+        start = window.find(word)
+        while start != -1:
+            if start <= index < start + len(word):
+                return True
+            start = window.find(word, start + 1)
+    return False
+
+
+def _has_negator(window: str, spec: NegatedAction) -> bool:
+    """窗口内是否出现真正的否定词。"""
+    for negator in spec.negators:
+        index = window.rfind(negator)
+        while index != -1:
+            if not _is_excluded(window, index, spec):
+                return True
+            index = window.rfind(negator, 0, index)
+    return False
+
+
+def _negated_hits(text: str, spec: NegatedAction) -> list[str]:
+    hits: list[str] = []
+    for term in spec.terms:
+        start = text.find(term)
+        while start != -1:
+            window = text[max(0, start - spec.window) : start]
+            if _has_negator(window, spec):
+                hits.append(term)
+                break
+            start = text.find(term, start + 1)
+    return hits
+
+
 def evaluate(predicate: Predicate, text: str) -> EvalResult:
     if predicate.any_match is not None:
         hits = [term for term in predicate.any_match if term in text]
@@ -84,6 +119,9 @@ def evaluate(predicate: Predicate, text: str) -> EvalResult:
         return EvalResult(bool(terms), terms)
     if predicate.regex_match is not None:
         hits = [pattern for pattern in predicate.regex_match if re.search(pattern, text)]
+        return EvalResult(bool(hits), hits)
+    if predicate.negated is not None:
+        hits = _negated_hits(text, predicate.negated)
         return EvalResult(bool(hits), hits)
     if predicate.all_of is not None:
         results = [evaluate(item, text) for item in predicate.all_of]

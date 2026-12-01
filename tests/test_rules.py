@@ -1,5 +1,5 @@
 from idca.knowledge.profile import build_trait_terms, profile_text
-from idca.rules.dsl import Predicate
+from idca.rules.dsl import NegatedAction, Predicate
 from idca.rules.engine import SEVERITY_ORDER, evaluate, load_rules
 
 
@@ -98,6 +98,24 @@ def test_minors_and_entrust_variants():
 
 def test_severity_order_constant():
     assert SEVERITY_ORDER["high"] < SEVERITY_ORDER["medium"] < SEVERITY_ORDER["low"]
+
+
+def test_negated_predicate_excludes_non_negation():
+    """否定作用域只认真正的否定，排除「不得不」「不论」这类搭配。"""
+    spec = NegatedAction(terms=["提供", "共享"])
+    assert evaluate(Predicate(negated=spec), "我们不会向任何第三方提供").matched is True
+    assert evaluate(Predicate(negated=spec), "未经您同意，我们不会对外共享").matched is True
+    assert evaluate(Predicate(negated=spec), "除法律要求外，我们不会向第三方提供").matched is True
+    assert evaluate(Predicate(negated=spec), "我们会向合作方提供").matched is False
+    assert evaluate(Predicate(negated=spec), "我们不得不向监管机构提供").matched is False
+
+
+def test_sharing_rule_accepts_free_form_negation():
+    """23-001 不再依赖枚举短语，换种否定说法也应判定为未违规。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-23-001")
+    assert evaluate(rule.detect, "我们绝不会向任何人透露您的信息，也不会与其共享").matched is False
+    assert evaluate(rule.detect, "我们会把信息提供给供应商").matched is True
 
 
 def test_face_feature_activates_sensitive_trait():
