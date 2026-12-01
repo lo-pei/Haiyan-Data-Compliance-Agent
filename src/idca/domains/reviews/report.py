@@ -15,6 +15,11 @@ SEMANTIC_LABEL = {
 }
 
 
+def _profile_label(profile: dict) -> str:
+    labels = profile.get("labels") if isinstance(profile, dict) else None
+    return "、".join(labels) if labels else "未识别到特定场景"
+
+
 def summarize(review: Review) -> dict:
     findings = review.findings
     return {
@@ -43,6 +48,7 @@ def build_markdown(review: Review) -> str:
         f"| 审查编号 | {review.id} |",
         f"| 规则集版本 | {review.rule_set_version} |",
         f"| 语义通道 | {SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)} |",
+        f"| 文档画像 | {_profile_label(review.document_profile)} |",
         f"| 生成时间 | {datetime.now().strftime('%Y-%m-%d %H:%M')} |",
         "",
         "## 二、结论摘要",
@@ -114,6 +120,7 @@ def build_docx(review: Review) -> bytes:
         ("审查编号", review.id),
         ("规则集版本", review.rule_set_version),
         ("语义通道", SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)),
+        ("文档画像", _profile_label(review.document_profile)),
         ("生成时间", datetime.now().strftime("%Y-%m-%d %H:%M")),
     ]:
         row = table.add_row().cells

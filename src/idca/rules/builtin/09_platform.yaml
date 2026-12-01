@@ -3,6 +3,7 @@ jurisdiction: CN
 rules:
   - id: CN-PIPL-58-001
     name: 大型平台未说明独立监督机制
+    requires: [large_platform]
     category: 平台治理
     severity: low
     law: 中华人民共和国个人信息保护法

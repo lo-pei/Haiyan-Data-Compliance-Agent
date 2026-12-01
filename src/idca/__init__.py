@@ -1,3 +1,3 @@
 """IDCA 智能数据合规 Agent。"""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

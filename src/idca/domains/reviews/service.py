@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.documents.service import DocumentService
+from idca.knowledge.profile import profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Evidence, Finding, Review, Segment
@@ -153,6 +154,9 @@ class ReviewService:
             raise AppError("文档未切分出任何条款，无法发起审查")
 
         version, rules = load_rules()
+        full_text = "\n".join(segment.text for segment in document.segments)
+        profile = profile_text(full_text)
+
         review = Review(
             tenant_id=tenant_id,
             document_id=document.id,
@@ -160,18 +164,18 @@ class ReviewService:
             status="running",
             rule_set_version=version,
             semantic_status="disabled",
+            document_profile=profile.to_dict(),
             created_by=created_by,
         )
         self.session.add(review)
         await self.session.flush()
 
-        hits = RuleEngine(rules).run(document.segments)
+        hits = RuleEngine(rules).run(document.segments, profile.traits)
 
         verdicts: list[SemanticVerdict] = []
         if self.semantic is not None:
             review.semantic_status = "ok"
             try:
-                full_text = "\n".join(segment.text for segment in document.segments)
                 verdicts = await self.semantic.evaluate(rules, full_text)
             except Exception:  # 模型不可用不影响规则结论，降级并记录
                 review.semantic_status = "failed"

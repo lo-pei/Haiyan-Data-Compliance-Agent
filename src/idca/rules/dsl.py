@@ -33,6 +33,8 @@ class Rule(BaseModel):
     detect: Predicate
     # 语义通道判断问题；为空表示该规则只走确定性通道
     semantic: str | None = None
+    # 文档画像必须命中的场景特征；为空表示不限场景
+    requires: list[str] = Field(default_factory=list)
     scope: Literal["document", "segment"] = "document"
 
 

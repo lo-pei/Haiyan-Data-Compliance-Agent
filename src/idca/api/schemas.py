@@ -128,6 +128,7 @@ class ReviewRead(BaseModel):
     status: str
     rule_set_version: str
     semantic_status: str
+    document_profile: dict
     findings_count: int
     pending_count: int
     accepted_count: int

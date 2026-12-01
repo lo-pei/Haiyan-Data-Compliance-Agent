@@ -155,6 +155,7 @@ docs/changelog/
 | [CR-20261201-010](2026/CR-20261201-010-semantic-channel.md) | 2026-12-01 | v0.5.0 → v0.6.0 | feat | LLM 语义通道与双通道冲突处理 | src/idca/llm、reviews、apps/web | A | 生效 |
 | [CR-20261201-011](2026/CR-20261201-011-eval-plan.md) | 2026-12-01 | v0.6.0 → v0.6.1 | docs | 金标集评测方案：数据集、指标与发布门槛 | docs/eval | A | 生效 |
 | [CR-20261201-012](2026/CR-20261201-012-dev-eval.md) | 2026-12-01 | v0.6.1 → v0.7.0 | feat | dev 金标集最小闭环，首轮 P=0.80 / R=0.87 | eval | A | 生效 |
+| [CR-20261201-013](2026/CR-20261201-013-document-profile.md) | 2026-12-01 | v0.7.0 → v0.8.0 | feat | 文档画像与规则适用性收敛，输出量降 6% | src/idca、alembic | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -131,6 +131,8 @@ class Review(Base):
     rule_set_version: Mapped[str] = mapped_column(String(50), default="")
     # disabled / ok / failed
     semantic_status: Mapped[str] = mapped_column(String(20), default="disabled")
+    # 文档画像：涉及的业务场景，用于收敛规则适用范围
+    document_profile: Mapped[dict] = mapped_column(JSON, default=dict)
     findings_count: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(

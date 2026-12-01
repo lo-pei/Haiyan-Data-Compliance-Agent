@@ -3,6 +3,7 @@ jurisdiction: CN
 rules:
   - id: CN-PIPL-28-001
     name: 未列举敏感个人信息的类型
+    requires: [sensitive]
     category: 敏感个人信息
     severity: high
     law: 中华人民共和国个人信息保护法
@@ -13,6 +14,7 @@ rules:
 
   - id: CN-PIPL-29-001
     name: 处理敏感个人信息未取得单独同意
+    requires: [sensitive]
     category: 敏感个人信息
     severity: high
     law: 中华人民共和国个人信息保护法
@@ -26,6 +28,7 @@ rules:
 
   - id: CN-PIPL-30-001
     name: 未说明处理敏感个人信息的必要性与影响
+    requires: [sensitive]
     category: 敏感个人信息
     severity: medium
     law: 中华人民共和国个人信息保护法
@@ -38,6 +41,7 @@ rules:
 
   - id: CN-PIPL-26-001
     name: 公共场所图像采集未履行提示义务
+    requires: [camera]
     category: 敏感个人信息
     severity: medium
     law: 中华人民共和国个人信息保护法

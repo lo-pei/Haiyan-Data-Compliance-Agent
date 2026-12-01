@@ -33,6 +33,7 @@ async def test_review_produces_findings_with_evidence(client, tokens):
     assert review["status"] == "completed"
     assert review["semantic_status"] == "disabled"
     assert review["rule_set_version"]
+    assert "sharing" in review["document_profile"]["traits"]
     assert review["findings_count"] >= 3
 
     rule_ids = {finding["rule_id"] for finding in review["findings"]}

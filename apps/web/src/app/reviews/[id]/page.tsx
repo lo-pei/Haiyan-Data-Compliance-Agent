@@ -166,6 +166,12 @@ export default function ReviewPage() {
             {SEMANTIC_LABEL[review?.semantic_status ?? "disabled"] ?? review?.semantic_status} ·
             文本 {document?.char_count ?? 0} 字 · 条款 {segments.length} 条
           </p>
+          <p className="mt-1 text-xs text-ink-muted">
+            文档画像：
+            {review?.document_profile?.labels?.length
+              ? review.document_profile.labels.join("、")
+              : "未识别到特定场景"}
+          </p>
         </div>
         <div className="flex items-end gap-6">
           <div className="text-right">

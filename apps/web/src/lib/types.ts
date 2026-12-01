@@ -65,6 +65,7 @@ export type Review = {
   status: string;
   rule_set_version: string;
   semantic_status: string;
+  document_profile: { traits: string[]; labels: string[] };
   findings_count: number;
   pending_count: number;
   accepted_count: number;

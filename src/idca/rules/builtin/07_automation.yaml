@@ -3,6 +3,7 @@ jurisdiction: CN
 rules:
   - id: CN-PIPL-24-001
     name: 自动化决策未提供不针对个人特征的选项或便捷拒绝方式
+    requires: [automation]
     category: 自动化决策
     severity: medium
     law: 中华人民共和国个人信息保护法
@@ -16,6 +17,7 @@ rules:
 
   - id: CN-PIPL-24-002
     name: 定向推送未提供退订或关闭入口
+    requires: [automation]
     category: 自动化决策
     severity: medium
     law: 中华人民共和国个人信息保护法
@@ -28,6 +30,7 @@ rules:
 
   - id: CN-PIPL-24-003
     name: 未说明自动化决策的基本逻辑
+    requires: [automation]
     category: 自动化决策
     severity: low
     law: 中华人民共和国个人信息保护法

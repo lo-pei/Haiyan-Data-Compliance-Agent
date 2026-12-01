@@ -85,12 +85,15 @@ class RuleEngine:
     def __init__(self, rules: list[Rule]) -> None:
         self.rules = rules
 
-    def run(self, segments) -> list[RuleHit]:
+    def run(self, segments, traits: set[str] | None = None) -> list[RuleHit]:
         if not segments:
             return []
+        active = set(traits or set())
         full_text = "\n".join(segment.text for segment in segments)
         hits: list[RuleHit] = []
         for rule in self.rules:
+            if rule.requires and not set(rule.requires).issubset(active):
+                continue
             result = evaluate(rule.detect, full_text)
             if not result.matched:
                 continue

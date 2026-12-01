@@ -3,6 +3,7 @@ jurisdiction: CN
 rules:
   - id: CN-PIPL-23-001
     name: 向第三方提供个人信息未告知并取得单独同意
+    requires: [sharing]
     category: 共享与委托
     severity: high
     law: 中华人民共和国个人信息保护法
@@ -18,6 +19,7 @@ rules:
 
   - id: CN-PIPL-23-002
     name: 未说明个人信息接收方的名称与联系方式
+    requires: [sharing]
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
@@ -30,6 +32,7 @@ rules:
 
   - id: CN-PIPL-25-001
     name: 公开个人信息未取得单独同意
+    requires: [public_disclosure]
     category: 共享与委托
     severity: high
     law: 中华人民共和国个人信息保护法
@@ -42,6 +45,7 @@ rules:
 
   - id: CN-PIPL-21-001
     name: 委托处理未约定监督与处理要求
+    requires: [entrust]
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
@@ -54,6 +58,7 @@ rules:
 
   - id: CN-PIPL-20-001
     name: 共同处理未约定权利义务
+    requires: [joint]
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
@@ -66,6 +71,7 @@ rules:
 
   - id: CN-PIPL-22-001
     name: 合并、分立、转让时未告知承接方
+    requires: [merger]
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法

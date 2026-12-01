@@ -3,6 +3,7 @@ jurisdiction: CN
 rules:
   - id: CN-PIPL-39-001
     name: 向境外提供个人信息未告知并取得单独同意
+    requires: [cross_border]
     category: 数据跨境
     severity: high
     law: 中华人民共和国个人信息保护法
@@ -15,6 +16,7 @@ rules:
 
   - id: CN-PIPL-38-001
     name: 未说明数据跨境的合法路径
+    requires: [cross_border]
     category: 数据跨境
     severity: high
     law: 中华人民共和国个人信息保护法
@@ -28,6 +30,7 @@ rules:
 
   - id: CN-PIPL-38-002
     name: 未说明境外接收方信息
+    requires: [cross_border]
     category: 数据跨境
     severity: medium
     law: 中华人民共和国个人信息保护法
