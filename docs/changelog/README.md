@@ -153,6 +153,7 @@ docs/changelog/
 | [CR-20261201-008](2026/CR-20261201-008-impeccable-gate.md) | 2026-12-01 | v0.4.0 → v0.4.1 | fix | 接入 Impeccable 设计规则门禁并修复检出项 | apps/web、CI、DESIGN.md | C | 生效 |
 | [CR-20261201-009](2026/CR-20261201-009-rules-review-report.md) | 2026-12-01 | v0.4.1 → v0.5.0 | feat | 规则库扩至 33 条、风险复核与报告导出 | src/idca、apps/web、alembic | A、C | 生效 |
 | [CR-20261201-010](2026/CR-20261201-010-semantic-channel.md) | 2026-12-01 | v0.5.0 → v0.6.0 | feat | LLM 语义通道与双通道冲突处理 | src/idca/llm、reviews、apps/web | A | 生效 |
+| [CR-20261201-011](2026/CR-20261201-011-eval-plan.md) | 2026-12-01 | v0.6.0 → v0.6.1 | docs | 金标集评测方案：数据集、指标与发布门槛 | docs/eval | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
