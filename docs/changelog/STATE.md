@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.21.0` · 对应 CR [CR-20261202-043](2026/CR-20261202-043-unless-dsl.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.21.1` · 对应 CR [CR-20261202-044](2026/CR-20261202-044-robust6-cross-sentence.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.21.0` |
+| 当前版本 | `v0.21.1` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -33,14 +33,14 @@
 | 登录防护 | 连续失败 5 次锁定 15 分钟（可配），锁定期内密码正确也拒绝；成功登录清零计数 |
 | 迁移 | Alembic 0001–0010，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
-| 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.12 |
+| 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计 |
 | 报告导出 | Markdown 与 Word 两种格式，含摘要、明细、证据与复核状态 |
 | 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级 |
 | 评测方案 | [金标集评测方案](../eval/金标集评测方案.md)：36 份分层样本、标注口径、9 项发布门槛 |
-| 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 / robust-1 / robust-2 / robust-3 / robust-4 / robust-5 均已运行消耗 |
+| 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 / robust-1 ~ robust-6 均已运行消耗 |
 | 封存指标 | test-v7（标准写法基准）：P=1.000 / R=0.972 / F1=0.986 / 引用 100% / 高风险 0.947（未达 0.95） |
-| 鲁棒性下界 | robust-1（8 份全同义改写）：P=**0.000**（FP=49 / TN=2），证明 test-v7 的 1.000 不具鲁棒性；robust-2 误报 30→5；robust-3 误报 9→0（P/R=1.000）且 7 条违规全命中；robust-4 专测漏判，收紧后 R 0.400→1.000；robust-5 补四类拒绝/推诿写法后 R 0.000→1.000；dev 集 P/R 仍为 1.000 |
+| 鲁棒性下界 | robust-1（8 份全同义改写）：P=**0.000**（FP=49 / TN=2），证明 test-v7 的 1.000 不具鲁棒性；robust-2 误报 30→5；robust-3 误报 9→0 且 7 条违规全命中；robust-4 收紧后 R 0.400→1.000；robust-5 补拒绝/推诿写法后 R 0.000→1.000；robust-6 补跨句与后置否决后 R 0.000→1.000；dev 集 P/R 仍为 1.000 |
 | 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步语义通道评测与全文/片段声明 |
 | 质量结论 | 本轮封存集精确率 1.000、召回 0.972，但精确率已饱和不具鲁棒性证据；高风险 0.947 未过门槛，不得宣称整体达标 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
@@ -109,7 +109,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 99 项后端测试
+uv run pytest -q            # 101 项后端测试
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -122,7 +122,7 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 - 登录锁定是账号级：可被用来故意锁死他人账号，无验证码、无 IP 维度、无自动解锁入口（只能等 15 分钟或管理员改库）。
 - Cookie 依赖同站部署：默认 `SameSite=Lax`、`cookie_secure=False`；HTTPS 上线必须置 `IDCA_COOKIE_SECURE=True`，前后端跨站时需改 `SameSite=None` 并补 CSRF token。
 - `/auth/login` 响应体仍返回 access 令牌（供脚本与评测），浏览器不再读取。
-- 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。robust-1 实测全同义改写后精确率 0.000；robust-2 修完四条高频规则后误报 30→5；robust-3 修完四条对照组后误报 9→0；robust-4 专测放宽后的漏判，收紧 15-001/50-001 后召回 0.400→1.000；robust-5 补「恕不撤回」「详见附件」类写法后召回 0.000→1.000，并把否决判据收口成 DSL 的 `unless`。否决仍是句内匹配，跨句推诿（「时限如下。具体见附件。」）仍会漏。
+- 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。robust-1 实测全同义改写后精确率 0.000；robust-2~6 逐轮把误报与漏判降到 0，规则集 2026.12.13。否决仍是句内匹配为主，跨句只覆盖「附件/附表/《》」范围；「具体流程见官网」「详见用户协议」仍会漏。
 - 语义通道未接真实模型做质量评测，Prompt 效果与成本未量化；无重试、限流与缓存，模型抖动会直接降级。
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核只保留最后一次结论，无变更历史；审计日志尚未实现。
@@ -142,7 +142,7 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 规则语法文档：把 `unless`、`negated`、`near` 的适用场景与否定作用域写清楚（目前只散落在 YAML 注释里），顺带补 robust-5 暴露的跨句否决。
+2. 规则 DSL 语法文档补画像（`provides`/`requires`）与语义通道章节，并在 `docs/` 顶层索引挂上入口。
 3. 前端容器化并入 compose，形成一键启动（本机无 Docker，尚不可验证）。
 4. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
 5. 补 RLS 越权测试（需 Postgres 环境）。
@@ -160,6 +160,7 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 | [src/idca/api/deps.py](../../src/idca/api/deps.py) | 认证与权限依赖 |
 | [src/idca/platform/models.py](../../src/idca/platform/models.py) | 全部数据模型 |
 | [src/idca/rules/builtin](../../src/idca/rules/builtin) | 33 条规则，9 个义务域 |
+| [rules/规则DSL语法.md](../rules/规则DSL语法.md) | 规则谓词、否定口径、句内/跨句窗口、改规则流程 |
 | [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |

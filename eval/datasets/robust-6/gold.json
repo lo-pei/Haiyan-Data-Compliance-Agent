@@ -1,0 +1,40 @@
+{
+  "version": "robust-6-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "口径同 robust-4/5：violated 项出现正向词但时限跨句推给附件、撤回被后置否决，实质未履行；compliant 项为正常时限与正常撤回（含「不会拒绝受理」这一反向表述）。未列出的规则视为该文档不涉及。",
+  "labels": {
+    "r6-01": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-50-001"
+      ],
+      "compliant": [],
+      "note": "「响应时限如下。具体时间见附件」——时限跨句推给附件，未给出时间点"
+    },
+    "r6-02": {
+      "doc_type": "app_privacy",
+      "violated": [
+        "CN-PIPL-15-001"
+      ],
+      "compliant": [],
+      "note": "「已生效的授权撤销不受理」——后置否决，实质拒绝撤回"
+    },
+    "r6-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-50-001"
+      ],
+      "note": "收到请求后十五个工作日内答复"
+    },
+    "r6-04": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-15-001"
+      ],
+      "note": "设置页自行撤回，并明确「不会拒绝受理」"
+    }
+  }
+}

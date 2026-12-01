@@ -319,3 +319,22 @@ def test_deadline_deferred_to_attachment_or_process():
     assert evaluate(rule.detect, "响应时限详见附件《服务细则》").matched is True
     assert evaluate(rule.detect, "具体答复期限按内部流程执行").matched is True
     assert evaluate(rule.detect, "我们会在两个工作日内答复").matched is False
+
+
+def test_deadline_deferral_crosses_sentence():
+    """50-001：跨句推给附件（「时限如下。具体时间见附件」）也要判违规。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-50-001")
+
+    text = "我们已建立处理流程。响应时限如下。具体时间见附件《服务细则》。"
+    assert evaluate(rule.detect, text).matched is True
+    assert evaluate(rule.detect, "响应时限为十五个工作日，详见我们的服务承诺").matched is False
+
+
+def test_withdrawal_postfix_veto():
+    """15-001：「撤销不受理」是后置否决，仍判违规；「不会拒绝受理」不算。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-15-001")
+
+    assert evaluate(rule.detect, "您可以在设置中撤回授权。但已生效的授权撤销不受理").matched is True
+    assert evaluate(rule.detect, "如需撤回授权，可在设置页操作，我们不会拒绝受理").matched is False
