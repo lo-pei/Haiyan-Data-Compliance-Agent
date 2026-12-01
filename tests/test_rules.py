@@ -180,3 +180,41 @@ def test_rights_rule_ignores_retention_deletion():
     rule = next(item for item in rules if item.id == "CN-PIPL-44-001")
     assert evaluate(rule.detect, "学习记录保存两年，到期后删除").matched is True
     assert evaluate(rule.detect, "您可以在隐私中心查阅、复制、更正信息").matched is False
+
+
+def test_retention_duration_without_keyword():
+    """17-003：不带「期限」二字的保留时长也要认。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-17-003")
+    assert evaluate(rule.detect, "运单记录自订单完成之日起保存三年").matched is False
+    assert evaluate(rule.detect, "问诊记录在您注销账户后保留九十天").matched is False
+    # 「保留最终解释权」没有时长，仍应判为未告知保存期限
+    assert evaluate(rule.detect, "本公司保留最终解释权").matched is True
+
+
+def test_disposal_synonyms_and_expiry_marker():
+    """19-001：清除/脱敏/擦除，以及「期满后删除」这类写法。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-19-001")
+    assert evaluate(rule.detect, "语音指令存储六个月，期满后统一抹除").matched is False
+    assert evaluate(rule.detect, "保单材料自结案之日起保留十年，期满后做脱敏归档").matched is False
+    assert evaluate(rule.detect, "消费流水留存五年，期满后删除原始明细").matched is False
+    assert evaluate(rule.detect, "我们会长期保存您的信息").matched is True
+
+
+def test_rights_synonyms_require_user_context():
+    """44-001：查看/下载只在权利语境下算，客服查看不算权利入口。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-44-001")
+    assert evaluate(rule.detect, "您可以在 App 内查看并下载自己的运单资料").matched is False
+    assert evaluate(rule.detect, "您可以调阅问诊记录、获取一份副本").matched is False
+    assert evaluate(rule.detect, "客服可查看您的订单并协助处理").matched is True
+
+
+def test_security_measure_synonyms():
+    """51-001：密文、密钥、最小权限、审计日志都算安全措施。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-51-001")
+    assert evaluate(rule.detect, "运单数据全程以密文流转，密钥由独立模块保管").matched is False
+    assert evaluate(rule.detect, "我们按最小权限分配账号，并保留完整审计日志").matched is False
+    assert evaluate(rule.detect, "我们会妥善保管您的信息").matched is True

@@ -182,6 +182,7 @@ docs/changelog/
 | [CR-20261202-037](2026/CR-20261202-037-auth-cookie.md) | 2026-12-02 | v0.18.0 → v0.19.0 | feat | 令牌改 httpOnly Cookie，新增刷新与登出接口 | src/idca、apps/web | A | 生效 |
 | [CR-20261202-038](2026/CR-20261202-038-login-lockout.md) | 2026-12-02 | v0.19.0 → v0.20.0 | feat | 登录失败锁定与刷新令牌吊销（jti 黑名单 + 轮换） | src/idca、alembic、tests | A | 生效 |
 | [CR-20261202-039](2026/CR-20261202-039-robust-set.md) | 2026-12-02 | v0.20.0 → v0.20.1 | test | 新增 robust-1 同义改写封存集，首跑精确率 0.000 暴露关键词判定脆弱面 | eval、docs | A | 生效 |
+| [CR-20261202-040](2026/CR-20261202-040-robust-fix.md) | 2026-12-02 | v0.20.1 → v0.20.2 | fix | 修 17-003/19-001/44-001/51-001 四条高频误报，robust-2 误报 30→5 | src/idca/rules、eval、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

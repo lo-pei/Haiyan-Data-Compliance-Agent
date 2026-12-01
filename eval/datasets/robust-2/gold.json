@@ -1,0 +1,99 @@
+{
+  "version": "robust-2-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "口径同 robust-1：每份文档在该规则上都以同义或口语表述实质满足义务，全部标 compliant；未列出的规则视为该文档不涉及。本文件先于两次运行（基线 / 修复后）完成，两轮结果差异只反映规则改动。",
+  "labels": {
+    "r2-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "保存三年后擦除；密文流转与密钥托管；查看并下载、订正；撤回此前授权；七个工作日内处理"
+    },
+    "r2-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "注销后保留九十天；脱敏归档；调阅、获取副本、修正；最小权限与审计日志"
+    },
+    "r2-03": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "留存五年；期满删除原始明细；查看、下载、订正；密文存放、密钥轮换、分级授权"
+    },
+    "r2-04": {
+      "doc_type": "dpa",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "副本做不可逆销毁；密文存储、岗位分级授权、操作日志"
+    },
+    "r2-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "保存两年后清理；查看、下载、抹去；可询问规则具体含义；一周内答复；最小权限与审计日志"
+    },
+    "r2-06": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "存储六个月后抹除；密文传输、双因素；查看并下载、订正；撤回同意"
+    },
+    "r2-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "保留十年后脱敏归档；查看、获取副本、修正；密文存储与岗位分级授权"
+    },
+    "r2-08": {
+      "doc_type": "cross_border",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-38-001",
+        "CN-PIPL-38-002",
+        "CN-PIPL-39-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "通过个人信息保护认证；境外接收方名称、国家、邮箱；逐一征得您的同意；密文传输"
+    }
+  }
+}
