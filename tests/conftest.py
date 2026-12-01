@@ -11,6 +11,8 @@ from httpx import ASGITransport, AsyncClient
 _TMP = Path(tempfile.mkdtemp(prefix="idca-test-"))
 os.environ["IDCA_DATABASE_URL"] = f"sqlite+aiosqlite:///{(_TMP / 'test.db').as_posix()}"
 os.environ["IDCA_STORAGE_ROOT"] = str(_TMP / "storage")
+# 测试里把 worker 轮询压到 100ms，避免每个审查用例空等 1 秒
+os.environ["IDCA_REVIEW_JOB_POLL_SECONDS"] = "0.1"
 
 TENANT_A = "00000000-0000-0000-0000-000000000001"
 TENANT_B = "00000000-0000-0000-0000-000000000002"
@@ -46,11 +48,18 @@ async def _seed() -> None:
 @pytest_asyncio.fixture
 async def client():
     from idca.api.main import create_app
+    from idca.domains.reviews.worker import ReviewWorker
 
     await _seed()
     app = create_app()
+    # ASGITransport 不跑 lifespan，这里手动起 worker，与生产启动路径一致
+    worker = ReviewWorker()
+    await worker.start()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        yield http
+        try:
+            yield http
+        finally:
+            await worker.stop()
 
 
 @pytest_asyncio.fixture

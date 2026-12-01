@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep
 from idca.api.schemas import (
@@ -16,29 +16,10 @@ from idca.api.schemas import (
 from idca.domains.reviews.report import build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
 from idca.knowledge.profile import is_coverage_gap
-from idca.llm import build_semantic_channel
-from idca.platform.db import get_session_factory
 from idca.platform.errors import AppError
 from idca.platform.models import Review
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
-
-
-async def run_review_job(tenant_id: str, review_id: str) -> None:
-    """后台审查任务：独立会话执行，失败时把原因写回审查记录。"""
-    try:
-        async with get_session_factory()() as session:
-            await ReviewService(session, semantic=build_semantic_channel()).execute(
-                tenant_id, review_id
-            )
-    except Exception as exc:  # noqa: BLE001 任何失败都必须落到记录上，不能静默丢任务
-        async with get_session_factory()() as session:
-            review = await session.get(Review, review_id)
-            if review is None:
-                return
-            review.status = "failed"
-            review.error = str(exc)[:500]
-            await session.commit()
 
 
 def _trace(request: Request) -> str:
@@ -67,7 +48,6 @@ def _review_read(review: Review) -> ReviewRead:
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ApiResponse[ReviewRead])
 async def create_review(
     request: Request,
-    background: BackgroundTasks,
     session: SessionDep,
     user: ReviewWriteUser,
     payload: ReviewCreate,
@@ -77,7 +57,6 @@ async def create_review(
         document_id=payload.document_id,
         created_by=user.id,
     )
-    background.add_task(run_review_job, user.tenant_id, review.id)
     return ApiResponse(data=_review_read(review), trace_id=_trace(request))
 
 

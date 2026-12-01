@@ -203,6 +203,31 @@ class Review(Base):
         return sum(1 for finding in self.findings if finding.status == "rejected")
 
 
+class ReviewJob(Base):
+    """审查任务队列条目。
+
+    审查创建时与 `Review` 同一事务落库，由 worker 从 `queued` 领取执行：
+    `queued → running → done/failed`。进程重启留下的 `running` 条目在启动时回收。
+    """
+
+    __tablename__ = "review_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    # queued / running / done / failed
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    enqueued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Finding(Base):
     """风险项。必须能回溯到具体法条与原文位置。"""
 

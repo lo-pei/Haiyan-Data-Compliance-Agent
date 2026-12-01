@@ -1,4 +1,4 @@
-from conftest import auth_header
+from conftest import auth_header, wait_review
 
 POLICY = """一、我们收集的信息
 我们会收集您的姓名与手机号，并与第三方共享。
@@ -19,7 +19,10 @@ async def _review_id(client, token: str) -> str:
         json={"document_id": uploaded.json()["data"]["id"]},
         headers=auth_header(token),
     )
-    return review.json()["data"]["id"]
+    review_id = review.json()["data"]["id"]
+    # 报告内容依赖审查结论，必须等 worker 跑完
+    await wait_review(client, token, review_id)
+    return review_id
 
 
 async def test_rule_catalog(client, tokens):

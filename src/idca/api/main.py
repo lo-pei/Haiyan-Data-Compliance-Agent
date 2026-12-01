@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from idca import __version__
 from idca.api.routers import auth, documents, findings, health, reviews, rules
 from idca.domains.auth.service import AuthService
+from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
 from idca.platform.db import get_session_factory
 from idca.platform.errors import AppError, app_error_handler
@@ -24,7 +25,12 @@ async def lifespan(app: FastAPI):
                 email=settings.bootstrap_email,
                 password=settings.bootstrap_password,
             )
-    yield
+    worker = ReviewWorker()
+    await worker.start()
+    try:
+        yield
+    finally:
+        await worker.stop()
 
 
 def create_app() -> FastAPI:

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.22.0` · 对应 CR [CR-20261202-046](2026/CR-20261202-046-audit-log.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.23.0` · 对应 CR [CR-20261202-047](2026/CR-20261202-047-review-job-queue.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.22.0` |
+| 当前版本 | `v0.23.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -32,7 +32,7 @@
 | 会话管理 | 浏览器侧 access/refresh 走 httpOnly Cookie（SameSite=Lax），401 自动续期一次；Bearer 保留给脚本；刷新令牌轮换 + jti 吊销名单，登出即失效 |
 | 登录防护 | 连续失败 5 次锁定 15 分钟（可配），锁定期内密码正确也拒绝；成功登录清零计数 |
 | 审计日志 | 新表 `audit_logs`（迁移 0011）：登录成功/失败（未知账号、密码错误、锁定中、停用）、账号锁定、登出、令牌吊销（登出/轮换）全部留痕，含租户、操作者、IP、UA、trace_id；写入失败只记日志，不影响主流程 |
-| 迁移 | Alembic 0001–0011，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0012，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -48,7 +48,8 @@
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别；上传时可声明全文/片段，声明优先于自动推断，缺口结论据此区分「仅供参考」与「确实缺失」 |
 | 结论分组 | 判定口径收敛到 `is_coverage_gap`；接口输出 `is_gap` / `gap_count`；工作台与复核页按证据类、缺口分组 |
-| 审查异步化 | 创建即返回 `running`，规则在后台任务执行（CPU 段入线程池）；失败写 `reviews.error`；复核页轮询 1.5 秒、工作台有未完成审查时 4 秒自刷新 |
+| 审查异步化 | 创建即返回 `running`，审查与任务同事务入队（`review_jobs`），进程内单并发 worker 轮询执行；失败写 `reviews.error`；复核页轮询 1.5 秒、工作台有未完成审查时 4 秒自刷新 |
+| 任务回收 | 启动时把上次进程遗留的 `running` 任务与审查判失败并给出原因；单任务超时（默认 300 秒）判定失败；停机先停循环、5 秒宽限后再退出 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情三栏，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测 |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档，命中即失败 |
@@ -66,7 +67,7 @@
 | GET | `/api/v1/documents` | `document:read` |
 | GET | `/api/v1/documents/{id}` | `document:read` |
 | GET | `/api/v1/documents/{id}/segments` | `document:read` |
-| POST | `/api/v1/reviews` | `review:write`，只落库并返回 `running`，结论由后台任务产出 |
+| POST | `/api/v1/reviews` | `review:write`，只落库入队并返回 `running`，结论由 worker 产出 |
 | GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings，含 `gap_count`、`error` |
 | GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`，每条 finding 带 `is_gap`；`status` 为 `running/completed/failed` |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
@@ -77,7 +78,6 @@
 ## 4. 未开始
 
 - 语义通道的金标集评测（真实模型质量未量化）
-- 审查任务的队列化与 `running` 超时回收（当前后台任务跑在 API 进程内）
 - 前端容器化并入 compose
 - 视觉回归接入 CI
 - RLS 在真实 PostgreSQL 上的越权验证
@@ -112,7 +112,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 106 项后端测试
+uv run pytest -q            # 108 项后端测试
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -131,7 +131,8 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 - 复核只保留最后一次结论，无变更历史。
 - 审计日志只覆盖认证与令牌事件（登录、锁定、登出、吊销），文档上传、审查、复核决策尚未留痕；无查询接口与页面，排查看库；无留存期与归档，表会持续增长；IP 取 `request.client.host`，反向代理后需另行解析 `X-Forwarded-For`；写入失败只记应用日志，无重试与告警。
 - 报告为固定结构，无客户模板、签章与页码。
-- 审查在 API 进程内的后台任务里执行：进程重启会让任务停在 `running`，无重试、无并发上限、无进度百分比。
+- 审查由 API 进程内的 worker 执行：单并发、无自动重试、无进度百分比；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
+- 多副本部署时各副本 worker 会轮询同一张 `review_jobs`，无行级锁与租约，可能重复领取同一任务；`review_jobs` 也没有清理策略。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
 - RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。
 - 列表分页每页 10 条，只有上一页／下一页，无页码跳转与页大小切换；筛选仅支持 document_id。
@@ -149,8 +150,7 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 2. 前端容器化并入 compose，形成一键启动（本机无 Docker，尚不可验证）。
 3. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
 4. 补 RLS 越权测试（需 Postgres 环境）。
-5. 审查任务队列化（任务表 + worker）与 `running` 超时回收，取代进程内后台任务。
-6. 审计日志的查询接口、页面与留存策略；反代场景补真实客户端 IP。
+5. 审计日志的查询接口、页面与留存策略；反代场景补真实客户端 IP。
 
 ## 9. 关键文件索引
 
@@ -166,11 +166,13 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 | [src/idca/domains/auth/service.py](../../src/idca/domains/auth/service.py) | 登录校验、锁定、吊销与审计落点 |
 | [src/idca/rules/builtin](../../src/idca/rules/builtin) | 33 条规则，9 个义务域 |
 | [rules/规则DSL语法.md](../rules/规则DSL语法.md) | 规则谓词、否定口径、句内/跨句窗口、改规则流程 |
+| [src/idca/domains/reviews/service.py](../../src/idca/domains/reviews/service.py) | 审查创建、执行、复核与统计 |
+| [src/idca/domains/reviews/worker.py](../../src/idca/domains/reviews/worker.py) | 任务领取、执行、超时与中断回收 |
 | [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0011 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0012 |
 
 ## 10. 协作约定摘要
 

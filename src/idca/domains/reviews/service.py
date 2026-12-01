@@ -10,7 +10,7 @@ from idca.domains.documents.service import DocumentService
 from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import Evidence, Finding, Review
+from idca.platform.models import Evidence, Finding, Review, ReviewJob
 from idca.rules.dsl import Rule
 from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
@@ -180,7 +180,7 @@ class ReviewService:
         return review
 
     async def create(self, tenant_id: str, document_id: str, created_by: str) -> Review:
-        """只落库并置为 running，真正的规则与语义计算交给 execute。"""
+        """落库并投递任务：审查与队列条目同一事务写入，由 worker 执行。"""
         document = await DocumentService(self.session).get(tenant_id, document_id)
         if document.status != "parsed":
             raise AppError("文档未完成解析，无法发起审查")
@@ -199,6 +199,11 @@ class ReviewService:
             created_by=created_by,
         )
         self.session.add(review)
+        await self.session.flush()
+        # 与审查同一事务入队：避免出现「有审查、无任务」的孤儿记录
+        self.session.add(
+            ReviewJob(tenant_id=tenant_id, review_id=review.id, status="queued")
+        )
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 

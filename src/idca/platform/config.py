@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_lock_minutes: int = 15
 
+    # 审查队列：worker 轮询间隔与单任务执行上限
+    review_job_poll_seconds: float = 1.0
+    review_job_timeout_seconds: int = 300
+
     # 首次启动时创建管理员，留空则不创建
     bootstrap_email: str = ""
     bootstrap_password: str = ""

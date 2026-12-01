@@ -1,4 +1,8 @@
+import asyncio
+import time
+
 from conftest import TENANT_A, auth_header, wait_review
+from sqlalchemy import select
 
 from idca.rules.engine import SEVERITY_ORDER
 
@@ -163,7 +167,7 @@ async def test_create_review_returns_running_snapshot(client, tokens):
 
 async def test_review_job_failure_records_error(client, session, tokens):
     """后台任务抛错时不能静默丢任务，必须把原因落回审查记录。"""
-    from idca.api.routers.reviews import run_review_job
+    from idca.domains.reviews.worker import run_review_job
     from idca.platform.models import Review
 
     review = Review(
@@ -227,11 +231,13 @@ async def test_cross_tenant_review_invisible(client, tokens):
 
 async def test_list_reviews_filtered_by_document(client, tokens):
     document_id = await _upload(client, tokens["reviewer"])
-    await client.post(
+    created = await client.post(
         "/api/v1/reviews",
         json={"document_id": document_id},
         headers=auth_header(tokens["reviewer"]),
     )
+    # 列表统计来自 findings，必须等任务跑完再断言，否则会读到空结论
+    await wait_review(client, tokens["reviewer"], created.json()["data"]["id"])
 
     response = await client.get(
         "/api/v1/reviews",
@@ -283,3 +289,76 @@ async def test_list_reviews_paginates(client, tokens):
     assert len(first.json()["data"]["items"]) == 1
     assert len(second.json()["data"]["items"]) == 1
     assert first.json()["data"]["items"][0]["id"] != second.json()["data"]["items"][0]["id"]
+
+
+async def test_review_job_persisted_and_completed(client, session, tokens):
+    """审查必须落成一条队列任务，并由 worker 标记完成。"""
+    document_id = await _upload(client, tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    review_id = created.json()["data"]["id"]
+    await wait_review(client, tokens["reviewer"], review_id)
+
+    job = await _wait_job(session, review_id)
+    assert job.status == "done"
+    assert job.attempts == 1
+    assert job.started_at is not None
+    assert job.finished_at is not None
+    assert job.error is None
+
+
+async def _wait_job(session, review_id: str, timeout: float = 10.0):
+    """审查完成与任务收尾是两次提交，这里轮询到任务终态。"""
+    from idca.platform.models import ReviewJob
+
+    deadline = time.monotonic() + timeout
+    while True:
+        # populate_existing：会话已缓存的实例不会自动刷新，必须强制覆盖
+        job = await session.scalar(
+            select(ReviewJob)
+            .where(ReviewJob.review_id == review_id)
+            .execution_options(populate_existing=True)
+        )
+        # 结束只读事务，下一次查询才能看到 worker 的新提交
+        await session.commit()
+        if job is not None and job.status in {"done", "failed"}:
+            return job
+        assert time.monotonic() < deadline, f"任务未收尾：{job.status if job else 'missing'}"
+        await asyncio.sleep(0.05)
+
+
+async def test_worker_recovers_orphaned_job(client, session):
+    """进程重启遗留的 running 任务要回收成失败，不能永远挂着。"""
+    from datetime import UTC, datetime
+
+    from idca.domains.reviews.worker import ORPHAN_ERROR, recover_orphans
+    from idca.platform.models import Review, ReviewJob
+
+    review = Review(
+        tenant_id=TENANT_A,
+        document_id="not-exist",
+        document_filename="lost.txt",
+        status="running",
+    )
+    session.add(review)
+    await session.flush()
+    job = ReviewJob(
+        tenant_id=TENANT_A,
+        review_id=review.id,
+        status="running",
+        started_at=datetime.now(UTC),
+    )
+    session.add(job)
+    await session.commit()
+
+    assert await recover_orphans() >= 1
+
+    await session.refresh(review)
+    await session.refresh(job)
+    assert job.status == "failed"
+    assert job.error == ORPHAN_ERROR
+    assert review.status == "failed"
+    assert review.error == ORPHAN_ERROR
