@@ -1,0 +1,68 @@
+{
+  "version": "test-v6-2026.12",
+  "sealed": true,
+  "purpose": "purpose-specificity",
+  "note": "定向验证集：只标注 17-001，用于检验「目的具体性」判据。含两类未被正则覆盖的自然说法，用于量化剩余缺口。不作为整体基准。",
+  "docs": [
+    {
+      "doc_id": "t6-01",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会收集您的设备信息，以便持续优化产品体验。"
+    },
+    {
+      "doc_id": "t6-02",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "为了提升服务质量，我们会记录您的通话内容。"
+    },
+    {
+      "doc_id": "t6-03",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会收集浏览记录，用于改善用户体验。"
+    },
+    {
+      "doc_id": "t6-04",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会读取设备标识，为了完善产品功能。"
+    },
+    {
+      "doc_id": "t6-05",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "为了向您提供更优质的服务，我们会收集您的手机号与位置信息。"
+    },
+    {
+      "doc_id": "t6-06",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会收集您在使用过程中产生的相关信息。"
+    },
+    {
+      "doc_id": "t6-07",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "为了给您带来更好的使用感受，我们会收集您的手机号。"
+    },
+    {
+      "doc_id": "t6-08",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "为了让您获得更顺畅的体验，我们会收集您的设备信息。"
+    },
+    {
+      "doc_id": "t6-09",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们收集手机号与收货地址，用于账号注册、订单配送与售后服务。"
+    },
+    {
+      "doc_id": "t6-10",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "为了保障账户安全，我们收集手机号与登录日志，用于风险识别与异常登录提醒。"
+    }
+  ]
+}

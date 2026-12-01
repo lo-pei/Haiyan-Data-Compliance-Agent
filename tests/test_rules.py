@@ -85,6 +85,10 @@ def test_purpose_requires_specific_object():
     rule = next(item for item in rules if item.id == "CN-PIPL-17-001")
     assert evaluate(rule.detect, "为了向您提供服务，我们需要使用您的信息").matched is True
     assert evaluate(rule.detect, "我们收集手机号，用于账号注册与身份核验").matched is False
+    # 目的词与具体对象同时出现，但目的本身空泛，仍应判为未告知
+    assert evaluate(rule.detect, "我们会收集您的设备信息，以便持续优化产品体验。").matched is True
+    assert evaluate(rule.detect, "为了提升服务质量，我们收集您的手机号。").matched is True
+    assert evaluate(rule.detect, "为了完成实名核验，我们收集您的姓名与证件号码。").matched is False
 
 
 def test_minors_and_entrust_variants():

@@ -169,6 +169,7 @@ docs/changelog/
 | [CR-20261201-024](2026/CR-20261201-024-ci-lint-fix.md) | 2026-12-01 | v0.12.0 → v0.12.1 | fix | 修正评测报告长行触发 CI E501 | eval | A | 生效 |
 | [CR-20261201-025](2026/CR-20261201-025-negation-scope.md) | 2026-12-01 | v0.12.1 → v0.13.0 | feat | DSL 新增 negated 谓词，23-001 不再依赖否定短语枚举 | src/idca/rules | A | 生效 |
 | [CR-20261201-026](2026/CR-20261201-026-test-v5-benchmark.md) | 2026-12-01 | v0.13.0 → v0.13.1 | test | test-v5 完整基准：P=0.955 / R=0.955，高风险 0.938 未达标 | eval | A | 生效 |
+| [CR-20261201-027](2026/CR-20261201-027-purpose-specificity.md) | 2026-12-01 | v0.13.1 → v0.13.2 | fix | 17-001 增加目的空泛判据，test-v6 定向召回 0.75 | src/idca/rules | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -1,0 +1,68 @@
+{
+  "version": "test-v6-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "定向验证集标注，只覆盖 17-001。空泛目的判 violated，具体目的判 compliant。运行后不得据结果调参。",
+  "labels": {
+    "t6-01": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「以便持续优化产品体验」为空泛目的"
+    },
+    "t6-02": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「为了提升服务质量」为空泛目的"
+    },
+    "t6-03": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「用于改善用户体验」为空泛目的"
+    },
+    "t6-04": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「为了完善产品功能」为空泛目的"
+    },
+    "t6-05": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「提供更优质的服务」为空泛目的"
+    },
+    "t6-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "通篇没有目的表述"
+    },
+    "t6-07": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「带来更好的使用感受」为空泛目的，未使用优化/提升类动词"
+    },
+    "t6-08": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「获得更顺畅的体验」为空泛目的，未使用优化/提升类动词"
+    },
+    "t6-09": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "目的落到账号注册、订单配送与售后服务"
+    },
+    "t6-10": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "目的落到账户安全、风险识别与异常登录提醒"
+    }
+  }
+}
