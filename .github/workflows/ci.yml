@@ -43,3 +43,25 @@ jobs:
         run: |
           python scripts/check_changelog.py --mode diff \
             --base "${{ github.event.before }}" --head "${{ github.sha }}"
+
+  quality:
+    name: 代码质量与测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: 安装依赖
+        run: uv sync --frozen
+
+      - name: 静态检查
+        run: uv run ruff check .
+
+      - name: 单元与集成测试
+        run: uv run pytest -q

@@ -1,0 +1,51 @@
+"""统一异常与错误码。分段：1xxx 通用、2xxx 文档。"""
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+
+class AppError(Exception):
+    code = 1000
+    status_code = 400
+    message = "请求错误"
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(message or self.message)
+        if message:
+            self.message = message
+
+
+class NotFoundError(AppError):
+    code = 2001
+    status_code = 404
+    message = "资源不存在"
+
+
+class UnsupportedFormatError(AppError):
+    code = 2002
+    status_code = 415
+    message = "不支持的文档格式"
+
+
+class PayloadTooLargeError(AppError):
+    code = 2003
+    status_code = 413
+    message = "文件超出大小限制"
+
+
+class TenantMissingError(AppError):
+    code = 1003
+    status_code = 400
+    message = "缺少租户标识 X-Tenant-Id"
+
+
+async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "code": exc.code,
+            "message": exc.message,
+            "data": None,
+            "trace_id": getattr(request.state, "trace_id", ""),
+        },
+    )

@@ -1,0 +1,69 @@
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.knowledge import parser, segmenter
+from idca.platform.errors import NotFoundError
+from idca.platform.models import Document, Segment
+from idca.platform.storage import LocalStorage, sha256_of
+
+
+class DocumentService:
+    def __init__(self, session: AsyncSession, storage: LocalStorage | None = None) -> None:
+        self.session = session
+        self.storage = storage or LocalStorage()
+
+    async def ingest(
+        self, tenant_id: str, filename: str, content_type: str, data: bytes
+    ) -> Document:
+        document = Document(
+            tenant_id=tenant_id,
+            filename=filename,
+            content_type=content_type,
+            size_bytes=len(data),
+            sha256=sha256_of(data),
+        )
+        self.session.add(document)
+        await self.session.flush()
+
+        document.storage_path = str(self.storage.save(tenant_id, document.id, filename, data))
+
+        try:
+            parsed = parser.parse(data, filename)
+        except Exception as exc:  # 解析失败不阻断上传，落库为 failed 供人工排查
+            document.status = "failed"
+            document.error = str(exc)
+            await self.session.commit()
+            await self.session.refresh(document)
+            return document
+
+        for draft in segmenter.split(parsed.text):
+            self.session.add(
+                Segment(
+                    document_id=document.id,
+                    index=draft.index,
+                    heading=draft.heading,
+                    text=draft.text,
+                    char_start=draft.char_start,
+                    char_end=draft.char_end,
+                )
+            )
+
+        document.status = "parsed"
+        document.page_count = parsed.page_count
+        document.char_count = len(parsed.text)
+        await self.session.commit()
+        await self.session.refresh(document)
+        return document
+
+    async def get(self, tenant_id: str, document_id: str) -> Document:
+        result = await self.session.execute(
+            select(Document).where(Document.id == document_id, Document.tenant_id == tenant_id)
+        )
+        document = result.scalar_one_or_none()
+        if document is None:
+            raise NotFoundError("文档不存在")
+        return document
+
+    async def segments(self, tenant_id: str, document_id: str) -> list[Segment]:
+        document = await self.get(tenant_id, document_id)
+        return list(document.segments)

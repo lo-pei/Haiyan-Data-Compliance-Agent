@@ -147,6 +147,7 @@ docs/changelog/
 | [CR-20261201-002](2026/CR-20261201-002-git-ci-init.md) | 2026-12-01 | v0.1.1 → v0.1.2 | chore | 初始化 Git 仓库并落地日志 CI 校验 | 全项目、scripts、CI | PM | 生效 |
 | [CR-20261201-003](2026/CR-20261201-003-github-branch-protection.md) | 2026-12-01 | v0.1.2 → v0.1.3 | chore | 创建 GitHub 私有仓库并配置 main 严格保护 | 远端、scripts | PM | 生效 |
 | [CR-20261201-004](2026/CR-20261201-004-branch-protection-blocked.md) | 2026-12-01 | v0.1.3 → v0.1.4 | fix | 保护受账号计划限制未生效，修正脚本并记录处置 | scripts | PM | 生效 |
+| [CR-20261201-005](2026/CR-20261201-005-backend-skeleton.md) | 2026-12-01 | v0.1.4 → v0.2.0 | feat | 落地后端骨架与文档解析最小闭环 | src、tests、CI | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
