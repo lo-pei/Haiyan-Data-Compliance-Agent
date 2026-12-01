@@ -8,7 +8,6 @@ import {
   ApiError,
   createReview,
   getRuleSetVersion,
-  getToken,
   listDocuments,
   listReviews,
   uploadDocument,
@@ -81,15 +80,12 @@ export default function WorkbenchPage() {
   }, [pageIndex]);
 
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
-    }
+    // 会话由 httpOnly Cookie 承载，401 时由 api 层自动续期或跳回登录页
     void refresh();
     void getRuleSetVersion()
       .then(setRuleVersion)
       .catch(() => setRuleVersion(""));
-  }, [refresh, router]);
+  }, [refresh]);
 
   // 有审查在后台执行时自动刷新列表，避免用户手动刷页面
   const hasRunning = reviews.some(

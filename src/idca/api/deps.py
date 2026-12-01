@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from idca.platform.db import get_session, set_tenant_context
 from idca.platform.errors import ForbiddenError, UnauthorizedError
 from idca.platform.models import User
-from idca.platform.security import decode_access_token
+from idca.platform.security import ACCESS_COOKIE, decode_access_token
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -20,9 +20,11 @@ async def get_current_user(
     session: SessionDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
-    if credentials is None:
+    """优先取 Authorization 头（脚本/评测），否则读 httpOnly Cookie（浏览器）。"""
+    token = credentials.credentials if credentials else request.cookies.get(ACCESS_COOKIE)
+    if not token:
         raise UnauthorizedError()
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(token)
     user = await session.get(User, payload.get("sub", ""))
     if user is None or not user.is_active:
         raise UnauthorizedError()

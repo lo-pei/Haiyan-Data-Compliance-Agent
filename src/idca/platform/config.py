@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     jwt_secret: str = DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 480
+    # 刷新令牌有效期；浏览器侧 access 走 httpOnly Cookie，过期前用 refresh 续期
+    refresh_token_days: int = 14
+    # 生产走 HTTPS 时必须置 True
+    cookie_secure: bool = False
+    cookie_samesite: str = "lax"
 
     # 首次启动时创建管理员，留空则不创建
     bootstrap_email: str = ""

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { getToken, login } from "@/lib/api";
+import { fetchMe, login } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,7 +13,10 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    if (getToken()) router.replace("/");
+    // Cookie 仍然有效时直接进工作台；未登录交给登录表单
+    void fetchMe()
+      .then(() => router.replace("/"))
+      .catch(() => undefined);
   }, [router]);
 
   async function onSubmit(event: React.FormEvent) {

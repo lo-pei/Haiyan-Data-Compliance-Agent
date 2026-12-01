@@ -1,8 +1,14 @@
 import type { DocumentItem, Finding, Review, ReviewPage, Segment, User } from "@/lib/types";
 
-const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
-const TOKEN_KEY = "idca.token";
+const CONFIGURED_BASE = process.env.NEXT_PUBLIC_API_BASE;
 const USER_KEY = "idca.user";
+
+/** 默认跟随页面主机名，保证 Cookie 同站，避免 SameSite 拦截。 */
+function baseUrl(): string {
+  if (CONFIGURED_BASE) return CONFIGURED_BASE;
+  if (typeof window === "undefined") return "http://127.0.0.1:8000";
+  return `http://${window.location.hostname}:8000`;
+}
 
 type Envelope<T> = {
   code: number;
@@ -21,11 +27,7 @@ export class ApiError extends Error {
   }
 }
 
-export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
-}
-
+/** 只缓存展示用的用户信息；访问令牌改由 httpOnly Cookie 承载。 */
 export function getUser(): User | null {
   if (typeof window === "undefined") return null;
   const raw = window.localStorage.getItem(USER_KEY);
@@ -38,27 +40,50 @@ export function getUser(): User | null {
 }
 
 export function clearSession(): void {
-  window.localStorage.removeItem(TOKEN_KEY);
+  if (typeof window === "undefined") return;
   window.localStorage.removeItem(USER_KEY);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function refreshSession(): Promise<boolean> {
+  try {
+    const response = await fetch(`${baseUrl()}/api/v1/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function isAuthPath(path: string): boolean {
+  return path === "/api/v1/auth/login" || path === "/api/v1/auth/refresh";
+}
+
+async function request<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
   const headers = new Headers(init?.headers);
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init?.body && !(init.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${BASE}${path}`, { ...init, headers });
+  const response = await fetch(`${baseUrl()}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
   const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
 
-  if (!response.ok || !payload || payload.code !== 0) {
-    const isLogin = path.startsWith("/api/v1/auth/login");
-    if (response.status === 401 && !isLogin && typeof window !== "undefined") {
-      clearSession();
+  // 访问令牌过期：用刷新令牌换一次，仍失败才回登录页
+  if (response.status === 401 && retry && !isAuthPath(path)) {
+    if (await refreshSession()) return request<T>(path, init, false);
+    clearSession();
+    if (typeof window !== "undefined" && window.location.pathname !== "/login") {
       window.location.href = "/login";
     }
+    throw new ApiError(payload?.code ?? 401, "登录状态已失效，请重新登录", 401);
+  }
+
+  if (!response.ok || !payload || payload.code !== 0) {
     throw new ApiError(
       payload?.code ?? response.status,
       payload?.message ?? "请求失败，请稍后重试",
@@ -74,9 +99,21 @@ export async function login(email: string, password: string): Promise<User> {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  window.localStorage.setItem(TOKEN_KEY, data.access_token);
   window.localStorage.setItem(USER_KEY, JSON.stringify(data.user));
   return data.user;
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await request<{ logged_out: boolean }>("/api/v1/auth/logout", { method: "POST" }, false);
+  } catch {
+    // 服务端清理失败也要让本地立即退出，Cookie 交给下次请求的 401 处理
+  }
+  clearSession();
+}
+
+export function fetchMe(): Promise<User> {
+  return request<User>("/api/v1/auth/me");
 }
 
 export function listDocuments(): Promise<DocumentItem[]> {
@@ -129,25 +166,22 @@ export function decideFinding(
 }
 
 export async function downloadReport(reviewId: string, format: "md" | "docx"): Promise<void> {
-  const token = getToken();
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const response = await fetch(
-    `${BASE}/api/v1/reviews/${reviewId}/report?format=${format}`,
-    { headers },
-  );
+  const url = `${baseUrl()}/api/v1/reviews/${reviewId}/report?format=${format}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
   if (!response.ok) {
     throw new ApiError(response.status, "报告导出失败", response.status);
   }
 
   const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
+  const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  link.href = url;
+  link.href = objectUrl;
   link.download = `合规审查报告.${format}`;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(objectUrl);
 }

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.18.0` · 对应 CR [CR-20261202-036](2026/CR-20261202-036-review-async.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.19.0` · 对应 CR [CR-20261202-037](2026/CR-20261202-037-auth-cookie.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.18.0` |
+| 当前版本 | `v0.19.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -29,6 +29,7 @@
 | 变更日志机制 | [changelog](README.md) 三件套 + [校验器](../../scripts/check_changelog.py) + CI |
 | 文档闭环 | 上传 → 解析（txt/md/pdf/docx）→ 条款切分（带偏移）→ 入库 |
 | 认证与 RBAC | JWT + Argon2id + 15 权限码 + 6 角色预设，租户取自令牌 |
+| 会话管理 | 浏览器侧 access/refresh 走 httpOnly Cookie（SameSite=Lax），401 自动续期一次；Bearer 保留给脚本；`/auth/refresh`、`/auth/logout` |
 | 迁移 | Alembic 0001–0009，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/组合）+ 33 条《个保法》规则，规则集 2026.12.8 |
@@ -53,8 +54,10 @@
 | 方法 | 路径 | 权限 |
 | --- | --- | --- |
 | GET | `/healthz` | 公开 |
-| POST | `/api/v1/auth/login` | 公开 |
-| GET | `/api/v1/auth/me` | 已登录 |
+| POST | `/api/v1/auth/login` | 公开，下发 `idca_access` / `idca_refresh` httpOnly Cookie |
+| POST | `/api/v1/auth/refresh` | 公开（凭刷新 Cookie），重新签发 access 并轮换 refresh |
+| POST | `/api/v1/auth/logout` | 公开，清除两个 Cookie |
+| GET | `/api/v1/auth/me` | 已登录（Cookie 或 Bearer） |
 | POST | `/api/v1/documents` | `document:write`，表单 `file` + 可选 `scope`（auto/full/fragment） |
 | GET | `/api/v1/documents` | `document:read` |
 | GET | `/api/v1/documents/{id}` | `document:read` |
@@ -71,7 +74,7 @@
 
 - 语义通道的金标集评测（真实模型质量未量化）
 - 审查任务的队列化与 `running` 超时回收（当前后台任务跑在 API 进程内）
-- 令牌改 httpOnly Cookie + 刷新令牌
+- 刷新令牌的服务端吊销（jti 黑名单）与登录失败锁定
 - 前端容器化并入 compose
 - 视觉回归接入 CI
 - RLS 在真实 PostgreSQL 上的越权验证
@@ -105,7 +108,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 77 项后端测试
+uv run pytest -q            # 82 项后端测试
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -113,7 +116,9 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 
 ## 7. 已知限制
 
-- 令牌存 localStorage，存在 XSS 读取风险，上线前必须改造。
+- 刷新令牌无服务端吊销：登出只清 Cookie，泄露的刷新令牌在有效期内仍可用；无多设备管理与重放检测。
+- Cookie 依赖同站部署：默认 `SameSite=Lax`、`cookie_secure=False`；HTTPS 上线必须置 `IDCA_COOKIE_SECURE=True`，前后端跨站时需改 `SameSite=None` 并补 CSRF token。
+- `/auth/login` 响应体仍返回 access 令牌（供脚本与评测），浏览器不再读取。
 - 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。
 - 语义通道未接真实模型做质量评测，Prompt 效果与成本未量化；无重试、限流与缓存，模型抖动会直接降级。
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
@@ -135,11 +140,11 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
 2. 构造「非标准写法但实质合规」的样本，恢复对精确率的区分能力（test-v7 精确率已饱和）。
-3. 令牌改 httpOnly Cookie + 刷新令牌。
-4. 前端容器化并入 compose，形成一键启动。
-5. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
-6. 补 RLS 越权测试（需 Postgres 环境）。
-7. 审查任务队列化（任务表 + worker）与 `running` 超时回收，取代进程内后台任务。
+3. 前端容器化并入 compose，形成一键启动。
+4. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
+5. 补 RLS 越权测试（需 Postgres 环境）。
+6. 审查任务队列化（任务表 + worker）与 `running` 超时回收，取代进程内后台任务。
+7. 刷新令牌吊销与登录失败锁定（补齐会话管理最后一环）。
 
 ## 9. 关键文件索引
 

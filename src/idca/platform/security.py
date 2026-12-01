@@ -8,6 +8,10 @@ from idca.platform.errors import UnauthorizedError
 
 _hasher = PasswordHash.recommended()
 
+# 浏览器侧凭证走 Cookie，不再落到 localStorage
+ACCESS_COOKIE = "idca_access"
+REFRESH_COOKIE = "idca_refresh"
+
 
 def hash_password(password: str) -> str:
     return _hasher.hash(password)
@@ -25,6 +29,7 @@ def create_access_token(user_id: str, tenant_id: str, roles: list[str]) -> tuple
         "sub": user_id,
         "tid": tenant_id,
         "roles": roles,
+        "typ": "access",
         "iat": now,
         "exp": now + timedelta(seconds=expires_in),
     }
@@ -32,9 +37,37 @@ def create_access_token(user_id: str, tenant_id: str, roles: list[str]) -> tuple
     return token, expires_in
 
 
-def decode_access_token(token: str) -> dict:
+def create_refresh_token(user_id: str, tenant_id: str) -> tuple[str, int]:
+    settings = get_settings()
+    expires_in = settings.refresh_token_days * 24 * 3600
+    now = datetime.now(UTC)
+    payload = {
+        "sub": user_id,
+        "tid": tenant_id,
+        "typ": "refresh",
+        "iat": now,
+        "exp": now + timedelta(seconds=expires_in),
+    }
+    token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return token, expires_in
+
+
+def _decode(token: str, expected_type: str) -> dict:
     settings = get_settings()
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = jwt.decode(
+            token, settings.jwt_secret, algorithms=[settings.jwt_algorithm]
+        )
     except jwt.PyJWTError as exc:
         raise UnauthorizedError("凭证无效或已过期") from exc
+    if payload.get("typ", "access") != expected_type:
+        raise UnauthorizedError("凭证类型不匹配")
+    return payload
+
+
+def decode_access_token(token: str) -> dict:
+    return _decode(token, "access")
+
+
+def decode_refresh_token(token: str) -> dict:
+    return _decode(token, "refresh")

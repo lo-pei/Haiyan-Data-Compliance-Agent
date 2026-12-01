@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { clearSession, getUser } from "@/lib/api";
+import { clearSession, getUser, logout as signOut } from "@/lib/api";
 import type { User } from "@/lib/types";
 
 const NAV = [
@@ -28,7 +28,8 @@ export default function AppShell({
     setUser(getUser());
   }, []);
 
-  function logout() {
+  async function logout() {
+    await signOut();
     clearSession();
     router.replace("/login");
   }

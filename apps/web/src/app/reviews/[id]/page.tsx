@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import AppShell from "@/components/AppShell";
@@ -12,7 +12,6 @@ import {
   getDocument,
   getReview,
   getSegments,
-  getToken,
 } from "@/lib/api";
 import type { DocumentItem, Finding, Review, Segment } from "@/lib/types";
 
@@ -41,7 +40,6 @@ const SEMANTIC_LABEL: Record<string, string> = {
 };
 
 export default function ReviewPage() {
-  const router = useRouter();
   const params = useParams<{ id: string }>();
   const reviewId = params.id;
 
@@ -56,11 +54,6 @@ export default function ReviewPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
-    }
-
     let cancelled = false;
 
     async function load() {
@@ -91,7 +84,7 @@ export default function ReviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [reviewId, router]);
+  }, [reviewId]);
 
   // 审查已改后台执行：未到终态时轮询进度，完成后自动装载结论
   useEffect(() => {
