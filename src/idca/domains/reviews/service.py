@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -5,7 +7,16 @@ from sqlalchemy.orm import selectinload
 from idca.domains.documents.service import DocumentService
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Evidence, Finding, Review
-from idca.rules.engine import RuleEngine, load_rules
+from idca.rules.engine import SEVERITY_ORDER, RuleEngine, load_rules
+
+DECISIONS = {"accepted", "rejected", "pending"}
+
+
+def _sort_findings(review: Review) -> None:
+    """按严重度、规则编号排序；关系加载顺序不可依赖，故在服务层统一处理。"""
+    review.findings.sort(
+        key=lambda finding: (SEVERITY_ORDER.get(finding.severity, 9), finding.rule_id)
+    )
 
 
 class ReviewService:
@@ -21,6 +32,7 @@ class ReviewService:
         review = await self.session.scalar(statement)
         if review is None:
             raise NotFoundError("审查任务不存在")
+        _sort_findings(review)
         return review
 
     async def create(self, tenant_id: str, document_id: str, created_by: str) -> Review:
@@ -34,6 +46,7 @@ class ReviewService:
         review = Review(
             tenant_id=tenant_id,
             document_id=document.id,
+            document_filename=document.filename,
             status="running",
             rule_set_version=version,
             created_by=created_by,
@@ -48,6 +61,7 @@ class ReviewService:
                 review_id=review.id,
                 rule_id=hit.rule.id,
                 rule_name=hit.rule.name,
+                category=hit.rule.category,
                 severity=hit.rule.severity,
                 law=hit.rule.law,
                 article=hit.rule.article,
@@ -78,6 +92,32 @@ class ReviewService:
     async def get(self, tenant_id: str, review_id: str) -> Review:
         return await self._load(tenant_id, review_id)
 
+    async def decide(
+        self,
+        tenant_id: str,
+        finding_id: str,
+        decision: str,
+        note: str,
+        user_id: str,
+    ) -> Finding:
+        if decision not in DECISIONS:
+            raise AppError(f"复核结论无效：{decision}")
+        finding = await self.session.scalar(
+            select(Finding)
+            .options(selectinload(Finding.evidences))
+            .where(Finding.id == finding_id, Finding.tenant_id == tenant_id)
+        )
+        if finding is None:
+            raise NotFoundError("风险项不存在")
+
+        finding.status = decision
+        finding.decision_note = note
+        finding.decided_by = user_id
+        finding.decided_at = datetime.now(UTC)
+        await self.session.commit()
+        await self.session.refresh(finding)
+        return finding
+
     async def list_reviews(
         self,
         tenant_id: str,
@@ -95,4 +135,7 @@ class ReviewService:
         reviews = await self.session.scalars(
             statement.order_by(Review.created_at.desc()).limit(limit).offset(offset)
         )
-        return list(reviews)
+        items = list(reviews)
+        for review in items:
+            _sort_findings(review)
+        return items

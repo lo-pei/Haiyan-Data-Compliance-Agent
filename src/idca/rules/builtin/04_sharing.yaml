@@ -1,0 +1,76 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-23-001
+    name: 向第三方提供个人信息未告知并取得单独同意
+    category: 共享与委托
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第二十三条
+    suggestion: 向个人告知接收方名称、联系方式、处理目的与信息种类，并取得单独同意。
+    detect:
+      all_of:
+        - any_match: [共享, 转让, 对外提供]
+        - none_match: [单独同意, 单独取得同意]
+        - not:
+            any_match: [不会共享, 不会向, 不对外提供, 不向任何第三方, 不会向第三方]
+
+  - id: CN-PIPL-23-002
+    name: 未说明个人信息接收方的名称与联系方式
+    category: 共享与委托
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十三条
+    suggestion: 以清单方式列明接收方名称、联系方式、处理目的与处理方式。
+    detect:
+      all_of:
+        - any_match: [共享, 对外提供, 第三方]
+        - none_match: [接收方, 合作方名称, 第三方名称]
+
+  - id: CN-PIPL-25-001
+    name: 公开个人信息未取得单独同意
+    category: 共享与委托
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第二十五条
+    suggestion: 公开个人信息前取得单独同意，并明确公开的渠道与范围。
+    detect:
+      all_of:
+        - any_match: [公开披露, 公开个人信息, 对外公示]
+        - none_match: [单独同意, 单独取得同意]
+
+  - id: CN-PIPL-21-001
+    name: 委托处理未约定监督与处理要求
+    category: 共享与委托
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十一条
+    suggestion: 与受托方约定处理目的、期限、方式与保护措施，并对受托方进行监督。
+    detect:
+      all_of:
+        - any_match: [委托处理, 受托方, 受托人]
+        - none_match: [协议, 监督]
+
+  - id: CN-PIPL-20-001
+    name: 共同处理未约定权利义务
+    category: 共享与委托
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十条
+    suggestion: 约定各自的权利义务，并向个人告知共同处理者的名称与联系方式。
+    detect:
+      all_of:
+        - any_match: [共同处理]
+        - none_match: [约定, 连带责任]
+
+  - id: CN-PIPL-22-001
+    name: 合并、分立、转让时未告知承接方
+    category: 共享与委托
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十二条
+    suggestion: 因合并、分立、解散、被宣告破产等需要转移个人信息时，告知接收方名称与联系方式。
+    detect:
+      all_of:
+        - any_match: [合并, 分立, 收购, 破产]
+        - none_match: [告知, 承接方, 接收方]

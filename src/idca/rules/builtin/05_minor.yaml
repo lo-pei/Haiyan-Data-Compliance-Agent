@@ -1,0 +1,26 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-31-001
+    name: 处理未成年人个人信息未取得监护人同意
+    category: 未成年人保护
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第三十一条
+    suggestion: 明确不满十四周岁未成年人信息的处理规则，并取得监护人单独同意。
+    detect:
+      all_of:
+        - any_match: [未成年人, 儿童, 不满十四周岁]
+        - none_match: [监护人]
+
+  - id: CN-PIPL-31-002
+    name: 未制定未成年人个人信息专门处理规则
+    category: 未成年人保护
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第三十一条
+    suggestion: 针对不满十四周岁未成年人制定专门的个人信息处理规则。
+    detect:
+      all_of:
+        - any_match: [未成年人, 儿童, 不满十四周岁]
+        - none_match: [专门, 特别规则, 专门规则]

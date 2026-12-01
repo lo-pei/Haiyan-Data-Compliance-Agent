@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -100,12 +100,17 @@ class FindingRead(BaseModel):
     id: str
     rule_id: str
     rule_name: str
+    category: str
     severity: str
     law: str
     article: str
     source: str
     confidence: float
     suggestion: str
+    status: str
+    decision_note: str
+    decided_by: str
+    decided_at: datetime | None
     segment_index: int | None
     char_start: int
     char_end: int
@@ -117,8 +122,35 @@ class ReviewRead(BaseModel):
 
     id: str
     document_id: str
+    document_filename: str
     status: str
     rule_set_version: str
     findings_count: int
+    pending_count: int
+    accepted_count: int
+    rejected_count: int
     created_at: datetime
     findings: list[FindingRead]
+
+
+class FindingDecisionRequest(BaseModel):
+    decision: Literal["accepted", "rejected", "pending"]
+    note: str = ""
+
+
+class RuleRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    category: str
+    severity: str
+    law: str
+    article: str
+    suggestion: str
+
+
+class RuleCatalogRead(BaseModel):
+    version: str
+    count: int
+    rules: list[RuleRead]

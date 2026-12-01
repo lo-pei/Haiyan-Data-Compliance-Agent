@@ -1,0 +1,38 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-39-001
+    name: 向境外提供个人信息未告知并取得单独同意
+    category: 数据跨境
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第三十九条
+    suggestion: 告知境外接收方名称、联系方式、处理目的与方式，并取得个人的单独同意。
+    detect:
+      all_of:
+        - any_match: [跨境, 出境, 境外接收方]
+        - none_match: [单独同意, 单独取得同意]
+
+  - id: CN-PIPL-38-001
+    name: 未说明数据跨境的合法路径
+    category: 数据跨境
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第三十八条
+    suggestion: 说明所采用的安全评估、个人信息保护认证或标准合同等合法路径。
+    detect:
+      all_of:
+        - any_match: [跨境, 出境]
+        - none_match: [安全评估, 标准合同, 保护认证]
+
+  - id: CN-PIPL-38-002
+    name: 未说明境外接收方信息
+    category: 数据跨境
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第三十八条
+    suggestion: 列明境外接收方名称、所在国家或地区、联系方式与处理目的。
+    detect:
+      all_of:
+        - any_match: [跨境, 出境]
+        - none_match: [境外接收方, 接收方名称]

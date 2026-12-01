@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from idca import __version__
-from idca.api.routers import auth, documents, health, reviews
+from idca.api.routers import auth, documents, findings, health, reviews, rules
 from idca.domains.auth.service import AuthService
 from idca.platform.config import DEV_JWT_SECRET, get_settings
 from idca.platform.db import get_session_factory
@@ -60,6 +60,8 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(reviews.router, prefix="/api/v1")
+    app.include_router(findings.router, prefix="/api/v1")
+    app.include_router(rules.router, prefix="/api/v1")
     return app
 
 

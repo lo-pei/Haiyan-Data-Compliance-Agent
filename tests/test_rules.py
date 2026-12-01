@@ -5,8 +5,22 @@ from idca.rules.engine import SEVERITY_ORDER, evaluate, load_rules
 def test_builtin_rules_load():
     version, rules = load_rules()
     assert version
-    assert len(rules) == 5
-    assert {rule.id for rule in rules} >= {"CN-PIPL-17-001", "CN-PIPL-23-001"}
+    assert len(rules) >= 30
+    ids = {rule.id for rule in rules}
+    assert {"CN-PIPL-17-001", "CN-PIPL-23-001", "CN-PIPL-31-001", "CN-PIPL-39-001"} <= ids
+    assert all(rule.category for rule in rules)
+
+
+def test_rule_ids_unique():
+    _, rules = load_rules()
+    ids = [rule.id for rule in rules]
+    assert len(ids) == len(set(ids))
+
+
+def test_rule_categories_cover_core_domains():
+    _, rules = load_rules()
+    categories = {rule.category for rule in rules}
+    assert {"告知与同意", "个人权利", "敏感个人信息", "共享与委托", "数据跨境"} <= categories
 
 
 def test_any_match():
@@ -31,6 +45,15 @@ def test_all_of_composition():
 def test_not_predicate():
     predicate = Predicate.model_validate({"not": {"any_match": ["删除"]}})
     assert evaluate(predicate, "无").matched is True
+    assert evaluate(predicate, "可以删除").matched is False
+
+
+def test_negation_guard_prevents_false_positive():
+    """明确声明「不会共享」时，第三方共享规则不应误报。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-23-001")
+    assert evaluate(rule.detect, "我们不会向任何第三方共享您的个人信息。").matched is False
+    assert evaluate(rule.detect, "我们会与合作伙伴共享您的个人信息。").matched is True
 
 
 def test_severity_order_constant():

@@ -1,0 +1,52 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-19-001
+    name: 未说明保存期限届满后的删除或匿名化处理
+    category: 安全与留存
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第十九条
+    suggestion: 说明保存期限届满后删除或匿名化处理的具体机制。
+    detect:
+      none_match: [删除或匿名化, 匿名化处理, 期限届满]
+
+  - id: CN-PIPL-51-001
+    name: 未说明个人信息安全保护措施
+    category: 安全与留存
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第五十一条
+    suggestion: 说明所采取的加密、去标识化、访问控制、权限管理与安全培训等措施。
+    detect:
+      none_match: [加密, 访问控制, 安全防护, 权限管理, 去标识化]
+
+  - id: CN-PIPL-52-001
+    name: 未明确个人信息保护负责人
+    category: 安全与留存
+    severity: low
+    law: 中华人民共和国个人信息保护法
+    article: 第五十二条
+    suggestion: 明确个人信息保护负责人及其联系方式，并报送主管部门。
+    detect:
+      none_match: [个人信息保护负责人, 保护负责人]
+
+  - id: CN-PIPL-55-001
+    name: 未说明个人信息保护影响评估机制
+    category: 安全与留存
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第五十五条
+    suggestion: 对敏感信息处理、自动化决策、委托提供公开、跨境等场景开展事前影响评估并留存报告。
+    detect:
+      none_match: [影响评估, 个人信息保护影响评估]
+
+  - id: CN-PIPL-57-001
+    name: 未说明个人信息泄露事件的处置与通知机制
+    category: 安全与留存
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第五十七条
+    suggestion: 说明泄露、篡改、丢失时的补救措施，以及向监管与个人的通知机制。
+    detect:
+      none_match: [泄露, 安全事件, 应急处置]

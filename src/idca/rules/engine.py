@@ -29,7 +29,7 @@ def load_rules(builtin_dir: Path | None = None) -> tuple[str, list[Rule]]:
     if not rules:
         raise RuntimeError(f"未找到任何规则：{directory}")
 
-    result = ("+".join(versions), rules)
+    result = ("+".join(dict.fromkeys(versions)), rules)
     if builtin_dir is None:
         _cache = result
     return result

@@ -1,0 +1,52 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-17-001
+    name: 未告知处理目的、方式与信息种类
+    category: 告知与同意
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第十七条
+    suggestion: 在隐私政策中逐项列明处理目的、处理方式、涉及的个人信息种类与保存期限。
+    detect:
+      none_match: [处理目的, 收集目的, 使用目的, 处理方式]
+
+  - id: CN-PIPL-17-002
+    name: 未提供个人信息处理者的名称与联系方式
+    category: 告知与同意
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第十七条
+    suggestion: 载明处理者全称、注册地址与有效联系方式（邮箱或电话）。
+    detect:
+      none_match: [联系方式, 客服电话, 客服邮箱, 联系邮箱]
+
+  - id: CN-PIPL-17-003
+    name: 未告知个人信息的保存期限
+    category: 告知与同意
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第十七条
+    suggestion: 明确各类个人信息的保存期限，或说明确定期限的方法。
+    detect:
+      none_match: [保存期限, 存储期限, 保留期限, 保存期间]
+
+  - id: CN-PIPL-17-004
+    name: 未告知行使个人权利的方式和程序
+    category: 告知与同意
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第十七条
+    suggestion: 说明权利申请渠道、所需材料与处理流程。
+    detect:
+      none_match: [行使权利, 权利行使, 如何行使, 申请渠道]
+
+  - id: CN-PIPL-15-001
+    name: 未提供撤回同意的方式
+    category: 告知与同意
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第十五条
+    suggestion: 提供与作出同意同样便捷的撤回方式，并说明撤回不影响此前处理。
+    detect:
+      none_match: [撤回同意, 撤销同意, 撤回授权]

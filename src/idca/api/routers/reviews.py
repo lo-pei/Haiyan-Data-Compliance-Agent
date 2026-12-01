@@ -1,10 +1,14 @@
+from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep
 from idca.api.schemas import ApiResponse, FindingRead, ReviewCreate, ReviewRead
+from idca.domains.reviews.report import build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
+from idca.platform.errors import AppError
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
@@ -62,4 +66,36 @@ async def list_findings(
     return ApiResponse(
         data=[FindingRead.model_validate(finding) for finding in review.findings],
         trace_id=_trace(request),
+    )
+
+
+@router.get("/{review_id}/report")
+async def download_report(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    review_id: str,
+    format: str = "md",
+) -> Response:
+    review = await ReviewService(session).get(user.tenant_id, review_id)
+    stem = Path(review.document_filename or "report").stem
+
+    if format == "md":
+        content = build_markdown(review).encode("utf-8")
+        media_type = "text/markdown; charset=utf-8"
+        suffix = "md"
+    elif format == "docx":
+        content = build_docx(review)
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        suffix = "docx"
+    else:
+        raise AppError("不支持的报告格式，可选 md 或 docx")
+
+    filename = quote(f"{stem}-合规审查报告.{suffix}")
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )

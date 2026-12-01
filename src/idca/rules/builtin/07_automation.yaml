@@ -1,0 +1,38 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-24-001
+    name: 自动化决策未提供不针对个人特征的选项或便捷拒绝方式
+    category: 自动化决策
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十四条
+    suggestion: 说明自动化决策逻辑，并提供不针对个人特征的选项或便捷的拒绝方式。
+    detect:
+      all_of:
+        - any_match: [自动化决策, 个性化推荐, 算法推荐]
+        - none_match: [不针对其个人特征, 便捷的拒绝, 关闭个性化]
+
+  - id: CN-PIPL-24-002
+    name: 定向推送未提供退订或关闭入口
+    category: 自动化决策
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十四条
+    suggestion: 在信息推送与商业营销中提供不针对个人特征的选项，或提供便捷的退订方式。
+    detect:
+      all_of:
+        - any_match: [定向推送, 精准营销, 个性化推送]
+        - none_match: [退订, 关闭, 拒绝]
+
+  - id: CN-PIPL-24-003
+    name: 未说明自动化决策的基本逻辑
+    category: 自动化决策
+    severity: low
+    law: 中华人民共和国个人信息保护法
+    article: 第二十四条
+    suggestion: 以通俗语言说明自动化决策的基本逻辑与主要参数。
+    detect:
+      all_of:
+        - any_match: [自动化决策, 算法推荐]
+        - none_match: [决策逻辑, 算法机制, 决策规则]

@@ -1,0 +1,42 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-44-001
+    name: 未提供查阅、复制、更正、删除个人信息的途径
+    category: 个人权利
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第四十四条至第四十七条
+    suggestion: 提供行使查阅、复制、更正、补充、删除权利的具体方式与入口。
+    detect:
+      none_match: [查阅, 复制, 更正, 删除]
+
+  - id: CN-PIPL-45-001
+    name: 未说明个人信息可携带权
+    category: 个人权利
+    severity: low
+    law: 中华人民共和国个人信息保护法
+    article: 第四十五条
+    suggestion: 说明在符合国家网信部门规定条件时，可请求将个人信息转移至指定处理者。
+    detect:
+      none_match: [转移至, 携带, 可携带]
+
+  - id: CN-PIPL-48-001
+    name: 未提供要求解释说明的途径
+    category: 个人权利
+    severity: low
+    law: 中华人民共和国个人信息保护法
+    article: 第四十八条
+    suggestion: 说明个人有权要求对个人信息处理规则作出解释说明，并给出申请入口。
+    detect:
+      none_match: [解释说明, 说明规则, 规则解释]
+
+  - id: CN-PIPL-50-001
+    name: 未明确权利申请的受理与响应时限
+    category: 个人权利
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第五十条
+    suggestion: 建立便捷的申请受理机制，明确响应时限（如十五个工作日内答复）。
+    detect:
+      none_match: [十五日, 15日, 十五个工作日, 响应时限, 答复期限]

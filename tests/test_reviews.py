@@ -35,7 +35,7 @@ async def test_review_produces_findings_with_evidence(client, tokens):
     assert review["findings_count"] >= 3
 
     rule_ids = {finding["rule_id"] for finding in review["findings"]}
-    assert {"CN-PIPL-17-001", "CN-PIPL-23-001", "CN-PIPL-39-001"} <= rule_ids
+    assert {"CN-PIPL-17-001", "CN-PIPL-23-001", "CN-PIPL-44-001"} <= rule_ids
 
     severities = [SEVERITY_ORDER[finding["severity"]] for finding in review["findings"]]
     assert severities == sorted(severities)

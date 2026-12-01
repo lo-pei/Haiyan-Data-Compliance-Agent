@@ -1,0 +1,14 @@
+version: "2026.12.2"
+jurisdiction: CN
+rules:
+  - id: CN-PIPL-58-001
+    name: 大型平台未说明独立监督机制
+    category: 平台治理
+    severity: low
+    law: 中华人民共和国个人信息保护法
+    article: 第五十八条
+    suggestion: 说明由外部成员组成的独立机构对个人信息保护情况进行监督，并定期发布社会责任报告。
+    detect:
+      all_of:
+        - any_match: [用户数量巨大, 大型平台, 大型互联网平台]
+        - none_match: [外部成员, 独立机构, 社会责任报告]

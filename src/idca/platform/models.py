@@ -125,6 +125,7 @@ class Review(Base):
     document_id: Mapped[str] = mapped_column(
         ForeignKey("documents.id", ondelete="CASCADE"), index=True
     )
+    document_filename: Mapped[str] = mapped_column(String(255), default="")
     # pending / running / completed / failed
     status: Mapped[str] = mapped_column(String(20), default="pending")
     rule_set_version: Mapped[str] = mapped_column(String(50), default="")
@@ -137,9 +138,20 @@ class Review(Base):
     findings: Mapped[list["Finding"]] = relationship(
         back_populates="review",
         cascade="all, delete-orphan",
-        order_by="Finding.rule_id",
         lazy="selectin",
     )
+
+    @property
+    def pending_count(self) -> int:
+        return sum(1 for finding in self.findings if finding.status == "pending")
+
+    @property
+    def accepted_count(self) -> int:
+        return sum(1 for finding in self.findings if finding.status == "accepted")
+
+    @property
+    def rejected_count(self) -> int:
+        return sum(1 for finding in self.findings if finding.status == "rejected")
 
 
 class Finding(Base):
@@ -154,6 +166,7 @@ class Finding(Base):
     )
     rule_id: Mapped[str] = mapped_column(String(64), index=True)
     rule_name: Mapped[str] = mapped_column(String(255), default="")
+    category: Mapped[str] = mapped_column(String(50), default="通用")
     # high / medium / low
     severity: Mapped[str] = mapped_column(String(10), default="medium")
     law: Mapped[str] = mapped_column(String(200), default="")
@@ -162,6 +175,11 @@ class Finding(Base):
     source: Mapped[str] = mapped_column(String(10), default="rule")
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
     suggestion: Mapped[str] = mapped_column(Text, default="")
+    # pending / accepted / rejected
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[str] = mapped_column(String(36), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     segment_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     char_start: Mapped[int] = mapped_column(Integer, default=0)
     char_end: Mapped[int] = mapped_column(Integer, default=0)

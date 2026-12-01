@@ -25,6 +25,7 @@ class Predicate(BaseModel):
 class Rule(BaseModel):
     id: str
     name: str
+    category: str = "通用"
     severity: Literal["high", "medium", "low"]
     law: str
     article: str

@@ -1,4 +1,4 @@
-import type { DocumentItem, Review, Segment, User } from "@/lib/types";
+import type { DocumentItem, Finding, Review, Segment, User } from "@/lib/types";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
 const TOKEN_KEY = "idca.token";
@@ -106,4 +106,39 @@ export function getReview(reviewId: string): Promise<Review> {
 
 export function getSegments(documentId: string): Promise<Segment[]> {
   return request<Segment[]>(`/api/v1/documents/${documentId}/segments`);
+}
+
+export function decideFinding(
+  findingId: string,
+  decision: "accepted" | "rejected" | "pending",
+  note = "",
+): Promise<Finding> {
+  return request<Finding>(`/api/v1/findings/${findingId}/decisions`, {
+    method: "POST",
+    body: JSON.stringify({ decision, note }),
+  });
+}
+
+export async function downloadReport(reviewId: string, format: "md" | "docx"): Promise<void> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(
+    `${BASE}/api/v1/reviews/${reviewId}/report?format=${format}`,
+    { headers },
+  );
+  if (!response.ok) {
+    throw new ApiError(response.status, "报告导出失败", response.status);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `合规审查报告.${format}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

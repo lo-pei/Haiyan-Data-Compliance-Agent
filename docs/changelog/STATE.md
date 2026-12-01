@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-01 · 对应版本 `v0.4.1` · 对应 CR [CR-20261201-008](2026/CR-20261201-008-impeccable-gate.md)
+> 最后更新：2026-12-01 · 对应版本 `v0.5.0` · 对应 CR [CR-20261201-009](2026/CR-20261201-009-rules-review-report.md)
 
 ---
 
@@ -11,9 +11,9 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.4.1` |
+| 当前版本 | `v0.5.0` |
 | 当前里程碑 | M1 内测（进行中） |
-| 阶段 | 前后端可联调：登录 → 上传 → 条款切分 → 规则审查 → 三栏看证据 |
+| 阶段 | 主体能力可用：登录 → 上传 → 切分 → 33 条规则审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
 | 前端 | Next.js 15.5 + React 19 + Tailwind v4（`apps/web`） |
 | 设计规范 | [docs/design/DESIGN.md](../design/DESIGN.md) |
@@ -31,7 +31,9 @@
 | 认证与 RBAC | JWT + Argon2id + 15 权限码 + 6 角色预设，租户取自令牌 |
 | 迁移 | Alembic 0001–0004，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
-| 规则引擎 | YAML DSL + 5 条《个保法》规则，命中产出风险项与证据 |
+| 规则引擎 | YAML DSL + 33 条《个保法》规则，覆盖 9 个义务域，规则集 2026.12.2 |
+| 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计 |
+| 报告导出 | Markdown 与 Word 两种格式，含摘要、明细、证据与复核状态 |
 | 前端控制台 | 登录 / 工作台 / 审查详情三栏，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测 |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档，命中即失败 |
@@ -51,18 +53,20 @@
 | GET | `/api/v1/reviews` | `review:read` |
 | GET | `/api/v1/reviews/{id}` | `review:read` |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
+| GET | `/api/v1/reviews/{id}/report` | `review:read` |
+| POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
+| GET | `/api/v1/rules` | `rules:read` |
 
 ## 4. 未开始
 
-- 报告导出（DOCX/PDF）
-- 风险项人工复核（采纳/驳回/改写）
+- 语义通道（LLM）与双通道冲突处理
 - 审查异步化与进度查询
 - 令牌改 httpOnly Cookie + 刷新令牌
-- 语义通道（LLM）与双通道冲突处理
 - 前端容器化并入 compose
 - 视觉回归接入 CI
 - RLS 在真实 PostgreSQL 上的越权验证
 - 审计日志、分类分级、DPIA/事件响应、法规库检索
+- 报告模板客户化、批量复核、按类别筛选
 
 ## 5. 阻塞项 / 待确认
 
@@ -100,7 +104,9 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 ## 7. 已知限制
 
 - 令牌存 localStorage，存在 XSS 读取风险，上线前必须改造。
-- 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」。
+- 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。
+- 复核只保留最后一次结论，无变更历史；审计日志尚未实现。
+- 报告为固定结构，无客户模板、签章与页码。
 - 审查同步执行，规则集扩充后会阻塞请求。
 - RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。
 - 列表无分页 UI，默认 20 条。
@@ -108,11 +114,11 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 
 ## 8. 下一步（按优先级）
 
-1. 报告导出与风险项复核，让审查结果可交付。
+1. 语义通道（LLM）与双通道冲突处理，压降关键词规则的误报与漏判。
 2. 审查异步化 + 前端进度反馈。
-3. 令牌改 httpOnly Cookie + 刷新令牌。
-4. 前端容器化并入 compose，形成一键启动。
-5. 接入语义通道，三栏区分「规则/语义」来源与冲突。
+3. 金标集评测：以复核结果反推规则精度与召回。
+4. 令牌改 httpOnly Cookie + 刷新令牌。
+5. 前端容器化并入 compose，形成一键启动。
 6. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描。
 7. 把截图脚本接进 CI 作为视觉基线。
 8. 补 RLS 越权测试（需 Postgres 环境）。
@@ -127,7 +133,8 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 | [src/idca/api/main.py](../../src/idca/api/main.py) | FastAPI 入口、CORS、中间件 |
 | [src/idca/api/deps.py](../../src/idca/api/deps.py) | 认证与权限依赖 |
 | [src/idca/platform/models.py](../../src/idca/platform/models.py) | 全部数据模型 |
-| [src/idca/rules/builtin/cn_pipl.yaml](../../src/idca/rules/builtin/cn_pipl.yaml) | 内置规则集 |
+| [src/idca/rules/builtin](../../src/idca/rules/builtin) | 33 条规则，9 个义务域 |
+| [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [alembic/versions](../../alembic/versions) | 迁移链 0001–0004 |

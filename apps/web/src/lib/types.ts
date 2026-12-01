@@ -39,12 +39,17 @@ export type Finding = {
   id: string;
   rule_id: string;
   rule_name: string;
+  category: string;
   severity: "high" | "medium" | "low";
   law: string;
   article: string;
   source: string;
   confidence: number;
   suggestion: string;
+  status: "pending" | "accepted" | "rejected";
+  decision_note: string;
+  decided_by: string;
+  decided_at: string | null;
   segment_index: number | null;
   char_start: number;
   char_end: number;
@@ -54,9 +59,13 @@ export type Finding = {
 export type Review = {
   id: string;
   document_id: string;
+  document_filename: string;
   status: string;
   rule_set_version: string;
   findings_count: number;
+  pending_count: number;
+  accepted_count: number;
+  rejected_count: number;
   created_at: string;
   findings: Finding[];
 };

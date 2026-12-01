@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  decideFinding,
+  downloadReport,
   getDocument,
   getReview,
   getSegments,
@@ -20,6 +22,12 @@ const SEVERITY = {
   low: { label: "低", color: "var(--ink-muted)" },
 } as const;
 
+const STATUS = {
+  pending: { label: "待复核", color: "var(--ink-muted)" },
+  accepted: { label: "已采纳", color: "var(--ok)" },
+  rejected: { label: "已驳回", color: "var(--ink-muted)" },
+} as const;
+
 export default function ReviewPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
@@ -29,6 +37,9 @@ export default function ReviewPage() {
   const [document, setDocument] = useState<DocumentItem | null>(null);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -52,6 +63,7 @@ export default function ReviewPage() {
         setDocument(doc);
         setSegments(segs);
         setSelectedId(current.findings[0]?.id ?? "");
+        setNote(current.findings[0]?.decision_note ?? "");
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiError ? err.message : "加载审查结果失败");
@@ -86,9 +98,40 @@ export default function ReviewPage() {
 
   function jumpTo(finding: Finding) {
     setSelectedId(finding.id);
+    setNote(finding.decision_note);
     if (finding.segment_index === null) return;
     const anchor = window.document.getElementById(`segment-${finding.segment_index}`);
     anchor?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function decide(decision: "accepted" | "rejected") {
+    if (!selected) return;
+    setBusy(true);
+    setError("");
+    try {
+      await decideFinding(selected.id, decision, note);
+      const refreshed = await getReview(reviewId);
+      setReview(refreshed);
+      setNote(
+        refreshed.findings.find((item) => item.id === selected.id)?.decision_note ?? note,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "复核失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportReport(format: "md" | "docx") {
+    setExporting(format);
+    setError("");
+    try {
+      await downloadReport(reviewId, format);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出失败");
+    } finally {
+      setExporting("");
+    }
   }
 
   return (
@@ -111,9 +154,29 @@ export default function ReviewPage() {
             条款 {segments.length} 条
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-xs text-ink-muted">风险项</p>
-          <p className="font-mono text-2xl text-ink">{review?.findings_count ?? 0}</p>
+        <div className="flex items-end gap-6">
+          <div className="text-right">
+            <p className="text-xs text-ink-muted">风险项</p>
+            <p className="font-mono text-2xl text-ink">{review?.findings_count ?? 0}</p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void exportReport("md")}
+              disabled={Boolean(exporting) || loading}
+              className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+            >
+              {exporting === "md" ? "导出中…" : "导出 Markdown"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportReport("docx")}
+              disabled={Boolean(exporting) || loading}
+              className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+            >
+              {exporting === "docx" ? "导出中…" : "导出 Word"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -128,9 +191,7 @@ export default function ReviewPage() {
       ) : (
         <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
           <section aria-label="原文条款">
-            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
-              原文
-            </h2>
+            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">原文</h2>
             <div className="max-h-[68vh] overflow-y-auto border-t border-line pr-2">
               {segments.map((segment) => {
                 const hits = flaggedSegments.get(segment.index) ?? [];
@@ -167,9 +228,13 @@ export default function ReviewPage() {
           </section>
 
           <section aria-label="风险清单" className="xl:border-l xl:border-line xl:pl-8">
-            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
-              风险清单
-            </h2>
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 className="text-xs uppercase tracking-wider text-ink-muted">风险清单</h2>
+              <span className="font-mono text-xs text-ink-muted">
+                待 {review?.pending_count ?? 0} · 采纳 {review?.accepted_count ?? 0} · 驳回{" "}
+                {review?.rejected_count ?? 0}
+              </span>
+            </div>
             {findings.length === 0 ? (
               <div className="border border-line bg-surface p-5">
                 <p className="text-sm text-ink">内置规则未发现风险</p>
@@ -181,6 +246,7 @@ export default function ReviewPage() {
               <ul className="divide-y divide-line border-t border-line">
                 {findings.map((finding) => {
                   const severity = SEVERITY[finding.severity] ?? SEVERITY.low;
+                  const status = STATUS[finding.status] ?? STATUS.pending;
                   const active = selected?.id === finding.id;
                   return (
                     <li key={finding.id}>
@@ -202,8 +268,9 @@ export default function ReviewPage() {
                             {severity.label}
                           </span>
                         </div>
-                        <div className="mt-1 font-mono text-xs text-ink-muted">
-                          {finding.rule_id} · {finding.article}
+                        <div className="mt-1 flex items-center justify-between gap-3 font-mono text-xs text-ink-muted">
+                          <span>{finding.rule_id}</span>
+                          <span style={{ color: status.color }}>{status.label}</span>
                         </div>
                       </button>
                     </li>
@@ -220,7 +287,7 @@ export default function ReviewPage() {
             {selected ? (
               <div className="space-y-6">
                 <div>
-                  <p className="text-xs text-ink-muted">法条</p>
+                  <p className="text-xs text-ink-muted">{selected.category}</p>
                   <p className="mt-1 text-sm text-ink">{selected.law}</p>
                   <p className="font-mono text-[13px] text-ink">{selected.article}</p>
                 </div>
@@ -252,6 +319,38 @@ export default function ReviewPage() {
                     <dd className="font-mono text-ink">{selected.confidence.toFixed(2)}</dd>
                   </div>
                 </dl>
+
+                <div className="border-t border-line pt-4">
+                  <label htmlFor="decision-note" className="text-xs text-ink-muted">
+                    复核意见
+                  </label>
+                  <textarea
+                    id="decision-note"
+                    rows={3}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    placeholder="可选，记录采纳或驳回的理由"
+                    className="mt-1 w-full border border-line bg-surface p-2 text-[13px] text-ink outline-none focus:border-ink"
+                  />
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void decide("accepted")}
+                      disabled={busy}
+                      className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                    >
+                      {busy ? "提交中…" : "采纳"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void decide("rejected")}
+                      disabled={busy}
+                      className="h-9 border border-line px-4 text-xs text-ink-muted hover:text-ink disabled:opacity-40"
+                    >
+                      驳回
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : (
               <p className="text-xs text-ink-muted">选择左侧风险项查看依据。</p>
