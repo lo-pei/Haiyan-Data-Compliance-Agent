@@ -55,6 +55,7 @@ export type Finding = {
   segment_index: number | null;
   char_start: number;
   char_end: number;
+  is_gap: boolean;
   evidences: Evidence[];
 };
 
@@ -73,6 +74,7 @@ export type Review = {
     scope?: string;
   };
   findings_count: number;
+  gap_count: number;
   pending_count: number;
   accepted_count: number;
   rejected_count: number;

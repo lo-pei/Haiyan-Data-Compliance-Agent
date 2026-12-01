@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.documents.service import DocumentService
-from idca.knowledge.profile import build_trait_terms, profile_text
+from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Evidence, Finding, Review, Segment
@@ -29,6 +29,7 @@ class ReviewSummaryRow:
     semantic_status: str
     document_profile: dict
     findings_count: int
+    gap_count: int
     pending_count: int
     accepted_count: int
     rejected_count: int
@@ -313,14 +314,21 @@ class ReviewService:
         )
 
         counts: dict[str, dict[str, int]] = {}
+        gap_counts: dict[str, int] = {}
         if reviews:
+            profiles = {review.id: review.document_profile or {} for review in reviews}
             rows = await self.session.execute(
-                select(Finding.review_id, Finding.status, func.count())
+                select(
+                    Finding.review_id, Finding.category, Finding.status, func.count()
+                )
                 .where(Finding.review_id.in_([review.id for review in reviews]))
-                .group_by(Finding.review_id, Finding.status)
+                .group_by(Finding.review_id, Finding.category, Finding.status)
             )
-            for review_id, status, amount in rows:
-                counts.setdefault(review_id, {})[status] = amount
+            for review_id, category, status, amount in rows:
+                by_status = counts.setdefault(review_id, {})
+                by_status[status] = by_status.get(status, 0) + amount
+                if is_coverage_gap(category, profiles[review_id]):
+                    gap_counts[review_id] = gap_counts.get(review_id, 0) + amount
 
         items = [
             ReviewSummaryRow(
@@ -332,6 +340,7 @@ class ReviewService:
                 semantic_status=review.semantic_status,
                 document_profile=review.document_profile or {},
                 findings_count=sum(counts.get(review.id, {}).values()),
+                gap_count=gap_counts.get(review.id, 0),
                 pending_count=counts.get(review.id, {}).get("pending", 0),
                 accepted_count=counts.get(review.id, {}).get("accepted", 0),
                 rejected_count=counts.get(review.id, {}).get("rejected", 0),

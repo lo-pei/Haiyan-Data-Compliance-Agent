@@ -176,6 +176,7 @@ docs/changelog/
 | [CR-20261201-031](2026/CR-20261201-031-idcard-synonym.md) | 2026-12-01 | v0.13.5 → v0.13.6 | fix | 30-001 触发词补「身份证」 | src/idca/rules | A | 生效 |
 | [CR-20261201-032](2026/CR-20261201-032-review-list-ui.md) | 2026-12-01 | v0.13.6 → v0.14.0 | feat | 工作台补审查记录列表，规则集版本改为实时读取 | apps/web | A | 生效 |
 | [CR-20261201-033](2026/CR-20261201-033-review-list-pagination.md) | 2026-12-01 | v0.14.0 → v0.15.0 | feat | 审查列表改轻量接口 + 分页，响应结构破坏性变更 | src/idca、apps/web | A | 生效 |
+| [CR-20261202-034](2026/CR-20261202-034-evidence-gap-grouping.md) | 2026-12-02 | v0.15.0 → v0.16.0 | feat | 审查结论按证据类与覆盖缺口分组，口径收敛到后端 | src/idca、apps/web | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

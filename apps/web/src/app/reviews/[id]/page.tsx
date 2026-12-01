@@ -74,8 +74,10 @@ export default function ReviewPage() {
         setReview(current);
         setDocument(doc);
         setSegments(segs);
-        setSelectedId(current.findings[0]?.id ?? "");
-        setNote(current.findings[0]?.decision_note ?? "");
+        const preferred =
+          current.findings.find((item) => !item.is_gap) ?? current.findings[0];
+        setSelectedId(preferred?.id ?? "");
+        setNote(preferred?.decision_note ?? "");
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiError ? err.message : "加载审查结果失败");
@@ -92,6 +94,11 @@ export default function ReviewPage() {
   }, [reviewId, router]);
 
   const findings = review?.findings ?? [];
+  const evidenceFindings = useMemo(
+    () => findings.filter((item) => !item.is_gap),
+    [findings],
+  );
+  const gapFindings = useMemo(() => findings.filter((item) => item.is_gap), [findings]);
   const selected = useMemo(
     () => findings.find((item) => item.id === selectedId) ?? findings[0] ?? null,
     [findings, selectedId],
@@ -99,19 +106,19 @@ export default function ReviewPage() {
 
   const flaggedSegments = useMemo(() => {
     const map = new Map<number, Finding[]>();
-    for (const finding of findings) {
+    for (const finding of evidenceFindings) {
       if (finding.segment_index === null) continue;
       const list = map.get(finding.segment_index) ?? [];
       list.push(finding);
       map.set(finding.segment_index, list);
     }
     return map;
-  }, [findings]);
+  }, [evidenceFindings]);
 
   function jumpTo(finding: Finding) {
     setSelectedId(finding.id);
     setNote(finding.decision_note);
-    if (finding.segment_index === null) return;
+    if (finding.is_gap || finding.segment_index === null) return;
     const anchor = window.document.getElementById(`segment-${finding.segment_index}`);
     anchor?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
@@ -146,6 +153,39 @@ export default function ReviewPage() {
     }
   }
 
+  function renderFinding(finding: Finding) {
+    const severity = SEVERITY[finding.severity] ?? SEVERITY.low;
+    const status = STATUS[finding.status] ?? STATUS.pending;
+    const active = selected?.id === finding.id;
+    return (
+      <li key={finding.id}>
+        <button
+          type="button"
+          onClick={() => jumpTo(finding)}
+          aria-pressed={active}
+          className={`block w-full border-l-[3px] py-4 pl-4 pr-3 text-left transition-colors duration-150 ${
+            active ? "bg-accent-weak/50" : "hover:bg-surface"
+          }`}
+          style={{ borderLeftColor: severity.color }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-ink">{finding.rule_name}</span>
+            <span className="font-mono text-xs" style={{ color: severity.color }}>
+              {severity.label}
+            </span>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-3 font-mono text-xs text-ink-muted">
+            <span>{finding.rule_id}</span>
+            <span className="flex items-center gap-2">
+              {finding.conflict ? <span className="text-warn">通道冲突</span> : null}
+              <span style={{ color: status.color }}>{status.label}</span>
+            </span>
+          </div>
+        </button>
+      </li>
+    );
+  }
+
   return (
     <AppShell active="workbench">
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
@@ -171,12 +211,22 @@ export default function ReviewPage() {
             {review?.document_profile?.labels?.length
               ? review.document_profile.labels.join("、")
               : "未识别到特定场景"}
+            {" · 完整性："}
+            {review?.document_profile?.scope === "fragment" ? "片段" : "全文"}
+            {review?.document_profile?.section_labels?.length
+              ? `（覆盖 ${review.document_profile.section_labels.join("、")}）`
+              : "（未识别到章节）"}
           </p>
         </div>
         <div className="flex items-end gap-6">
           <div className="text-right">
-            <p className="text-xs text-ink-muted">风险项</p>
-            <p className="font-mono text-2xl text-ink">{review?.findings_count ?? 0}</p>
+            <p className="text-xs text-ink-muted">证据类风险</p>
+            <p className="font-mono text-2xl text-ink">
+              {(review?.findings_count ?? 0) - (review?.gap_count ?? 0)}
+            </p>
+            <p className="font-mono text-[11px] text-ink-muted">
+              另有缺口 {review?.gap_count ?? 0} 项
+            </p>
           </div>
           <div className="flex gap-2">
             <button
@@ -262,45 +312,47 @@ export default function ReviewPage() {
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-line border-t border-line">
-                {findings.map((finding) => {
-                  const severity = SEVERITY[finding.severity] ?? SEVERITY.low;
-                  const status = STATUS[finding.status] ?? STATUS.pending;
-                  const active = selected?.id === finding.id;
-                  return (
-                    <li key={finding.id}>
-                      <button
-                        type="button"
-                        onClick={() => jumpTo(finding)}
-                        aria-pressed={active}
-                        className={`block w-full border-l-[3px] py-4 pl-4 pr-3 text-left transition-colors duration-150 ${
-                          active ? "bg-accent-weak/50" : "hover:bg-surface"
-                        }`}
-                        style={{ borderLeftColor: severity.color }}
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-sm text-ink">{finding.rule_name}</span>
-                          <span
-                            className="font-mono text-xs"
-                            style={{ color: severity.color }}
-                          >
-                            {severity.label}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex items-center justify-between gap-3 font-mono text-xs text-ink-muted">
-                          <span>{finding.rule_id}</span>
-                          <span className="flex items-center gap-2">
-                            {finding.conflict ? (
-                              <span className="text-warn">通道冲突</span>
-                            ) : null}
-                            <span style={{ color: status.color }}>{status.label}</span>
-                          </span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="space-y-6">
+                <div>
+                  <div className="flex items-baseline justify-between border-t border-line pt-2">
+                    <h3 className="text-[11px] uppercase tracking-wider text-ink-muted">
+                      证据类风险
+                    </h3>
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      {evidenceFindings.length}
+                    </span>
+                  </div>
+                  {evidenceFindings.length === 0 ? (
+                    <p className="py-3 text-xs text-ink-muted">
+                      文档已覆盖章节内未发现风险。
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-line">
+                      {evidenceFindings.map((finding) => renderFinding(finding))}
+                    </ul>
+                  )}
+                </div>
+
+                {gapFindings.length > 0 ? (
+                  <div>
+                    <div className="flex items-baseline justify-between border-t border-line pt-2">
+                      <h3 className="text-[11px] uppercase tracking-wider text-ink-muted">
+                        覆盖缺口
+                      </h3>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {gapFindings.length}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs leading-6 text-ink-muted">
+                      下列章节未出现在本文档中，无法区分「确实缺失」与「未包含在本片段内」，
+                      仅供参考。
+                    </p>
+                    <ul className="divide-y divide-line">
+                      {gapFindings.map((finding) => renderFinding(finding))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
             )}
           </section>
 
@@ -318,14 +370,24 @@ export default function ReviewPage() {
 
                 <div>
                   <p className="text-xs text-ink-muted">原文引用</p>
-                  <blockquote className="mt-1 border-l-2 border-line pl-4 text-[13px] leading-7 text-ink">
-                    {selected.evidences[0]?.quote ?? "该规则为缺失项判定，无对应原文引用。"}
-                  </blockquote>
-                  {selected.evidences[0] ? (
-                    <p className="mt-1 font-mono text-xs text-ink-muted">
-                      位置 {selected.evidences[0].char_start}–{selected.evidences[0].char_end}
+                  {selected.is_gap ? (
+                    <p className="mt-1 text-[13px] leading-7 text-ink-muted">
+                      该结论属覆盖缺口：文档未包含「{selected.category}
+                      」对应章节，没有可定位的原文。请对照完整文档确认后再决定是否采纳。
                     </p>
-                  ) : null}
+                  ) : (
+                    <>
+                      <blockquote className="mt-1 border-l-2 border-line pl-4 text-[13px] leading-7 text-ink">
+                        {selected.evidences[0]?.quote || "该规则为缺失项判定，无对应原文引用。"}
+                      </blockquote>
+                      {selected.evidences[0] ? (
+                        <p className="mt-1 font-mono text-xs text-ink-muted">
+                          位置 {selected.evidences[0].char_start}–
+                          {selected.evidences[0].char_end}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                 </div>
 
                 <div>

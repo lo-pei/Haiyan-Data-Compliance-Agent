@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-01 · 对应版本 `v0.15.0` · 对应 CR [CR-20261201-033](2026/CR-20261201-033-review-list-pagination.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.16.0` · 对应 CR [CR-20261202-034](2026/CR-20261202-034-evidence-gap-grouping.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.15.0` |
+| 当前版本 | `v0.16.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,10 +38,11 @@
 | 评测方案 | [金标集评测方案](../eval/金标集评测方案.md)：36 份分层样本、标注口径、9 项发布门槛 |
 | 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 均已运行消耗 |
 | 封存指标 | test-v7（基准）：P=1.000 / R=0.972 / F1=0.986 / 引用 100% / 高风险 0.947（未达 0.95） |
-| 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步 30-001 词表与语义通道 |
+| 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步语义通道评测与全文/片段声明 |
 | 质量结论 | 本轮封存集精确率 1.000、召回 0.972，但精确率已饱和不具鲁棒性证据；高风险 0.947 未过门槛，不得宣称整体达标 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别，缺核心四章判为片段；报告拆「证据类风险」与「覆盖缺口」，dev 主清单 155→43 条 |
+| 结论分组 | 判定口径收敛到 `is_coverage_gap`；接口输出 `is_gap` / `gap_count`；工作台与复核页按证据类、缺口分组 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情三栏，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测 |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档，命中即失败 |
@@ -58,8 +59,8 @@
 | GET | `/api/v1/documents/{id}` | `document:read` |
 | GET | `/api/v1/documents/{id}/segments` | `document:read` |
 | POST | `/api/v1/reviews` | `review:write` |
-| GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings |
-| GET | `/api/v1/reviews/{id}` | `review:read` |
+| GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings，含 `gap_count` |
+| GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`，每条 finding 带 `is_gap` |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
 | GET | `/api/v1/reviews/{id}/report` | `review:read` |
 | POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
@@ -103,7 +104,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 61 项后端测试
+uv run pytest -q            # 72 项后端测试
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -124,19 +125,19 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 - 高风险召回已由 0.857 修复至 1.000（test-v4 定向验证）；依据是补「面部特征/刷脸」同义词与排除留存语境的「删除」，尚未在完整基准上复测。
 - `24-003` 仍只认「自动化决策」「算法推荐」；`17-003`/`19-001` 对「保存五年／到期后删除」类表述仍会误报。
 - test-v3 首跑后发现有 1 处标注错误（t3-05 · 52-001），已在报告内勘误，未改 gold、未重跑。
-- 片段判定仍是关键词级；前端复核页尚未按「证据类/缺口」分组，工作台仍显示全部结论；`findings_count` 含缺口，与报告主清单口径不一致。
+- 片段判定仍是关键词级：文中出现「安全」即视为覆盖该章，弱覆盖会被判成已覆盖，缺口可能漏算。
+- 缺口项仍写入 `Evidence` 表（锚定首段），接口层用 `is_gap` 屏蔽展示，数据层尚未清理。
 
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 构造「非标准写法但实质合规」的样本，恢复对精确率的区分能力（test-v7 精确率已饱和）。
-3. 前端复核页按证据类/缺口分组，并显示完整性标记。
-4. 上传时允许声明全文/片段，声明为片段则对未覆盖章节跳过检查。
-5. 审查异步化 + 前端进度反馈。
-6. 令牌改 httpOnly Cookie + 刷新令牌。
-7. 前端容器化并入 compose，形成一键启动。
-8. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
-9. 补 RLS 越权测试（需 Postgres 环境）。
+2. 上传时允许声明全文/片段，声明为片段则对未覆盖章节跳过检查。
+3. 构造「非标准写法但实质合规」的样本，恢复对精确率的区分能力（test-v7 精确率已饱和）。
+4. 审查异步化 + 前端进度反馈。
+5. 令牌改 httpOnly Cookie + 刷新令牌。
+6. 前端容器化并入 compose，形成一键启动。
+7. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
+8. 补 RLS 越权测试（需 Postgres 环境）。
 
 ## 9. 关键文件索引
 

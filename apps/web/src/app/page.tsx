@@ -202,7 +202,7 @@ export default function WorkbenchPage() {
             <thead>
               <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
                 <th className="py-2 pr-4 font-normal">文档</th>
-                <th className="py-2 pr-4 text-right font-normal">风险项</th>
+                <th className="py-2 pr-4 text-right font-normal">证据 / 缺口</th>
                 <th className="hidden py-2 pr-4 text-right font-normal sm:table-cell">待复核</th>
                 <th className="hidden py-2 pr-4 text-right font-normal md:table-cell">已采纳</th>
                 <th className="hidden py-2 pr-4 font-normal lg:table-cell">规则集</th>
@@ -221,8 +221,13 @@ export default function WorkbenchPage() {
                       {review.document_profile?.scope === "fragment" ? "片段审查" : "全文审查"}
                     </span>
                   </td>
-                  <td className="py-3 pr-4 text-right font-mono text-[13px] text-ink">
-                    {review.findings_count}
+                  <td className="py-3 pr-4 text-right">
+                    <span className="block font-mono text-[13px] text-ink">
+                      {review.findings_count - review.gap_count}
+                    </span>
+                    <span className="block font-mono text-[11px] text-ink-muted">
+                      缺口 {review.gap_count}
+                    </span>
                   </td>
                   <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted sm:table-cell">
                     {review.pending_count}

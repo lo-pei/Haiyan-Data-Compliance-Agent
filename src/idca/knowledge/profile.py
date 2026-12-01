@@ -58,6 +58,18 @@ CATEGORY_SECTIONS: dict[str, str] = {
     "平台治理": "platform",
 }
 
+
+def is_coverage_gap(category: str, profile: dict | None) -> bool:
+    """该结论对应章节在文档中不存在，属「缺失类」结论，而非有原文依据的风险。
+
+    报告、审查列表与前端分组共用此判定，避免三处口径漂移。
+    """
+    section = CATEGORY_SECTIONS.get(category)
+    if section is None:
+        return False
+    sections = (profile or {}).get("sections") or []
+    return section not in sections
+
 # 邻近匹配的左侧多为泛动词（提供、传输），单独出现不足以说明场景，
 # 因此只取右侧的对象词作为场景词表。
 def _collect_terms(predicate: Predicate, bucket: set[str]) -> None:

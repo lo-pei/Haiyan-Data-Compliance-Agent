@@ -3,7 +3,7 @@
 from datetime import datetime
 from io import BytesIO
 
-from idca.knowledge.profile import CATEGORY_SECTIONS
+from idca.knowledge.profile import is_coverage_gap
 from idca.platform.models import Review
 
 SEVERITY_LABEL = {"high": "高", "medium": "中", "low": "低"}
@@ -32,17 +32,11 @@ def _scope_label(profile) -> str:
     return f"{kind}（覆盖章节：{covered}）"
 
 
-def is_coverage_gap(finding, profile) -> bool:
-    """该结论对应章节在文档中不存在，属「缺失类」结论。"""
-    section = CATEGORY_SECTIONS.get(finding.category)
-    if section is None:
-        return False
-    return section not in (_profile_dict(profile).get("sections") or [])
-
-
 def split_findings(review: Review) -> tuple[list, list]:
     profile = review.document_profile
-    gaps = [item for item in review.findings if is_coverage_gap(item, profile)]
+    gaps = [
+        item for item in review.findings if is_coverage_gap(item.category, profile)
+    ]
     gap_ids = {id(item) for item in gaps}
     evidence = [item for item in review.findings if id(item) not in gap_ids]
     return evidence, gaps

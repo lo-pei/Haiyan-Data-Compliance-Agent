@@ -49,6 +49,10 @@ async def test_review_produces_findings_with_evidence(client, tokens):
     assert evidence["quote"]
     assert evidence["char_start"] < evidence["char_end"]
 
+    # 片段文档缺「个人权利」等章节，缺失类结论必须标记为覆盖缺口
+    assert review["gap_count"] >= 1
+    assert review["gap_count"] == sum(1 for item in review["findings"] if item["is_gap"])
+
 
 async def test_review_list_findings(client, tokens):
     document_id = await _upload(client, tokens["reviewer"])
@@ -121,7 +125,18 @@ async def test_list_reviews_filtered_by_document(client, tokens):
     assert page["offset"] == 0
     assert len(page["items"]) == 1
     assert page["items"][0]["document_id"] == document_id
+    assert page["items"][0]["gap_count"] >= 1
     assert "findings" not in page["items"][0]
+
+    # 列表统计必须与详情一致：按类别分组时同状态需累加
+    detail = await client.get(
+        f"/api/v1/reviews/{page['items'][0]['id']}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    body = detail.json()["data"]
+    assert page["items"][0]["findings_count"] == body["findings_count"]
+    assert page["items"][0]["pending_count"] == body["pending_count"]
+    assert page["items"][0]["gap_count"] == body["gap_count"]
 
 
 async def test_list_reviews_paginates(client, tokens):

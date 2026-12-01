@@ -116,6 +116,7 @@ class FindingRead(BaseModel):
     segment_index: int | None
     char_start: int
     char_end: int
+    is_gap: bool = False
     evidences: list[EvidenceRead]
 
 
@@ -130,6 +131,7 @@ class ReviewRead(BaseModel):
     semantic_status: str
     document_profile: dict
     findings_count: int
+    gap_count: int = 0
     pending_count: int
     accepted_count: int
     rejected_count: int
@@ -150,6 +152,7 @@ class ReviewSummary(BaseModel):
     semantic_status: str
     document_profile: dict
     findings_count: int
+    gap_count: int
     pending_count: int
     accepted_count: int
     rejected_count: int
