@@ -1,0 +1,79 @@
+{
+  "version": "test-v2-2026.12",
+  "sealed": true,
+  "note": "第二批封存样本，用于验证匹配引擎升级。运行后不得据结果调参。",
+  "docs": [
+    {
+      "doc_id": "t2-01",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "信息收集范围\n我们采集账号名称、手机号码与登录设备信息，用于身份核验与风险控制。\n\n保留与删除\n账号注销后，我们将在十五日内删除或匿名化处理相关信息；法律另有规定的除外。\n\n安全保障\n我们通过传输加密、最小权限与操作审计保护信息安全。\n\n权利行使\n您可发送邮件至 service@demo.cn 申请查阅、更正、删除信息，或要求解释处理规则；我们承诺在二十个工作日内答复。如需撤回同意，可通过同一邮箱办理。\n\n联系我们\n个人信息处理者：示例信息有限公司；联系方式：service@demo.cn。我们已设置个人信息保护负责人，并定期开展个人信息保护影响评估；如发生泄露，将及时告知您与监管部门。"
+    },
+    {
+      "doc_id": "t2-02",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "合作说明\n为实现联合会员权益，我们可能将您的手机号提供给供应商，由其完成权益发放。"
+    },
+    {
+      "doc_id": "t2-03",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们承诺永不向任何第三方披露您的个人信息。"
+    },
+    {
+      "doc_id": "t2-04",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "实名核验\n开户时我们采集您的身份证影像与银行卡号。上述信息属于敏感个人信息，处理前会取得您的单独同意，并说明必要性与影响。"
+    },
+    {
+      "doc_id": "t2-05",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "海外节点\n为容灾需要，部分日志会同步至海外机房。传输前我们会完成安全评估，并取得您的单独同意。接收方为 Demo Cloud Ltd.（dpo@demo.io）。"
+    },
+    {
+      "doc_id": "t2-06",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "我们收集您的浏览记录用于内容推荐。\n您可以通过 APP 设置页更正或删除相关记录。"
+    },
+    {
+      "doc_id": "t2-07",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "算法推送\n我们会依据浏览行为进行算法推送。您可在隐私设置中关闭推送。"
+    },
+    {
+      "doc_id": "t2-08",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "青少年模式\n若您未满14周岁，使用前请取得监护人同意。我们另制定了《儿童个人信息处理规则》。"
+    },
+    {
+      "doc_id": "t2-09",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "为了向您提供服务，我们需要使用您的必要信息。"
+    },
+    {
+      "doc_id": "t2-10",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们不会将您的浏览记录用于广告定向，也不会与第三方交换名单。"
+    },
+    {
+      "doc_id": "t2-11",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "权利响应\n您可通过邮件 support@demo.cn 提出查阅、复制、更正、删除请求，我们将在 15 个工作日内处理完毕。"
+    },
+    {
+      "doc_id": "t2-12",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会在集团内部共享您的会员等级信息，用于统一积分。"
+    }
+  ]
+}

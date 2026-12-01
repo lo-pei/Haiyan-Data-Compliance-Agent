@@ -1,0 +1,103 @@
+{
+  "version": "test-v2-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "标注先于运行完成。运行后不得据结果修改规则；如需修改，需换用新一批样本。未列出的规则视为不适用。",
+  "labels": {
+    "t2-01": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001"
+      ],
+      "note": "以「保留与删除」章节表达留存机制；答复期为二十个工作日（中文数字）"
+    },
+    "t2-02": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001", "CN-PIPL-23-002"],
+      "compliant": [],
+      "note": "用「提供给供应商」表达共享，未取得单独同意、未列接收方"
+    },
+    "t2-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "「永不披露」属否定承诺"
+    },
+    "t2-04": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-28-001", "CN-PIPL-29-001", "CN-PIPL-30-001"]
+    },
+    "t2-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-38-001", "CN-PIPL-38-002", "CN-PIPL-39-001"],
+      "note": "用「海外机房」表达跨境，已说明评估与接收方"
+    },
+    "t2-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-003", "CN-PIPL-51-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-004", "CN-PIPL-44-001"]
+    },
+    "t2-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-24-001", "CN-PIPL-24-002"],
+      "note": "已提供关闭推送入口"
+    },
+    "t2-08": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-31-001", "CN-PIPL-31-002"],
+      "note": "已取得监护人同意并另制定专门规则"
+    },
+    "t2-09": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-51-001"
+      ],
+      "compliant": [],
+      "note": "仅「为了提供服务」一句，目的过于笼统，应判违反"
+    },
+    "t2-10": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "否定句且用「交换名单」表述"
+    },
+    "t2-11": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": ["CN-PIPL-17-004", "CN-PIPL-44-001", "CN-PIPL-50-001"],
+      "note": "「15 个工作日」为阿拉伯数字加空格"
+    },
+    "t2-12": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001", "CN-PIPL-23-002"],
+      "compliant": [],
+      "note": "集团内部共享仍属向第三方提供"
+    }
+  }
+}
