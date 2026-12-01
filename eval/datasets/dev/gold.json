@@ -1,0 +1,109 @@
+{
+  "version": "dev-2026.12",
+  "annotator": "synthetic-baseline",
+  "note": "首轮为单人名关键词级标注，仅覆盖每份文档实际涉及的规则子集；未列出的规则视为不适用，不计入指标。后续需双人标注与顾问仲裁。",
+  "labels": {
+    "pp-a1": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001"
+      ],
+      "note": "整体完整；未说明可携带权"
+    },
+    "pp-a2": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001", "CN-PIPL-23-002"],
+      "note": "以否定句声明不共享，并说明例外情形"
+    },
+    "pp-a3": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-28-001", "CN-PIPL-29-001", "CN-PIPL-30-001"]
+    },
+    "pp-a4": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-38-001", "CN-PIPL-38-002", "CN-PIPL-39-001"]
+    },
+    "pp-b1": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-003", "CN-PIPL-51-001"],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-004",
+        "CN-PIPL-44-001",
+        "CN-PIPL-50-001"
+      ],
+      "note": "缺少保存期限与安全措施；权利渠道以同义表述给出"
+    },
+    "pp-b2": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": ["CN-PIPL-23-002"],
+      "note": "共享已告知接收方，但未取得单独同意"
+    },
+    "pp-b3": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-31-001", "CN-PIPL-31-002"],
+      "compliant": [],
+      "note": "仅要求监护人指导，未取得监护人同意，也未制定专门规则"
+    },
+    "pp-b4": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-38-001", "CN-PIPL-38-002"],
+      "compliant": ["CN-PIPL-39-001"],
+      "note": "已告知并取得单独同意，但未说明出境合法路径与接收方"
+    },
+    "pp-c1": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001"
+      ],
+      "compliant": [],
+      "note": "仅一句话，几乎全部义务缺失"
+    },
+    "pp-c2": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "否定句表述，不应判定为共享违规"
+    },
+    "pp-c3": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-29-001", "CN-PIPL-30-001"],
+      "compliant": ["CN-PIPL-28-001"],
+      "note": "采集人脸但未取得单独同意，也未说明必要性与影响"
+    },
+    "pp-c4": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-24-001", "CN-PIPL-24-002"],
+      "compliant": [],
+      "note": "个性化推荐未提供关闭或拒绝方式"
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "version": "dev-2026.12",
+  "note": "最小闭环样本：4 类文档暂只覆盖隐私政策，质量档 good/partial/bad 各 4 份。未列出的规则在 gold 中视为不适用。",
+  "docs": [
+    {
+      "doc_id": "pp-a1",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "一、我们如何收集和使用您的个人信息\n我们收集您的姓名、手机号与设备信息，用于账号注册、身份验证与安全保障。我们不会将上述信息用于其他目的。\n\n二、保存期限\n我们仅在实现上述目的所必需的期限内保存您的个人信息，保存期限届满后将删除或匿名化处理。\n\n三、我们如何保护您的信息\n我们采用加密传输、访问控制与权限管理等措施保护您的个人信息，并定期开展安全培训。\n\n四、您的权利\n您可以通过 privacy@example.com 查阅、复制、更正、删除您的个人信息，也可以要求我们解释说明处理规则。我们将在十五个工作日内答复。如需撤回同意，可通过同一邮箱提交申请。\n\n五、联系我们\n个人信息处理者：示例科技有限公司，联系方式：privacy@example.com。\n我们已指定个人信息保护负责人，负责监督个人信息处理活动。我们会定期开展个人信息保护影响评估，并留存评估报告。发生泄露、篡改、丢失时，我们会立即启动应急处置并通知您与监管部门。"
+    },
+    {
+      "doc_id": "pp-a2",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们如何共享您的个人信息\n我们不会向任何第三方共享、转让您的个人信息，法律法规另有规定或取得您单独同意的除外。如确需共享，我们会向您告知接收方名称、联系方式、处理目的与信息种类，并取得您的单独同意。"
+    },
+    {
+      "doc_id": "pp-a3",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们如何处理敏感个人信息\n在您使用实名认证时，我们会处理您的身份证件信息与生物识别信息（人脸）。此类信息属于敏感个人信息，我们将取得您的单独同意，并向您说明处理的必要性以及对您个人权益的影响。"
+    },
+    {
+      "doc_id": "pp-a4",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "数据出境\n因使用境外云服务，您的部分信息可能传输至境外。我们会事先取得您的单独同意，并通过安全评估后传输。境外接收方为 Example Cloud Inc.，其联系方式为 dpo@example.com。"
+    },
+    {
+      "doc_id": "pp-b1",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "一、收集与使用\n我们收集您的姓名与手机号，用于账号注册。\n\n二、您的权利\n您可以通过 privacy@example.com 查阅、复制、更正、删除您的个人信息，我们将在十五个工作日内答复。\n\n三、联系我们\n联系方式：privacy@example.com"
+    },
+    {
+      "doc_id": "pp-b2",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "我们会与合作伙伴共享您的姓名与手机号，用于联合营销。接收方名称与合作方联系方式可在本政策附录中查询。"
+    },
+    {
+      "doc_id": "pp-b3",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "未成年人保护\n我们的服务面向成年人。如您为未成年人，请在监护人指导下使用本服务。"
+    },
+    {
+      "doc_id": "pp-b4",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "数据出境\n您的信息可能被传输至境外服务器。我们将取得您的单独同意。"
+    },
+    {
+      "doc_id": "pp-c1",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们收集您的个人信息用于提供服务。如需了解详情，请联系我们。"
+    },
+    {
+      "doc_id": "pp-c2",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们不会向任何第三方共享、转让您的个人信息。"
+    },
+    {
+      "doc_id": "pp-c3",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会在实名认证中采集您的人脸信息，用于身份核验。"
+    },
+    {
+      "doc_id": "pp-c4",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "个性化推荐\n我们会根据您的浏览记录向您推送可能感兴趣的内容。"
+    }
+  ]
+}
