@@ -1,0 +1,130 @@
+{
+  "version": "test-v4-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "定向验证集标注，先于运行完成。围绕 P1-7 两处修复与高风险义务设计；未列出的规则视为不适用。运行后不得据结果调参。",
+  "labels": {
+    "t4-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-28-001",
+        "CN-PIPL-29-001",
+        "CN-PIPL-30-001"
+      ],
+      "note": "人脸与面部特征均出现，已单独同意并说明必要性与影响"
+    },
+    "t4-02": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-29-001", "CN-PIPL-30-001"],
+      "compliant": ["CN-PIPL-28-001"],
+      "note": "以「刷脸」表述生物识别，未取得单独同意、未说明必要性与影响"
+    },
+    "t4-03": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-30-001"],
+      "compliant": ["CN-PIPL-28-001", "CN-PIPL-29-001"],
+      "note": "面部识别已单独同意，但未说明必要性与对个人权益的影响"
+    },
+    "t4-04": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-44-001"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001"],
+      "note": "留存与删除机制完整，但通篇没有查阅、复制、更正途径；「删除」出现在留存语境"
+    },
+    "t4-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001"
+      ]
+    },
+    "t4-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001", "CN-PIPL-23-002"],
+      "compliant": [],
+      "note": "向团长与供应商提供手机号与地址，未告知接收方、未取得单独同意"
+    },
+    "t4-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001", "CN-PIPL-21-001"],
+      "note": "否定承诺不对外提供；委托场景已签协议并监督。23-002 不适用：未发生对外提供"
+    },
+    "t4-08": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-38-001",
+        "CN-PIPL-38-002",
+        "CN-PIPL-39-001"
+      ],
+      "compliant": [],
+      "note": "以「海外」表述跨境，无合法路径、无接收方信息、无单独同意"
+    },
+    "t4-09": {
+      "doc_type": "cross_border",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-38-001",
+        "CN-PIPL-38-002",
+        "CN-PIPL-39-001"
+      ]
+    },
+    "t4-10": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001"
+      ],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "说明读取通讯录与推荐目的，其余核心义务缺失"
+    },
+    "t4-11": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-31-001",
+        "CN-PIPL-31-002",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-57-001"
+      ],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "仅要求家长开启儿童模式，未取得监护人同意、无专门规则、无留存删除、无安全措施与泄露机制"
+    }
+  }
+}

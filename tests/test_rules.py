@@ -1,3 +1,4 @@
+from idca.knowledge.profile import build_trait_terms, profile_text
 from idca.rules.dsl import Predicate
 from idca.rules.engine import SEVERITY_ORDER, evaluate, load_rules
 
@@ -97,3 +98,21 @@ def test_minors_and_entrust_variants():
 
 def test_severity_order_constant():
     assert SEVERITY_ORDER["high"] < SEVERITY_ORDER["medium"] < SEVERITY_ORDER["low"]
+
+
+def test_face_feature_activates_sensitive_trait():
+    """「面部特征」是生物识别的同义表述，必须激活 sensitive 画像。"""
+    _, rules = load_rules()
+    traits = profile_text("我们采集员工的面部特征用于门禁核验", build_trait_terms(rules))
+    assert "sensitive" in traits.traits
+
+    rule = next(item for item in rules if item.id == "CN-PIPL-29-001")
+    assert evaluate(rule.detect, "我们采集员工的面部特征用于门禁核验").matched is True
+
+
+def test_rights_rule_ignores_retention_deletion():
+    """留存条款的「到期后删除」不算提供查阅、复制、更正途径。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-44-001")
+    assert evaluate(rule.detect, "学习记录保存两年，到期后删除").matched is True
+    assert evaluate(rule.detect, "您可以在隐私中心查阅、复制、更正信息").matched is False
