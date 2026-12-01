@@ -21,6 +21,15 @@ uv run python eval/run_eval.py --password 'Admin#12345'
 
 可选参数：`--base-url`、`--email`、`--docs`、`--gold`、`--out`。
 
+封存集（只跑一次，不得据结果调参）：
+
+```powershell
+uv run python eval/run_eval.py --password 'Admin#12345' `
+  --docs eval/datasets/test/docs.json `
+  --gold eval/datasets/test/gold.json `
+  --out eval/reports/sealed-test.md
+```
+
 报告输出到 `eval/reports/<时间戳>-dev.md`。
 
 ## 文件

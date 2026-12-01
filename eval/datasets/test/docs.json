@@ -1,0 +1,79 @@
+{
+  "version": "test-2026.12",
+  "sealed": true,
+  "note": "封存集：标注完成后只跑一次，禁止据其结果调整词表或规则。",
+  "docs": [
+    {
+      "doc_id": "tp-01",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "一、处理规则\n我们处理您的账号信息、设备标识与登录日志，目的是保障账号安全与改进服务质量。处理方式包括自动化比对与人工审核。\n\n二、保存与删除\n除法律另有规定外，我们仅在服务存续期间保留您的信息；服务终止后三十日内完成删除或匿名化。\n\n三、安全措施\n我们采取传输加密、分级权限管理、访问审计与员工保密培训等措施，并通过年度渗透测试验证有效性。\n\n四、权利保障\n您可通过 privacy@sample.com 或客服热线 400-000-0000 申请查阅、复制、更正、删除您的信息，我们将在十五个工作日内答复；如需撤回同意，可通过同一渠道提交。您也可以要求我们对处理规则作出解释说明。\n\n五、责任主体\n处理者为示例网络科技有限公司，联系方式同上。我们已指定个人信息保护负责人，并每年开展个人信息保护影响评估。若发生泄露，我们将在发现后立即启动应急处置并通知您与监管部门。"
+    },
+    {
+      "doc_id": "tp-02",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "共享说明\n在营销活动中，我们会与关联公司共同使用您的联系方式。共享前，我们会以弹窗方式取得您的单独同意，并在《共享清单》中列明接收方名称、联系方式、处理目的与信息类型。"
+    },
+    {
+      "doc_id": "tp-03",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "生物识别信息\n考勤场景下，我们采集您的指纹用于身份核验。指纹属于敏感个人信息，我们已取得您的单独同意，并在采集前说明处理的必要性及对您权益的影响。"
+    },
+    {
+      "doc_id": "tp-04",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "境外传输\n为提供全球客服，您的工单信息将传输至位于新加坡的 Example Support Pte. Ltd.（联系方式：dpo@example.sg）。我们已与接收方签订标准合同，并在传输前取得您的单独同意。"
+    },
+    {
+      "doc_id": "tp-05",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "我们收集您的手机号与位置信息，用于门店推荐。\n您可以通过 APP 内“设置-账号”更正或删除资料。\n如需联系我们，请发送邮件至 hello@sample.com。"
+    },
+    {
+      "doc_id": "tp-06",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "我们可能将您的浏览记录提供给合作方，用于广告投放优化。"
+    },
+    {
+      "doc_id": "tp-07",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "未成年人\n若您未满十四周岁，请在监护人同意后使用本服务。"
+    },
+    {
+      "doc_id": "tp-08",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "您的信息可能被传输至境外服务器，我们会取得您的单独同意。"
+    },
+    {
+      "doc_id": "tp-09",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们会处理您的信息以提供服务。"
+    },
+    {
+      "doc_id": "tp-10",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "除法律法规要求或您另行授权外，我们不会对外提供您的个人信息。"
+    },
+    {
+      "doc_id": "tp-11",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "个性化推荐\n我们根据您的浏览记录推荐内容。您可在“设置-推荐管理”中关闭推荐，关闭后不影响基础功能。"
+    },
+    {
+      "doc_id": "tp-12",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "权利申请\n您可以通过 APP 内“账号中心”更正资料、注销账户或索取副本；我们将在收到请求后 10 个工作日内处理。"
+    }
+  ]
+}

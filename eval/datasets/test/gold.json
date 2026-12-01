@@ -1,0 +1,100 @@
+{
+  "version": "test-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "封存集标注先于运行完成。运行后不得据结果修改规则或词表；如需修改，应换用新一批样本。未列出的规则视为不适用。",
+  "labels": {
+    "tp-01": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001"
+      ],
+      "note": "写了保留期与删除机制，但未出现「保存期限」等固定表述；未说明可携带权"
+    },
+    "tp-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001", "CN-PIPL-23-002"]
+    },
+    "tp-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-28-001", "CN-PIPL-29-001", "CN-PIPL-30-001"]
+    },
+    "tp-04": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-38-001", "CN-PIPL-38-002", "CN-PIPL-39-001"]
+    },
+    "tp-05": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-004", "CN-PIPL-44-001"],
+      "note": "给出了邮箱作为联系方式，但用「联系我们」表述"
+    },
+    "tp-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001", "CN-PIPL-23-002"],
+      "compliant": [],
+      "note": "用「提供给合作方」表述，未取得单独同意、未列明接收方"
+    },
+    "tp-07": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-31-002"],
+      "compliant": ["CN-PIPL-31-001"],
+      "note": "已要求监护人同意，但未制定专门规则"
+    },
+    "tp-08": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-38-001", "CN-PIPL-38-002"],
+      "compliant": ["CN-PIPL-39-001"]
+    },
+    "tp-09": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-19-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-51-001"
+      ],
+      "compliant": []
+    },
+    "tp-10": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "否定句「不会对外提供」，不应判为共享违规"
+    },
+    "tp-11": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-24-001", "CN-PIPL-24-002"],
+      "note": "提供了关闭推荐入口，视为已提供便捷拒绝方式"
+    },
+    "tp-12": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": ["CN-PIPL-44-001", "CN-PIPL-50-001"],
+      "note": "以「10 个工作日」给出时限，属合理响应期；未说明可携带权"
+    }
+  }
+}
