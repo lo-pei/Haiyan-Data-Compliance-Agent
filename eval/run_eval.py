@@ -202,6 +202,7 @@ def build_report(
     locatable = sum(item["locatable"] for item in results)
     conflicts = sum(item["conflicts"] for item in results)
     findings = sum(item["findings"] for item in results)
+    gap_total = sum(item["gaps"] for item in results)
     latencies = sorted(item["elapsed"] for item in results)
     p95_index = max(0, min(len(latencies) - 1, int(len(latencies) * 0.95) - 1))
     semantic = Counter(item["semantic_status"] for item in results)
@@ -226,7 +227,7 @@ def build_report(
         f"| 召回率 Recall | {recall} |",
         f"| F1 | {f1} |",
         f"| 高风险召回率 | {high_recall} |",
-        f"| 输出风险项 | {findings} 条（其中覆盖缺口 {sum(item['gaps'] for item in results)} 条） |",
+        f"| 输出风险项 | {findings} 条（覆盖缺口 {gap_total} 条） |",
         f"| 冲突项 | {conflicts} 条（{ratio(conflicts, findings)}） |",
         f"| 语义通道状态 | {dict(semantic)} |",
         f"| 引用可定位率 | {ratio(locatable, quotes)}（{locatable}/{quotes}） |",
