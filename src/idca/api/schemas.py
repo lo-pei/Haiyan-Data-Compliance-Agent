@@ -27,6 +27,7 @@ class DocumentRead(BaseModel):
     size_bytes: int
     sha256: str
     status: str
+    declared_scope: str = "auto"
     page_count: int
     char_count: int
     error: str | None = None

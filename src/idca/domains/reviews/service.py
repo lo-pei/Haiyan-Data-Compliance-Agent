@@ -174,7 +174,11 @@ class ReviewService:
 
         version, rules = load_rules()
         full_text = "\n".join(segment.text for segment in document.segments)
-        profile = profile_text(full_text, build_trait_terms(rules))
+        profile = profile_text(
+            full_text,
+            build_trait_terms(rules),
+            declared_scope=document.declared_scope or "auto",
+        )
 
         review = Review(
             tenant_id=tenant_id,

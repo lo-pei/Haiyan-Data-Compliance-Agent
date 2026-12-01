@@ -75,6 +75,8 @@ class Document(Base):
     storage_path: Mapped[str] = mapped_column(String(512), default="")
     # uploaded / parsed / failed
     status: Mapped[str] = mapped_column(String(20), default="uploaded", index=True)
+    # auto / full / fragment，上传时的显式声明，决定缺口结论是「仅供参考」还是「确实缺失」
+    declared_scope: Mapped[str] = mapped_column(String(16), default="auto")
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     char_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -95,9 +95,10 @@ export function getDocument(documentId: string): Promise<DocumentItem> {
   return request<DocumentItem>(`/api/v1/documents/${documentId}`);
 }
 
-export function uploadDocument(file: File): Promise<DocumentItem> {
+export function uploadDocument(file: File, scope = "auto"): Promise<DocumentItem> {
   const body = new FormData();
   body.append("file", file);
+  body.append("scope", scope);
   return request<DocumentItem>("/api/v1/documents", { method: "POST", body });
 }
 

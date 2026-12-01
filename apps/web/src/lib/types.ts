@@ -15,6 +15,7 @@ export type DocumentItem = {
   size_bytes: number;
   sha256: string;
   status: string;
+  declared_scope: string;
   page_count: number;
   char_count: number;
   error: string | null;
@@ -72,6 +73,7 @@ export type Review = {
     sections?: string[];
     section_labels?: string[];
     scope?: string;
+    declared_scope?: string;
   };
   findings_count: number;
   gap_count: number;

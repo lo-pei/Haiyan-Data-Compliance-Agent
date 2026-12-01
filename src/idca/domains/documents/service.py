@@ -2,9 +2,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.knowledge import parser, segmenter
-from idca.platform.errors import NotFoundError
+from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Document, Segment
 from idca.platform.storage import LocalStorage, sha256_of
+
+SCOPES = {"auto", "full", "fragment"}
 
 
 class DocumentService:
@@ -13,14 +15,22 @@ class DocumentService:
         self.storage = storage or LocalStorage()
 
     async def ingest(
-        self, tenant_id: str, filename: str, content_type: str, data: bytes
+        self,
+        tenant_id: str,
+        filename: str,
+        content_type: str,
+        data: bytes,
+        declared_scope: str = "auto",
     ) -> Document:
+        if declared_scope not in SCOPES:
+            raise AppError("文档类型无效，可选 auto、full 或 fragment")
         document = Document(
             tenant_id=tenant_id,
             filename=filename,
             content_type=content_type,
             size_bytes=len(data),
             sha256=sha256_of(data),
+            declared_scope=declared_scope,
         )
         self.session.add(document)
         await self.session.flush()

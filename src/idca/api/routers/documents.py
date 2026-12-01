@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, Query, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile, status
 
 from idca.api.deps import DocumentReadUser, DocumentWriteUser, SessionDep
 from idca.api.schemas import ApiResponse, DocumentRead, SegmentRead
@@ -21,6 +21,7 @@ async def upload_document(
     session: SessionDep,
     user: DocumentWriteUser,
     file: Annotated[UploadFile, File()],
+    scope: Annotated[str, Form()] = "auto",
 ) -> ApiResponse[DocumentRead]:
     data = await file.read()
     if len(data) > get_settings().max_upload_mb * 1024 * 1024:
@@ -31,6 +32,7 @@ async def upload_document(
         filename=file.filename or "unnamed",
         content_type=file.content_type or "",
         data=data,
+        declared_scope=scope,
     )
     return ApiResponse(data=DocumentRead.model_validate(document), trace_id=_trace(request))
 

@@ -213,9 +213,16 @@ export default function ReviewPage() {
               : "未识别到特定场景"}
             {" · 完整性："}
             {review?.document_profile?.scope === "fragment" ? "片段" : "全文"}
+            （
+            {!review?.document_profile?.declared_scope ||
+            review.document_profile.declared_scope === "auto"
+              ? "自动识别"
+              : "手动声明"}
+            ；
             {review?.document_profile?.section_labels?.length
-              ? `（覆盖 ${review.document_profile.section_labels.join("、")}）`
-              : "（未识别到章节）"}
+              ? `覆盖 ${review.document_profile.section_labels.join("、")}`
+              : "未识别到章节"}
+            ）
           </p>
         </div>
         <div className="flex items-end gap-6">
@@ -344,8 +351,9 @@ export default function ReviewPage() {
                       </span>
                     </div>
                     <p className="mt-2 text-xs leading-6 text-ink-muted">
-                      下列章节未出现在本文档中，无法区分「确实缺失」与「未包含在本片段内」，
-                      仅供参考。
+                      {review?.document_profile?.scope === "fragment"
+                        ? "下列章节未出现在本文档中，无法区分「确实缺失」与「未包含在本片段内」，仅供参考。"
+                        : "文档已判定为完整政策，下列章节在文中确实缺失，建议补充相关内容后重新审查。"}
                     </p>
                     <ul className="divide-y divide-line">
                       {gapFindings.map((finding) => renderFinding(finding))}

@@ -98,6 +98,8 @@ def build_trait_terms(rules: list[Rule]) -> dict[str, set[str]]:
 class DocumentProfile:
     traits: set[str] = field(default_factory=set)
     sections: list[str] = field(default_factory=list)
+    # auto 按章节推断；full / fragment 为用户上传时的显式声明
+    declared_scope: str = "auto"
 
     @property
     def labels(self) -> list[str]:
@@ -105,7 +107,9 @@ class DocumentProfile:
 
     @property
     def scope(self) -> str:
-        """全文或片段：缺失核心章节即视为片段，避免把节选当完整政策审。"""
+        """全文或片段：显式声明优先，未声明时缺核心章节即视为片段。"""
+        if self.declared_scope in ("full", "fragment"):
+            return self.declared_scope
         return "full" if set(CORE_SECTIONS) <= set(self.sections) else "fragment"
 
     @property
@@ -124,14 +128,19 @@ class DocumentProfile:
             "sections": self.sections,
             "section_labels": self.section_labels,
             "scope": self.scope,
+            "declared_scope": self.declared_scope,
         }
 
 
-def profile_text(text: str, trait_terms: dict[str, set[str]]) -> DocumentProfile:
+def profile_text(
+    text: str,
+    trait_terms: dict[str, set[str]],
+    declared_scope: str = "auto",
+) -> DocumentProfile:
     traits = {
         trait for trait, terms in trait_terms.items() if any(term in text for term in terms)
     }
     sections = [
         key for key, (_, terms) in SECTIONS.items() if any(term in text for term in terms)
     ]
-    return DocumentProfile(traits, sections)
+    return DocumentProfile(traits, sections, declared_scope)

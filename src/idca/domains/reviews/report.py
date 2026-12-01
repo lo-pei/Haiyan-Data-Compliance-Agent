@@ -29,7 +29,22 @@ def _scope_label(profile) -> str:
     data = _profile_dict(profile)
     covered = "、".join(data.get("section_labels") or []) or "未识别"
     kind = "片段" if data.get("scope") == "fragment" else "全文"
-    return f"{kind}（覆盖章节：{covered}）"
+    source = (
+        "手动声明" if data.get("declared_scope") in ("full", "fragment") else "自动识别"
+    )
+    return f"{kind}（{source}；覆盖章节：{covered}）"
+
+
+def _gap_note(profile) -> str:
+    """缺口结论的措辞取决于文档是否被确认为完整政策。"""
+    if _profile_dict(profile).get("scope") == "fragment":
+        return (
+            "下列章节未在文档中出现，无法区分「确实缺失」与「未包含在本片段中」，"
+            "请对照完整文档确认后再决定是否整改。"
+        )
+    return (
+        "文档已判定为完整政策，下列章节在文中确实缺失，建议补充相关内容后重新审查。"
+    )
 
 
 def split_findings(review: Review) -> tuple[list, list]:
@@ -132,11 +147,15 @@ def build_markdown(review: Review) -> str:
         lines.append("")
 
     if gaps:
+        gap_title = (
+            "四、覆盖缺口（片段审查，仅供参考）"
+            if data["fragment"]
+            else "四、覆盖缺口（确实缺失）"
+        )
         lines += [
-            "## 四、覆盖缺口（片段审查，仅供参考）",
+            f"## {gap_title}",
             "",
-            "下列章节未在文档中出现，无法区分「确实缺失」与「未包含在本片段中」，"
-            "请对照完整文档确认后再决定是否整改。",
+            _gap_note(review.document_profile),
             "",
             "| # | 规则 | 严重度 | 分类 | 整改建议 |",
             "| --- | --- | --- | --- | --- |",
@@ -223,11 +242,13 @@ def build_docx(review: Review) -> bytes:
             document.add_paragraph(f"复核意见：{finding.decision_note}")
 
     if gaps:
-        document.add_heading("四、覆盖缺口（片段审查，仅供参考）", level=2)
-        document.add_paragraph(
-            "下列章节未在文档中出现，无法区分「确实缺失」与「未包含在本片段中」，"
-            "请对照完整文档确认后再决定是否整改。"
+        gap_title = (
+            "四、覆盖缺口（片段审查，仅供参考）"
+            if data["fragment"]
+            else "四、覆盖缺口（确实缺失）"
         )
+        document.add_heading(gap_title, level=2)
+        document.add_paragraph(_gap_note(review.document_profile))
         for finding in gaps:
             document.add_paragraph(
                 f"{finding.rule_id} {finding.rule_name}：{finding.suggestion}", style="List Bullet"

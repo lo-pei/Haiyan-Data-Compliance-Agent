@@ -9,6 +9,19 @@ BAD_POLICY = """一、我们收集的信息
 本政策自发布之日起生效。
 """.encode()
 
+COMPLETE_POLICY = """一、我们如何收集与使用信息
+我们收集您的姓名与手机号，用于账号注册与订单配送。
+
+二、您的权利
+您可以查阅、复制、更正或删除您的个人信息。
+
+三、信息安全
+我们采用加密传输与访问控制措施保障安全，并在发生泄露时启动应急处理。
+
+四、保存期限
+我们仅在必要期限内保存您的信息，到期后删除。
+""".encode()
+
 
 async def _upload(client, token: str) -> str:
     response = await client.post(
@@ -18,6 +31,58 @@ async def _upload(client, token: str) -> str:
     )
     assert response.status_code == 201, response.text
     return response.json()["data"]["id"]
+
+
+async def test_declared_scope_overrides_auto_detection(client, tokens):
+    fragment = await client.post(
+        "/api/v1/documents",
+        files={"file": ("fragment.txt", BAD_POLICY, "text/plain")},
+        data={"scope": "full"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert fragment.status_code == 201, fragment.text
+    assert fragment.json()["data"]["declared_scope"] == "full"
+
+    review = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": fragment.json()["data"]["id"]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    profile = review.json()["data"]["document_profile"]
+    assert profile["declared_scope"] == "full"
+    assert profile["scope"] == "full"
+    assert "rights" not in profile["sections"]
+
+
+async def test_declared_fragment_on_complete_policy(client, tokens):
+    complete = await client.post(
+        "/api/v1/documents",
+        files={"file": ("complete.txt", COMPLETE_POLICY, "text/plain")},
+        data={"scope": "fragment"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert complete.status_code == 201, complete.text
+
+    review = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": complete.json()["data"]["id"]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    profile = review.json()["data"]["document_profile"]
+    assert profile["declared_scope"] == "fragment"
+    assert profile["scope"] == "fragment"
+    assert {"notice", "rights", "security", "retention"} <= set(profile["sections"])
+
+
+async def test_invalid_declared_scope_rejected(client, tokens):
+    response = await client.post(
+        "/api/v1/documents",
+        files={"file": ("bad.txt", BAD_POLICY, "text/plain")},
+        data={"scope": "unknown"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 400
+    assert "文档类型无效" in response.json()["message"]
 
 
 async def test_review_produces_findings_with_evidence(client, tokens):

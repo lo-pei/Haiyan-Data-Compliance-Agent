@@ -17,6 +17,14 @@ import type { DocumentItem, ReviewSummary } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 
+const SCOPES = [
+  { value: "auto", label: "自动识别" },
+  { value: "full", label: "完整政策" },
+  { value: "fragment", label: "节选片段" },
+] as const;
+
+type ScopeValue = (typeof SCOPES)[number]["value"];
+
 const STATUS_LABEL: Record<string, string> = {
   parsed: "已解析",
   uploaded: "待解析",
@@ -48,6 +56,7 @@ export default function WorkbenchPage() {
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [reviewTotal, setReviewTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [scope, setScope] = useState<ScopeValue>("auto");
   const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -86,7 +95,7 @@ export default function WorkbenchPage() {
     setBusy("正在解析文档…");
     setError("");
     try {
-      const document = await uploadDocument(file);
+      const document = await uploadDocument(file, scope);
       if (document.status === "failed") {
         setError(document.error || "文档解析失败，请检查文件格式");
         await refresh();
@@ -154,14 +163,34 @@ export default function WorkbenchPage() {
               支持 PDF、DOCX、TXT、Markdown，单文件不超过 200 MB
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={Boolean(busy)}
-            className="h-10 border border-ink px-4 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
-          >
-            {busy || "选择文件"}
-          </button>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-1" role="group" aria-label="文档类型">
+              <span className="mr-1 text-xs text-ink-muted">文档类型</span>
+              {SCOPES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setScope(option.value)}
+                  aria-pressed={scope === option.value}
+                  className={`h-8 border px-2 text-xs transition-colors duration-150 ${
+                    scope === option.value
+                      ? "border-ink bg-ink text-paper"
+                      : "border-line text-ink-muted hover:border-ink hover:text-ink"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={Boolean(busy)}
+              className="h-9 border border-ink px-4 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+            >
+              {busy || "选择文件"}
+            </button>
+          </div>
           <input
             ref={inputRef}
             type="file"
