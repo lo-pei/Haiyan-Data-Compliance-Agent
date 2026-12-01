@@ -1,4 +1,4 @@
-version: "2026.12.5"
+version: "2026.12.6"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-39-001
@@ -40,4 +40,4 @@ rules:
     detect:
       all_of:
         - any_match: [跨境, 出境, 境外, 海外]
-        - none_match: [境外接收方, 接收方名称]
+        - none_match: [境外接收方, 接收方名称, 接收方为, 接收方是]

@@ -1,4 +1,4 @@
-version: "2026.12.5"
+version: "2026.12.6"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-24-001
@@ -39,5 +39,5 @@ rules:
     suggestion: 以通俗语言说明自动化决策的基本逻辑与主要参数。
     detect:
       all_of:
-        - any_match: [自动化决策, 算法推荐]
+        - any_match: [自动化决策, 算法推荐, 个性化推荐]
         - none_match: [决策逻辑, 算法机制, 决策规则]

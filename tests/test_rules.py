@@ -122,6 +122,26 @@ def test_sharing_rule_accepts_free_form_negation():
     assert evaluate(rule.detect, "我们会把信息提供给供应商").matched is True
 
 
+def test_synonyms_surfaced_by_test_v5():
+    """test-v5 暴露的 4 处同义词缺口。"""
+    _, rules = load_rules()
+    by_id = {rule.id: rule for rule in rules}
+
+    retention = by_id["CN-PIPL-19-001"]
+    assert evaluate(retention.detect, "清扫记录保存两年，到期后统一销毁").matched is False
+
+    sharing = by_id["CN-PIPL-23-001"]
+    assert evaluate(sharing.detect, "我们会与招聘企业共享简历，并另行取得您的同意").matched is False
+
+    receiver = by_id["CN-PIPL-38-002"]
+    text = "信息将被传输至境外，接收方为 Ocean Cloud Inc."
+    assert evaluate(receiver.detect, text).matched is False
+
+    automation = by_id["CN-PIPL-24-003"]
+    assert evaluate(automation.detect, "我们会根据浏览记录向您进行个性化推荐").matched is True
+    assert evaluate(automation.detect, "个性化推荐的决策逻辑与主要参数已公开").matched is False
+
+
 def test_face_feature_activates_sensitive_trait():
     """「面部特征」是生物识别的同义表述，必须激活 sensitive 画像。"""
     _, rules = load_rules()

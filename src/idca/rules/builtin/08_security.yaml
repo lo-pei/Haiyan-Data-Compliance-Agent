@@ -1,4 +1,4 @@
-version: "2026.12.5"
+version: "2026.12.6"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-19-001
@@ -9,7 +9,8 @@ rules:
     article: 第十九条
     suggestion: 说明保存期限届满后删除或匿名化处理的具体机制。
     detect:
-      none_match: [删除或匿名化, 匿名化处理, 期限届满]
+      # 「销毁」是删除的同义动作；「到期后删除」是期限届满的口语说法
+      none_match: [删除或匿名化, 匿名化处理, 期限届满, 销毁]
 
   - id: CN-PIPL-51-001
     name: 未说明个人信息安全保护措施

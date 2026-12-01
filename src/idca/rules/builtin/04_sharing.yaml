@@ -1,4 +1,4 @@
-version: "2026.12.5"
+version: "2026.12.6"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-23-001
@@ -19,7 +19,7 @@ rules:
                 - left: [提供, 传输, 推送]
                   right: [合作方, 第三方, 关联公司, 供应商]
                   window: 30
-        - none_match: [单独同意, 单独取得同意]
+        - none_match: [单独同意, 单独取得同意, 另行取得]
         # 否定作用域：行为词前 12 字内出现否定词即视为「不对外提供」，
         # 不再枚举「不会向第三方」这类具体说法
         - not:
