@@ -1,4 +1,22 @@
-from conftest import auth_header
+import uuid
+
+from conftest import TENANT_A, auth_header
+
+LOCK_PASSWORD = "Lock#12345"
+
+
+async def _new_account(session) -> str:
+    """锁定用例专用账号：每个用例独立邮箱，避免污染 conftest 预置账号。"""
+    from idca.domains.auth.service import AuthService
+
+    email = f"lock-{uuid.uuid4().hex[:10]}@idca.local"
+    await AuthService(session).create_user(
+        tenant_id=TENANT_A,
+        email=email,
+        password=LOCK_PASSWORD,
+        role_codes=("reviewer",),
+    )
+    return email
 
 
 async def test_login_success(client):
@@ -102,3 +120,71 @@ async def test_auditor_cannot_upload(client, tokens):
     )
     assert response.status_code == 403
     assert response.json()["code"] == 1005
+
+
+async def test_login_locks_after_max_failures(client, session):
+    email = await _new_account(session)
+    for _ in range(5):
+        response = await client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "wrong"}
+        )
+        assert response.status_code == 401
+
+    # 锁定期内即使密码正确也拒绝，并给出明确剩余时间
+    response = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+    assert response.status_code == 401
+    assert "锁定" in response.json()["message"]
+
+
+async def test_successful_login_resets_failure_count(client, session):
+    email = await _new_account(session)
+    for _ in range(3):
+        await client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"})
+
+    ok = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+    assert ok.status_code == 200
+
+    # 计数已清零：再失败 4 次仍不触发锁定
+    for _ in range(4):
+        await client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"})
+    again = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": LOCK_PASSWORD}
+    )
+    assert again.status_code == 200
+
+
+async def test_logout_revokes_refresh_token(client):
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "reviewer@idca.local", "password": "Reviewer#12345"},
+    )
+    refresh_token = client.cookies.get("idca_refresh")
+    assert refresh_token
+
+    assert (await client.post("/api/v1/auth/logout")).status_code == 200
+
+    # 登出只清了 Cookie，把旧刷新令牌塞回去也必须失效
+    client.cookies.set("idca_refresh", refresh_token)
+    response = await client.post("/api/v1/auth/refresh")
+    assert response.status_code == 401
+
+
+async def test_refresh_rotation_rejects_replay(client):
+    await client.post(
+        "/api/v1/auth/login",
+        json={"email": "reviewer@idca.local", "password": "Reviewer#12345"},
+    )
+    old_refresh = client.cookies.get("idca_refresh")
+
+    renewed = await client.post("/api/v1/auth/refresh")
+    assert renewed.status_code == 200
+    new_refresh = client.cookies.get("idca_refresh")
+    assert new_refresh and new_refresh != old_refresh
+
+    client.cookies.set("idca_refresh", old_refresh)
+    replay = await client.post("/api/v1/auth/refresh")
+    assert replay.status_code == 401

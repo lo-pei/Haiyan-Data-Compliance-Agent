@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -30,6 +31,7 @@ def create_access_token(user_id: str, tenant_id: str, roles: list[str]) -> tuple
         "tid": tenant_id,
         "roles": roles,
         "typ": "access",
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + timedelta(seconds=expires_in),
     }
@@ -45,6 +47,8 @@ def create_refresh_token(user_id: str, tenant_id: str) -> tuple[str, int]:
         "sub": user_id,
         "tid": tenant_id,
         "typ": "refresh",
+        # jti 是吊销名单的主键：登出与轮换按它作废旧刷新令牌
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + timedelta(seconds=expires_in),
     }

@@ -81,10 +81,15 @@ async def refresh(
     if not token:
         raise UnauthorizedError()
     payload = decode_refresh_token(token)
+    service = AuthService(session)
+    if await service.is_refresh_revoked(payload.get("jti")):
+        raise UnauthorizedError("登录状态已失效，请重新登录")
     user = await session.get(User, payload.get("sub", ""))
     if user is None or not user.is_active:
         raise UnauthorizedError()
 
+    # 轮换：旧刷新令牌立即作废，重放只能拿到 401
+    await service.revoke_refresh(payload)
     access, expires_in = _issue(response, user)
     return ApiResponse(
         data=TokenRead(
@@ -97,7 +102,16 @@ async def refresh(
 
 
 @router.post("/logout", response_model=ApiResponse[dict])
-async def logout(request: Request, response: Response) -> ApiResponse[dict]:
+async def logout(
+    request: Request, response: Response, session: SessionDep
+) -> ApiResponse[dict]:
+    token = request.cookies.get(REFRESH_COOKIE)
+    if token:
+        try:
+            await AuthService(session).revoke_refresh(decode_refresh_token(token))
+        except UnauthorizedError:
+            # 刷新令牌已过期或损坏，清 Cookie 即可
+            pass
     response.delete_cookie(ACCESS_COOKIE, path="/")
     response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
     return ApiResponse(data={"logged_out": True}, trace_id=_trace(request))

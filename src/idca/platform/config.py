@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # 生产走 HTTPS 时必须置 True
     cookie_secure: bool = False
     cookie_samesite: str = "lax"
+    # 连续登录失败达到阈值后锁定账号，锁定期内即使密码正确也拒绝
+    login_max_attempts: int = 5
+    login_lock_minutes: int = 15
 
     # 首次启动时创建管理员，留空则不创建
     bootstrap_email: str = ""

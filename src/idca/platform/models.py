@@ -34,6 +34,9 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(100), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 连续登录失败次数；达到阈值写入 locked_until，成功登录清零
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -50,6 +53,21 @@ class Role(Base):
     code: Mapped[str] = mapped_column(String(50))
     name: Mapped[str] = mapped_column(String(100), default="")
     permissions: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class RevokedToken(Base):
+    """已吊销的刷新令牌，按 jti 记录。登出与刷新轮换时写入，重放直接拒绝。"""
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
+    user_id: Mapped[str] = mapped_column(String(36), index=True, default="")
+    # 与被吊销令牌的 exp 一致，过期后可清理
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class UserRole(Base):
