@@ -13,7 +13,7 @@ rules:
     detect:
       all_of:
         - any_match: [未成年人, 儿童, 不满十四周岁]
-        - none_match: [监护人]
+        - none_match: [监护人同意, 取得监护人, 监护人单独同意, 经监护人同意]
 
   - id: CN-PIPL-31-002
     name: 未制定未成年人个人信息专门处理规则

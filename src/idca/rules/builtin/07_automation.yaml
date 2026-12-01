@@ -25,7 +25,7 @@ rules:
     suggestion: 在信息推送与商业营销中提供不针对个人特征的选项，或提供便捷的退订方式。
     detect:
       all_of:
-        - any_match: [定向推送, 精准营销, 个性化推送]
+        - any_match: [定向推送, 精准营销, 个性化推送, 个性化推荐, 推荐内容]
         - none_match: [退订, 关闭, 拒绝]
 
   - id: CN-PIPL-24-003
