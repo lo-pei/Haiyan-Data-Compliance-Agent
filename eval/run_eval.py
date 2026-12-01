@@ -44,6 +44,29 @@ def fetch_rules(client: httpx.Client, base_url: str, headers: dict) -> tuple[str
     return payload["version"], {rule["id"]: rule for rule in payload["rules"]}
 
 
+def wait_review(
+    client: httpx.Client,
+    base_url: str,
+    headers: dict,
+    review: dict,
+    timeout: float = 180.0,
+) -> dict:
+    """审查已改异步执行：轮询到终态，超时或失败直接中断评测。"""
+    deadline = time.monotonic() + timeout
+    while review.get("status") in {"pending", "running"}:
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"审查超时：{review.get('id')}")
+        time.sleep(0.3)
+        response = client.get(
+            f"{base_url}/api/v1/reviews/{review['id']}", headers=headers
+        )
+        response.raise_for_status()
+        review = response.json()["data"]
+    if review.get("status") != "completed":
+        raise RuntimeError(f"审查失败：{review.get('error') or review.get('status')}")
+    return review
+
+
 def run_document(
     client: httpx.Client,
     base_url: str,
@@ -67,7 +90,7 @@ def run_document(
         headers=headers,
     )
     review.raise_for_status()
-    payload = review.json()["data"]
+    payload = wait_review(client, base_url, headers, review.json()["data"])
     return {
         "doc_id": doc["doc_id"],
         "quality": doc.get("quality", ""),

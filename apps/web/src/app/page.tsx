@@ -91,6 +91,17 @@ export default function WorkbenchPage() {
       .catch(() => setRuleVersion(""));
   }, [refresh, router]);
 
+  // 有审查在后台执行时自动刷新列表，避免用户手动刷页面
+  const hasRunning = reviews.some(
+    (review) => review.status === "running" || review.status === "pending",
+  );
+
+  useEffect(() => {
+    if (!hasRunning) return;
+    const timer = window.setInterval(() => void refresh(), 4000);
+    return () => window.clearInterval(timer);
+  }, [hasRunning, refresh]);
+
   async function ingest(file: File) {
     setBusy("正在解析文档…");
     setError("");
@@ -101,7 +112,7 @@ export default function WorkbenchPage() {
         await refresh();
         return;
       }
-      setBusy("正在执行规则审查…");
+      setBusy("正在发起审查…");
       const review = await createReview(document.id);
       router.push(`/reviews/${review.id}`);
     } catch (err) {
@@ -113,7 +124,7 @@ export default function WorkbenchPage() {
   }
 
   async function runReview(documentId: string) {
-    setBusy("正在执行规则审查…");
+    setBusy("正在发起审查…");
     setError("");
     try {
       const review = await createReview(documentId);
@@ -248,6 +259,12 @@ export default function WorkbenchPage() {
                     </span>
                     <span className="font-mono text-xs text-ink-muted">
                       {review.document_profile?.scope === "fragment" ? "片段审查" : "全文审查"}
+                      {review.status === "running" || review.status === "pending" ? (
+                        <span className="ml-2 text-warn">审查中</span>
+                      ) : null}
+                      {review.status === "failed" ? (
+                        <span className="ml-2 text-danger">审查失败</span>
+                      ) : null}
                     </span>
                   </td>
                   <td className="py-3 pr-4 text-right">

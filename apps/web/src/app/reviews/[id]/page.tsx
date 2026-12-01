@@ -93,7 +93,43 @@ export default function ReviewPage() {
     };
   }, [reviewId, router]);
 
+  // 审查已改后台执行：未到终态时轮询进度，完成后自动装载结论
+  useEffect(() => {
+    const status = review?.status;
+    if (status !== "running" && status !== "pending") return;
+
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const next = await getReview(reviewId);
+          if (cancelled) return;
+          setReview(next);
+          if (next.status === "completed") {
+            const preferred =
+              next.findings.find((item) => !item.is_gap) ?? next.findings[0];
+            setSelectedId(preferred?.id ?? "");
+            setNote(preferred?.decision_note ?? "");
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setError(err instanceof ApiError ? err.message : "获取审查进度失败");
+          }
+        }
+      })();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [review?.status, reviewId]);
+
   const findings = review?.findings ?? [];
+  const completed = review?.status === "completed";
+  const evidenceCount = completed
+    ? (review?.findings_count ?? 0) - (review?.gap_count ?? 0)
+    : null;
   const evidenceFindings = useMemo(
     () => findings.filter((item) => !item.is_gap),
     [findings],
@@ -228,18 +264,16 @@ export default function ReviewPage() {
         <div className="flex items-end gap-6">
           <div className="text-right">
             <p className="text-xs text-ink-muted">证据类风险</p>
-            <p className="font-mono text-2xl text-ink">
-              {(review?.findings_count ?? 0) - (review?.gap_count ?? 0)}
-            </p>
+            <p className="font-mono text-2xl text-ink">{evidenceCount ?? "—"}</p>
             <p className="font-mono text-[11px] text-ink-muted">
-              另有缺口 {review?.gap_count ?? 0} 项
+              {completed ? `另有缺口 ${review?.gap_count ?? 0} 项` : "审查尚未完成"}
             </p>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => void exportReport("md")}
-              disabled={Boolean(exporting) || loading}
+              disabled={Boolean(exporting) || loading || !completed}
               className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
             >
               {exporting === "md" ? "导出中…" : "导出 Markdown"}
@@ -247,7 +281,7 @@ export default function ReviewPage() {
             <button
               type="button"
               onClick={() => void exportReport("docx")}
-              disabled={Boolean(exporting) || loading}
+              disabled={Boolean(exporting) || loading || !completed}
               className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
             >
               {exporting === "docx" ? "导出中…" : "导出 Word"}
@@ -264,6 +298,36 @@ export default function ReviewPage() {
 
       {loading ? (
         <p className="py-16 text-xs text-ink-muted">正在加载审查结果…</p>
+      ) : review && review.status !== "completed" ? (
+        <section aria-live="polite" className="mt-6 border border-line bg-surface px-6 py-8">
+          {review.status === "failed" ? (
+            <>
+              <p className="text-sm text-ink">审查失败</p>
+              <p className="mt-2 max-w-[60ch] text-xs leading-6 text-ink-muted">
+                {review.error || "后台任务异常中断，未产出任何结论。"}
+              </p>
+              <p className="mt-2 text-xs leading-6 text-ink-muted">
+                请回到工作台，对该文档重新发起审查。
+              </p>
+              <Link
+                href="/"
+                className="mt-4 inline-block h-9 border border-line px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
+              >
+                返回工作台
+              </Link>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-ink">审查进行中</p>
+              <p className="mt-2 max-w-[60ch] text-xs leading-6 text-ink-muted">
+                规则与语义通道正在后台执行，本页每 1.5 秒自动刷新，完成后结论会直接出现在这里。
+              </p>
+              <p className="mt-3 font-mono text-xs text-ink-muted">
+                规则集 {review.rule_set_version || "—"} · 状态 {review.status}
+              </p>
+            </>
+          )}
+        </section>
       ) : (
         <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
           <section aria-label="原文条款">

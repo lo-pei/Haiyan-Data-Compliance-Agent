@@ -80,6 +80,7 @@ export type Review = {
   pending_count: number;
   accepted_count: number;
   rejected_count: number;
+  error: string | null;
   created_at: string;
   findings: Finding[];
 };

@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -9,7 +10,7 @@ from idca.domains.documents.service import DocumentService
 from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import Evidence, Finding, Review, Segment
+from idca.platform.models import Evidence, Finding, Review
 from idca.rules.dsl import Rule
 from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
@@ -28,6 +29,7 @@ class ReviewSummaryRow:
     rule_set_version: str
     semantic_status: str
     document_profile: dict
+    error: str | None
     findings_count: int
     gap_count: int
     pending_count: int
@@ -49,7 +51,17 @@ class MergedFinding:
     quote: str
 
 
-def _find_segment(segments: list[Segment], quote: str) -> Segment:
+@dataclass(slots=True)
+class SegmentText:
+    """送进线程的纯文本片段：不携带 ORM 实例，避免跨线程访问会话对象。"""
+
+    index: int
+    text: str
+    char_start: int
+    char_end: int
+
+
+def _find_segment(segments: list[SegmentText], quote: str) -> SegmentText:
     if quote:
         for segment in segments:
             if quote in segment.text:
@@ -61,7 +73,7 @@ def merge_channels(
     hits: list[RuleHit],
     verdicts: list[SemanticVerdict],
     rules: list[Rule],
-    segments: list[Segment],
+    segments: list[SegmentText],
 ) -> list[MergedFinding]:
     """双通道合并。两路结论不一致时保留风险项并标记冲突，交由人工判断。"""
     rules_by_id = {rule.id: rule for rule in rules}
@@ -158,6 +170,8 @@ class ReviewService:
             select(Review)
             .options(selectinload(Review.findings).selectinload(Finding.evidences))
             .where(Review.id == review_id, Review.tenant_id == tenant_id)
+            # 同一会话内先读过空的 findings，必须强制用库里的最新状态覆盖
+            .execution_options(populate_existing=True)
         )
         review = await self.session.scalar(statement)
         if review is None:
@@ -166,20 +180,14 @@ class ReviewService:
         return review
 
     async def create(self, tenant_id: str, document_id: str, created_by: str) -> Review:
+        """只落库并置为 running，真正的规则与语义计算交给 execute。"""
         document = await DocumentService(self.session).get(tenant_id, document_id)
         if document.status != "parsed":
             raise AppError("文档未完成解析，无法发起审查")
         if not document.segments:
             raise AppError("文档未切分出任何条款，无法发起审查")
 
-        version, rules = load_rules()
-        full_text = "\n".join(segment.text for segment in document.segments)
-        profile = profile_text(
-            full_text,
-            build_trait_terms(rules),
-            declared_scope=document.declared_scope or "auto",
-        )
-
+        version, _ = load_rules()
         review = Review(
             tenant_id=tenant_id,
             document_id=document.id,
@@ -187,13 +195,35 @@ class ReviewService:
             status="running",
             rule_set_version=version,
             semantic_status="disabled",
-            document_profile=profile.to_dict(),
+            document_profile={},
             created_by=created_by,
         )
         self.session.add(review)
-        await self.session.flush()
+        await self.session.commit()
+        return await self._load(tenant_id, review.id)
 
-        hits = RuleEngine(rules).run(document.segments, profile.traits)
+    async def execute(self, tenant_id: str, review_id: str) -> Review:
+        """执行审查。可被后台任务调用，异常由调用方负责置 failed。"""
+        review = await self._load(tenant_id, review_id)
+        document = await DocumentService(self.session).get(tenant_id, review.document_id)
+        if not document.segments:
+            raise AppError("文档未切分出任何条款，无法发起审查")
+
+        version, rules = load_rules()
+        review.rule_set_version = version
+        segments = [
+            SegmentText(item.index, item.text, item.char_start, item.char_end)
+            for item in document.segments
+        ]
+        full_text = "\n".join(segment.text for segment in segments)
+        profile = profile_text(
+            full_text,
+            build_trait_terms(rules),
+            declared_scope=document.declared_scope or "auto",
+        )
+        review.document_profile = profile.to_dict()
+
+        hits = await asyncio.to_thread(RuleEngine(rules).run, segments, profile.traits)
 
         verdicts: list[SemanticVerdict] = []
         if self.semantic is not None:
@@ -204,7 +234,7 @@ class ReviewService:
                 review.semantic_status = "failed"
                 verdicts = []
 
-        merged = merge_channels(hits, verdicts, rules, document.segments)
+        merged = merge_channels(hits, verdicts, rules, segments)
         for item in merged:
             finding = Finding(
                 tenant_id=tenant_id,
@@ -238,6 +268,7 @@ class ReviewService:
 
         review.status = "completed"
         review.findings_count = len(merged)
+        review.error = None
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 
@@ -343,6 +374,7 @@ class ReviewService:
                 rule_set_version=review.rule_set_version,
                 semantic_status=review.semantic_status,
                 document_profile=review.document_profile or {},
+                error=review.error,
                 findings_count=sum(counts.get(review.id, {}).values()),
                 gap_count=gap_counts.get(review.id, 0),
                 pending_count=counts.get(review.id, {}).get("pending", 0),

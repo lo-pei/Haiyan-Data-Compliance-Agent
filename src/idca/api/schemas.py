@@ -136,6 +136,7 @@ class ReviewRead(BaseModel):
     pending_count: int
     accepted_count: int
     rejected_count: int
+    error: str | None = None
     created_at: datetime
     findings: list[FindingRead]
 
@@ -157,6 +158,7 @@ class ReviewSummary(BaseModel):
     pending_count: int
     accepted_count: int
     rejected_count: int
+    error: str | None = None
     created_at: datetime
 
 

@@ -178,6 +178,7 @@ docs/changelog/
 | [CR-20261201-033](2026/CR-20261201-033-review-list-pagination.md) | 2026-12-01 | v0.14.0 → v0.15.0 | feat | 审查列表改轻量接口 + 分页，响应结构破坏性变更 | src/idca、apps/web | A | 生效 |
 | [CR-20261202-034](2026/CR-20261202-034-evidence-gap-grouping.md) | 2026-12-02 | v0.15.0 → v0.16.0 | feat | 审查结论按证据类与覆盖缺口分组，口径收敛到后端 | src/idca、apps/web | A | 生效 |
 | [CR-20261202-035](2026/CR-20261202-035-declared-scope.md) | 2026-12-02 | v0.16.0 → v0.17.0 | feat | 上传时声明全文/片段，缺口结论区分「仅供参考」与「确实缺失」 | src/idca、alembic、apps/web | A | 生效 |
+| [CR-20261202-036](2026/CR-20261202-036-review-async.md) | 2026-12-02 | v0.17.0 → v0.18.0 | feat | 审查改后台异步执行，前端轮询进度并回显失败原因 | src/idca、apps/web、eval、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

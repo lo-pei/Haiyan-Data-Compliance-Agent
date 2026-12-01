@@ -1,4 +1,4 @@
-from conftest import auth_header
+from conftest import auth_header, wait_review
 
 POLICY = """一、我们收集的信息
 我们会收集您的姓名与手机号，并与第三方共享。
@@ -20,7 +20,7 @@ async def _create_review(client, token: str) -> dict:
         headers=auth_header(token),
     )
     assert review.status_code == 201, review.text
-    return review.json()["data"]
+    return await wait_review(client, token, review.json()["data"]["id"])
 
 
 async def test_accept_finding_updates_summary(client, tokens):

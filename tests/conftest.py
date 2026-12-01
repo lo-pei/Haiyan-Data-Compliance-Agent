@@ -1,5 +1,7 @@
+import asyncio
 import os
 import tempfile
+import time
 from pathlib import Path
 
 import pytest_asyncio
@@ -73,3 +75,20 @@ async def session():
 
 def auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+async def wait_review(
+    client, token: str, review_id: str, timeout: float = 60.0
+) -> dict:
+    """审查已改异步执行：轮询到 completed / failed 再断言。"""
+    deadline = time.monotonic() + timeout
+    while True:
+        response = await client.get(
+            f"/api/v1/reviews/{review_id}", headers=auth_header(token)
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        if data["status"] in {"completed", "failed"}:
+            return data
+        assert time.monotonic() < deadline, f"审查超时，仍为 {data['status']}"
+        await asyncio.sleep(0.05)

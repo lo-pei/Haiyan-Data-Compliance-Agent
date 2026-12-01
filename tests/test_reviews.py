@@ -1,4 +1,4 @@
-from conftest import auth_header
+from conftest import TENANT_A, auth_header, wait_review
 
 from idca.rules.engine import SEVERITY_ORDER
 
@@ -48,7 +48,8 @@ async def test_declared_scope_overrides_auto_detection(client, tokens):
         json={"document_id": fragment.json()["data"]["id"]},
         headers=auth_header(tokens["reviewer"]),
     )
-    profile = review.json()["data"]["document_profile"]
+    detail = await wait_review(client, tokens["reviewer"], review.json()["data"]["id"])
+    profile = detail["document_profile"]
     assert profile["declared_scope"] == "full"
     assert profile["scope"] == "full"
     assert "rights" not in profile["sections"]
@@ -68,7 +69,8 @@ async def test_declared_fragment_on_complete_policy(client, tokens):
         json={"document_id": complete.json()["data"]["id"]},
         headers=auth_header(tokens["reviewer"]),
     )
-    profile = review.json()["data"]["document_profile"]
+    detail = await wait_review(client, tokens["reviewer"], review.json()["data"]["id"])
+    profile = detail["document_profile"]
     assert profile["declared_scope"] == "fragment"
     assert profile["scope"] == "fragment"
     assert {"notice", "rights", "security", "retention"} <= set(profile["sections"])
@@ -94,7 +96,7 @@ async def test_review_produces_findings_with_evidence(client, tokens):
     )
     assert response.status_code == 201, response.text
 
-    review = response.json()["data"]
+    review = await wait_review(client, tokens["reviewer"], response.json()["data"]["id"])
     assert review["status"] == "completed"
     assert review["semantic_status"] == "disabled"
     assert review["rule_set_version"]
@@ -127,12 +129,65 @@ async def test_review_list_findings(client, tokens):
         headers=auth_header(tokens["reviewer"]),
     )
     review_id = created.json()["data"]["id"]
+    detail = await wait_review(client, tokens["reviewer"], review_id)
 
     response = await client.get(
         f"/api/v1/reviews/{review_id}/findings", headers=auth_header(tokens["reviewer"])
     )
     assert response.status_code == 200
-    assert len(response.json()["data"]) == created.json()["data"]["findings_count"]
+    assert len(response.json()["data"]) == detail["findings_count"]
+
+
+async def test_create_review_returns_running_snapshot(client, tokens):
+    """创建接口只负责落库，不等待规则跑完。"""
+    document_id = await _upload(client, tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 201, response.text
+
+    created = response.json()["data"]
+    assert created["status"] == "running"
+    assert created["findings"] == []
+    assert created["findings_count"] == 0
+    assert created["error"] is None
+    assert created["rule_set_version"]
+
+    finished = await wait_review(client, tokens["reviewer"], created["id"])
+    assert finished["status"] == "completed"
+    assert finished["findings_count"] >= 3
+    assert finished["error"] is None
+
+
+async def test_review_job_failure_records_error(client, session, tokens):
+    """后台任务抛错时不能静默丢任务，必须把原因落回审查记录。"""
+    from idca.api.routers.reviews import run_review_job
+    from idca.platform.models import Review
+
+    review = Review(
+        tenant_id=TENANT_A,
+        document_id="not-exist",
+        document_filename="missing.txt",
+        status="running",
+    )
+    session.add(review)
+    await session.commit()
+
+    await run_review_job(TENANT_A, review.id)
+
+    await session.refresh(review)
+    assert review.status == "failed"
+    assert review.error
+
+    response = await client.get(
+        f"/api/v1/reviews/{review.id}", headers=auth_header(tokens["admin"])
+    )
+    assert response.status_code == 200
+    body = response.json()["data"]
+    assert body["status"] == "failed"
+    assert body["error"]
 
 
 async def test_auditor_cannot_create_review(client, tokens):
