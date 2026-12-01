@@ -267,3 +267,24 @@ def test_separate_consent_requires_qualifier_before_verb():
     assert evaluate(rule.detect, "传输至境外前我们会取得您的同意").matched is True
     text = "境外传输前我们会单独告知您接收方信息，并取得同意"
     assert evaluate(rule.detect, text).matched is True
+
+
+def test_withdrawal_negation_is_not_compliance():
+    """15-001：「不可撤回」「不得取消授权」是拒绝撤回，不能算提供了撤回方式。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-15-001")
+
+    assert evaluate(rule.detect, "账号授权一经作出即不可撤回，亦不得取消授权").matched is True
+    assert evaluate(rule.detect, "未经平台书面许可，您不得取消授权").matched is True
+    assert evaluate(rule.detect, "您可以在隐私中心一键撤回授权").matched is False
+
+
+def test_deadline_deferred_to_contract_is_not_explicit():
+    """50-001：出现「响应时限」但推给合同，时间点仍不可核验，判违规。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-50-001")
+
+    text = "您提交的请求，具体响应时限以双方另行签署的服务协议约定为准。"
+    assert evaluate(rule.detect, text).matched is True
+    assert evaluate(rule.detect, "响应时限另行通知").matched is True
+    assert evaluate(rule.detect, "我们将在十五个工作日内答复").matched is False
