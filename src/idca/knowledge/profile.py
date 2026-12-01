@@ -1,27 +1,45 @@
-"""文档画像：从正文识别场景特征，用于收敛规则的适用性。"""
+"""文档画像：场景词表由规则反向声明，避免画像与规则两套词表失配。"""
 
 from dataclasses import dataclass, field
 
-# trait -> (中文名, 触发词)
-TRAITS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "sensitive": (
-        "敏感个人信息",
-        ("生物识别", "人脸", "指纹", "医疗健康", "金融账户", "行踪轨迹", "宗教信仰", "特定身份"),
-    ),
-    "minors": ("未成年人", ("未成年人", "儿童", "不满十四周岁")),
-    "cross_border": ("数据跨境", ("跨境", "出境", "境外")),
-    "sharing": ("第三方共享", ("共享", "转让", "对外提供", "第三方")),
-    "automation": (
-        "自动化决策",
-        ("自动化决策", "个性化推荐", "算法推荐", "定向推送", "精准营销"),
-    ),
-    "public_disclosure": ("公开披露", ("公开披露", "公开个人信息", "对外公示")),
-    "entrust": ("委托处理", ("委托处理", "受托方", "受托人")),
-    "joint": ("共同处理", ("共同处理",)),
-    "merger": ("合并分立", ("合并", "分立", "收购", "破产")),
-    "camera": ("图像采集", ("人脸识别", "图像采集", "视频监控", "摄像头")),
-    "large_platform": ("大型平台", ("用户数量巨大", "大型平台", "大型互联网平台")),
+from idca.rules.dsl import Predicate, Rule
+
+TRAIT_LABELS: dict[str, str] = {
+    "sensitive": "敏感个人信息",
+    "minors": "未成年人",
+    "cross_border": "数据跨境",
+    "sharing": "第三方共享",
+    "automation": "自动化决策",
+    "public_disclosure": "公开披露",
+    "entrust": "委托处理",
+    "joint": "共同处理",
+    "merger": "合并分立",
+    "camera": "图像采集",
+    "large_platform": "大型平台",
 }
+
+# 邻近匹配的左侧多为泛动词（提供、传输），单独出现不足以说明场景，
+# 因此只取右侧的对象词作为场景词表。
+def _collect_terms(predicate: Predicate, bucket: set[str]) -> None:
+    for group in (predicate.any_match, predicate.all_match, predicate.none_match):
+        if group:
+            bucket.update(group)
+    if predicate.near:
+        for pair in predicate.near:
+            bucket.update(pair.right)
+    for child in (predicate.all_of or []) + (predicate.any_of or []):
+        _collect_terms(child, bucket)
+    if predicate.not_ is not None:
+        _collect_terms(predicate.not_, bucket)
+
+
+def build_trait_terms(rules: list[Rule]) -> dict[str, set[str]]:
+    """由规则的 provides 声明推导每个场景的触发词。"""
+    result: dict[str, set[str]] = {}
+    for rule in rules:
+        for trait in rule.provides:
+            _collect_terms(rule.detect, result.setdefault(trait, set()))
+    return result
 
 
 @dataclass(slots=True)
@@ -30,17 +48,14 @@ class DocumentProfile:
 
     @property
     def labels(self) -> list[str]:
-        return [TRAITS[trait][0] for trait in sorted(self.traits) if trait in TRAITS]
+        return [TRAIT_LABELS.get(trait, trait) for trait in sorted(self.traits)]
 
     def to_dict(self) -> dict:
         return {"traits": sorted(self.traits), "labels": self.labels}
 
 
-def profile_text(text: str) -> DocumentProfile:
-    """按触发词识别文档涉及的业务场景。未命中的场景视为不适用。"""
+def profile_text(text: str, trait_terms: dict[str, set[str]]) -> DocumentProfile:
     traits = {
-        trait
-        for trait, (_, words) in TRAITS.items()
-        if any(word in text for word in words)
+        trait for trait, terms in trait_terms.items() if any(term in text for term in terms)
     }
     return DocumentProfile(traits)

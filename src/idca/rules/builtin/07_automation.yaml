@@ -4,6 +4,7 @@ rules:
   - id: CN-PIPL-24-001
     name: 自动化决策未提供不针对个人特征的选项或便捷拒绝方式
     requires: [automation]
+    provides: [automation]
     category: 自动化决策
     severity: medium
     law: 中华人民共和国个人信息保护法

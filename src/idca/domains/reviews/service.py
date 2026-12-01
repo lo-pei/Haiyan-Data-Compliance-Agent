@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.documents.service import DocumentService
-from idca.knowledge.profile import profile_text
+from idca.knowledge.profile import build_trait_terms, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Evidence, Finding, Review, Segment
@@ -155,7 +155,7 @@ class ReviewService:
 
         version, rules = load_rules()
         full_text = "\n".join(segment.text for segment in document.segments)
-        profile = profile_text(full_text)
+        profile = profile_text(full_text, build_trait_terms(rules))
 
         review = Review(
             tenant_id=tenant_id,

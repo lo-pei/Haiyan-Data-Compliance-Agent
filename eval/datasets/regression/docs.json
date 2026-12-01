@@ -1,0 +1,43 @@
+{
+  "version": "regression-2026.12",
+  "sealed": true,
+  "note": "定向回归集：只验证画像词表由规则推导后的变体识别，不作为完整 P/R 基准。",
+  "docs": [
+    {
+      "doc_id": "rg-01",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "我们可能将您的手机号提供给供应商，由其完成权益发放。"
+    },
+    {
+      "doc_id": "rg-02",
+      "doc_type": "privacy_policy",
+      "quality": "bad",
+      "text": "部分日志会同步至海外机房，接收方为 Demo Cloud Ltd.（dpo@demo.io）。"
+    },
+    {
+      "doc_id": "rg-03",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "若您未满14周岁，请在监护人同意后使用本服务。"
+    },
+    {
+      "doc_id": "rg-04",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们会依据浏览行为进行算法推送，您可在设置中关闭推送。"
+    },
+    {
+      "doc_id": "rg-05",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "我们承诺永不向任何第三方披露您的个人信息。"
+    },
+    {
+      "doc_id": "rg-06",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "我们委托服务商处理订单信息。"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "version": "regression-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "定向回归集标注，先于运行完成。未列出的规则视为不适用。",
+  "labels": {
+    "rg-01": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001", "CN-PIPL-23-002"],
+      "compliant": [],
+      "note": "「提供给供应商」应通过邻近匹配命中"
+    },
+    "rg-02": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-38-001", "CN-PIPL-38-002", "CN-PIPL-39-001"],
+      "compliant": [],
+      "note": "以「海外机房」表达跨境，缺少合法路径与单独同意"
+    },
+    "rg-03": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-31-002"],
+      "compliant": ["CN-PIPL-31-001"],
+      "note": "已要求监护人同意，未制定专门规则"
+    },
+    "rg-04": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-24-001", "CN-PIPL-24-002"],
+      "note": "「算法推送」+「关闭推送」应判合规"
+    },
+    "rg-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "「永不披露」为否定承诺"
+    },
+    "rg-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-21-001"],
+      "compliant": [],
+      "note": "「委托服务商」未含「委托处理」，预期仍漏报"
+    }
+  }
+}

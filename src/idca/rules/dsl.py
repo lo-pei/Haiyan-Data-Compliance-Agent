@@ -47,6 +47,8 @@ class Rule(BaseModel):
     semantic: str | None = None
     # 文档画像必须命中的场景特征；为空表示不限场景
     requires: list[str] = Field(default_factory=list)
+    # 本规则负责定义的场景：其触发词将进入画像词表
+    provides: list[str] = Field(default_factory=list)
     scope: Literal["document", "segment"] = "document"
 
 
