@@ -4,8 +4,16 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
-import { ApiError, createReview, getToken, listDocuments, uploadDocument } from "@/lib/api";
-import type { DocumentItem } from "@/lib/types";
+import {
+  ApiError,
+  createReview,
+  getRuleSetVersion,
+  getToken,
+  listDocuments,
+  listReviews,
+  uploadDocument,
+} from "@/lib/api";
+import type { DocumentItem, Review } from "@/lib/types";
 
 const STATUS_LABEL: Record<string, string> = {
   parsed: "已解析",
@@ -35,6 +43,8 @@ export default function WorkbenchPage() {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -42,7 +52,9 @@ export default function WorkbenchPage() {
 
   const refresh = useCallback(async () => {
     try {
-      setDocuments(await listDocuments());
+      const [documentList, reviewList] = await Promise.all([listDocuments(), listReviews()]);
+      setDocuments(documentList);
+      setReviews(reviewList);
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载文档失败");
@@ -57,6 +69,9 @@ export default function WorkbenchPage() {
       return;
     }
     void refresh();
+    void getRuleSetVersion()
+      .then(setRuleVersion)
+      .catch(() => setRuleVersion(""));
   }, [refresh, router]);
 
   async function ingest(file: File) {
@@ -103,7 +118,8 @@ export default function WorkbenchPage() {
           </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">
-          {documents.length} 份文档 · 规则集 2026.12.1
+          {documents.length} 份文档 · {reviews.length} 次审查
+          {ruleVersion ? ` · 规则集 ${ruleVersion}` : ""}
         </div>
       </div>
 
@@ -157,6 +173,76 @@ export default function WorkbenchPage() {
           {error}
         </p>
       ) : null}
+
+      <section className="mt-8">
+        <div className="flex items-center justify-between border-b border-line pb-2">
+          <h2 className="text-sm text-ink">审查记录</h2>
+          <span className="text-xs text-ink-muted">按审查时间倒序</span>
+        </div>
+
+        {loading ? (
+          <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+        ) : reviews.length === 0 ? (
+          <div className="py-12 text-center">
+            <p className="text-sm text-ink">还没有审查记录</p>
+            <p className="mt-2 text-xs text-ink-muted">
+              上传文档或从下方文档列表发起审查，结论会出现在这里。
+            </p>
+          </div>
+        ) : (
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                <th className="py-2 pr-4 font-normal">文档</th>
+                <th className="py-2 pr-4 text-right font-normal">风险项</th>
+                <th className="hidden py-2 pr-4 text-right font-normal sm:table-cell">待复核</th>
+                <th className="hidden py-2 pr-4 text-right font-normal md:table-cell">已采纳</th>
+                <th className="hidden py-2 pr-4 font-normal lg:table-cell">规则集</th>
+                <th className="hidden py-2 pr-4 font-normal lg:table-cell">审查时间</th>
+                <th className="py-2 text-right font-normal">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reviews.map((review) => (
+                <tr key={review.id} className="border-b border-line align-middle">
+                  <td className="py-3 pr-4">
+                    <span className="block max-w-[36ch] truncate text-sm text-ink">
+                      {review.document_filename}
+                    </span>
+                    <span className="font-mono text-xs text-ink-muted">
+                      {review.document_profile?.scope === "fragment" ? "片段审查" : "全文审查"}
+                    </span>
+                  </td>
+                  <td className="py-3 pr-4 text-right font-mono text-[13px] text-ink">
+                    {review.findings_count}
+                  </td>
+                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted sm:table-cell">
+                    {review.pending_count}
+                  </td>
+                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted md:table-cell">
+                    {review.accepted_count}
+                  </td>
+                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                    {review.rule_set_version}
+                  </td>
+                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                    {formatTime(review.created_at)}
+                  </td>
+                  <td className="py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/reviews/${review.id}`)}
+                      className="text-xs text-accent underline underline-offset-4"
+                    >
+                      进入复核
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
       <section className="mt-8">
         <div className="flex items-center justify-between border-b border-line pb-2">

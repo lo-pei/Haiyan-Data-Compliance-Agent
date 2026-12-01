@@ -83,6 +83,14 @@ export function listDocuments(): Promise<DocumentItem[]> {
   return request<DocumentItem[]>("/api/v1/documents");
 }
 
+export function listReviews(limit = 20): Promise<Review[]> {
+  return request<Review[]>(`/api/v1/reviews?limit=${limit}`);
+}
+
+export function getRuleSetVersion(): Promise<string> {
+  return request<{ version: string }>("/api/v1/rules").then((data) => data.version);
+}
+
 export function getDocument(documentId: string): Promise<DocumentItem> {
   return request<DocumentItem>(`/api/v1/documents/${documentId}`);
 }
