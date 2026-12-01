@@ -129,6 +129,8 @@ class Review(Base):
     # pending / running / completed / failed
     status: Mapped[str] = mapped_column(String(20), default="pending")
     rule_set_version: Mapped[str] = mapped_column(String(50), default="")
+    # disabled / ok / failed
+    semantic_status: Mapped[str] = mapped_column(String(20), default="disabled")
     findings_count: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(
@@ -175,6 +177,9 @@ class Finding(Base):
     source: Mapped[str] = mapped_column(String(10), default="rule")
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
     suggestion: Mapped[str] = mapped_column(Text, default="")
+    # 双通道结论不一致：规则命中但语义判合规，或语义判违反但规则未命中
+    conflict: Mapped[bool] = mapped_column(Boolean, default=False)
+    semantic_reason: Mapped[str] = mapped_column(Text, default="")
     # pending / accepted / rejected
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
     decision_note: Mapped[str] = mapped_column(Text, default="")

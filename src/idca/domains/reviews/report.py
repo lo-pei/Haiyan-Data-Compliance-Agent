@@ -7,6 +7,12 @@ from idca.platform.models import Review
 
 SEVERITY_LABEL = {"high": "高", "medium": "中", "low": "低"}
 STATUS_LABEL = {"pending": "待复核", "accepted": "已采纳", "rejected": "已驳回"}
+SOURCE_LABEL = {"rule": "规则", "llm": "语义", "both": "规则+语义"}
+SEMANTIC_LABEL = {
+    "disabled": "未启用（仅规则通道）",
+    "ok": "已启用",
+    "failed": "调用失败，已降级为仅规则通道",
+}
 
 
 def summarize(review: Review) -> dict:
@@ -36,6 +42,7 @@ def build_markdown(review: Review) -> str:
         f"| 受审文档 | {review.document_filename} |",
         f"| 审查编号 | {review.id} |",
         f"| 规则集版本 | {review.rule_set_version} |",
+        f"| 语义通道 | {SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)} |",
         f"| 生成时间 | {datetime.now().strftime('%Y-%m-%d %H:%M')} |",
         "",
         "## 二、结论摘要",
@@ -64,7 +71,12 @@ def build_markdown(review: Review) -> str:
         lines.append(f"- 分类：{finding.category}")
         lines.append(f"- 依据：{finding.law} {finding.article}")
         lines.append(f"- 规则编号：{finding.rule_id}")
+        lines.append(f"- 判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}")
+        if finding.conflict:
+            lines.append("- 通道冲突：规则与语义结论不一致，需人工判断")
         lines.append(f"- 复核状态：{STATUS_LABEL.get(finding.status, finding.status)}")
+        if finding.semantic_reason:
+            lines.append(f"- 语义判断：{finding.semantic_reason}")
         if finding.decision_note:
             lines.append(f"- 复核意见：{finding.decision_note}")
         quote = finding.evidences[0].quote if finding.evidences else ""
@@ -101,6 +113,7 @@ def build_docx(review: Review) -> bytes:
         ("受审文档", review.document_filename),
         ("审查编号", review.id),
         ("规则集版本", review.rule_set_version),
+        ("语义通道", SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)),
         ("生成时间", datetime.now().strftime("%Y-%m-%d %H:%M")),
     ]:
         row = table.add_row().cells
@@ -127,6 +140,10 @@ def build_docx(review: Review) -> bytes:
             f"状态：{STATUS_LABEL.get(finding.status, finding.status)}"
         )
         document.add_paragraph(f"依据：{finding.law} {finding.article}（{finding.rule_id}）")
+        if finding.conflict:
+            document.add_paragraph("通道冲突：规则与语义结论不一致，需人工判断。")
+        if finding.semantic_reason:
+            document.add_paragraph(f"语义判断：{finding.semantic_reason}")
         quote = finding.evidences[0].quote if finding.evidences else ""
         if quote:
             document.add_paragraph(quote, style="Intense Quote")

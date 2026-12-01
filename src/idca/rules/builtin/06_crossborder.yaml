@@ -20,6 +20,7 @@ rules:
     law: 中华人民共和国个人信息保护法
     article: 第三十八条
     suggestion: 说明所采用的安全评估、个人信息保护认证或标准合同等合法路径。
+    semantic: 涉及数据出境时，文档是否说明所采用的安全评估、认证或标准合同等合法路径？
     detect:
       all_of:
         - any_match: [跨境, 出境]

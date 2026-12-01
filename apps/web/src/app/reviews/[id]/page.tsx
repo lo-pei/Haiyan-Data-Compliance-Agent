@@ -28,6 +28,18 @@ const STATUS = {
   rejected: { label: "已驳回", color: "var(--ink-muted)" },
 } as const;
 
+const SOURCE_LABEL: Record<string, string> = {
+  rule: "规则通道",
+  llm: "语义通道",
+  both: "规则 + 语义",
+};
+
+const SEMANTIC_LABEL: Record<string, string> = {
+  disabled: "未启用",
+  ok: "已启用",
+  failed: "调用失败，已降级",
+};
+
 export default function ReviewPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
@@ -150,8 +162,9 @@ export default function ReviewPage() {
             {document?.filename ?? "加载中…"}
           </h1>
           <p className="mt-1 font-mono text-xs text-ink-muted">
-            规则集 {review?.rule_set_version ?? "—"} · 文本 {document?.char_count ?? 0} 字 ·
-            条款 {segments.length} 条
+            规则集 {review?.rule_set_version ?? "—"} · 语义{" "}
+            {SEMANTIC_LABEL[review?.semantic_status ?? "disabled"] ?? review?.semantic_status} ·
+            文本 {document?.char_count ?? 0} 字 · 条款 {segments.length} 条
           </p>
         </div>
         <div className="flex items-end gap-6">
@@ -270,7 +283,12 @@ export default function ReviewPage() {
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-3 font-mono text-xs text-ink-muted">
                           <span>{finding.rule_id}</span>
-                          <span style={{ color: status.color }}>{status.label}</span>
+                          <span className="flex items-center gap-2">
+                            {finding.conflict ? (
+                              <span className="text-warn">通道冲突</span>
+                            ) : null}
+                            <span style={{ color: status.color }}>{status.label}</span>
+                          </span>
                         </div>
                       </button>
                     </li>
@@ -309,10 +327,30 @@ export default function ReviewPage() {
                   <p className="mt-1 text-[13px] leading-7 text-ink">{selected.suggestion}</p>
                 </div>
 
+                {selected.conflict ? (
+                  <div className="border-l-2 border-warn pl-4">
+                    <p className="text-xs text-warn">通道冲突</p>
+                    <p className="mt-1 text-[13px] leading-7 text-ink">
+                      规则与语义结论不一致，请结合原文判断后复核。
+                    </p>
+                  </div>
+                ) : null}
+
+                {selected.semantic_reason ? (
+                  <div>
+                    <p className="text-xs text-ink-muted">语义判断</p>
+                    <p className="mt-1 text-[13px] leading-7 text-ink">
+                      {selected.semantic_reason}
+                    </p>
+                  </div>
+                ) : null}
+
                 <dl className="grid grid-cols-2 gap-3 border-t border-line pt-4 text-xs text-ink-muted">
                   <div>
                     <dt>判定来源</dt>
-                    <dd className="font-mono text-ink">{selected.source}</dd>
+                    <dd className="text-ink">
+                      {SOURCE_LABEL[selected.source] ?? selected.source}
+                    </dd>
                   </div>
                   <div>
                     <dt>置信度</dt>

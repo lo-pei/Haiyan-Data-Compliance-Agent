@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     # 前端联调来源
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+    # 语义通道（OpenAI 兼容接口）。未开启或无密钥时自动降级为纯规则模式。
+    llm_enabled: bool = False
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "deepseek-chat"
+    llm_timeout_seconds: float = 60.0
+    semantic_max_rules: int = 8
+    semantic_batch_size: int = 4
+    semantic_doc_chars: int = 8000
+
 
 @lru_cache
 def get_settings() -> Settings:

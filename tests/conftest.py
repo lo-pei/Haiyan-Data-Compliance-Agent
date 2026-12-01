@@ -63,5 +63,13 @@ async def tokens(client):
     return result
 
 
+@pytest_asyncio.fixture
+async def session():
+    from idca.platform.db import get_session_factory
+
+    async with get_session_factory()() as db_session:
+        yield db_session
+
+
 def auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}

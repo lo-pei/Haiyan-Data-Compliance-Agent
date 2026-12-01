@@ -8,6 +8,7 @@ from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep
 from idca.api.schemas import ApiResponse, FindingRead, ReviewCreate, ReviewRead
 from idca.domains.reviews.report import build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
+from idca.llm import build_semantic_channel
 from idca.platform.errors import AppError
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
@@ -24,7 +25,7 @@ async def create_review(
     user: ReviewWriteUser,
     payload: ReviewCreate,
 ) -> ApiResponse[ReviewRead]:
-    review = await ReviewService(session).create(
+    review = await ReviewService(session, semantic=build_semantic_channel()).create(
         tenant_id=user.tenant_id,
         document_id=payload.document_id,
         created_by=user.id,

@@ -46,6 +46,8 @@ export type Finding = {
   source: string;
   confidence: number;
   suggestion: string;
+  conflict: boolean;
+  semantic_reason: string;
   status: "pending" | "accepted" | "rejected";
   decision_note: string;
   decided_by: string;
@@ -62,6 +64,7 @@ export type Review = {
   document_filename: string;
   status: string;
   rule_set_version: string;
+  semantic_status: string;
   findings_count: number;
   pending_count: number;
   accepted_count: number;

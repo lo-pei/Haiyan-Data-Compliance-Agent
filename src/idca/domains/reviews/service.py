@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -5,11 +6,117 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.documents.service import DocumentService
+from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import Evidence, Finding, Review
-from idca.rules.engine import SEVERITY_ORDER, RuleEngine, load_rules
+from idca.platform.models import Evidence, Finding, Review, Segment
+from idca.rules.dsl import Rule
+from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
 DECISIONS = {"accepted", "rejected", "pending"}
+RULE_CONFIDENCE = 0.99
+
+
+@dataclass(slots=True)
+class MergedFinding:
+    rule: Rule
+    source: str
+    confidence: float
+    conflict: bool
+    semantic_reason: str
+    segment_index: int
+    char_start: int
+    char_end: int
+    quote: str
+
+
+def _find_segment(segments: list[Segment], quote: str) -> Segment:
+    if quote:
+        for segment in segments:
+            if quote in segment.text:
+                return segment
+    return segments[0]
+
+
+def merge_channels(
+    hits: list[RuleHit],
+    verdicts: list[SemanticVerdict],
+    rules: list[Rule],
+    segments: list[Segment],
+) -> list[MergedFinding]:
+    """双通道合并。两路结论不一致时保留风险项并标记冲突，交由人工判断。"""
+    rules_by_id = {rule.id: rule for rule in rules}
+    verdict_by_rule = {verdict.rule_id: verdict for verdict in verdicts}
+    hit_by_rule = {hit.rule.id: hit for hit in hits}
+    merged: list[MergedFinding] = []
+
+    for hit in hits:
+        verdict = verdict_by_rule.get(hit.rule.id)
+        if verdict is None:
+            merged.append(
+                MergedFinding(
+                    hit.rule,
+                    "rule",
+                    RULE_CONFIDENCE,
+                    False,
+                    "",
+                    hit.segment_index,
+                    hit.char_start,
+                    hit.char_end,
+                    hit.quote,
+                )
+            )
+        elif verdict.violated:
+            merged.append(
+                MergedFinding(
+                    hit.rule,
+                    "both",
+                    max(RULE_CONFIDENCE, verdict.confidence),
+                    False,
+                    verdict.reason,
+                    hit.segment_index,
+                    hit.char_start,
+                    hit.char_end,
+                    verdict.quote or hit.quote,
+                )
+            )
+        else:
+            merged.append(
+                MergedFinding(
+                    hit.rule,
+                    "rule",
+                    RULE_CONFIDENCE,
+                    True,
+                    verdict.reason,
+                    hit.segment_index,
+                    hit.char_start,
+                    hit.char_end,
+                    hit.quote,
+                )
+            )
+
+    for rule_id, verdict in verdict_by_rule.items():
+        if not verdict.violated or rule_id in hit_by_rule:
+            continue
+        rule = rules_by_id.get(rule_id)
+        if rule is None:
+            continue
+        segment = _find_segment(segments, verdict.quote)
+        merged.append(
+            MergedFinding(
+                rule,
+                "llm",
+                verdict.confidence,
+                True,
+                verdict.reason,
+                segment.index,
+                segment.char_start,
+                segment.char_end,
+                verdict.quote or segment.text[:200],
+            )
+        )
+
+    merged.sort(key=lambda item: (SEVERITY_ORDER.get(item.rule.severity, 9), item.rule.id))
+    return merged
 
 
 def _sort_findings(review: Review) -> None:
@@ -20,8 +127,11 @@ def _sort_findings(review: Review) -> None:
 
 
 class ReviewService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, semantic: SemanticChannel | None = None
+    ) -> None:
         self.session = session
+        self.semantic = semantic
 
     async def _load(self, tenant_id: str, review_id: str) -> Review:
         statement = (
@@ -49,28 +159,43 @@ class ReviewService:
             document_filename=document.filename,
             status="running",
             rule_set_version=version,
+            semantic_status="disabled",
             created_by=created_by,
         )
         self.session.add(review)
         await self.session.flush()
 
         hits = RuleEngine(rules).run(document.segments)
-        for hit in hits:
+
+        verdicts: list[SemanticVerdict] = []
+        if self.semantic is not None:
+            review.semantic_status = "ok"
+            try:
+                full_text = "\n".join(segment.text for segment in document.segments)
+                verdicts = await self.semantic.evaluate(rules, full_text)
+            except Exception:  # 模型不可用不影响规则结论，降级并记录
+                review.semantic_status = "failed"
+                verdicts = []
+
+        merged = merge_channels(hits, verdicts, rules, document.segments)
+        for item in merged:
             finding = Finding(
                 tenant_id=tenant_id,
                 review_id=review.id,
-                rule_id=hit.rule.id,
-                rule_name=hit.rule.name,
-                category=hit.rule.category,
-                severity=hit.rule.severity,
-                law=hit.rule.law,
-                article=hit.rule.article,
-                source="rule",
-                confidence=0.99,
-                suggestion=hit.rule.suggestion,
-                segment_index=hit.segment_index,
-                char_start=hit.char_start,
-                char_end=hit.char_end,
+                rule_id=item.rule.id,
+                rule_name=item.rule.name,
+                category=item.rule.category,
+                severity=item.rule.severity,
+                law=item.rule.law,
+                article=item.rule.article,
+                source=item.source,
+                confidence=item.confidence,
+                suggestion=item.rule.suggestion,
+                conflict=item.conflict,
+                semantic_reason=item.semantic_reason,
+                segment_index=item.segment_index,
+                char_start=item.char_start,
+                char_end=item.char_end,
             )
             self.session.add(finding)
             await self.session.flush()
@@ -78,14 +203,14 @@ class ReviewService:
                 Evidence(
                     tenant_id=tenant_id,
                     finding_id=finding.id,
-                    quote=hit.quote,
-                    char_start=hit.char_start,
-                    char_end=hit.char_end,
+                    quote=item.quote,
+                    char_start=item.char_start,
+                    char_end=item.char_end,
                 )
             )
 
         review.status = "completed"
-        review.findings_count = len(hits)
+        review.findings_count = len(merged)
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 

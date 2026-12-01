@@ -107,6 +107,8 @@ class FindingRead(BaseModel):
     source: str
     confidence: float
     suggestion: str
+    conflict: bool
+    semantic_reason: str
     status: str
     decision_note: str
     decided_by: str
@@ -125,6 +127,7 @@ class ReviewRead(BaseModel):
     document_filename: str
     status: str
     rule_set_version: str
+    semantic_status: str
     findings_count: int
     pending_count: int
     accepted_count: int

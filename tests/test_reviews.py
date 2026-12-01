@@ -31,6 +31,7 @@ async def test_review_produces_findings_with_evidence(client, tokens):
 
     review = response.json()["data"]
     assert review["status"] == "completed"
+    assert review["semantic_status"] == "disabled"
     assert review["rule_set_version"]
     assert review["findings_count"] >= 3
 

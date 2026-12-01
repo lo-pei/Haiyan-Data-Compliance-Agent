@@ -31,6 +31,8 @@ class Rule(BaseModel):
     article: str
     suggestion: str
     detect: Predicate
+    # 语义通道判断问题；为空表示该规则只走确定性通道
+    semantic: str | None = None
     scope: Literal["document", "segment"] = "document"
 
 
