@@ -65,6 +65,18 @@ class DocumentService:
             raise NotFoundError("文档不存在")
         return document
 
+    async def list_documents(
+        self, tenant_id: str, limit: int = 20, offset: int = 0
+    ) -> list[Document]:
+        documents = await self.session.scalars(
+            select(Document)
+            .where(Document.tenant_id == tenant_id)
+            .order_by(Document.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(documents)
+
     async def segments(self, tenant_id: str, document_id: str) -> list[Segment]:
         document = await self.get(tenant_id, document_id)
         return list(document.segments)

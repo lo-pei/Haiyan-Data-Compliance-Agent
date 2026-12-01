@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="3" fill="#8f2a21" />
+  <text
+    x="16"
+    y="23"
+    font-family="Georgia, 'Songti SC', serif"
+    font-size="19"
+    fill="#fdfcf9"
+    text-anchor="middle"
+  >I</text>
+</svg>

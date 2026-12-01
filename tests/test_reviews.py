@@ -97,3 +97,22 @@ async def test_cross_tenant_review_invisible(client, tokens):
         f"/api/v1/reviews/{review_id}", headers=auth_header(tokens["reviewer"])
     )
     assert response.status_code == 404
+
+
+async def test_list_reviews_filtered_by_document(client, tokens):
+    document_id = await _upload(client, tokens["reviewer"])
+    await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+
+    response = await client.get(
+        "/api/v1/reviews",
+        params={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200
+    reviews = response.json()["data"]
+    assert len(reviews) == 1
+    assert reviews[0]["document_id"] == document_id

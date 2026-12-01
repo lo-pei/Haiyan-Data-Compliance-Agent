@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, Request, UploadFile, status
+from fastapi import APIRouter, File, Query, Request, UploadFile, status
 
 from idca.api.deps import DocumentReadUser, DocumentWriteUser, SessionDep
 from idca.api.schemas import ApiResponse, DocumentRead, SegmentRead
@@ -33,6 +33,23 @@ async def upload_document(
         data=data,
     )
     return ApiResponse(data=DocumentRead.model_validate(document), trace_id=_trace(request))
+
+
+@router.get("", response_model=ApiResponse[list[DocumentRead]])
+async def list_documents(
+    request: Request,
+    session: SessionDep,
+    user: DocumentReadUser,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[list[DocumentRead]]:
+    documents = await DocumentService(session).list_documents(
+        user.tenant_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=[DocumentRead.model_validate(document) for document in documents],
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/{document_id}", response_model=ApiResponse[DocumentRead])

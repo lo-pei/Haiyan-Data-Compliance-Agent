@@ -149,6 +149,7 @@ docs/changelog/
 | [CR-20261201-004](2026/CR-20261201-004-branch-protection-blocked.md) | 2026-12-01 | v0.1.3 → v0.1.4 | fix | 保护受账号计划限制未生效，修正脚本并记录处置 | scripts | PM | 生效 |
 | [CR-20261201-005](2026/CR-20261201-005-backend-skeleton.md) | 2026-12-01 | v0.1.4 → v0.2.0 | feat | 落地后端骨架与文档解析最小闭环 | src、tests、CI | A | 生效 |
 | [CR-20261201-006](2026/CR-20261201-006-auth-rbac-rules.md) | 2026-12-01 | v0.2.0 → v0.3.0 | feat | 认证与 RBAC、Alembic、PG/RLS、规则引擎 | src、alembic、deploy、tests | A | 生效 |
+| [CR-20261201-007](2026/CR-20261201-007-web-console.md) | 2026-12-01 | v0.3.0 → v0.4.0 | feat | 前端控制台三页与设计规范落地 | apps/web、docs/design、src | C | 生效 |
 
 ## 7. Agent 冷启动流程
 

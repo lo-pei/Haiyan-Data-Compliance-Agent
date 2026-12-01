@@ -77,3 +77,23 @@ async def test_cross_tenant_document_is_invisible(client, tokens):
         f"/api/v1/documents/{document_id}", headers=auth_header(tokens["reviewer"])
     )
     assert leaked.status_code == 404
+
+
+async def test_list_documents_is_tenant_scoped(client, tokens):
+    await client.post(
+        "/api/v1/documents",
+        files={"file": ("mine.txt", POLICY, "text/plain")},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    await client.post(
+        "/api/v1/documents",
+        files={"file": ("theirs.txt", POLICY, "text/plain")},
+        headers=auth_header(tokens["outsider"]),
+    )
+
+    response = await client.get("/api/v1/documents", headers=auth_header(tokens["reviewer"]))
+    assert response.status_code == 200
+    documents = response.json()["data"]
+    assert documents
+    assert all(document["tenant_id"] == documents[0]["tenant_id"] for document in documents)
+    assert all(document["filename"] != "theirs.txt" for document in documents)

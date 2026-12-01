@@ -77,3 +77,22 @@ class ReviewService:
 
     async def get(self, tenant_id: str, review_id: str) -> Review:
         return await self._load(tenant_id, review_id)
+
+    async def list_reviews(
+        self,
+        tenant_id: str,
+        limit: int = 20,
+        offset: int = 0,
+        document_id: str | None = None,
+    ) -> list[Review]:
+        statement = (
+            select(Review)
+            .options(selectinload(Review.findings).selectinload(Finding.evidences))
+            .where(Review.tenant_id == tenant_id)
+        )
+        if document_id:
+            statement = statement.where(Review.document_id == document_id)
+        reviews = await self.session.scalars(
+            statement.order_by(Review.created_at.desc()).limit(limit).offset(offset)
+        )
+        return list(reviews)

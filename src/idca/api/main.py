@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from idca import __version__
 from idca.api.routers import auth, documents, health, reviews
@@ -36,6 +37,14 @@ def create_app() -> FastAPI:
         version=__version__,
         lifespan=lifespan,
         default_response_class=UTF8JSONResponse,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Trace-Id"],
     )
     app.add_exception_handler(AppError, app_error_handler)
 

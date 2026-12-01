@@ -1,0 +1,231 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import { ApiError, createReview, getToken, listDocuments, uploadDocument } from "@/lib/api";
+import type { DocumentItem } from "@/lib/types";
+
+const STATUS_LABEL: Record<string, string> = {
+  parsed: "已解析",
+  uploaded: "待解析",
+  failed: "解析失败",
+};
+
+const STATUS_COLOR: Record<string, string> = {
+  parsed: "text-ok",
+  uploaded: "text-warn",
+  failed: "text-danger",
+};
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+export default function WorkbenchPage() {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      setDocuments(await listDocuments());
+      setError("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载文档失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!getToken()) {
+      router.replace("/login");
+      return;
+    }
+    void refresh();
+  }, [refresh, router]);
+
+  async function ingest(file: File) {
+    setBusy("正在解析文档…");
+    setError("");
+    try {
+      const document = await uploadDocument(file);
+      if (document.status === "failed") {
+        setError(document.error || "文档解析失败，请检查文件格式");
+        await refresh();
+        return;
+      }
+      setBusy("正在执行规则审查…");
+      const review = await createReview(document.id);
+      router.push(`/reviews/${review.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "处理失败，请稍后重试");
+      await refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runReview(documentId: string) {
+    setBusy("正在执行规则审查…");
+    setError("");
+    try {
+      const review = await createReview(documentId);
+      router.push(`/reviews/${review.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "审查失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <AppShell active="workbench">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">文档审查</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            上传隐私政策或数据协议，系统切分条款后执行内置规则集，输出可举证的风险清单。
+          </p>
+        </div>
+        <div className="font-mono text-[11px] text-ink-muted">
+          {documents.length} 份文档 · 规则集 2026.12.1
+        </div>
+      </div>
+
+      <section
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          const file = event.dataTransfer.files?.[0];
+          if (file) void ingest(file);
+        }}
+        className={`mt-8 border border-dashed px-6 py-8 transition-colors duration-150 ${
+          dragging ? "border-accent bg-accent-weak" : "border-line bg-surface"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm text-ink">拖拽文件到此处，或选择本地文件</p>
+            <p className="mt-1 text-xs text-ink-muted">
+              支持 PDF、DOCX、TXT、Markdown，单文件不超过 200 MB
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={Boolean(busy)}
+            className="h-10 border border-ink px-4 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+          >
+            {busy || "选择文件"}
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,.markdown"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void ingest(file);
+              event.target.value = "";
+            }}
+          />
+        </div>
+      </section>
+
+      {error ? (
+        <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+
+      <section className="mt-8">
+        <div className="flex items-center justify-between border-b border-line pb-2">
+          <h2 className="text-sm text-ink">最近文档</h2>
+          <span className="text-[11px] text-ink-muted">按上传时间倒序</span>
+        </div>
+
+        {loading ? (
+          <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+        ) : documents.length === 0 ? (
+          <div className="py-14 text-center">
+            <p className="text-sm text-ink">还没有文档</p>
+            <p className="mt-2 text-xs text-ink-muted">
+              上传第一份隐私政策后，系统会自动切分条款并生成风险清单。
+            </p>
+          </div>
+        ) : (
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-line text-[11px] uppercase tracking-wider text-ink-muted">
+                <th className="py-2 pr-4 font-normal">文档</th>
+                <th className="hidden py-2 pr-4 font-normal sm:table-cell">状态</th>
+                <th className="hidden py-2 pr-4 text-right font-normal md:table-cell">字符</th>
+                <th className="hidden py-2 pr-4 text-right font-normal md:table-cell">页数</th>
+                <th className="hidden py-2 pr-4 font-normal lg:table-cell">上传时间</th>
+                <th className="py-2 text-right font-normal">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {documents.map((document) => (
+                <tr key={document.id} className="border-b border-line align-middle">
+                  <td className="py-3 pr-4">
+                    <span className="block max-w-[36ch] truncate text-sm text-ink">
+                      {document.filename}
+                    </span>
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      {formatSize(document.size_bytes)}
+                    </span>
+                  </td>
+                  <td className="hidden py-3 pr-4 text-xs sm:table-cell">
+                    <span className={STATUS_COLOR[document.status] ?? "text-ink-muted"}>
+                      {STATUS_LABEL[document.status] ?? document.status}
+                    </span>
+                  </td>
+                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted md:table-cell">
+                    {document.char_count}
+                  </td>
+                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted md:table-cell">
+                    {document.page_count || "—"}
+                  </td>
+                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                    {formatTime(document.created_at)}
+                  </td>
+                  <td className="py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void runReview(document.id)}
+                      disabled={document.status !== "parsed" || Boolean(busy)}
+                      className="text-xs text-accent underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                    >
+                      发起审查
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </AppShell>
+  );
+}

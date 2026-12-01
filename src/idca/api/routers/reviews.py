@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Request, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, status
 
 from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep
 from idca.api.schemas import ApiResponse, FindingRead, ReviewCreate, ReviewRead
@@ -24,6 +26,24 @@ async def create_review(
         created_by=user.id,
     )
     return ApiResponse(data=ReviewRead.model_validate(review), trace_id=_trace(request))
+
+
+@router.get("", response_model=ApiResponse[list[ReviewRead]])
+async def list_reviews(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    document_id: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[list[ReviewRead]]:
+    reviews = await ReviewService(session).list_reviews(
+        user.tenant_id, limit=limit, offset=offset, document_id=document_id
+    )
+    return ApiResponse(
+        data=[ReviewRead.model_validate(review) for review in reviews],
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/{review_id}", response_model=ApiResponse[ReviewRead])
