@@ -4,9 +4,11 @@
 
 ## 当前状态
 
-最小闭环：12 份 dev 样本（隐私政策，good/partial/bad 各 4 份）+ 标注文件 + 评测脚本。
+- dev：12 份，调参用，已饱和（P=1.0 / R=1.0，无区分能力）。
+- test / test-v2 / regression：均已运行并消耗，不得再用于调参。
+- test-v3：12 份封存样本，2026-12-01 首跑，报告见 `reports/sealed-test-v3.md`，结果 P=0.935 / R=0.915 / 高风险 0.857（未达 0.95）。
 
-尚未完成：其余 3 类文档、双人标注与 Kappa 校验、test 集封存、语义通道真实模型评测。
+尚未完成：双人标注与 Kappa 校验、全文/片段区分、语义通道真实模型评测。
 
 ## 用法
 
@@ -19,16 +21,18 @@ uv run uvicorn idca.api.main:app --port 8000
 uv run python eval/run_eval.py --password 'Admin#12345'
 ```
 
-可选参数：`--base-url`、`--email`、`--docs`、`--gold`、`--out`。
+可选参数：`--base-url`、`--email`、`--docs`、`--gold`、`--out`、`--split`。
 
 封存集（只跑一次，不得据结果调参）：
 
 ```powershell
 uv run python eval/run_eval.py --password 'Admin#12345' `
-  --docs eval/datasets/test/docs.json `
-  --gold eval/datasets/test/gold.json `
-  --out eval/reports/sealed-test.md
+  --docs eval/datasets/test-v3/docs.json `
+  --gold eval/datasets/test-v3/gold.json `
+  --out eval/reports/sealed-test-v3.md
 ```
+
+报告头会记录代码 commit、规则集版本与数据集版本，确保结果可复现。
 
 报告输出到 `eval/reports/<时间戳>-dev.md`。
 

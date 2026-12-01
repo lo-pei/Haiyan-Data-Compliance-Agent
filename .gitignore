@@ -48,5 +48,6 @@ Thumbs.db
 # 本地工具缓存
 .cache/
 
-# 评测产物（本地生成，不入库）
-eval/reports/
+# 评测产物（时间戳报告不入库，封存报告作为质量证据入库）
+eval/reports/*
+!eval/reports/sealed-*.md

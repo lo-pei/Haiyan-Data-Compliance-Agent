@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import time
 from collections import Counter
 from datetime import datetime
@@ -34,10 +35,11 @@ def login(client: httpx.Client, base_url: str, email: str, password: str) -> str
     return response.json()["data"]["access_token"]
 
 
-def fetch_rules(client: httpx.Client, base_url: str, headers: dict) -> dict[str, dict]:
+def fetch_rules(client: httpx.Client, base_url: str, headers: dict) -> tuple[str, dict[str, dict]]:
     response = client.get(f"{base_url}/api/v1/rules", headers=headers)
     response.raise_for_status()
-    return {rule["id"]: rule for rule in response.json()["data"]["rules"]}
+    payload = response.json()["data"]
+    return payload["version"], {rule["id"]: rule for rule in payload["rules"]}
 
 
 def run_document(
@@ -138,6 +140,18 @@ def ratio(numerator: int, denominator: int) -> float:
     return round(numerator / denominator, 3) if denominator else 0.0
 
 
+def code_version() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def build_report(
     results: list[dict],
     rules: dict[str, dict],
@@ -181,14 +195,15 @@ def build_report(
     semantic = Counter(item["semantic_status"] for item in results)
 
     lines = [
-        "# 评测报告 · 金标集 dev",
+        f"# 评测报告 · 金标集 {meta['split']}",
         "",
         "## 环境",
         "",
         f"- 运行时间：{meta['started_at']}",
         f"- 服务地址：{meta['base_url']}",
+        f"- 代码版本：{meta['code_version']}",
+        f"- 规则集版本：{meta['rule_set_version']}（{len(rules)} 条）",
         f"- 数据集版本：{meta['dataset_version']}（{len(results)} 份）",
-        f"- 规则集条目：{len(rules)}",
         f"- 标签覆盖：违反 {total['tp'] + total['fn']} 条、合规 {total['fp'] + total['tn']} 条",
         "",
         "## 总览",
@@ -248,8 +263,8 @@ def build_report(
         "## 结论与限制",
         "",
         "- 本报告仅覆盖 gold.json 中显式标注的规则子集，未标注的规则视为不适用，不计入指标。",
-        "- 首轮标注为单人名构造样本，尚未完成双人标注与 Kappa 校验，数字仅用于流程验证与规则调优。",
-        "- dev 集可反复使用；发布前的 test 集需封存并只跑一次。",
+        "- 标注为单人名构造样本，尚未完成双人标注与 Kappa 校验，数字仅用于流程验证与规则调优。",
+        f"- 数据集划分：{meta['split']}；封存集只跑一次，不得据结果调参。",
         "",
     ]
     return "\n".join(lines)
@@ -263,17 +278,21 @@ def main() -> int:
     parser.add_argument("--docs", type=Path, default=DEFAULT_DOCS)
     parser.add_argument("--gold", type=Path, default=DEFAULT_GOLD)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument(
+        "--split", default=None, help="报告中的数据集名称，默认取 docs.json 所在目录名"
+    )
     args = parser.parse_args()
 
     dataset = load_json(args.docs)
     gold_data = load_json(args.gold)
     run_id = datetime.now().strftime("%Y%m%d%H%M%S")
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    split = args.split or args.docs.parent.name
 
     with httpx.Client(timeout=180.0) as client:
         token = login(client, args.base_url, args.email, args.password)
         headers = {"Authorization": f"Bearer {token}"}
-        rules = fetch_rules(client, args.base_url, headers)
+        rule_set_version, rules = fetch_rules(client, args.base_url, headers)
 
         results = []
         for doc in dataset["docs"]:
@@ -289,11 +308,14 @@ def main() -> int:
         {
             "started_at": started_at,
             "base_url": args.base_url,
+            "split": split,
+            "code_version": code_version(),
+            "rule_set_version": rule_set_version,
             "dataset_version": dataset.get("version", ""),
         },
     )
 
-    out_path = args.out or REPORT_DIR / f"{run_id}-dev.md"
+    out_path = args.out or REPORT_DIR / f"{run_id}-{split}.md"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(report, encoding="utf-8")
 

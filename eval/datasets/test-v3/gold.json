@@ -1,0 +1,221 @@
+{
+  "version": "test-v3-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "第三批封存标注，先于运行完成。按《金标集评测方案》口径：未提及义务或要素不全判 violated，同义表述实质满足判 compliant，未列出的规则视为不适用。运行后不得据结果修改规则或词表。",
+  "labels": {
+    "t3-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-23-001",
+        "CN-PIPL-23-002"
+      ],
+      "note": "留存期以「保存五年，到期后删除」给出；权利入口用「提交申请」表述；共享附条件并含单独同意与接收方"
+    },
+    "t3-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-26-001",
+        "CN-PIPL-24-001",
+        "CN-PIPL-24-002",
+        "CN-PIPL-24-003",
+        "CN-PIPL-28-001",
+        "CN-PIPL-29-001",
+        "CN-PIPL-30-001"
+      ],
+      "note": "图像采集设显著提示；推荐可关闭且公开算法说明；行踪轨迹已单独同意并说明必要性与影响；权利渠道用「拨打客服热线／发送邮件」表述"
+    },
+    "t3-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-28-001",
+        "CN-PIPL-29-001",
+        "CN-PIPL-30-001"
+      ],
+      "note": "以身份证件号码与银行卡号列举敏感信息，已单独同意并说明必要性影响；未见违约项"
+    },
+    "t3-04": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-31-002"
+      ],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-31-001"
+      ],
+      "note": "已取得监护人同意但未制定专门规则；无权利入口、撤回、可携带、解释说明、响应时限、负责人、影响评估与泄露机制"
+    },
+    "t3-05": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-15-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-30-001"
+      ],
+      "compliant": [
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-44-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-28-001",
+        "CN-PIPL-29-001"
+      ],
+      "note": "通篇未说明处理目的；敏感信息已单独同意但未说明必要性与影响；无撤回、可携带、解释说明、影响评估与泄露机制"
+    },
+    "t3-06": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-15-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-52-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001",
+        "CN-PIPL-23-001"
+      ],
+      "compliant": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-44-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-23-002"
+      ],
+      "note": "向合作方提供手机号与好友关系，已在共享清单列明接收方，但未取得单独同意"
+    },
+    "t3-07": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+        "CN-PIPL-15-001",
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+        "CN-PIPL-48-001",
+        "CN-PIPL-50-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001"
+      ],
+      "compliant": [],
+      "note": "仅一句泛化表述，目的不具体，其余核心义务全部缺失"
+    },
+    "t3-08": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-29-001", "CN-PIPL-30-001"],
+      "compliant": ["CN-PIPL-28-001"],
+      "note": "以「面部特征」表述生物识别信息，已列明类型，但未取得单独同意、未说明必要性与影响"
+    },
+    "t3-09": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-24-001",
+        "CN-PIPL-24-002",
+        "CN-PIPL-24-003",
+        "CN-PIPL-25-001"
+      ],
+      "compliant": [],
+      "note": "推荐仅提系统通知设置，未提供关闭推荐入口、未说明决策逻辑；公开披露昵称头像未取得单独同意"
+    },
+    "t3-10": {
+      "doc_type": "dpa",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-21-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001"
+      ],
+      "note": "协议约定处理目的与期限、安全措施、泄露通知、监督审计、影响评估与终止后删除"
+    },
+    "t3-11": {
+      "doc_type": "dpa",
+      "violated": [
+        "CN-PIPL-21-001",
+        "CN-PIPL-19-001",
+        "CN-PIPL-51-001",
+        "CN-PIPL-55-001",
+        "CN-PIPL-57-001"
+      ],
+      "compliant": [],
+      "note": "仅约定委托事项与可接触信息，无协议与监督约定、无安全措施、无影响评估、无终止删除"
+    },
+    "t3-12": {
+      "doc_type": "cross_border",
+      "violated": ["CN-PIPL-39-001"],
+      "compliant": ["CN-PIPL-38-001", "CN-PIPL-38-002"],
+      "note": "已说明标准合同、安全评估与境外接收方，但未告知并取得单独同意"
+    }
+  }
+}
