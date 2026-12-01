@@ -81,8 +81,9 @@ def _collect_terms(predicate: Predicate, bucket: set[str]) -> None:
             bucket.update(pair.right)
     for child in (predicate.all_of or []) + (predicate.any_of or []):
         _collect_terms(child, bucket)
-    if predicate.not_ is not None:
-        _collect_terms(predicate.not_, bucket)
+    for child in (predicate.not_, predicate.unless):
+        if child is not None:
+            _collect_terms(child, bucket)
 
 
 def build_trait_terms(rules: list[Rule]) -> dict[str, set[str]]:

@@ -338,3 +338,26 @@ def test_withdrawal_postfix_veto():
 
     assert evaluate(rule.detect, "您可以在设置中撤回授权。但已生效的授权撤销不受理").matched is True
     assert evaluate(rule.detect, "如需撤回授权，可在设置页操作，我们不会拒绝受理").matched is False
+
+
+def test_trait_terms_walk_unless_branch():
+    """画像词表要覆盖 unless 分支：否决词同样是场景触发词。"""
+    from idca.rules.dsl import Rule
+
+    rule = Rule.model_validate(
+        {
+            "id": "X-001",
+            "name": "测试规则",
+            "severity": "low",
+            "law": "测试",
+            "article": "第一条",
+            "suggestion": "无",
+            "provides": ["cross_border"],
+            "detect": {
+                "any_match": ["跨境传输"],
+                "unless": {"any_match": ["境内处理"]},
+            },
+        }
+    )
+    terms = build_trait_terms([rule])
+    assert {"跨境传输", "境内处理"} <= terms["cross_border"]

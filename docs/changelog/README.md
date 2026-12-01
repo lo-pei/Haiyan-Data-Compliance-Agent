@@ -187,6 +187,7 @@ docs/changelog/
 | [CR-20261202-042](2026/CR-20261202-042-robust4-tighten.md) | 2026-12-02 | v0.20.3 → v0.20.4 | fix | 15-001/50-001 加否决正则，robust-4 漏判 3→0（R 0.400→1.000） | src/idca/rules、eval、tests | A | 生效 |
 | [CR-20261202-043](2026/CR-20261202-043-unless-dsl.md) | 2026-12-02 | v0.20.4 → v0.21.0 | feat+fix | DSL 新增 unless 否决谓词，补齐四类漏判，robust-5 召回 0.000→1.000 | src/idca/rules、eval、tests | A | 生效 |
 | [CR-20261202-044](2026/CR-20261202-044-robust6-cross-sentence.md) | 2026-12-02 | v0.21.0 → v0.21.1 | fix+docs | 补跨句与后置否决，robust-6 召回 0.000→1.000；新建规则 DSL 语法文档 | src/idca/rules、docs/rules、eval、tests | A | 生效 |
+| [CR-20261202-045](2026/CR-20261202-045-rules-doc-index.md) | 2026-12-02 | v0.21.1 → v0.21.2 | docs+fix | 语法文档补画像与语义章节，建 docs 索引，词表抽取补 unless 分支 | src/idca/knowledge、docs、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

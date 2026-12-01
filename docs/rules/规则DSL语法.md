@@ -103,3 +103,24 @@ detect:
 | `any_match: []` | 恒为假，规则永不命中 | 空表直接删掉该判据 |
 | 取证锚点 | `RuleHit` 用 `matched_terms` 找片段；命中词都来自否决分支时可能锚到首段 | 让主体判据产出可检索的词表或正则字面 |
 | 正则里的中文标点 | 全角：`，` `。` `；` | 窗口排除写 `[^。；\n]` |
+
+---
+
+## 8. 画像与完整性（`provides` / `requires`）
+
+规则除了判违规，还参与「文档画像」的推导，见 [profile.py](../../src/idca/knowledge/profile.py)。
+
+- **`provides: [trait]`**：声明本规则负责定义某个场景。规则 `detect` 里的词表（`any_match` / `all_match` / `none_match`、`near.right`，以及 `all_of` / `any_of` / `not` / `unless` 的子节点）会被 `build_trait_terms()` 抽出来，作为该场景的触发词。
+- **`requires: [trait]`**：本规则只在文档命中该场景时才评估。例如 39-001 需要 `cross_border`，文档没提到境外就完全不判。
+- 因此**改 `provides` 规则的词表会连带改变画像**：把「出境」从词表里删掉，涉及出境的文档可能不再激活跨境场景，38/39 系列规则会集体沉默。改这类词表必须同时跑画像相关测试（`tests/test_rules.py::test_face_feature_activates_sensitive_trait` 等）。
+- 章节识别走独立词表 `SECTIONS`（11 章），与规则词表无关；`CATEGORY_SECTIONS` 把规则分类映射到章节，用于判定「这条结论是不是覆盖缺口」。**新增规则分类时必须同时补 `CATEGORY_SECTIONS`**，否则缺口统计会漏算。
+- 完整性口径：`CORE_SECTIONS` 四章（告知/权利/安全/留存）缺任一章即推断为片段；上传时显式声明 `scope` 优先于推断。
+
+## 9. 语义通道（`semantic`）
+
+- 规则可选填 `semantic: <一句话问题>`，开启语义通道后由模型回答该问题，与规则结论并列展示；两者冲突时标记 `conflict` 交人工复核，不自动改判。
+- 只有 `semantic` 非空且 `IDCA_LLM_ENABLED=true` 时才走模型；未配置密钥或调用异常时自动降级为纯规则，报告里语义状态记为 `disabled` / `degraded`。
+- 语义判断是**文档级**的，不定位到条款；文档超过 8000 字符会截断。因此不要在 `semantic` 里写需要精确定位的问法。
+- 语义通道目前只挂了 8 条规则（`semantic_max_rules` 限制），新增时优先给「关键词判不准」的义务（如 17-001 目的具体性），不要给「有/无某条款」这类确定性判断。
+- 质量未量化：`test-v7` 等基准均在语义关闭下跑，报告中的语义状态应为 `disabled`。开启后的净增益尚未评测（受 API Key 阻塞）。
+
