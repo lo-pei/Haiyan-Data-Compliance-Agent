@@ -103,6 +103,20 @@ def _negated_hits(text: str, spec: NegatedAction) -> list[str]:
 
 
 def evaluate(predicate: Predicate, text: str) -> EvalResult:
+    """求值入口：先算主体判据，主体命中后再看否决条件。
+
+    unless 是「提及关键词但语境是否定/推诿」的统一写法：
+    `{any_of: [...], unless: {regex_match: [...]}}` 表示
+    「命中任一正向表述，且没有命中否决表述」才算满足义务。
+    """
+    result = _evaluate_base(predicate, text)
+    if result.matched and predicate.unless is not None:
+        if evaluate(predicate.unless, text).matched:
+            return EvalResult(False, result.terms)
+    return result
+
+
+def _evaluate_base(predicate: Predicate, text: str) -> EvalResult:
     if predicate.any_match is not None:
         hits = [term for term in predicate.any_match if term in text]
         return EvalResult(bool(hits), hits)

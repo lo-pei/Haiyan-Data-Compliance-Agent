@@ -37,6 +37,7 @@ class Predicate(BaseModel):
     - near：任一词对在窗口内共现即为真（用于「提供给合作方」这类变体）
     - regex_match：任一正则命中即为真（用于「10 个工作日」这类数值表达）
     - negated：行为词被否定词修饰即为真（用于识别「不会对外提供」这类否定承诺）
+    - unless：否决条件。主体命中但否决条件也命中时，整体判为未命中
     - all_of / any_of / not：组合
     """
 
@@ -48,6 +49,7 @@ class Predicate(BaseModel):
     near: list[NearPair] | None = None
     regex_match: list[str] | None = None
     negated: NegatedAction | None = None
+    unless: "Predicate | None" = None
     all_of: list["Predicate"] | None = None
     any_of: list["Predicate"] | None = None
     not_: "Predicate | None" = Field(default=None, alias="not")

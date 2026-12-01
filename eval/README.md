@@ -14,6 +14,7 @@
 - robust-2：8 份换行业、换措辞的同类对抗样本（35 条标注），基线见 `reports/sealed-robust-2-baseline.md`（FP=30），修完 17-003/19-001/44-001/51-001 后复测见 `reports/sealed-robust-2.md`（FP=5）；规则集需为 2026.12.9 及以上，**已消耗**。
 - robust-3：8 份新行业样本（21 条合规 + 7 条刻意违规），基线见 `reports/sealed-robust-3-baseline.md`（FP=9 / TN=12），修完 15-001/39-001/48-001/50-001 后复测见 `reports/sealed-robust-3.md`（P=1.000 / R=1.000 / FP=0）；7 条违规样本在放宽后仍全部命中，规则集需为 2026.12.10 及以上，**已消耗**。
 - robust-4：8 份专测漏判的样本（5 条违规含「不可撤回」「单独告知 + 同意」「最终解释权」「时限以合同为准」，7 条合规），基线见 `reports/sealed-robust-4-baseline.md`（R=0.400 / FN=3），收紧 15-001/50-001 后复测见 `reports/sealed-robust-4.md`（P=1.000 / R=1.000 / FN=0）；规则集需为 2026.12.11 及以上，**已消耗**。
+- robust-5：6 份专测「句内正向 + 否决」的样本（4 条违规：恕不撤回／概不受理撤回／详见附件／按内部流程，2 条合规），基线见 `reports/sealed-robust-5-baseline.md`（R=0.000 / FN=4），改用 DSL `unless` 并补否决短语后复测见 `reports/sealed-robust-5.md`（P=1.000 / R=1.000 / FN=0）；规则集需为 2026.12.12 及以上，**已消耗**。
 
 尚未完成：双人标注与 Kappa 校验、全文/片段区分、语义通道真实模型评测。
 

@@ -288,3 +288,34 @@ def test_deadline_deferred_to_contract_is_not_explicit():
     assert evaluate(rule.detect, text).matched is True
     assert evaluate(rule.detect, "响应时限另行通知").matched is True
     assert evaluate(rule.detect, "我们将在十五个工作日内答复").matched is False
+
+
+def test_unless_predicate_vetoes_match():
+    """DSL：unless 命中时主体判据失效，未命中时不影响。"""
+    predicate = Predicate.model_validate(
+        {"any_match": ["撤回授权"], "unless": {"regex_match": ["恕不撤回"]}}
+    )
+    assert evaluate(predicate, "您可以在设置中撤回授权").matched is True
+    assert evaluate(predicate, "如需撤回授权，恕不撤回已生效部分").matched is False
+    # 否决条件只在主体命中时才参与判断
+    assert evaluate(predicate, "恕不退款").matched is False
+
+
+def test_withdrawal_refusal_synonyms_veto():
+    """15-001：「恕不撤回」「概不受理撤回」是拒绝撤回，仍判违规。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-15-001")
+
+    assert evaluate(rule.detect, "您提出的撤回申请，我们恕不撤回已生效的授权").matched is True
+    assert evaluate(rule.detect, "平台概不受理撤回授权申请").matched is True
+    assert evaluate(rule.detect, "您可以在账户设置中随时撤回授权").matched is False
+
+
+def test_deadline_deferred_to_attachment_or_process():
+    """50-001：时限推给附件或内部流程，仍判未明确。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-50-001")
+
+    assert evaluate(rule.detect, "响应时限详见附件《服务细则》").matched is True
+    assert evaluate(rule.detect, "具体答复期限按内部流程执行").matched is True
+    assert evaluate(rule.detect, "我们会在两个工作日内答复").matched is False
