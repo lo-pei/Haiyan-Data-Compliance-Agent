@@ -1,4 +1,4 @@
-version: "2026.12.6"
+version: "2026.12.7"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-17-001
@@ -33,7 +33,16 @@ rules:
     article: 第十七条
     suggestion: 载明处理者全称、注册地址与有效联系方式（邮箱或电话）。
     detect:
-      none_match: [联系方式, 客服电话, 客服邮箱, 联系邮箱, 客服, 邮箱, 电话, 邮件]
+      # 「客服」单独出现不算联系方式：「客服热线会对通话录音」没有任何可用渠道。
+      # 只认明确的联系词汇，或直接出现真实的邮箱、手机号、座机、400 号码。
+      all_of:
+        - none_match: [联系方式, 客服电话, 客服邮箱, 联系邮箱, 电子邮箱, 邮箱, 电话, 邮件, 地址]
+        - not:
+            any_of:
+              - regex_match: ['[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}']
+              - regex_match: ['1[3-9]\d{9}']
+              - regex_match: ['400-?\d{3}-?\d{4}']
+              - regex_match: ['0\d{2,3}-?\d{7,8}']
 
   - id: CN-PIPL-17-003
     name: 未告知个人信息的保存期限

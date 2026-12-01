@@ -142,6 +142,18 @@ def test_synonyms_surfaced_by_test_v5():
     assert evaluate(automation.detect, "个性化推荐的决策逻辑与主要参数已公开").matched is False
 
 
+def test_contact_requires_real_channel():
+    """17-002：「客服」字样不算联系方式，需要真实渠道。"""
+    _, rules = load_rules()
+    rule = next(item for item in rules if item.id == "CN-PIPL-17-002")
+
+    assert evaluate(rule.detect, "我们的客服热线会对通话进行录音").matched is True
+    assert evaluate(rule.detect, "联系方式：privacy@example.cn").matched is False
+    assert evaluate(rule.detect, "您可以发送邮件至 service@demo.cn").matched is False
+    assert evaluate(rule.detect, "客服热线 400-771-2200").matched is False
+    assert evaluate(rule.detect, "座机 010-88886666 可工作日咨询").matched is False
+
+
 def test_face_feature_activates_sensitive_trait():
     """「面部特征」是生物识别的同义表述，必须激活 sensitive 画像。"""
     _, rules = load_rules()
