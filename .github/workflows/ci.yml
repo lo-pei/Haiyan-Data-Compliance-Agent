@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    name: 变更日志校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 校验仓库整体一致性
+        run: python scripts/check_changelog.py --mode all
+
+      - name: 拉取基线分支
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags origin "${{ github.base_ref }}"
+
+      - name: 校验本次改动是否附带 CR（PR）
+        if: github.event_name == 'pull_request'
+        run: |
+          python scripts/check_changelog.py --mode diff \
+            --base "origin/${{ github.base_ref }}" --head "${{ github.sha }}"
+
+      - name: 校验本次推送是否附带 CR（push）
+        if: github.event_name == 'push'
+        run: |
+          python scripts/check_changelog.py --mode diff \
+            --base "${{ github.event.before }}" --head "${{ github.sha }}"
