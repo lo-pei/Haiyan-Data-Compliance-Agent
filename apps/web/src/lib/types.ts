@@ -161,3 +161,81 @@ export type ReportSettings = {
   updated_by: string;
   updated_at: string | null;
 };
+
+export type ClassificationLevel =
+  | "public"
+  | "internal"
+  | "personal"
+  | "sensitive"
+  | "unknown";
+
+export type AssetClassification = {
+  level: ClassificationLevel;
+  level_label: string;
+  category: string;
+  rule_id: string;
+  confidence: number;
+  source: "rule" | "manual";
+  status: "auto" | "confirmed";
+  reviewed_by: string;
+  reviewed_at: string | null;
+};
+
+export type AssetField = {
+  id: string;
+  asset_id: string;
+  asset_name: string;
+  name: string;
+  data_type: string;
+  comment: string;
+  sample: string;
+  classification: AssetClassification;
+};
+
+export type AssetItem = {
+  id: string;
+  name: string;
+  description: string;
+  field_count: number;
+  fields: AssetField[];
+};
+
+export type DataSourceItem = {
+  id: string;
+  name: string;
+  kind: string;
+  description: string;
+  asset_count: number;
+  field_count: number;
+  created_at: string | null;
+};
+
+export type DataSourceDetail = {
+  source: DataSourceItem;
+  assets: AssetItem[];
+};
+
+export type AssetFieldPage = {
+  items: AssetField[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type AssetImportResult = {
+  source_id: string;
+  assets_created: number;
+  fields_created: number;
+  fields_updated: number;
+  sensitive_fields: number;
+  skipped_rows: number;
+};
+
+export type AssetStats = {
+  sources: number;
+  assets: number;
+  fields: number;
+  unknown_fields: number;
+  by_level: Record<string, number>;
+  matrix_version: string;
+};

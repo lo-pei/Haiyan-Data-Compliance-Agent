@@ -302,3 +302,88 @@ class ReportSettingsUpdate(BaseModel):
     template_branding: dict[
         Literal["standard", "executive", "audit"], TemplateBranding
     ] = Field(default_factory=dict)
+
+
+DataLevel = Literal["public", "internal", "personal", "sensitive", "unknown"]
+
+
+class DataSourceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=255)
+    kind: Literal["csv", "manual"] = "csv"
+
+
+class DataSourceRead(BaseModel):
+    id: str
+    name: str
+    kind: str
+    description: str
+    asset_count: int = 0
+    field_count: int = 0
+    created_at: datetime | None = None
+
+
+class ClassificationRead(BaseModel):
+    level: str
+    level_label: str
+    category: str
+    rule_id: str
+    confidence: float
+    source: str
+    status: str
+    reviewed_by: str = ""
+    reviewed_at: datetime | None = None
+
+
+class DataFieldRead(BaseModel):
+    id: str
+    asset_id: str
+    asset_name: str
+    name: str
+    data_type: str
+    comment: str
+    sample: str
+    classification: ClassificationRead
+
+
+class DataAssetRead(BaseModel):
+    id: str
+    name: str
+    description: str
+    field_count: int = 0
+    fields: list[DataFieldRead] = Field(default_factory=list)
+
+
+class DataSourceDetail(BaseModel):
+    source: DataSourceRead
+    assets: list[DataAssetRead] = Field(default_factory=list)
+
+
+class DataFieldPage(BaseModel):
+    items: list[DataFieldRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class DataImportResult(BaseModel):
+    source_id: str
+    assets_created: int
+    fields_created: int
+    fields_updated: int
+    sensitive_fields: int
+    skipped_rows: int
+
+
+class AssetStatsRead(BaseModel):
+    sources: int
+    assets: int
+    fields: int
+    unknown_fields: int
+    by_level: dict[str, int] = Field(default_factory=dict)
+    matrix_version: str = ""
+
+
+class ClassificationUpdate(BaseModel):
+    level: DataLevel
+    category: str = Field(default="", max_length=50)

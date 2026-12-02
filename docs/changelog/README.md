@@ -203,6 +203,7 @@ docs/changelog/
 | [CR-20261202-058](2026/CR-20261202-058-review-queue-lease.md) | 2026-12-02 | v0.32.0 → v0.33.0 | feat | 审查任务租约：CAS 领取、心跳续租、过期回收接入退避重排，新增清理脚本 | src/idca/domains/reviews、platform、alembic、scripts、tests | A | 生效 |
 | [CR-20261202-059](2026/CR-20261202-059-report-export-audit-branding.md) | 2026-12-02 | v0.33.0 → v0.34.0 | feat | 报告导出写审计，租户可分别配置三套模板的标题与保密声明 | src/idca/domains/settings、api、platform、alembic、apps/web、tests | A | 生效 |
 | [CR-20261202-060](2026/CR-20261202-060-report-metrics-review-retention.md) | 2026-12-02 | v0.34.0 → v0.35.0 | feat | 报告导出次数/模板分布指标，审查留存清理脚本与配置（默认关闭） | src/idca/domains/reviews、platform、api、scripts、apps/web、tests | A | 生效 |
+| [CR-20261202-061](2026/CR-20261202-061-data-assets-classification.md) | 2026-12-02 | v0.35.0 → v0.36.0 | feat | 数据资产分类分级起步：CSV 元数据导入、13 条敏感识别、五档分级与人工确认 | src/idca/domains/assets、knowledge、api、platform、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

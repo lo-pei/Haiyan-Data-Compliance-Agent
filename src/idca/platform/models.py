@@ -84,6 +84,7 @@ class AuditLog(Base):
     # login_success / login_failed / account_locked / logout / token_revoked
     # / document_uploaded / review_created / finding_decided / findings_decided_batch
     # / reviews_batch_created / review_retried / settings_updated / report_exported
+    # / data_source_created / data_fields_imported / data_field_reclassified
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
@@ -324,6 +325,87 @@ class TenantSettings(Base):
     # standard / executive / audit，与 report.TEMPLATES 保持一致
     default_template: Mapped[str] = mapped_column(String(20), default="standard")
     updated_by: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class DataSource(Base):
+    """数据源：MVP 支持手工/CSV 元数据导入，外部库连接器后续接入。"""
+
+    __tablename__ = "datasources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    # csv / manual
+    kind: Mapped[str] = mapped_column(String(20), default="csv")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_by: Mapped[str] = mapped_column(String(36), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class DataAsset(Base):
+    """数据资产（库表）：同一数据源下按名称唯一。"""
+
+    __tablename__ = "data_assets"
+    __table_args__ = (UniqueConstraint("source_id", "name", name="uq_data_assets_source_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("datasources.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class DataField(Base):
+    """字段元数据。sample 是脱敏后的样例拼接，仅用于识别展示。"""
+
+    __tablename__ = "data_fields"
+    __table_args__ = (UniqueConstraint("asset_id", "name", name="uq_data_fields_asset_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    asset_id: Mapped[str] = mapped_column(
+        ForeignKey("data_assets.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    data_type: Mapped[str] = mapped_column(String(50), default="")
+    comment: Mapped[str] = mapped_column(String(255), default="")
+    sample: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Classification(Base):
+    """字段当前分级结果：每字段一条，人工确认后 source=manual、status=confirmed。"""
+
+    __tablename__ = "classifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    field_id: Mapped[str] = mapped_column(
+        ForeignKey("data_fields.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    # public / internal / personal / sensitive / unknown
+    level: Mapped[str] = mapped_column(String(20), default="unknown", index=True)
+    category: Mapped[str] = mapped_column(String(50), default="未识别")
+    rule_id: Mapped[str] = mapped_column(String(64), default="")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    # rule / manual
+    source: Mapped[str] = mapped_column(String(10), default="rule")
+    # auto / confirmed
+    status: Mapped[str] = mapped_column(String(20), default="auto")
+    reviewed_by: Mapped[str] = mapped_column(String(120), default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

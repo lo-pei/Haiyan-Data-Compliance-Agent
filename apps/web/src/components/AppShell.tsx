@@ -10,10 +10,12 @@ import type { User } from "@/lib/types";
 const NAV = [
   { key: "workbench", label: "工作台", href: "/" },
   { key: "rules", label: "规则库", href: null },
-  { key: "assets", label: "数据资产", href: null },
+  { key: "assets", label: "数据资产", href: "/assets" },
   { key: "audit", label: "审计日志", href: "/audit" },
   { key: "settings", label: "报告设置", href: "/settings" },
 ] as const;
+
+const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
 
 export default function AppShell({
   active,
@@ -42,7 +44,14 @@ export default function AppShell({
     (user?.roles ?? []).some(
       (role) => role === "tenant_admin" || role === "platform_admin",
     );
-  const nav = NAV.filter((item) => item.key !== "settings" || canManage);
+  const canReadAssets =
+    Boolean(user?.is_superuser) ||
+    (user?.roles ?? []).some((role) => ASSET_ROLES.includes(role));
+  const nav = NAV.filter((item) => {
+    if (item.key === "settings") return canManage;
+    if (item.key === "assets") return canReadAssets;
+    return true;
+  });
 
   async function logout() {
     await signOut();

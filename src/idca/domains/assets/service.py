@@ -1,0 +1,436 @@
+"""数据资产与字段分级。
+
+MVP 只做元数据导入与确定性识别：CSV 每行一个字段，按「样例值 → 字段名/注释」
+顺序匹配内置矩阵，未命中落到 `unknown` 等人工确认；外部库连接器后续接入。
+"""
+
+import csv
+import io
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.knowledge.classification import LEVELS, classify_field, level_labels, load_matrix
+from idca.platform.errors import AppError, NotFoundError
+from idca.platform.models import Classification, DataAsset, DataField, DataSource
+
+MAX_IMPORT_ROWS = 5000
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
+REQUIRED_COLUMNS = ("asset", "field")
+SAMPLE_MAX = 500
+
+
+def _decode(data: bytes) -> str:
+    if len(data) > MAX_IMPORT_BYTES:
+        raise AppError("CSV 超过 5 MB，请拆分后导入")
+    for encoding in ("utf-8-sig", "gbk"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise AppError("CSV 编码无法识别，请使用 UTF-8 或 GBK")
+
+
+def _samples(value: str) -> list[str]:
+    """样例列允许用 | 或 ; 分隔多个值，只保留前 500 字符。"""
+    text = value.replace(";", "|")
+    return [item.strip() for item in text.split("|") if item.strip()]
+
+
+def _classification_read(classification: Classification | None) -> dict:
+    labels = level_labels()
+    if classification is None:
+        return {
+            "level": "unknown",
+            "level_label": labels.get("unknown", "待确认"),
+            "category": "未识别",
+            "rule_id": "",
+            "confidence": 0.0,
+            "source": "rule",
+            "status": "auto",
+            "reviewed_by": "",
+            "reviewed_at": None,
+        }
+    return {
+        "level": classification.level,
+        "level_label": labels.get(classification.level, classification.level),
+        "category": classification.category,
+        "rule_id": classification.rule_id,
+        "confidence": classification.confidence,
+        "source": classification.source,
+        "status": classification.status,
+        "reviewed_by": classification.reviewed_by,
+        "reviewed_at": classification.reviewed_at,
+    }
+
+
+def _field_read(field: DataField, asset_name: str, classification: Classification | None) -> dict:
+    return {
+        "id": field.id,
+        "asset_id": field.asset_id,
+        "asset_name": asset_name,
+        "name": field.name,
+        "data_type": field.data_type,
+        "comment": field.comment,
+        "sample": field.sample,
+        "classification": _classification_read(classification),
+    }
+
+
+class AssetService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def _source(self, tenant_id: str, source_id: str) -> DataSource:
+        source = await self.session.get(DataSource, source_id)
+        if source is None or source.tenant_id != tenant_id:
+            raise NotFoundError("数据源不存在")
+        return source
+
+    async def create_source(
+        self,
+        tenant_id: str,
+        *,
+        name: str,
+        description: str,
+        kind: str,
+        created_by: str,
+    ) -> DataSource:
+        name = name.strip()
+        if not name:
+            raise AppError("数据源名称不能为空")
+        if kind not in {"csv", "manual"}:
+            raise AppError("数据源类型只支持 csv 或 manual")
+        source = DataSource(
+            tenant_id=tenant_id,
+            name=name,
+            description=description.strip(),
+            kind=kind,
+            created_by=created_by,
+        )
+        self.session.add(source)
+        await self.session.commit()
+        await self.session.refresh(source)
+        return source
+
+    async def list_sources(self, tenant_id: str) -> list[dict]:
+        sources = list(
+            await self.session.scalars(
+                select(DataSource)
+                .where(DataSource.tenant_id == tenant_id)
+                .order_by(DataSource.created_at.desc())
+            )
+        )
+        asset_counts = dict(
+            (
+                await self.session.execute(
+                    select(DataAsset.source_id, func.count(DataAsset.id))
+                    .where(DataAsset.tenant_id == tenant_id)
+                    .group_by(DataAsset.source_id)
+                )
+            ).all()
+        )
+        field_counts = dict(
+            (
+                await self.session.execute(
+                    select(DataAsset.source_id, func.count(DataField.id))
+                    .join(DataField, DataField.asset_id == DataAsset.id)
+                    .where(DataAsset.tenant_id == tenant_id)
+                    .group_by(DataAsset.source_id)
+                )
+            ).all()
+        )
+        return [
+            {
+                "id": source.id,
+                "name": source.name,
+                "kind": source.kind,
+                "description": source.description,
+                "asset_count": int(asset_counts.get(source.id, 0)),
+                "field_count": int(field_counts.get(source.id, 0)),
+                "created_at": source.created_at,
+            }
+            for source in sources
+        ]
+
+    async def get_source(self, tenant_id: str, source_id: str) -> dict:
+        source = await self._source(tenant_id, source_id)
+        assets = list(
+            await self.session.scalars(
+                select(DataAsset)
+                .where(DataAsset.tenant_id == tenant_id, DataAsset.source_id == source_id)
+                .order_by(DataAsset.name)
+            )
+        )
+        asset_ids = [item.id for item in assets]
+        fields_by_asset: dict[str, list[dict]] = {item.id: [] for item in assets}
+        if asset_ids:
+            rows = (
+                await self.session.execute(
+                    select(DataField, Classification)
+                    .outerjoin(Classification, Classification.field_id == DataField.id)
+                    .where(
+                        DataField.tenant_id == tenant_id,
+                        DataField.asset_id.in_(asset_ids),
+                    )
+                    .order_by(DataField.name)
+                )
+            ).all()
+            names = {item.id: item.name for item in assets}
+            for field, classification in rows:
+                fields_by_asset[field.asset_id].append(
+                    _field_read(field, names.get(field.asset_id, ""), classification)
+                )
+        return {
+            "source": {
+                "id": source.id,
+                "name": source.name,
+                "kind": source.kind,
+                "description": source.description,
+                "asset_count": len(assets),
+                "field_count": sum(len(items) for items in fields_by_asset.values()),
+                "created_at": source.created_at,
+            },
+            "assets": [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "description": item.description,
+                    "field_count": len(fields_by_asset.get(item.id, [])),
+                    "fields": fields_by_asset.get(item.id, []),
+                }
+                for item in assets
+            ],
+        }
+
+    async def import_csv(
+        self, tenant_id: str, source_id: str, data: bytes
+    ) -> dict:
+        await self._source(tenant_id, source_id)
+        reader = csv.DictReader(io.StringIO(_decode(data)))
+        if not reader.fieldnames:
+            raise AppError("CSV 缺少表头")
+        headers = {(name or "").strip().lower() for name in reader.fieldnames}
+        missing = [name for name in REQUIRED_COLUMNS if name not in headers]
+        if missing:
+            raise AppError(f"CSV 缺少必需列：{', '.join(missing)}（asset, field）")
+
+        rows: list[dict[str, str]] = []
+        skipped = 0
+        for raw in reader:
+            row = {
+                (key or "").strip().lower(): (value or "").strip()
+                for key, value in raw.items()
+                if key is not None
+            }
+            if not row.get("asset") or not row.get("field"):
+                skipped += 1
+                continue
+            rows.append(row)
+            if len(rows) > MAX_IMPORT_ROWS:
+                raise AppError(f"单次最多导入 {MAX_IMPORT_ROWS} 行字段")
+
+        if not rows:
+            raise AppError("CSV 没有可导入的数据行")
+
+        assets = {
+            item.name: item
+            for item in await self.session.scalars(
+                select(DataAsset).where(
+                    DataAsset.tenant_id == tenant_id, DataAsset.source_id == source_id
+                )
+            )
+        }
+        existing_fields = {
+            (item.asset_id, item.name): item
+            for item in await self.session.scalars(
+                select(DataField).where(
+                    DataField.tenant_id == tenant_id,
+                    DataField.asset_id.in_([asset.id for asset in assets.values()] or [""]),
+                )
+            )
+        }
+        classification_map = {
+            item.field_id: item
+            for item in await self.session.scalars(
+                select(Classification).where(
+                    Classification.tenant_id == tenant_id,
+                    Classification.field_id.in_(
+                        [field.id for field in existing_fields.values()] or [""]
+                    ),
+                )
+            )
+        }
+
+        assets_created = 0
+        fields_created = 0
+        fields_updated = 0
+        sensitive_fields: set[str] = set()
+
+        for row in rows:
+            asset_name = row["asset"]
+            asset = assets.get(asset_name)
+            if asset is None:
+                asset = DataAsset(
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    name=asset_name,
+                )
+                self.session.add(asset)
+                await self.session.flush()
+                assets[asset_name] = asset
+                assets_created += 1
+
+            key = (asset.id, row["field"])
+            field = existing_fields.get(key)
+            if field is None:
+                field = DataField(
+                    tenant_id=tenant_id,
+                    asset_id=asset.id,
+                    name=row["field"],
+                )
+                self.session.add(field)
+                await self.session.flush()
+                existing_fields[key] = field
+                fields_created += 1
+            else:
+                fields_updated += 1
+
+            field.data_type = (row.get("type") or "")[:50]
+            field.comment = (row.get("comment") or "")[:255]
+            samples = _samples(row.get("sample") or "")
+            field.sample = " | ".join(samples)[:SAMPLE_MAX]
+
+            classification = classification_map.get(field.id)
+            if classification is not None and classification.status == "confirmed":
+                # 人工确认结果不被自动识别覆盖，重导只更新元数据
+                if classification.level == "sensitive":
+                    sensitive_fields.add(field.id)
+                continue
+
+            result = classify_field(field.name, field.comment, samples)
+            if classification is None:
+                classification = Classification(
+                    tenant_id=tenant_id,
+                    field_id=field.id,
+                )
+                self.session.add(classification)
+                classification_map[field.id] = classification
+            classification.level = result.level
+            classification.category = result.category
+            classification.rule_id = result.rule_id
+            classification.confidence = result.confidence
+            classification.source = "rule"
+            classification.status = "auto"
+            if result.level == "sensitive":
+                sensitive_fields.add(field.id)
+
+        await self.session.commit()
+        return {
+            "source_id": source_id,
+            "assets_created": assets_created,
+            "fields_created": fields_created,
+            "fields_updated": fields_updated,
+            "sensitive_fields": len(sensitive_fields),
+            "skipped_rows": skipped,
+        }
+
+    async def list_fields(
+        self,
+        tenant_id: str,
+        *,
+        level: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict], int]:
+        condition = [DataField.tenant_id == tenant_id]
+        if level:
+            condition.append(Classification.level == level)
+        if status:
+            condition.append(Classification.status == status)
+        base = (
+            select(DataField, DataAsset.name, Classification)
+            .join(DataAsset, DataAsset.id == DataField.asset_id)
+            .outerjoin(Classification, Classification.field_id == DataField.id)
+            .where(*condition)
+        )
+        rows = (
+            await self.session.execute(
+                base.order_by(DataAsset.name, DataField.name).limit(limit).offset(offset)
+            )
+        ).all()
+        total = await self.session.scalar(
+            select(func.count())
+            .select_from(DataField)
+            .join(DataAsset, DataAsset.id == DataField.asset_id)
+            .outerjoin(Classification, Classification.field_id == DataField.id)
+            .where(*condition)
+        )
+        return [
+            _field_read(field, asset_name, classification)
+            for field, asset_name, classification in rows
+        ], int(total or 0)
+
+    async def reclassify_field(
+        self,
+        tenant_id: str,
+        field_id: str,
+        *,
+        level: str,
+        category: str,
+        reviewed_by: str,
+    ) -> dict:
+        if level not in LEVELS:
+            raise AppError(f"不支持的分级：{level}")
+        field = await self.session.get(DataField, field_id)
+        if field is None or field.tenant_id != tenant_id:
+            raise NotFoundError("字段不存在")
+        asset_name = await self.session.scalar(
+            select(DataAsset.name).where(DataAsset.id == field.asset_id)
+        )
+        classification = await self.session.scalar(
+            select(Classification).where(Classification.field_id == field.id)
+        )
+        if classification is None:
+            classification = Classification(tenant_id=tenant_id, field_id=field.id)
+            self.session.add(classification)
+        classification.level = level
+        classification.category = (category or level_labels().get(level, level)).strip()[:50]
+        classification.source = "manual"
+        classification.status = "confirmed"
+        classification.confidence = 1.0
+        classification.reviewed_by = reviewed_by
+        classification.reviewed_at = datetime.now(UTC)
+        await self.session.commit()
+        await self.session.refresh(classification)
+        return _field_read(field, asset_name or "", classification)
+
+    async def stats(self, tenant_id: str) -> dict:
+        by_level = {level: 0 for level in LEVELS}
+        rows = await self.session.execute(
+            select(Classification.level, func.count(Classification.id))
+            .where(Classification.tenant_id == tenant_id)
+            .group_by(Classification.level)
+        )
+        for level, count in rows:
+            if level in by_level:
+                by_level[level] = int(count)
+        sources = await self.session.scalar(
+            select(func.count()).select_from(DataSource).where(DataSource.tenant_id == tenant_id)
+        )
+        assets = await self.session.scalar(
+            select(func.count()).select_from(DataAsset).where(DataAsset.tenant_id == tenant_id)
+        )
+        fields = await self.session.scalar(
+            select(func.count()).select_from(DataField).where(DataField.tenant_id == tenant_id)
+        )
+        return {
+            "sources": int(sources or 0),
+            "assets": int(assets or 0),
+            "fields": int(fields or 0),
+            "unknown_fields": by_level.get("unknown", 0),
+            "by_level": by_level,
+            "matrix_version": load_matrix().version,
+        }

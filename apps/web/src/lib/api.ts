@@ -1,6 +1,13 @@
 import type {
+  AssetField,
+  AssetFieldPage,
+  AssetImportResult,
+  AssetStats,
   AuditLogPage,
   BatchReviewResult,
+  ClassificationLevel,
+  DataSourceDetail,
+  DataSourceItem,
   DocumentItem,
   Finding,
   Review,
@@ -298,4 +305,64 @@ export async function downloadReport(
   link.click();
   link.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+export function getAssetStats(): Promise<AssetStats> {
+  return request<AssetStats>("/api/v1/assets/stats");
+}
+
+export function listAssetSources(): Promise<DataSourceItem[]> {
+  return request<DataSourceItem[]>("/api/v1/assets/sources");
+}
+
+export function createAssetSource(payload: {
+  name: string;
+  description: string;
+  kind: "csv" | "manual";
+}): Promise<DataSourceItem> {
+  return request<DataSourceItem>("/api/v1/assets/sources", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getAssetSource(sourceId: string): Promise<DataSourceDetail> {
+  return request<DataSourceDetail>(`/api/v1/assets/sources/${sourceId}`);
+}
+
+export async function importAssetFields(
+  sourceId: string,
+  file: File,
+): Promise<AssetImportResult> {
+  const body = new FormData();
+  body.append("file", file);
+  return request<AssetImportResult>(`/api/v1/assets/sources/${sourceId}/import`, {
+    method: "POST",
+    body,
+  });
+}
+
+export function listAssetFields(params: {
+  level?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<AssetFieldPage> {
+  const query = new URLSearchParams();
+  if (params.level) query.set("level", params.level);
+  if (params.status) query.set("status", params.status);
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<AssetFieldPage>(`/api/v1/assets/fields?${query.toString()}`);
+}
+
+export function reclassifyAssetField(
+  fieldId: string,
+  level: ClassificationLevel,
+  category = "",
+): Promise<AssetField> {
+  return request<AssetField>(`/api/v1/assets/fields/${fieldId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ level, category }),
+  });
 }
