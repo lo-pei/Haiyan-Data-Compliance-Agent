@@ -406,11 +406,14 @@ export async function exportAssetFields(params: {
   level?: string;
   status?: string;
   sourceId?: string;
+  format?: "csv" | "xlsx";
 }): Promise<void> {
+  const format = params.format ?? "csv";
   const query = new URLSearchParams();
   if (params.level) query.set("level", params.level);
   if (params.status) query.set("status", params.status);
   if (params.sourceId) query.set("source_id", params.sourceId);
+  query.set("format", format);
   const url = `${baseUrl()}/api/v1/assets/fields/export?${query.toString()}`;
   let response = await fetch(url, { credentials: "include" });
   if (response.status === 401 && (await refreshSession())) {
@@ -424,7 +427,7 @@ export async function exportAssetFields(params: {
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = "数据资产分级台账.csv";
+  link.download = `数据资产分级台账.${format}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

@@ -18,6 +18,7 @@ from idca.domains.assets.connectors import (
     normalize_config,
     test_connection,
 )
+from idca.domains.assets.masking import mask_samples
 from idca.knowledge.classification import LEVELS, classify_field, level_labels, load_matrix
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Classification, DataAsset, DataField, DataSource
@@ -330,7 +331,8 @@ class AssetService:
             field.data_type = (row.get("type") or "")[:50]
             field.comment = (row.get("comment") or "")[:255]
             samples = _samples(row.get("sample") or "")
-            field.sample = " | ".join(samples)[:SAMPLE_MAX]
+            # 识别用原始样例，入库与导出只保留掩码后的值
+            field.sample = " | ".join(mask_samples(samples))[:SAMPLE_MAX]
 
             classification = classification_map.get(field.id)
             if classification is not None and classification.status == "confirmed":

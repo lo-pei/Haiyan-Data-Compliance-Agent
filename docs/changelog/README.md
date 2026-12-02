@@ -207,6 +207,7 @@ docs/changelog/
 | [CR-20261202-062](2026/CR-20261202-062-asset-connectors-data-map.md) | 2026-12-02 | v0.36.0 → v0.37.0 | feat | 数据源连接器（PostgreSQL/SQLite，DSN 走环境变量）与数据地图两级热力视图 | src/idca/domains/assets、api、platform、alembic、apps/web、tests、CI | A | 生效 |
 | [CR-20261202-063](2026/CR-20261202-063-mysql-connector.md) | 2026-12-02 | v0.37.0 → v0.38.0 | feat | 新增 MySQL 连接器（aiomysql + cryptography），CI 用 mysql:8.0 服务验证 | src/idca/domains/assets、api、apps/web、tests、CI、pyproject | A | 生效 |
 | [CR-20261202-064](2026/CR-20261202-064-asset-ledger-batch-review.md) | 2026-12-02 | v0.38.0 → v0.39.0 | feat | 分级台账 CSV 导出与字段批量确认（1–100 条整批事务），补导出/批量审计 | src/idca/domains/assets、api、apps/web、tests | A | 生效 |
+| [CR-20261202-065](2026/CR-20261202-065-sample-masking-excel-ledger.md) | 2026-12-02 | v0.39.0 → v0.40.0 | feat | 样例值入库前脱敏，台账导出新增 Excel（冻结表头/筛选/列宽） | src/idca/domains/assets、api、apps/web、tests、pyproject | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -225,33 +225,13 @@ async def list_fields(
     )
 
 
-@router.get("/fields/export")
-async def export_fields(
-    request: Request,
-    session: SessionDep,
-    user: AssetReadUser,
-    level: Annotated[
-        str | None, Query(pattern="^(public|internal|personal|sensitive|unknown)$")
-    ] = None,
-    status_filter: Annotated[str | None, Query(alias="status")] = None,
-    source_id: str | None = None,
-) -> Response:
-    """导出分级台账 CSV（上限 EXPORT_LIMIT 条，带 BOM）。"""
-    rows = await AssetService(session).export_fields(
-        user.tenant_id,
-        level=level,
-        status=status_filter,
-        source_id=source_id,
-        limit=EXPORT_LIMIT,
-    )
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(EXPORT_HEADER)
+def _export_values(rows: list[dict]) -> list[list[str]]:
+    values: list[list[str]] = []
     for row in rows:
         field = row["field"]
         classification = row["classification"]
         reviewed_at = classification["reviewed_at"]
-        writer.writerow(
+        values.append(
             [
                 row["source_name"],
                 row["asset_name"],
@@ -269,6 +249,62 @@ async def export_fields(
                 reviewed_at.strftime("%Y-%m-%d %H:%M") if reviewed_at else "",
             ]
         )
+    return values
+
+
+@router.get("/fields/export")
+async def export_fields(
+    request: Request,
+    session: SessionDep,
+    user: AssetReadUser,
+    level: Annotated[
+        str | None, Query(pattern="^(public|internal|personal|sensitive|unknown)$")
+    ] = None,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    source_id: str | None = None,
+    format: Annotated[str, Query(pattern="^(csv|xlsx)$")] = "csv",
+) -> Response:
+    """导出分级台账：CSV（带 BOM）或 Excel（冻结表头 + 自动筛选）。"""
+    rows = await AssetService(session).export_fields(
+        user.tenant_id,
+        level=level,
+        status=status_filter,
+        source_id=source_id,
+        limit=EXPORT_LIMIT,
+    )
+    values = _export_values(rows)
+
+    if format == "xlsx":
+        from openpyxl import Workbook
+        from openpyxl.utils import get_column_letter
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "分级台账"
+        sheet.append(EXPORT_HEADER)
+        for line in values:
+            sheet.append(line)
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        widths = [18, 18, 20, 12, 24, 28, 16, 14, 16, 10, 12, 10, 22, 18]
+        for index, width in enumerate(widths, start=1):
+            sheet.column_dimensions[get_column_letter(index)].width = width
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        content: bytes = buffer.getvalue()
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        suffix = "xlsx"
+    else:
+        text_buffer = io.StringIO()
+        writer = csv.writer(text_buffer)
+        writer.writerow(EXPORT_HEADER)
+        writer.writerows(values)
+        content = ("\ufeff" + text_buffer.getvalue()).encode("utf-8")
+        media_type = "text/csv; charset=utf-8"
+        suffix = "csv"
+
     await record_audit(
         session,
         event="data_fields_exported",
@@ -278,15 +314,16 @@ async def export_fields(
         actor_email=user.email,
         detail={
             "count": len(rows),
+            "format": format,
             "level": level or "",
             "status": status_filter or "",
             "source_id": source_id or "",
         },
     )
-    filename = quote("数据资产分级台账.csv")
+    filename = quote(f"数据资产分级台账.{suffix}")
     return Response(
-        content="\ufeff" + buffer.getvalue(),
-        media_type="text/csv; charset=utf-8",
+        content=content,
+        media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )
 

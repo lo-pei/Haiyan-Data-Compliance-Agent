@@ -1,12 +1,15 @@
 """数据资产分类分级：识别器、连接器与接口。"""
 
+import io
 import sqlite3
 from uuid import uuid4
 
 from conftest import TENANT_B, auth_header
+from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from idca.domains.assets.connectors import ConnectorError, resolve_dsn
+from idca.domains.assets.masking import mask_value
 from idca.knowledge.classification import classify_field
 from idca.platform.models import DataAsset, DataField, DataSource
 
@@ -25,6 +28,15 @@ def test_classifier_prefers_sample_and_keywords():
     assert classify_field("password", comment="登录密码").level == "sensitive"
     assert classify_field("order_no", comment="订单编号").level == "internal"
     assert classify_field("misc").level == "unknown"
+
+
+def test_mask_value_keeps_type_hints():
+    assert mask_value("110101199001011234") == "110***********1234"
+    assert mask_value("13800138000") == "138****8000"
+    assert mask_value("zhangsan@example.com") == "zh***@example.com"
+    assert mask_value("张三") == "张*"
+    assert mask_value("北京市朝阳区某街道1号") == "北京*******1号"
+    assert mask_value("") == ""
 
 
 async def _source(client, token: str, name: str = "CRM 业务库") -> str:
@@ -72,6 +84,10 @@ async def test_import_and_classify_fields(client, tokens):
     assert fields["phone"]["classification"]["level"] == "personal"
     assert fields["password"]["classification"]["source"] == "rule"
     assert fields["misc"]["classification"]["level"] == "unknown"
+    # 样例入库前已脱敏，识别仍基于原始值
+    assert fields["id_card"]["sample"] == "110***********1234"
+    assert fields["phone"]["sample"] == "138****8000"
+    assert fields["misc"]["sample"] == "h****"
 
     sensitive = await client.get(
         "/api/v1/assets/fields",
@@ -469,3 +485,42 @@ async def test_export_fields_csv(client, tokens):
         "/api/v1/assets/fields/export", headers=auth_header(tokens["reviewer"])
     )
     assert forbidden.status_code == 403
+
+
+async def test_export_fields_excel(client, tokens):
+    source_id = await _source(client, tokens["admin"], "Excel 台账库")
+    assert (await _import(client, tokens["admin"], source_id)).status_code == 200
+
+    response = await client.get(
+        "/api/v1/assets/fields/export",
+        params={"format": "xlsx", "source_id": source_id},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    workbook = load_workbook(io.BytesIO(response.content))
+    sheet = workbook["分级台账"]
+    header = [cell.value for cell in sheet[1]]
+    assert header[:3] == ["数据源", "资产", "字段"]
+    rows = [
+        [cell.value for cell in row]
+        for row in sheet.iter_rows(min_row=2)
+    ]
+    misc = next(row for row in rows if row[2] == "misc")
+    assert misc[6] == "待确认"
+    assert misc[5] == "h****"
+    assert sheet.freeze_panes == "A2"
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "data_fields_exported", "limit": 20},
+        headers=auth_header(tokens["admin"]),
+    )
+    items = audit.json()["data"]["items"]
+    assert any(
+        item["detail"].get("source_id") == source_id
+        and item["detail"].get("format") == "xlsx"
+        for item in items
+    )

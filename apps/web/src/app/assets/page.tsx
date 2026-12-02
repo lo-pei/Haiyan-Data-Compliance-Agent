@@ -105,7 +105,7 @@ export default function AssetsPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchLevel, setBatchLevel] = useState<ClassificationLevel>("internal");
   const [batchBusy, setBatchBusy] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -212,19 +212,20 @@ export default function AssetsPage() {
     }
   }
 
-  async function submitExport() {
-    setExporting(true);
+  async function submitExport(format: "csv" | "xlsx") {
+    setExporting(format);
     setNotice("");
     try {
       await exportAssetFields({
         level: levelFilter || undefined,
         sourceId: activeId || undefined,
+        format,
       });
-      setNotice("台账已导出");
+      setNotice(`台账已导出（${format.toUpperCase()}）`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导出台账失败");
     } finally {
-      setExporting(false);
+      setExporting("");
     }
   }
 
@@ -626,11 +627,19 @@ export default function AssetsPage() {
             ) : null}
             <button
               type="button"
-              onClick={() => void submitExport()}
-              disabled={exporting}
+              onClick={() => void submitExport("csv")}
+              disabled={exporting !== ""}
               className="ml-auto h-9 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
             >
-              {exporting ? "导出中…" : "导出台账"}
+              {exporting === "csv" ? "导出中…" : "导出 CSV"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitExport("xlsx")}
+              disabled={exporting !== ""}
+              className="h-9 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+            >
+              {exporting === "xlsx" ? "导出中…" : "导出 Excel"}
             </button>
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
               分级筛选
