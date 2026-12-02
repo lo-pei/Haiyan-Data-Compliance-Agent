@@ -269,6 +269,13 @@ class AuditLogPage(BaseModel):
     offset: int
 
 
+class TemplateBranding(BaseModel):
+    """单个报告模板的标题与保密声明覆盖；空值表示沿用租户通用配置。"""
+
+    title: str = Field(default="", max_length=120)
+    confidential: str = Field(default="", max_length=120)
+
+
 class ReportSettingsRead(BaseModel):
     """报告配置的生效值：租户覆盖优先，空值已在服务端回落全局配置。"""
 
@@ -276,6 +283,8 @@ class ReportSettingsRead(BaseModel):
     report_title: str
     report_confidential: str
     default_template: str
+    # 分模板覆盖的原始值（未回落），空对象表示三套模板都沿用通用配置
+    template_branding: dict[str, TemplateBranding] = Field(default_factory=dict)
     updated_by: str = ""
     updated_at: datetime | None = None
 
@@ -287,3 +296,6 @@ class ReportSettingsUpdate(BaseModel):
     report_title: str = Field(default="", max_length=120)
     report_confidential: str = Field(default="", max_length=120)
     default_template: Literal["standard", "executive", "audit"] = "standard"
+    template_branding: dict[
+        Literal["standard", "executive", "audit"], TemplateBranding
+    ] = Field(default_factory=dict)

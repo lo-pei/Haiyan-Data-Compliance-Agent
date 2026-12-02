@@ -12,11 +12,17 @@ const TEMPLATES = [
   { value: "audit", label: "监管举证报告" },
 ] as const;
 
+type TemplateBrandingForm = {
+  title: string;
+  confidential: string;
+};
+
 type Form = {
   report_org_name: string;
   report_title: string;
   report_confidential: string;
   default_template: string;
+  template_branding: Record<string, TemplateBrandingForm>;
 };
 
 const GLOBAL_DEFAULTS: Form = {
@@ -24,7 +30,26 @@ const GLOBAL_DEFAULTS: Form = {
   report_title: "",
   report_confidential: "",
   default_template: "standard",
+  template_branding: {},
 };
+
+function brandingForm(data: ReportSettings): Form {
+  const templateBranding: Record<string, TemplateBrandingForm> = {};
+  for (const item of TEMPLATES) {
+    const saved = data.template_branding?.[item.value];
+    templateBranding[item.value] = {
+      title: saved?.title ?? "",
+      confidential: saved?.confidential ?? "",
+    };
+  }
+  return {
+    report_org_name: data.report_org_name,
+    report_title: data.report_title,
+    report_confidential: data.report_confidential,
+    default_template: data.default_template,
+    template_branding: templateBranding,
+  };
+}
 
 function formatTime(value: string | null): string {
   if (!value) return "—";
@@ -45,12 +70,7 @@ export default function ReportSettingsPage() {
     try {
       const data = await getReportSettings();
       setSaved(data);
-      setForm({
-        report_org_name: data.report_org_name,
-        report_title: data.report_title,
-        report_confidential: data.report_confidential,
-        default_template: data.default_template,
-      });
+      setForm(brandingForm(data));
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "读取报告设置失败");
@@ -69,12 +89,7 @@ export default function ReportSettingsPage() {
     try {
       const data = await updateReportSettings(next);
       setSaved(data);
-      setForm({
-        report_org_name: data.report_org_name,
-        report_title: data.report_title,
-        report_confidential: data.report_confidential,
-        default_template: data.default_template,
-      });
+      setForm(brandingForm(data));
       setError("");
       setNotice("已保存，之后导出的报告按此配置生成抬头与默认模板");
     } catch (err) {
@@ -82,6 +97,24 @@ export default function ReportSettingsPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function setTemplateField(
+    template: string,
+    field: keyof TemplateBrandingForm,
+    value: string,
+  ) {
+    setForm((current) => ({
+      ...current,
+      template_branding: {
+        ...current.template_branding,
+        [template]: {
+          title: current.template_branding[template]?.title ?? "",
+          confidential: current.template_branding[template]?.confidential ?? "",
+          [field]: value,
+        },
+      },
+    }));
   }
 
   return (
@@ -174,6 +207,42 @@ export default function ReportSettingsPage() {
               <p className="mt-1.5 text-xs text-ink-muted">
                 导出时不指定模板时使用该默认值；页面上手动选择的模板优先。
               </p>
+            </div>
+
+            <div className="border-t border-line pt-5">
+              <p className="text-xs text-ink-muted">分模板抬头（可选）</p>
+              <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                为单套模板设置标题或保密声明，留空则沿用上方的通用配置；机构名称三套模板共用。
+              </p>
+              <div className="mt-3 space-y-3">
+                {TEMPLATES.map((item) => (
+                  <fieldset key={item.value} className="border border-line px-4 py-3">
+                    <legend className="px-1 text-xs text-ink-muted">{item.label}</legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <input
+                        aria-label={`${item.label}标题`}
+                        value={form.template_branding[item.value]?.title ?? ""}
+                        onChange={(event) =>
+                          setTemplateField(item.value, "title", event.target.value)
+                        }
+                        maxLength={120}
+                        placeholder={`标题：${saved?.report_title || "个人信息保护合规审查报告"}`}
+                        className="h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                      />
+                      <input
+                        aria-label={`${item.label}保密声明`}
+                        value={form.template_branding[item.value]?.confidential ?? ""}
+                        onChange={(event) =>
+                          setTemplateField(item.value, "confidential", event.target.value)
+                        }
+                        maxLength={120}
+                        placeholder={`保密声明：${saved?.report_confidential || "内部资料 · 请勿外传"}`}
+                        className="h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                      />
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
             </div>
 
             {error ? (

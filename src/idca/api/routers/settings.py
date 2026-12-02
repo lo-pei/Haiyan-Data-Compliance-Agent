@@ -25,6 +25,7 @@ def _read(row: TenantSettings) -> ReportSettingsRead:
         report_title=row.report_title or "",
         report_confidential=row.report_confidential or "",
         default_template=row.default_template or "standard",
+        template_branding=row.report_template_branding or {},
         updated_by=row.updated_by or "",
         updated_at=row.updated_at,
     )
@@ -61,6 +62,9 @@ async def update_report_settings(
         report_title=payload.report_title,
         report_confidential=payload.report_confidential,
         default_template=payload.default_template,
+        template_branding={
+            name: item.model_dump() for name, item in payload.template_branding.items()
+        },
     )
     branding = await service.branding(user.tenant_id)
     data = _read(row)
@@ -80,6 +84,11 @@ async def update_report_settings(
             "report_title": payload.report_title.strip(),
             "default_template": payload.default_template,
             "confidential_overridden": bool(payload.report_confidential.strip()),
+            "template_overrides": sorted(
+                name
+                for name, item in payload.template_branding.items()
+                if item.title.strip() or item.confidential.strip()
+            ),
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

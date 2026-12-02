@@ -185,6 +185,7 @@ export function updateReportSettings(payload: {
   report_title: string;
   report_confidential: string;
   default_template: string;
+  template_branding: Record<string, { title: string; confidential: string }>;
 }): Promise<ReportSettings> {
   return request<ReportSettings>("/api/v1/settings/report", {
     method: "PUT",

@@ -83,7 +83,7 @@ class AuditLog(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
     # login_success / login_failed / account_locked / logout / token_revoked
     # / document_uploaded / review_created / finding_decided / findings_decided_batch
-    # / reviews_batch_created / review_retried
+    # / reviews_batch_created / review_retried / settings_updated / report_exported
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
@@ -319,6 +319,8 @@ class TenantSettings(Base):
     report_org_name: Mapped[str] = mapped_column(String(120), default="")
     report_title: Mapped[str] = mapped_column(String(120), default="")
     report_confidential: Mapped[str] = mapped_column(String(120), default="")
+    # 分模板覆盖：{"executive": {"title": "...", "confidential": "..."}}，空值回落上面的通用配置
+    report_template_branding: Mapped[dict] = mapped_column(JSON, default=dict)
     # standard / executive / audit，与 report.TEMPLATES 保持一致
     default_template: Mapped[str] = mapped_column(String(20), default="standard")
     updated_by: Mapped[str] = mapped_column(String(120), default="")

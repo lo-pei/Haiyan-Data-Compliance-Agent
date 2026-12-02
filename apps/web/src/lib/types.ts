@@ -145,11 +145,17 @@ export type BatchReviewResult = {
   skipped: { document_id: string; reason: string }[];
 };
 
+export type TemplateBranding = {
+  title: string;
+  confidential: string;
+};
+
 export type ReportSettings = {
   report_org_name: string;
   report_title: string;
   report_confidential: string;
   default_template: "standard" | "executive" | "audit";
+  template_branding: Record<string, TemplateBranding>;
   updated_by: string;
   updated_at: string | null;
 };

@@ -242,7 +242,7 @@ async def download_report(
     template = template or await settings_service.default_template(user.tenant_id)
     if template not in TEMPLATES:
         raise AppError(f"不支持的报告模板：{template}，可选 standard / executive / audit")
-    branding = await settings_service.branding(user.tenant_id)
+    branding = await settings_service.branding(user.tenant_id, template)
 
     if format == "md":
         content = build_markdown(review, template=template, branding=branding).encode("utf-8")
@@ -256,6 +256,16 @@ async def download_report(
         suffix = "docx"
     else:
         raise AppError("不支持的报告格式，可选 md 或 docx")
+
+    await record_audit(
+        session,
+        event="report_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"review_id": review.id, "format": format, "template": template},
+    )
 
     filename = quote(f"{stem}-{TEMPLATES[template]}.{suffix}")
     return Response(

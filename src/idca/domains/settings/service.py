@@ -2,6 +2,7 @@
 
 读取时缺省回落全局 `IDCA_REPORT_*` 配置，写入只保存租户覆盖值；
 `report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
+分模板覆盖只作用于对应模板，空值仍回落到租户通用配置。
 """
 
 from sqlalchemy import select
@@ -35,9 +36,19 @@ class SettingsService:
         report_title: str,
         report_confidential: str,
         default_template: str,
+        template_branding: dict[str, dict[str, str]] | None = None,
     ) -> TenantSettings:
         if default_template not in TEMPLATES:
             raise AppError(f"不支持的报告模板：{default_template}")
+        cleaned: dict[str, dict[str, str]] = {}
+        for template, override in (template_branding or {}).items():
+            if template not in TEMPLATES:
+                raise AppError(f"不支持的报告模板：{template}")
+            title = (override.get("title") or "").strip()
+            confidential = (override.get("confidential") or "").strip()
+            # 全空的分模板配置不落库，保持「空值回落」的单一语义
+            if title or confidential:
+                cleaned[template] = {"title": title, "confidential": confidential}
         row = await self._row(tenant_id)
         if row is None:
             row = TenantSettings(tenant_id=tenant_id)
@@ -45,22 +56,33 @@ class SettingsService:
         row.report_org_name = report_org_name.strip()
         row.report_title = report_title.strip()
         row.report_confidential = report_confidential.strip()
+        row.report_template_branding = cleaned
         row.default_template = default_template
         row.updated_by = actor_email
         await self.session.commit()
         await self.session.refresh(row)
         return row
 
-    async def branding(self, tenant_id: str) -> ReportBranding:
-        """租户覆盖优先，空值回落全局配置，再回落内置默认。"""
+    async def branding(self, tenant_id: str, template: str = "") -> ReportBranding:
+        """租户覆盖优先，空值回落全局配置，再回落内置默认。
+
+        指定 `template` 时先套用该模板的标题/保密声明覆盖；机构名称始终共用。
+        """
         row = await self._row(tenant_id)
         base = branding_from_settings()
         if row is None:
             return base
+        title = row.report_title or base.title
+        confidential = row.report_confidential or base.confidential
+        overrides = row.report_template_branding or {}
+        override = overrides.get(template) if template else None
+        if isinstance(override, dict):
+            title = override.get("title") or title
+            confidential = override.get("confidential") or confidential
         return ReportBranding(
             org_name=row.report_org_name or base.org_name,
-            title=row.report_title or base.title,
-            confidential=row.report_confidential or base.confidential,
+            title=title,
+            confidential=confidential,
         )
 
     async def default_template(self, tenant_id: str) -> str:

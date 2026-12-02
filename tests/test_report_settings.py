@@ -176,3 +176,119 @@ async def test_update_writes_audit(client, tokens):
     assert matched
     assert matched[0]["detail"]["default_template"] == "audit"
     assert matched[0]["actor_email"] == "admin@idca.local"
+
+
+async def _completed_review(client, token: str) -> str:
+    uploaded = await client.post(
+        "/api/v1/documents",
+        files={"file": ("branding.txt", POLICY, "text/plain")},
+        headers=auth_header(token),
+    )
+    created = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": uploaded.json()["data"]["id"]},
+        headers=auth_header(token),
+    )
+    review_id = created.json()["data"]["id"]
+    await wait_review(client, token, review_id)
+    return review_id
+
+
+async def test_template_branding_overrides_selected_template_only(client, tokens):
+    response = await _write(
+        client,
+        tokens["admin"],
+        {
+            "report_org_name": "示例科技有限公司",
+            "report_title": "通用审查报告",
+            "report_confidential": "通用保密声明",
+            "default_template": "standard",
+            "template_branding": {
+                "audit": {
+                    "title": "监管举证专用标题",
+                    "confidential": "监管报送专用声明",
+                }
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    # GET 返回原始覆盖值，页面据此回填
+    assert data["template_branding"]["audit"]["title"] == "监管举证专用标题"
+
+    review_id = await _completed_review(client, tokens["reviewer"])
+
+    async def export(template: str) -> str:
+        result = await client.get(
+            f"/api/v1/reviews/{review_id}/report",
+            params={"format": "md", "template": template},
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert result.status_code == 200, result.text
+        return result.text
+
+    audit_text = await export("audit")
+    assert "监管举证专用标题" in audit_text
+    assert "监管报送专用声明" in audit_text
+
+    standard_text = await export("standard")
+    assert "通用审查报告" in standard_text
+    assert "通用保密声明" in standard_text
+    assert "监管举证专用标题" not in standard_text
+
+    executive_text = await export("executive")
+    assert "通用审查报告（管理层摘要）" in executive_text
+
+    # 清空全部覆盖后回到全局默认（同时避免影响其他测试对默认抬头的断言）
+    cleared = await _write(
+        client,
+        tokens["admin"],
+        {
+            "report_org_name": "",
+            "report_title": "",
+            "report_confidential": "",
+            "default_template": "standard",
+            "template_branding": {},
+        },
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["template_branding"] == {}
+    assert "监管举证专用标题" not in await export("audit")
+
+
+async def test_invalid_template_branding_key_rejected(client, tokens):
+    response = await _write(
+        client,
+        tokens["admin"],
+        {
+            "report_org_name": "",
+            "report_title": "",
+            "report_confidential": "",
+            "default_template": "standard",
+            "template_branding": {"fancy": {"title": "非法模板", "confidential": ""}},
+        },
+    )
+    assert response.status_code == 422
+
+
+async def test_report_export_writes_audit(client, tokens):
+    review_id = await _completed_review(client, tokens["reviewer"])
+    response = await client.get(
+        f"/api/v1/reviews/{review_id}/report",
+        params={"format": "docx", "template": "standard"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        headers=auth_header(tokens["admin"]),
+        params={"event": "report_exported", "limit": 50},
+    )
+    assert audit.status_code == 200, audit.text
+    items = audit.json()["data"]["items"]
+    matched = [item for item in items if item["detail"].get("review_id") == review_id]
+    assert matched
+    assert matched[0]["detail"]["format"] == "docx"
+    assert matched[0]["detail"]["template"] == "standard"
+    assert matched[0]["actor_email"] == "reviewer@idca.local"
