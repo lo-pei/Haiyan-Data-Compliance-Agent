@@ -12,7 +12,7 @@ const NAV = [
   { key: "rules", label: "规则库", href: null },
   { key: "assets", label: "数据资产", href: "/assets" },
   { key: "audit", label: "审计日志", href: "/audit" },
-  { key: "settings", label: "报告设置", href: "/settings" },
+  { key: "settings", label: "平台设置", href: "/settings" },
 ] as const;
 
 const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];

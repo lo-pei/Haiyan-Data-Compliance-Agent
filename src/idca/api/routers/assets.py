@@ -143,10 +143,19 @@ async def test_source(
     "/sources/{source_id}/sync", response_model=ApiResponse[DataSourceSyncResult]
 )
 async def sync_source(
-    request: Request, session: SessionDep, user: AssetWriteUser, source_id: str
+    request: Request,
+    session: SessionDep,
+    user: AssetWriteUser,
+    source_id: str,
+    full: Annotated[bool, Query()] = False,
 ) -> ApiResponse[DataSourceSyncResult]:
-    """从数据库连接器拉取表/字段与样例，重新识别分级。"""
-    result = await AssetService(session).sync_source(user.tenant_id, source_id)
+    """从数据库连接器拉取表/字段与样例，按当前矩阵增量识别分级。
+
+    `full=true` 忽略指纹重新采样全部表，用于切换分级矩阵后刷新已有字段。
+    """
+    result = await AssetService(session).sync_source(
+        user.tenant_id, source_id, full=full
+    )
     await record_audit(
         session,
         event="data_source_synced",
@@ -164,6 +173,7 @@ async def sync_source(
             "assets_removed": result["assets_removed"],
             "fields_removed": result["fields_removed"],
             "trigger": "manual",
+            "full": full,
         },
     )
     return ApiResponse(data=DataSourceSyncResult(**result), trace_id=_trace(request))

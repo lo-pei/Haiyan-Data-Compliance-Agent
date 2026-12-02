@@ -1,7 +1,8 @@
 """字段敏感识别与分级。
 
-矩阵外置在 `classification.yaml`，规则自上而下匹配：样例值命中优先于
-字段名/注释命中，命中第一条即返回；未命中落到 `unknown` 交人工确认。
+矩阵外置在 `matrices/*.yaml`，每个文件一套模板（个人信息、通用数据分类、
+金融数据分级）。规则自上而下匹配：样例值命中优先于字段名/注释命中，命中第一条
+即返回；未命中落到 `unknown` 交人工确认。租户选择哪套模板由设置决定。
 """
 
 import re
@@ -11,7 +12,10 @@ from pathlib import Path
 
 import yaml
 
-MATRIX_PATH = Path(__file__).with_name("classification.yaml")
+MATRIX_DIR = Path(__file__).with_name("matrices")
+DEFAULT_MATRIX_ID = "pii-35273"
+# 内置模板顺序即页面展示顺序，第一套为默认模板
+MATRIX_IDS = ("pii-35273", "gb43697", "finance-jrt0197")
 LEVELS = ("public", "internal", "personal", "sensitive", "unknown")
 
 
@@ -35,15 +39,27 @@ class _Rule:
 
 @dataclass(frozen=True)
 class _Matrix:
+    id: str
+    name: str
+    standard: str
+    description: str
     version: str
     labels: dict[str, str]
     rules: tuple[_Rule, ...]
     default: ClassificationResult
 
 
+def normalize_matrix_id(matrix_id: str | None) -> str:
+    """未知或空值回落到默认模板，避免历史配置导致识别失败。"""
+    value = (matrix_id or "").strip()
+    return value if value in MATRIX_IDS else DEFAULT_MATRIX_ID
+
+
 @lru_cache
-def load_matrix() -> _Matrix:
-    raw = yaml.safe_load(MATRIX_PATH.read_text(encoding="utf-8")) or {}
+def load_matrix(matrix_id: str = DEFAULT_MATRIX_ID) -> _Matrix:
+    resolved = normalize_matrix_id(matrix_id)
+    path = MATRIX_DIR / f"{resolved}.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     labels = {str(key): str(value) for key, value in (raw.get("labels") or {}).items()}
     rules: list[_Rule] = []
     for item in raw.get("rules") or []:
@@ -63,6 +79,10 @@ def load_matrix() -> _Matrix:
         )
     fallback = raw.get("default") or {}
     return _Matrix(
+        id=str(raw.get("id") or resolved),
+        name=str(raw.get("name") or resolved),
+        standard=str(raw.get("standard") or ""),
+        description=str(raw.get("description") or ""),
         version=str(raw.get("version", "")),
         labels=labels,
         rules=tuple(rules),
@@ -75,15 +95,35 @@ def load_matrix() -> _Matrix:
     )
 
 
-def level_labels() -> dict[str, str]:
-    return dict(load_matrix().labels)
+def matrix_info(matrix_id: str | None = None) -> dict:
+    matrix = load_matrix(normalize_matrix_id(matrix_id))
+    return {
+        "id": matrix.id,
+        "name": matrix.name,
+        "standard": matrix.standard,
+        "description": matrix.description,
+        "version": matrix.version,
+        "rule_count": len(matrix.rules),
+    }
+
+
+def available_matrices() -> list[dict]:
+    return [matrix_info(matrix_id) for matrix_id in MATRIX_IDS]
+
+
+def level_labels(matrix_id: str | None = None) -> dict[str, str]:
+    return dict(load_matrix(normalize_matrix_id(matrix_id)).labels)
 
 
 def classify_field(
-    name: str, comment: str = "", samples: list[str] | None = None
+    name: str,
+    comment: str = "",
+    samples: list[str] | None = None,
+    *,
+    matrix_id: str | None = None,
 ) -> ClassificationResult:
-    """按样例值优先、字段名/注释其次的顺序匹配内置矩阵。"""
-    matrix = load_matrix()
+    """按样例值优先、字段名/注释其次的顺序匹配指定模板。"""
+    matrix = load_matrix(normalize_matrix_id(matrix_id))
     text = f"{name} {comment}".lower()
     sample_text = " | ".join(item for item in (samples or []) if item)
     for rule in matrix.rules:

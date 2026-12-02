@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
+from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
 from idca.platform.errors import AppError
 from idca.platform.models import TenantSettings
 
@@ -89,3 +90,23 @@ class SettingsService:
         row = await self._row(tenant_id)
         template = (row.default_template if row else "") or "standard"
         return template if template in TEMPLATES else "standard"
+
+    async def classification_matrix(self, tenant_id: str) -> str:
+        """当前生效的分级矩阵模板；未配置或历史非法值回落默认模板。"""
+        row = await self._row(tenant_id)
+        return normalize_matrix_id(row.classification_matrix if row else "")
+
+    async def update_classification_matrix(
+        self, tenant_id: str, actor_email: str, matrix_id: str
+    ) -> str:
+        matrix_id = matrix_id.strip()
+        if matrix_id not in MATRIX_IDS:
+            raise AppError(f"不支持的分级矩阵：{matrix_id}")
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.classification_matrix = matrix_id
+        row.updated_by = actor_email
+        await self.session.commit()
+        return matrix_id

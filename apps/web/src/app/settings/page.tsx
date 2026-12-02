@@ -3,8 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
-import { ApiError, getReportSettings, updateReportSettings } from "@/lib/api";
-import type { ReportSettings } from "@/lib/types";
+import {
+  ApiError,
+  getClassificationSettings,
+  getReportSettings,
+  updateClassificationSettings,
+  updateReportSettings,
+} from "@/lib/api";
+import type { ClassificationSettings, ReportSettings } from "@/lib/types";
 
 const TEMPLATES = [
   { value: "standard", label: "标准报告" },
@@ -61,19 +67,29 @@ function formatTime(value: string | null): string {
 export default function ReportSettingsPage() {
   const [form, setForm] = useState<Form>(GLOBAL_DEFAULTS);
   const [saved, setSaved] = useState<ReportSettings | null>(null);
+  const [matrixData, setMatrixData] = useState<ClassificationSettings | null>(null);
+  const [matrix, setMatrix] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [matrixBusy, setMatrixBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [matrixNotice, setMatrixNotice] = useState("");
+  const [matrixError, setMatrixError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const data = await getReportSettings();
-      setSaved(data);
-      setForm(brandingForm(data));
+      const [report, classification] = await Promise.all([
+        getReportSettings(),
+        getClassificationSettings(),
+      ]);
+      setSaved(report);
+      setForm(brandingForm(report));
+      setMatrixData(classification);
+      setMatrix(classification.matrix);
       setError("");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "读取报告设置失败");
+      setError(err instanceof ApiError ? err.message : "读取设置失败");
     } finally {
       setLoading(false);
     }
@@ -99,6 +115,25 @@ export default function ReportSettingsPage() {
     }
   }
 
+  async function submitMatrix() {
+    if (!matrix) return;
+    setMatrixBusy(true);
+    setMatrixNotice("");
+    setMatrixError("");
+    try {
+      const data = await updateClassificationSettings(matrix);
+      setMatrixData(data);
+      setMatrix(data.matrix);
+      setMatrixNotice(
+        `已切换到「${data.name}」，之后导入或同步的字段按新矩阵识别`,
+      );
+    } catch (err) {
+      setMatrixError(err instanceof ApiError ? err.message : "切换分级矩阵失败");
+    } finally {
+      setMatrixBusy(false);
+    }
+  }
+
   function setTemplateField(
     template: string,
     field: keyof TemplateBrandingForm,
@@ -117,13 +152,16 @@ export default function ReportSettingsPage() {
     }));
   }
 
+  const selectedMatrix =
+    matrixData?.templates.find((item) => item.id === matrix) ?? null;
+
   return (
     <AppShell active="settings">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl text-ink">报告设置</h1>
+          <h1 className="font-serif text-2xl text-ink">平台设置</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            抬头、标题、保密声明与默认模板按租户生效；留空表示沿用全局配置，保存后立即对导出生效。
+            报告抬头与分级矩阵按租户生效；报告配置保存后立即对导出生效，矩阵切换后新导入或同步的字段按新口径识别。
           </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">
@@ -134,15 +172,16 @@ export default function ReportSettingsPage() {
       </div>
 
       <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <h2 className="text-sm text-ink">报告抬头与模板</h2>
         {loading ? (
-          <p className="text-sm text-ink-muted">读取中…</p>
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
         ) : (
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void submit(form);
             }}
-            className="space-y-5"
+            className="mt-4 space-y-5"
           >
             <div>
               <label htmlFor="org" className="block text-xs text-ink-muted">
@@ -285,6 +324,80 @@ export default function ReportSettingsPage() {
         <p className="mt-2 font-mono text-[11px]">
           最近操作人 {saved?.updated_by || "—"}
         </p>
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">分级矩阵</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {matrixData ? `当前版本 ${matrixData.version}` : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          字段级识别按所选矩阵执行。切换只影响之后的导入与同步；已有数据可对数据库源执行「全量同步」，
+          CSV 源重新导入后按新矩阵刷新。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="matrix" className="block text-xs text-ink-muted">
+                识别矩阵
+              </label>
+              <select
+                id="matrix"
+                value={matrix}
+                onChange={(event) => setMatrix(event.target.value)}
+                className="mt-1.5 h-11 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+              >
+                {(matrixData?.templates ?? []).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedMatrix ? (
+              <div className="border border-line bg-paper px-4 py-3">
+                <p className="text-xs text-ink">{selectedMatrix.name}</p>
+                <p className="mt-1 text-xs leading-5 text-ink-muted">
+                  {selectedMatrix.description}
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                  {selectedMatrix.standard} · {selectedMatrix.rule_count} 条规则 · 版本{" "}
+                  {selectedMatrix.version}
+                </p>
+              </div>
+            ) : null}
+
+            {matrixError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {matrixError}
+              </p>
+            ) : null}
+            {matrixNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {matrixNotice}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={matrixBusy || !matrixData || matrix === matrixData.matrix}
+                onClick={() => void submitMatrix()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {matrixBusy ? "切换中…" : "保存矩阵"}
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {matrixData?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
       </section>
     </AppShell>
   );

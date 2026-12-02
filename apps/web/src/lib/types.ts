@@ -242,7 +242,30 @@ export type AssetStats = {
   fields: number;
   unknown_fields: number;
   by_level: Record<string, number>;
+  matrix_id: string;
+  matrix_name: string;
+  matrix_standard: string;
   matrix_version: string;
+};
+
+export type ClassificationMatrixItem = {
+  id: string;
+  name: string;
+  standard: string;
+  description: string;
+  version: string;
+  rule_count: number;
+};
+
+export type ClassificationSettings = {
+  matrix: string;
+  name: string;
+  standard: string;
+  description: string;
+  version: string;
+  templates: ClassificationMatrixItem[];
+  updated_by: string;
+  updated_at: string | null;
 };
 
 export type DataMapField = {

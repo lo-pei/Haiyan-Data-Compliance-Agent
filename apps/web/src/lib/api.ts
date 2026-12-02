@@ -6,6 +6,7 @@ import type {
   AuditLogPage,
   BatchReviewResult,
   ClassificationLevel,
+  ClassificationSettings,
   DataMap,
   DataSourceDetail,
   DataSourceItem,
@@ -345,9 +346,27 @@ export function testAssetSource(sourceId: string): Promise<{ ok: boolean }> {
   });
 }
 
-export function syncAssetSource(sourceId: string): Promise<DataSourceSyncResult> {
-  return request<DataSourceSyncResult>(`/api/v1/assets/sources/${sourceId}/sync`, {
-    method: "POST",
+export function syncAssetSource(
+  sourceId: string,
+  full = false,
+): Promise<DataSourceSyncResult> {
+  const query = full ? "?full=true" : "";
+  return request<DataSourceSyncResult>(
+    `/api/v1/assets/sources/${sourceId}/sync${query}`,
+    { method: "POST" },
+  );
+}
+
+export function getClassificationSettings(): Promise<ClassificationSettings> {
+  return request<ClassificationSettings>("/api/v1/settings/classification");
+}
+
+export function updateClassificationSettings(
+  matrix: string,
+): Promise<ClassificationSettings> {
+  return request<ClassificationSettings>("/api/v1/settings/classification", {
+    method: "PUT",
+    body: JSON.stringify({ matrix }),
   });
 }
 

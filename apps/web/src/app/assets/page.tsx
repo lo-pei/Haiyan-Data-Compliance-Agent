@@ -108,7 +108,7 @@ export default function AssetsPage() {
   const [syncInterval, setSyncInterval] = useState("0");
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [syncing, setSyncing] = useState<"" | "incremental" | "full">("");
   const [testing, setTesting] = useState(false);
   const [savingField, setSavingField] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -325,13 +325,13 @@ export default function AssetsPage() {
     }
   }
 
-  async function submitSync() {
-    setSyncing(true);
+  async function submitSync(full = false) {
+    setSyncing(full ? "full" : "incremental");
     setNotice("");
     try {
-      const result = await syncAssetSource(activeId);
+      const result = await syncAssetSource(activeId, full);
       setNotice(
-        `同步完成：新增资产 ${result.assets_created} 个、字段 ${result.fields_created} 个，` +
+        `${full ? "全量同步" : "同步"}完成：新增资产 ${result.assets_created} 个、字段 ${result.fields_created} 个，` +
           `更新 ${result.fields_updated} 个，敏感字段 ${result.sensitive_fields} 个，` +
           `跳过未变表 ${result.tables_skipped} 个` +
           (result.assets_removed || result.fields_removed
@@ -343,7 +343,7 @@ export default function AssetsPage() {
       setError(err instanceof ApiError ? err.message : "同步失败");
       await loadOverview();
     } finally {
-      setSyncing(false);
+      setSyncing("");
     }
   }
 
@@ -389,7 +389,8 @@ export default function AssetsPage() {
         <div>
           <h1 className="font-serif text-2xl text-ink">数据资产</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            字段级敏感识别与分级台账；识别矩阵版本 {stats?.matrix_version || "—"}，低置信度与未命中项交人工确认。
+            字段级敏感识别与分级台账；当前识别矩阵 {stats?.matrix_name || "—"}
+            （版本 {stats?.matrix_version || "—"}），低置信度与未命中项交人工确认。
           </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">
@@ -668,10 +669,19 @@ export default function AssetsPage() {
                 <button
                   type="button"
                   onClick={() => void submitSync()}
-                  disabled={syncing}
+                  disabled={syncing !== ""}
                   className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
                 >
-                  {syncing ? "同步中…" : "同步元数据"}
+                  {syncing === "incremental" ? "同步中…" : "同步元数据"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void submitSync(true)}
+                  disabled={syncing !== ""}
+                  title="忽略表结构指纹，重新采样全部表并按当前矩阵识别"
+                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                >
+                  {syncing === "full" ? "全量同步中…" : "全量同步"}
                 </button>
                 <span className="text-[11px] text-ink-muted">
                   {activeSource.last_synced_at

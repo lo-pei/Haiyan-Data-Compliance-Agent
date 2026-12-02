@@ -6,8 +6,16 @@ from idca.api.deps import (
     SettingsWriteUser,
     audit_context,
 )
-from idca.api.schemas import ApiResponse, ReportSettingsRead, ReportSettingsUpdate
+from idca.api.schemas import (
+    ApiResponse,
+    ClassificationMatrixRead,
+    ClassificationSettingsRead,
+    ClassificationSettingsUpdate,
+    ReportSettingsRead,
+    ReportSettingsUpdate,
+)
 from idca.domains.settings.service import SettingsService
+from idca.knowledge.classification import available_matrices, matrix_info
 from idca.platform.audit import record_audit
 from idca.platform.models import TenantSettings
 
@@ -28,6 +36,63 @@ def _read(row: TenantSettings) -> ReportSettingsRead:
         template_branding=row.report_template_branding or {},
         updated_by=row.updated_by or "",
         updated_at=row.updated_at,
+    )
+
+
+def _classification_read(
+    matrix_id: str, row: TenantSettings
+) -> ClassificationSettingsRead:
+    info = matrix_info(matrix_id)
+    return ClassificationSettingsRead(
+        matrix=matrix_id,
+        name=info["name"],
+        standard=info["standard"],
+        description=info["description"],
+        version=info["version"],
+        templates=[ClassificationMatrixRead(**item) for item in available_matrices()],
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/classification", response_model=ApiResponse[ClassificationSettingsRead])
+async def read_classification_settings(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[ClassificationSettingsRead]:
+    """读取当前租户使用的分级矩阵与全部内置模板。"""
+    service = SettingsService(session)
+    matrix_id = await service.classification_matrix(user.tenant_id)
+    row = await service.get_report(user.tenant_id)
+    return ApiResponse(
+        data=_classification_read(matrix_id, row), trace_id=_trace(request)
+    )
+
+
+@router.put("/classification", response_model=ApiResponse[ClassificationSettingsRead])
+async def update_classification_settings(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: ClassificationSettingsUpdate,
+) -> ApiResponse[ClassificationSettingsRead]:
+    """切换分级矩阵；只影响之后的导入/同步，已有数据需重新识别。"""
+    service = SettingsService(session)
+    previous = await service.classification_matrix(user.tenant_id)
+    matrix_id = await service.update_classification_matrix(
+        user.tenant_id, user.email, payload.matrix
+    )
+    row = await service.get_report(user.tenant_id)
+    await record_audit(
+        session,
+        event="classification_matrix_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"matrix": matrix_id, "previous": previous},
+    )
+    return ApiResponse(
+        data=_classification_read(matrix_id, row), trace_id=_trace(request)
     )
 
 

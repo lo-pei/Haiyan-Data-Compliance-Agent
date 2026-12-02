@@ -29,6 +29,7 @@ const EVENT_OPTIONS = [
   { value: "data_source_synced", label: "数据源同步" },
   { value: "data_fields_reclassified_batch", label: "批量分级" },
   { value: "data_fields_exported", label: "分级台账导出" },
+  { value: "classification_matrix_updated", label: "分级矩阵切换" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -55,6 +56,7 @@ const EVENT_COLOR: Record<string, string> = {
   data_source_synced: "text-accent",
   data_fields_reclassified_batch: "text-warn",
   data_fields_exported: "text-accent",
+  classification_matrix_updated: "text-accent",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

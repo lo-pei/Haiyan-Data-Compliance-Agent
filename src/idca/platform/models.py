@@ -86,6 +86,7 @@ class AuditLog(Base):
     # / reviews_batch_created / review_retried / settings_updated / report_exported
     # / data_source_created / data_fields_imported / data_field_reclassified
     # / data_source_synced / data_fields_exported / data_fields_reclassified_batch
+    # / classification_matrix_updated
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
@@ -325,6 +326,8 @@ class TenantSettings(Base):
     report_template_branding: Mapped[dict] = mapped_column(JSON, default=dict)
     # standard / executive / audit，与 report.TEMPLATES 保持一致
     default_template: Mapped[str] = mapped_column(String(20), default="standard")
+    # 分级矩阵模板 ID（knowledge/matrices），空值使用默认模板
+    classification_matrix: Mapped[str] = mapped_column(String(40), default="")
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

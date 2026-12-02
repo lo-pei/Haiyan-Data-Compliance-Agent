@@ -304,6 +304,32 @@ class ReportSettingsUpdate(BaseModel):
     ] = Field(default_factory=dict)
 
 
+class ClassificationMatrixRead(BaseModel):
+    """一套内置分级矩阵模板的元数据。"""
+
+    id: str
+    name: str
+    standard: str
+    description: str
+    version: str
+    rule_count: int
+
+
+class ClassificationSettingsRead(BaseModel):
+    matrix: str
+    name: str
+    standard: str
+    description: str
+    version: str
+    templates: list[ClassificationMatrixRead] = Field(default_factory=list)
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class ClassificationSettingsUpdate(BaseModel):
+    matrix: str = Field(min_length=1, max_length=40)
+
+
 DataLevel = Literal["public", "internal", "personal", "sensitive", "unknown"]
 
 
@@ -450,6 +476,9 @@ class AssetStatsRead(BaseModel):
     fields: int
     unknown_fields: int
     by_level: dict[str, int] = Field(default_factory=dict)
+    matrix_id: str = ""
+    matrix_name: str = ""
+    matrix_standard: str = ""
     matrix_version: str = ""
 
 

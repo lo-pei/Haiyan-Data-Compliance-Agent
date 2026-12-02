@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.42.0` · 对应 CR [CR-20261202-067](2026/CR-20261202-067-asset-scheduled-incremental-sync.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.43.0` · 对应 CR [CR-20261202-068](2026/CR-20261202-068-classification-matrix-switch.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.42.0` |
+| 当前版本 | `v0.43.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -35,7 +35,7 @@
 | 审计查询 | `GET /api/v1/audit-logs`（`audit:read`）：租户内按事件/操作者/时间范围过滤 + 分页倒序；`/audit-logs/export` 按同一筛选导出 CSV（上限 5000 条、带 BOM）；前端「审计日志」页含全部 8 类事件筛选、分页、导出与无权空态 |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0019，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0020，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -66,6 +66,7 @@
 | 采样脱敏与 Excel 台账 | 样例值在识别后、入库前统一掩码（证件/手机保留首尾、邮箱保留域名、文本保留少量首尾），页面与导出不再出现明文；历史样例需重新导入/同步才替换；导出支持 `format=xlsx`（冻结首行、自动筛选、列宽），审计记录格式 |
 | 台账分页与字段热力 | 字段台账改服务端分页（每页 20 条）并支持按资产过滤，导出沿用同一筛选；数据地图每个资产内嵌字段级热力方块（级别着色，单租户上限 2000 字段，超出提示截断），点资产下钻台账 |
 | 定时与增量同步 | 迁移 0019 给 `data_assets` 加 `meta_hash`、`datasources` 加 `last_attempt_at`；同步按表结构指纹跳过未变表（不采样、不写字段），变化表删远端已删列，表清单完整时删远端已删表（含分级）；源配置 `sync_interval_minutes`（0 关闭）+ 进程内 `AssetSyncWorker` 巡检，自动同步写审计 `trigger=auto`；前端创建表单可设间隔并展示跳过/清理条数 |
+| 分级矩阵模板切换 | 三套内置矩阵（GB/T 35273-2020 默认、GB/T 43697-2024、金融 JR/T 0197-2020）外置在 `knowledge/matrices/*.yaml`；迁移 0020 给 `tenant_settings` 加 `classification_matrix`，`GET/PUT /settings/classification` 切换并写审计 `classification_matrix_updated`；导入/同步按租户模板识别，统计返回当前模板；数据库源 `sync?full=true` 忽略指纹重新采样，供切换后刷新已有字段；设置页改「平台设置」并新增矩阵区块 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -96,6 +97,8 @@
 | GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported` |
 | GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值与分模板覆盖原始值（空值回落全局） |
 | PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板/分模板覆盖，写审计 `settings_updated` |
+| GET | `/api/v1/settings/classification` | `settings:read`，当前租户分级矩阵与三套内置模板元数据 |
+| PUT | `/api/v1/settings/classification` | `settings:write`，切换分级矩阵，非法模板 400，写审计 `classification_matrix_updated` |
 | GET | `/api/v1/assets/stats` | `asset:read`，数据源/资产/字段数量、各级别分布与矩阵版本 |
 | GET | `/api/v1/assets/sources` | `asset:read`，数据源列表（含资产/字段计数） |
 | POST | `/api/v1/assets/sources` | `asset:write`，新建数据源（csv/manual），写审计 `data_source_created` |
@@ -106,7 +109,7 @@
 | POST | `/api/v1/assets/fields/decisions` | `asset:write`，批量确认 1–100 个字段（整批事务），写审计 `data_fields_reclassified_batch` |
 | PATCH | `/api/v1/assets/fields/{id}` | `asset:write`，人工确认分级，写审计 `data_field_reclassified` |
 | POST | `/api/v1/assets/sources/{id}/test` | `asset:write`，测试数据库连接 |
-| POST | `/api/v1/assets/sources/{id}/sync` | `asset:write`，按表结构指纹增量内省并同步分级（返回跳过表数、清理资产/字段数），写审计 `data_source_synced`（`trigger=manual`） |
+| POST | `/api/v1/assets/sources/{id}/sync` | `asset:write`，按表结构指纹增量内省并同步分级（返回跳过表数、清理资产/字段数），`full=true` 忽略指纹重新采样；写审计 `data_source_synced`（`trigger=manual`） |
 | GET | `/api/v1/assets/map` | `asset:read`，数据地图（数据源 → 资产，级别计数与敏感占比） |
 | POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
 | POST | `/api/v1/reviews/{id}/decisions` | `review:decide`，批量复核 `{finding_ids(1..100),decision,note}`，返回刷新后的审查详情；任一条不属于该审查即 404 |
@@ -146,7 +149,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 193 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 197 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -179,7 +182,8 @@ docker compose up -d --build
 - 报告导出指标只覆盖近 24 小时总量与模板分布，依赖审计流水存在，无趋势与告警；审查留存默认关闭，清理为直接删除无归档，只清理审查侧数据，原始文档与审计流水保留。
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败等一个完整间隔再重试，无退避递增、告警与同步历史；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
-- 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无删除、改名接口，远端删表不会从平台同步删除；分级矩阵仍只有一套内置版本。
+- 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
+- 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换但不支持在线编辑、自定义规则与版本历史；切换不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据需重新导入/同步才会替换，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
 - 台账分页固定每页 20 条，无页大小切换与页码跳转，只有上一页/下一页；分页与筛选不写入 URL，刷新回第一页；地图内嵌字段只含级别、无字段名搜索。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
@@ -203,7 +207,7 @@ docker compose up -d --build
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 分类分级后续：历史样例一次性脱敏脚本、矩阵模板切换、同步历史与失败告警。
+2. 分类分级后续：历史样例一次性脱敏脚本、同步历史与失败告警、矩阵版本化与自定义规则。
 3. 导出趋势与告警、审查删除前归档；DPIA/事件响应、法规库检索。
 4. 队列硬化：多副本租约、`review_jobs` 清理策略、重启回收任务接入自动重试。
 
@@ -223,6 +227,8 @@ docker compose up -d --build
 | [src/idca/domains/auth/service.py](../../src/idca/domains/auth/service.py) | 登录校验、锁定、吊销与审计落点 |
 | [src/idca/rules/builtin](../../src/idca/rules/builtin) | 33 条规则，9 个义务域 |
 | [rules/规则DSL语法.md](../rules/规则DSL语法.md) | 规则谓词、否定口径、句内/跨句窗口、改规则流程 |
+| [src/idca/knowledge/classification.py](../../src/idca/knowledge/classification.py) | 分级矩阵加载、模板注册与字段识别 |
+| [src/idca/knowledge/matrices](../../src/idca/knowledge/matrices) | 三套内置分级矩阵（个人信息 / GB/T 43697 / 金融 JR/T 0197） |
 | [src/idca/domains/assets/scheduler.py](../../src/idca/domains/assets/scheduler.py) | 数据源定时同步巡检：到期判断、批量执行与自动同步审计 |
 | [src/idca/domains/assets/connectors.py](../../src/idca/domains/assets/connectors.py) | 连接器：DSN 解析、内省、表结构指纹与限量采样 |
 | [src/idca/domains/reviews/service.py](../../src/idca/domains/reviews/service.py) | 审查创建、执行、复核与统计 |
@@ -240,7 +246,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0019 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0020 |
 
 ## 10. 协作约定摘要
 

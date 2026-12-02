@@ -19,9 +19,21 @@ from idca.domains.assets.connectors import (
     test_connection,
 )
 from idca.domains.assets.masking import mask_samples
-from idca.knowledge.classification import LEVELS, classify_field, level_labels, load_matrix
+from idca.knowledge.classification import (
+    LEVELS,
+    classify_field,
+    level_labels,
+    load_matrix,
+    normalize_matrix_id,
+)
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import Classification, DataAsset, DataField, DataSource
+from idca.platform.models import (
+    Classification,
+    DataAsset,
+    DataField,
+    DataSource,
+    TenantSettings,
+)
 
 MAX_IMPORT_ROWS = 5000
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
@@ -115,6 +127,15 @@ class AssetService:
         if source is None or source.tenant_id != tenant_id:
             raise NotFoundError("数据源不存在")
         return source
+
+    async def _matrix_id(self, tenant_id: str) -> str:
+        """租户选择的分级矩阵；未配置或用历史非法值时回落默认模板。"""
+        value = await self.session.scalar(
+            select(TenantSettings.classification_matrix).where(
+                TenantSettings.tenant_id == tenant_id
+            )
+        )
+        return normalize_matrix_id(value or "")
 
     async def create_source(
         self,
@@ -307,6 +328,7 @@ class AssetService:
             )
         }
 
+        matrix_id = await self._matrix_id(tenant_id)
         assets_created = 0
         fields_created = 0
         fields_updated = 0
@@ -356,7 +378,9 @@ class AssetService:
                     sensitive_fields.add(field.id)
                 continue
 
-            result = classify_field(field.name, field.comment, samples)
+            result = classify_field(
+                field.name, field.comment, samples, matrix_id=matrix_id
+            )
             if classification is None:
                 classification = Classification(
                     tenant_id=tenant_id,
@@ -399,7 +423,12 @@ class AssetService:
             )
 
     async def sync_source(
-        self, tenant_id: str, source_id: str, *, trigger: str = "manual"
+        self,
+        tenant_id: str,
+        source_id: str,
+        *,
+        trigger: str = "manual",
+        full: bool = False,
     ) -> dict:
         """从数据库连接器拉取元数据，按表结构指纹做增量同步。
 
@@ -420,7 +449,12 @@ class AssetService:
                 )
             )
         )
-        known = {item.name: item.meta_hash for item in assets if item.meta_hash}
+        # 全量模式忽略已存指纹：重新采样并按当前模板识别，用于切换矩阵后刷新
+        known = (
+            {}
+            if full
+            else {item.name: item.meta_hash for item in assets if item.meta_hash}
+        )
         try:
             result = await introspect(
                 source.kind, source.config or {}, known_hashes=known
@@ -813,11 +847,15 @@ class AssetService:
         fields = await self.session.scalar(
             select(func.count()).select_from(DataField).where(DataField.tenant_id == tenant_id)
         )
+        matrix = load_matrix(await self._matrix_id(tenant_id))
         return {
             "sources": int(sources or 0),
             "assets": int(assets or 0),
             "fields": int(fields or 0),
             "unknown_fields": by_level.get("unknown", 0),
             "by_level": by_level,
-            "matrix_version": load_matrix().version,
+            "matrix_id": matrix.id,
+            "matrix_name": matrix.name,
+            "matrix_standard": matrix.standard,
+            "matrix_version": matrix.version,
         }

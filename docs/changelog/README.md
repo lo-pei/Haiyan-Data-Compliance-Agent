@@ -210,6 +210,7 @@ docs/changelog/
 | [CR-20261202-065](2026/CR-20261202-065-sample-masking-excel-ledger.md) | 2026-12-02 | v0.39.0 → v0.40.0 | feat | 样例值入库前脱敏，台账导出新增 Excel（冻结表头/筛选/列宽） | src/idca/domains/assets、api、apps/web、tests、pyproject | A | 生效 |
 | [CR-20261202-066](2026/CR-20261202-066-asset-ledger-pagination-heatmap.md) | 2026-12-02 | v0.40.0 → v0.41.0 | feat | 台账服务端分页与资产过滤，数据地图增加字段级热力（上限 2000） | src/idca/domains/assets、api、apps/web、tests | A | 生效 |
 | [CR-20261202-067](2026/CR-20261202-067-asset-scheduled-incremental-sync.md) | 2026-12-02 | v0.41.0 → v0.42.0 | feat | 数据源按表结构指纹增量同步、远端删除清理与进程内定时同步 worker | src/idca/domains/assets、api、platform、alembic、apps/web、tests | A | 生效 |
+| [CR-20261202-068](2026/CR-20261202-068-classification-matrix-switch.md) | 2026-12-02 | v0.42.0 → v0.43.0 | feat | 三套内置分级矩阵模板、租户级切换、全量同步刷新与设置页矩阵区块 | src/idca/knowledge、domains/settings、domains/assets、api、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -1,0 +1,129 @@
+# 数据分类分级模板（GB/T 43697-2024 口径）
+# 在个人信息识别基础上补充设备标识、网络身份与重要数据，适合通用数据盘点。
+id: gb43697
+name: 数据分类分级（GB/T 43697-2024）
+standard: GB/T 43697-2024
+description: 通用数据分类分级口径，补充设备标识、网络身份与重要数据识别。
+version: "2026.12.02"
+
+labels:
+  public: 公开数据
+  internal: 内部数据
+  personal: 个人信息
+  sensitive: 敏感个人信息
+  unknown: 待确认
+
+rules:
+  - id: GB-IMPORTANT
+    category: 重要数据
+    level: sensitive
+    confidence: 0.75
+    keywords: [重要数据, 核心数据, 涉密, 国家安全, 公共利益, 未公开政府数据]
+
+  - id: CI-ID-CARD
+    category: 身份标识
+    level: sensitive
+    confidence: 0.95
+    regex: '(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)'
+    keywords: [身份证, 证件号, 身份证号, id_card, idcard, id_no]
+
+  - id: CI-BANK-CARD
+    category: 金融账户
+    level: sensitive
+    confidence: 0.9
+    regex: '(?<!\d)\d{16,19}(?!\d)'
+    keywords: [银行卡, 卡号, 银行账号, bank_card, card_no]
+
+  - id: CI-PASSPORT
+    category: 身份标识
+    level: sensitive
+    confidence: 0.9
+    regex: '(?<![A-Za-z0-9])[EeGgDdSsPpHh]\d{8}(?![A-Za-z0-9])'
+    keywords: [护照, passport]
+
+  - id: CI-BIOMETRIC
+    category: 生物识别
+    level: sensitive
+    confidence: 0.85
+    keywords: [人脸, 指纹, 虹膜, 声纹, 掌纹, face, fingerprint, biometric]
+
+  - id: CI-HEALTH
+    category: 健康医疗
+    level: sensitive
+    confidence: 0.85
+    keywords: [病历, 诊断, 处方, 病史, 用药, 体检, medical, health]
+
+  - id: CI-CREDENTIAL
+    category: 认证凭据
+    level: sensitive
+    confidence: 0.9
+    keywords: [密码, 口令, 密钥, password, passwd, secret, api_key, access_token]
+
+  - id: CI-LOCATION
+    category: 行踪轨迹
+    level: sensitive
+    confidence: 0.8
+    keywords: [定位, 经纬度, 行踪, 轨迹, gps, location, latitude, longitude]
+
+  - id: GB-DEVICE
+    category: 设备标识
+    level: personal
+    confidence: 0.8
+    keywords: [设备号, 设备标识, 设备指纹, imei, idfa, oaid, mac地址, device_id, deviceid]
+
+  - id: GB-NETWORK
+    category: 网络身份
+    level: personal
+    confidence: 0.75
+    keywords: [ip地址, ip_addr, 登录ip, 网络地址, 浏览记录, 搜索历史, cookie]
+
+  - id: CI-MOBILE
+    category: 联系方式
+    level: personal
+    confidence: 0.95
+    regex: '(?<!\d)1[3-9]\d{9}(?!\d)'
+    keywords: [手机号, 手机, 联系电话, 联系方式, mobile, phone]
+
+  - id: CI-EMAIL
+    category: 联系方式
+    level: personal
+    confidence: 0.95
+    regex: '[\w.+-]+@[\w-]+\.[\w.]+'
+    keywords: [邮箱, 电子邮件, email, mail]
+
+  - id: CI-PLATE
+    category: 身份标识
+    level: personal
+    confidence: 0.85
+    regex: '[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-HJ-NP-Z][A-HJ-NP-Z0-9]{4,6}'
+    keywords: [车牌, 车牌号, plate]
+
+  - id: CI-NAME
+    category: 身份标识
+    level: personal
+    confidence: 0.7
+    keywords: [姓名, 真实姓名, 联系人, 用户名, 昵称, real_name, user_name, username, full_name]
+
+  - id: CI-ADDRESS
+    category: 联系方式
+    level: personal
+    confidence: 0.7
+    keywords: [地址, 住址, 居住地, 收货地址, address]
+
+  - id: CI-CREDIT-CODE
+    category: 机构信息
+    level: internal
+    confidence: 0.8
+    regex: '(?<![A-Z0-9])[0-9A-HJ-NPQRTUWXY]{18}(?![A-Z0-9])'
+    keywords: [统一社会信用代码, credit_code, company_code]
+
+  - id: CI-BUSINESS
+    category: 业务数据
+    level: internal
+    confidence: 0.6
+    keywords: [订单, 库存, 金额, 报表, 日志, order, inventory, amount, report, log]
+
+default:
+  category: 未识别
+  level: unknown
+  confidence: 0.0
