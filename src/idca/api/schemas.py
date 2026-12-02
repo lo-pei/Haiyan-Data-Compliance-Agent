@@ -184,6 +184,21 @@ class ReviewPage(BaseModel):
     offset: int
 
 
+class ReportExportTrendPoint(BaseModel):
+    """导出趋势中的一天：UTC 日期与当日导出次数。"""
+
+    date: str
+    count: int = 0
+
+
+class ReportExportAlert(BaseModel):
+    """导出量告警：阈值为 0 表示未启用，始终不告警。"""
+
+    threshold: int = 0
+    count: int = 0
+    triggered: bool = False
+
+
 class ReviewStatsRead(BaseModel):
     total: int
     running: int
@@ -198,6 +213,10 @@ class ReviewStatsRead(BaseModel):
     # 报告导出指标：近 24 小时导出次数与按模板分布
     report_exports_24h: int = 0
     report_exports_by_template: dict[str, int] = Field(default_factory=dict)
+    # 导出趋势：近 7 天按 UTC 自然日计数，升序，最后一条为今天
+    report_exports_trend: list[ReportExportTrendPoint] = Field(default_factory=list)
+    # 导出量告警：近 24 小时次数达到阈值即 triggered
+    report_export_alert: ReportExportAlert = Field(default_factory=ReportExportAlert)
 
 
 class BatchReviewCreate(BaseModel):

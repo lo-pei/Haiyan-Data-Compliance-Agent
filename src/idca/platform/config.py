@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     report_org_name: str = "IDCA 智能数据合规"
     report_title: str = "个人信息保护合规审查报告"
     report_confidential: str = "内部资料 · 请勿外传"
+    # 导出量告警：近 24 小时导出次数达到该值即在工作台提示，0 表示关闭
+    report_export_alert_threshold: int = 0
 
     # 首次启动时创建管理员，留空则不创建
     bootstrap_email: str = ""

@@ -1,3 +1,4 @@
+from datetime import datetime
 from urllib.parse import unquote
 
 from conftest import auth_header, wait_review
@@ -310,3 +311,38 @@ async def test_stats_reports_export_metrics(client, tokens):
     data = stats.json()["data"]
     assert data["report_exports_24h"] >= 1
     assert data["report_exports_by_template"]["audit"] >= 1
+
+    # 趋势固定 7 个自然日、升序，最后一天是今天（服务器本地时区）且至少计到本次导出
+    trend = data["report_exports_trend"]
+    assert len(trend) == 7
+    dates = [point["date"] for point in trend]
+    assert dates == sorted(dates)
+    assert dates[-1] == datetime.now().astimezone().date().isoformat()
+    assert trend[-1]["count"] >= 1
+
+    # 阈值默认 0：关闭告警
+    assert data["report_export_alert"] == {
+        "threshold": 0,
+        "count": data["report_exports_24h"],
+        "triggered": False,
+    }
+
+
+async def test_export_alert_triggers_at_threshold(client, tokens, monkeypatch):
+    review_id = await _completed_review(client, tokens["reviewer"])
+    response = await client.get(
+        f"/api/v1/reviews/{review_id}/report",
+        params={"format": "md"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+
+    monkeypatch.setattr(get_settings(), "report_export_alert_threshold", 1)
+    stats = await client.get(
+        "/api/v1/reviews/stats", headers=auth_header(tokens["reviewer"])
+    )
+    assert stats.status_code == 200, stats.text
+    alert = stats.json()["data"]["report_export_alert"]
+    assert alert["threshold"] == 1
+    assert alert["count"] >= 1
+    assert alert["triggered"] is True

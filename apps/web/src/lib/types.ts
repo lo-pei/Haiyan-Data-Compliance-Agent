@@ -123,6 +123,17 @@ export type AuditLogPage = {
   offset: number;
 };
 
+export type ReportExportTrendPoint = {
+  date: string;
+  count: number;
+};
+
+export type ReportExportAlert = {
+  threshold: number;
+  count: number;
+  triggered: boolean;
+};
+
 export type ReviewStats = {
   total: number;
   running: number;
@@ -135,6 +146,8 @@ export type ReviewStats = {
   oldest_wait_seconds: number;
   report_exports_24h: number;
   report_exports_by_template: Record<string, number>;
+  report_exports_trend: ReportExportTrendPoint[];
+  report_export_alert: ReportExportAlert;
 };
 
 export type BatchReviewResult = {

@@ -224,6 +224,7 @@ docs/changelog/
 | [CR-20261202-079](2026/CR-20261202-079-semantic-v3-test-v8.md) | 2026-12-02 | v0.49.3 → v0.49.4 | fix | 语义 v3 条件规则适用性，冲突率 31.9%→5.9%；新增 test-v8 封存复核 P=0.875/R=1.0 | src/idca/llm、eval、docs、tests | A | 生效 |
 | [CR-20261202-080](2026/CR-20261202-080-17-001-convergence-test-v9.md) | 2026-12-02 | v0.49.4 → v0.49.5 | fix | 17-001 对象词表与 Prompt v4 收敛误报；test-v9 扩集双遍标注 Kappa 0.954 | src/idca/rules、llm、eval、docs、tests | A | 生效 |
 | [CR-20261203-081](2026/CR-20261203-081-45-001-23-001-dev-3.md) | 2026-12-03 | v0.49.5 → v0.49.6 | fix | 45-001 可携带权词表与 23-001 单独同意判据修复；新增 dev-3 开发集，规则通道 P/R 1.000 | src/idca/rules、eval、docs | A | 生效 |
+| [CR-20261203-082](2026/CR-20261203-082-report-export-trend-alert.md) | 2026-12-03 | v0.49.6 → v0.50.0 | feat | 审查统计新增近 7 天导出趋势与导出量告警，工作台补趋势条与告警条 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

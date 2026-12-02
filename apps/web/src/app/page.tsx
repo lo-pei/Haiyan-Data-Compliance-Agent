@@ -200,6 +200,13 @@ export default function WorkbenchPage() {
     }
   }
 
+  // 导出趋势：柱高按窗口内最大值归一，零值保留 1px 基线，避免整行空白
+  const trend = stats?.report_exports_trend ?? [];
+  const trendMax = Math.max(1, ...trend.map((point) => point.count));
+  const trendTotal = trend.reduce((sum, point) => sum + point.count, 0);
+  const barHeight = (count: number) =>
+    count > 0 ? Math.max(3, Math.round((count / trendMax) * 16)) : 1;
+
   return (
     <AppShell active="workbench">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -230,12 +237,35 @@ export default function WorkbenchPage() {
         ))}
       </section>
 
-      <section className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 font-mono text-[11px] text-ink-muted">
+      <section className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[11px] text-ink-muted">
         <span>平均等待 {formatDuration(stats?.avg_wait_seconds ?? 0)}</span>
         <span>队首等待 {formatDuration(stats?.oldest_wait_seconds ?? 0)}</span>
         <span>近 1 小时完成 {stats?.throughput_1h ?? 0} 次</span>
         <span>近 24 小时导出 {stats?.report_exports_24h ?? 0} 次</span>
+        {trend.length > 0 && (
+          <span className="flex items-center gap-2">
+            近 7 天导出
+            <span className="flex h-4 items-end gap-[2px]" aria-hidden>
+              {trend.map((point) => (
+                <span
+                  key={point.date}
+                  title={`${point.date} · ${point.count} 次`}
+                  className={`w-[6px] ${point.count > 0 ? "bg-ink-muted" : "bg-line"}`}
+                  style={{ height: `${barHeight(point.count)}px` }}
+                />
+              ))}
+            </span>
+            <span>{trendTotal} 次</span>
+          </span>
+        )}
       </section>
+
+      {stats?.report_export_alert?.triggered && (
+        <p className="mt-2 border-l-2 border-danger bg-surface px-3 py-2 text-xs text-danger">
+          近 24 小时导出 {stats.report_export_alert?.count ?? 0} 次，已达告警阈值{" "}
+          {stats.report_export_alert?.threshold ?? 0} 次，请确认是否存在批量外发。
+        </p>
+      )}
 
       <section
         onDragOver={(event) => {

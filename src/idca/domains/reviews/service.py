@@ -1,4 +1,5 @@
 import asyncio
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -10,6 +11,7 @@ from idca.domains.documents.service import DocumentService
 from idca.domains.reviews.report import TEMPLATES
 from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
+from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import AuditLog, Document, Evidence, Finding, Review, ReviewJob
 from idca.rules.dsl import Rule
@@ -17,6 +19,8 @@ from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
 DECISIONS = {"accepted", "rejected", "pending"}
 RULE_CONFIDENCE = 0.99
+# 导出趋势的回看天数：含今天共 7 个自然日
+EXPORT_TREND_DAYS = 7
 
 
 @dataclass(slots=True)
@@ -387,6 +391,33 @@ class ReviewService:
             if template in exports_by_template:
                 exports_by_template[template] += 1
 
+        # 趋势按服务器本地自然日分桶：页面时间也按本地展示，跨零点时才不会「少一天」
+        today = now.astimezone().date()
+        trend_start_date = today - timedelta(days=EXPORT_TREND_DAYS - 1)
+        trend_start = datetime.combine(trend_start_date, datetime.min.time()).astimezone()
+        stamps = await self.session.scalars(
+            select(AuditLog.created_at).where(
+                AuditLog.tenant_id == tenant_id,
+                AuditLog.event == "report_exported",
+                AuditLog.created_at >= trend_start,
+            )
+        )
+        by_day = Counter(_as_utc(stamp).astimezone().date() for stamp in stamps)
+        trend = [
+            {"date": day.isoformat(), "count": by_day.get(day, 0)}
+            for day in (
+                trend_start_date + timedelta(days=offset)
+                for offset in range(EXPORT_TREND_DAYS)
+            )
+        ]
+
+        threshold = get_settings().report_export_alert_threshold
+        export_alert = {
+            "threshold": threshold,
+            "count": exports_total,
+            "triggered": threshold > 0 and exports_total >= threshold,
+        }
+
         return {
             "total": sum(counts.values()),
             # 历史数据里 pending 与 running 都是「未完成」，看板合并展示
@@ -400,6 +431,8 @@ class ReviewService:
             "oldest_wait_seconds": oldest_wait,
             "report_exports_24h": exports_total,
             "report_exports_by_template": exports_by_template,
+            "report_exports_trend": trend,
+            "report_export_alert": export_alert,
         }
 
 
