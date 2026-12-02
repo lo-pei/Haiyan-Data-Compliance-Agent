@@ -15,6 +15,8 @@ PERMISSIONS: frozenset[str] = frozenset(
         "workflow:read",
         "workflow:write",
         "audit:read",
+        "settings:read",
+        "settings:write",
         "admin:user",
         "admin:tenant",
     }
@@ -31,6 +33,7 @@ ROLE_PRESETS: dict[str, list[str]] = {
         "review:decide",
         "report:read",
         "rules:read",
+        "settings:read",
     ],
     "steward": ["document:read", "asset:read", "asset:write"],
     "submitter": ["document:read", "document:write", "workflow:write"],
@@ -42,6 +45,7 @@ ROLE_PRESETS: dict[str, list[str]] = {
         "asset:read",
         "workflow:read",
         "rules:read",
+        "settings:read",
     ],
 }
 

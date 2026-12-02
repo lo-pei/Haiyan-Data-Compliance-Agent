@@ -61,6 +61,8 @@ ReviewWriteUser = Annotated[User, Depends(require("review:write"))]
 ReviewDecideUser = Annotated[User, Depends(require("review:decide"))]
 RulesReadUser = Annotated[User, Depends(require("rules:read"))]
 AuditReadUser = Annotated[User, Depends(require("audit:read"))]
+SettingsReadUser = Annotated[User, Depends(require("settings:read"))]
+SettingsWriteUser = Annotated[User, Depends(require("settings:write"))]
 
 
 def client_ip(request: Request) -> str:

@@ -267,3 +267,23 @@ class AuditLogPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class ReportSettingsRead(BaseModel):
+    """报告配置的生效值：租户覆盖优先，空值已在服务端回落全局配置。"""
+
+    report_org_name: str
+    report_title: str
+    report_confidential: str
+    default_template: str
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class ReportSettingsUpdate(BaseModel):
+    """留空表示不覆盖，回落到全局 `IDCA_REPORT_*` 配置。"""
+
+    report_org_name: str = Field(default="", max_length=120)
+    report_title: str = Field(default="", max_length=120)
+    report_confidential: str = Field(default="", max_length=120)
+    default_template: Literal["standard", "executive", "audit"] = "standard"

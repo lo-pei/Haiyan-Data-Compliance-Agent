@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from idca import __version__
 from idca.api.routers import audit, auth, documents, findings, health, reviews, rules
+from idca.api.routers import settings as settings_router
 from idca.domains.auth.service import AuthService
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
@@ -18,8 +19,10 @@ from idca.platform.responses import UTF8JSONResponse
 async def lifespan(app: FastAPI):
     settings = get_settings()
     settings.storage_root.mkdir(parents=True, exist_ok=True)
-    if settings.bootstrap_email and settings.bootstrap_password:
-        async with get_session_factory()() as session:
+    async with get_session_factory()() as session:
+        # 预置角色权限随版本升级同步到已存在的租户
+        await AuthService(session).sync_role_presets()
+        if settings.bootstrap_email and settings.bootstrap_password:
             await AuthService(session).bootstrap(
                 tenant_id=settings.default_tenant_id,
                 email=settings.bootstrap_email,
@@ -69,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(findings.router, prefix="/api/v1")
     app.include_router(rules.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
+    app.include_router(settings_router.router, prefix="/api/v1")
     return app
 
 

@@ -172,6 +172,26 @@ class AuthService:
         await self.session.flush()
         return by_code
 
+    async def sync_role_presets(self) -> int:
+        """把内置角色定义同步到库，返回更新条数。
+
+        项目没有角色编辑入口，预置权限随版本升级时要能作用到已存在的租户；
+        只更新 code 命中预置的角色，自建角色不受影响。
+        """
+        roles = list(await self.session.scalars(select(Role).where(Role.code.in_(ROLE_PRESETS))))
+        changed = 0
+        for role in roles:
+            preset = sorted(ROLE_PRESETS[role.code])
+            name = ROLE_NAMES.get(role.code, role.code)
+            if sorted(role.permissions or []) == preset and role.name == name:
+                continue
+            role.permissions = preset
+            role.name = name
+            changed += 1
+        if changed:
+            await self.session.commit()
+        return changed
+
     async def create_user(
         self,
         tenant_id: str,

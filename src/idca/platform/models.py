@@ -296,3 +296,25 @@ class Evidence(Base):
     char_end: Mapped[int] = mapped_column(Integer, default=0)
 
     finding: Mapped[Finding] = relationship(back_populates="evidences")
+
+
+class TenantSettings(Base):
+    """租户级配置。
+
+    目前承载报告抬头与默认模板：字段为空表示回落全局 `IDCA_REPORT_*` 配置，
+    因此新租户不配置也能正常导出报告。
+    """
+
+    __tablename__ = "tenant_settings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    report_org_name: Mapped[str] = mapped_column(String(120), default="")
+    report_title: Mapped[str] = mapped_column(String(120), default="")
+    report_confidential: Mapped[str] = mapped_column(String(120), default="")
+    # standard / executive / audit，与 report.TEMPLATES 保持一致
+    default_template: Mapped[str] = mapped_column(String(20), default="standard")
+    updated_by: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

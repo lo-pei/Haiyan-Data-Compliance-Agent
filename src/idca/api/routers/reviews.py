@@ -27,6 +27,7 @@ from idca.api.schemas import (
 )
 from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
+from idca.domains.settings.service import SettingsService
 from idca.knowledge.profile import is_coverage_gap
 from idca.platform.audit import record_audit
 from idca.platform.errors import AppError
@@ -232,19 +233,23 @@ async def download_report(
     user: ReviewReadUser,
     review_id: str,
     format: str = "md",
-    template: str = "standard",
+    template: str | None = None,
 ) -> Response:
     review = await ReviewService(session).get(user.tenant_id, review_id)
     stem = Path(review.document_filename or "report").stem
+    settings_service = SettingsService(session)
+    # 未指定模板时用租户默认模板，抬头与保密声明同样取租户生效值
+    template = template or await settings_service.default_template(user.tenant_id)
     if template not in TEMPLATES:
         raise AppError(f"不支持的报告模板：{template}，可选 standard / executive / audit")
+    branding = await settings_service.branding(user.tenant_id)
 
     if format == "md":
-        content = build_markdown(review, template=template).encode("utf-8")
+        content = build_markdown(review, template=template, branding=branding).encode("utf-8")
         media_type = "text/markdown; charset=utf-8"
         suffix = "md"
     elif format == "docx":
-        content = build_docx(review, template=template)
+        content = build_docx(review, template=template, branding=branding)
         media_type = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )

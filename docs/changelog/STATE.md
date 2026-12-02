@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.31.0` · 对应 CR [CR-20261202-056](2026/CR-20261202-056-review-queue-metrics.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.32.0` · 对应 CR [CR-20261202-057](2026/CR-20261202-057-tenant-report-settings.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.31.0` |
+| 当前版本 | `v0.32.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -35,7 +35,7 @@
 | 审计查询 | `GET /api/v1/audit-logs`（`audit:read`）：租户内按事件/操作者/时间范围过滤 + 分页倒序；`/audit-logs/export` 按同一筛选导出 CSV（上限 5000 条、带 BOM）；前端「审计日志」页含全部 8 类事件筛选、分页、导出与无权空态 |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0013，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0014，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -55,6 +55,7 @@
 | 审查异步化 | 创建即返回 `running`，审查与任务同事务入队（`review_jobs`），进程内单并发 worker 轮询执行；失败写 `reviews.error`；复核页轮询 1.5 秒、工作台有未完成审查时 4 秒自刷新 |
 | 队列观测与重试 | 审查读接口带 `job`（状态/尝试次数/错误/时间/下次可执行时间），看板新增「排队中」；`POST /reviews/{id}/retry` 仅对 failed 生效，清空错误并重新入队；重跑前清空旧结论，完成时任务与审查同事务收尾 |
 | 队列指标与退避 | 迁移 0013 给 `review_jobs` 加 `next_run_at`；失败未达上限（默认 3 次）按 30→60→120 秒指数退避自动重排，达上限才判 failed；`stats` 新增平均等待（近 24 小时）、近 1 小时完成数、队首等待；工作台指标条与「等待重试」状态；手动重试忽略退避 |
+| 报告按租户配置 | 迁移 0014 新建 `tenant_settings`；`GET/PUT /settings/report`（`settings:read` / `settings:write`）保存抬头、标题、保密声明与默认模板，空值回落全局 `IDCA_REPORT_*`；导出未传 `template` 时用租户默认；前端「报告设置」页与审计事件 `settings_updated`；启动时同步预置角色权限 |
 | 任务回收 | 启动时把上次进程遗留的 `running` 任务与审查判失败并给出原因；单任务超时（默认 300 秒）判定失败；停机先停循环、5 秒宽限后再退出 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
@@ -83,7 +84,9 @@
 | GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`、`job`，每条 finding 带 `is_gap`；`status` 为 `running/completed/failed` |
 | POST | `/api/v1/reviews/{id}/retry` | `review:write`，仅 `failed` 可重试；清空错误、任务重新入队 |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
-| GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template=standard|executive|audit` |
+| GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户配置 |
+| GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值（租户覆盖优先，空值回落全局） |
+| PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板，写审计 `settings_updated` |
 | POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
 | POST | `/api/v1/reviews/{id}/decisions` | `review:decide`，批量复核 `{finding_ids(1..100),decision,note}`，返回刷新后的审查详情；任一条不属于该审查即 404 |
 | GET | `/api/v1/rules` | `rules:read` |
@@ -94,7 +97,6 @@
 
 - 语义通道的金标集评测（真实模型质量未量化）
 - 分类分级、DPIA/事件响应、法规库检索
-- 模板在线编辑与按租户配置
 
 ## 5. 阻塞项 / 待确认
 
@@ -123,7 +125,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 152 passed + 4 skipped（RLS 需 Postgres）
+uv run pytest -q            # 159 passed + 4 skipped（RLS 需 Postgres）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -149,7 +151,7 @@ docker compose up -d --build
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核只保留最后一次结论，无变更历史；批量复核会覆盖所选风险项原有意见，无撤销，勾选与类别筛选不写入 URL。
 - 审计覆盖登录/锁定/登出/吊销与上传/审查/复核八类事件，读取、报告导出、任务重跑仍不留痕，属「关键写操作」级而非全量操作日志；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索只支持事件/操作者/时间，不能按 IP 或 trace_id 查；`actor_email` 仅精确匹配，时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警。
-- 报告为固定结构，无客户模板、签章与页码。
+- 报告正文结构固定，无客户模板编辑、签章与页码；抬头/标题/保密声明与默认模板已可按租户配置，但无历史版本、无预览对比，且不能按模板分别配置抬头。
 - 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒），进程重启回收的 `running` 任务不参与自动重试；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
 - 多副本部署时各副本 worker 会轮询同一张 `review_jobs`，无行级锁与租约，可能重复领取同一任务（退避的 `next_run_at` 对多个副本同时到期，挡不住重复领取）；`review_jobs` 也没有清理策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
@@ -166,7 +168,8 @@ docker compose up -d --build
 - 容器化配置未经本机构建验证（无 Docker）；API 容器启动即迁移，多副本并行启动会竞争迁移锁；前端镜像按同主机 8000 端口设计，跨域部署需另配 `NEXT_PUBLIC_API_BASE` 与 Cookie 策略。
 - RLS 只覆盖 `documents` / `segments`，`reviews`、`findings`、`audit_logs` 仍只有应用层租户过滤；RLS 用例默认跳过，需设 `IDCA_TEST_POSTGRES_URL`，已在临时 PostgreSQL 实例验证通过，CI 首次运行待确认。
 - 登录态设计扫描依赖 GitHub 托管镜像预装 Chrome，审计页尚未纳入；截图只上传产物，无像素对比与阈值告警；`--cdp` 扫描按页面当前视口执行。
-- 报告模板内置三套、不可在线编辑；抬头/标题/保密声明是全局配置，不按租户区分；管理层摘要不含中低风险明细；导出内容不受页面筛选影响。
+- 报告模板内置三套、正文不可在线编辑；抬头与默认模板按租户生效（空值回落全局），管理层摘要不含中低风险明细；导出内容不受页面筛选影响；导出本身不写审计。
+- 预置角色权限在启动时对齐代码预设：自建角色不受影响，但若未来开放角色自定义，这套覆盖式同步需改为增量补权限。设置页对非管理员不显示入口，直接访问 URL 会看到 403 文案。
 - 批量审查上限 50 份、逐条事务提交，单条失败只跳过不重试；只写一条 `reviews_batch_created` 审计，不为每条审查补 `review_created`；进度看板只有当前快照，无历史趋势与预计完成时间。
 - 严重度/状态筛选只在前端生效、不入 URL；勾选与筛选刷新后重置。
 
@@ -175,7 +178,7 @@ docker compose up -d --build
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
 2. 首次推送后确认 `rls` / `design` / `web` 任务实际运行（本地已用 actionlint 与临时 Postgres 预演，design 非构建步骤已复现）。
 3. 分类分级、DPIA/事件响应、法规库检索。
-4. 模板在线编辑与按租户配置（队列指标与失败自动退避已由 CR-056 完成）。
+4. 队列硬化：多副本租约、`review_jobs` 清理策略、重启回收任务接入自动重试。
 
 ## 9. 关键文件索引
 
@@ -196,6 +199,9 @@ docker compose up -d --build
 | [src/idca/domains/reviews/service.py](../../src/idca/domains/reviews/service.py) | 审查创建、执行、复核与统计 |
 | [src/idca/domains/reviews/worker.py](../../src/idca/domains/reviews/worker.py) | 任务领取、执行、超时与中断回收 |
 | [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
+| [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板：租户覆盖与全局回落 |
+| [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告设置读写接口与审计落点 |
+| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 报告设置页 |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |
@@ -205,7 +211,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0013 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0014 |
 
 ## 10. 协作约定摘要
 

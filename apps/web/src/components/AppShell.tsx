@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { clearSession, getUser, logout as signOut } from "@/lib/api";
+import { clearSession, fetchMe, getUser, logout as signOut } from "@/lib/api";
 import type { User } from "@/lib/types";
 
 const NAV = [
@@ -12,6 +12,7 @@ const NAV = [
   { key: "rules", label: "规则库", href: null },
   { key: "assets", label: "数据资产", href: null },
   { key: "audit", label: "审计日志", href: "/audit" },
+  { key: "settings", label: "报告设置", href: "/settings" },
 ] as const;
 
 export default function AppShell({
@@ -25,8 +26,23 @@ export default function AppShell({
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
-    setUser(getUser());
+    const cached = getUser();
+    setUser(cached);
+    // 本地缓存缺失但 Cookie 仍有效时补一次，避免导航与用户名显示为空
+    if (!cached) {
+      void fetchMe()
+        .then(setUser)
+        .catch(() => undefined);
+    }
   }, []);
+
+  // 报告设置只对租户/平台管理员展示；其余角色沿用只读页面，避免点进去就 403
+  const canManage =
+    Boolean(user?.is_superuser) ||
+    (user?.roles ?? []).some(
+      (role) => role === "tenant_admin" || role === "platform_admin",
+    );
+  const nav = NAV.filter((item) => item.key !== "settings" || canManage);
 
   async function logout() {
     await signOut();
@@ -62,7 +78,7 @@ export default function AppShell({
 
       <div className="mx-auto flex max-w-[1440px] flex-col gap-0 px-4 sm:px-6 lg:flex-row lg:px-8 xl:px-12">
         <nav className="flex shrink-0 gap-6 overflow-x-auto border-line py-3 lg:w-[232px] lg:flex-col lg:gap-1 lg:overflow-visible lg:border-r lg:py-8 lg:pr-6">
-          {NAV.map((item) =>
+          {nav.map((item) =>
             item.href ? (
               <Link
                 key={item.key}

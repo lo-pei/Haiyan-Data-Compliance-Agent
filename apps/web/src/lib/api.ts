@@ -6,6 +6,7 @@ import type {
   Review,
   ReviewPage,
   ReviewStats,
+  ReportSettings,
   Segment,
   User,
 } from "@/lib/types";
@@ -173,6 +174,22 @@ export function getReview(reviewId: string): Promise<Review> {
 
 export function retryReview(reviewId: string): Promise<Review> {
   return request<Review>(`/api/v1/reviews/${reviewId}/retry`, { method: "POST" });
+}
+
+export function getReportSettings(): Promise<ReportSettings> {
+  return request<ReportSettings>("/api/v1/settings/report");
+}
+
+export function updateReportSettings(payload: {
+  report_org_name: string;
+  report_title: string;
+  report_confidential: string;
+  default_template: string;
+}): Promise<ReportSettings> {
+  return request<ReportSettings>("/api/v1/settings/report", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function listAuditLogs(params: {

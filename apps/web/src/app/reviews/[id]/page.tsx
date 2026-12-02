@@ -12,6 +12,7 @@ import {
   downloadReport,
   getDocument,
   getReview,
+  getReportSettings,
   getSegments,
   retryReview,
 } from "@/lib/api";
@@ -60,6 +61,13 @@ export default function ReviewPage() {
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    // 导出默认模板取租户配置；读取失败不阻塞页面，回落到标准模板
+    void getReportSettings()
+      .then((data) => setTemplate(data.default_template))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

@@ -1,0 +1,69 @@
+"""租户级报告配置。
+
+读取时缺省回落全局 `IDCA_REPORT_*` 配置，写入只保存租户覆盖值；
+`report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
+"""
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
+from idca.platform.errors import AppError
+from idca.platform.models import TenantSettings
+
+
+class SettingsService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def _row(self, tenant_id: str) -> TenantSettings | None:
+        return await self.session.scalar(
+            select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)
+        )
+
+    async def get_report(self, tenant_id: str) -> TenantSettings:
+        """返回租户配置；尚未保存过时返回内存中的空配置，不落库。"""
+        row = await self._row(tenant_id)
+        return row or TenantSettings(tenant_id=tenant_id, default_template="standard")
+
+    async def update_report(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        *,
+        report_org_name: str,
+        report_title: str,
+        report_confidential: str,
+        default_template: str,
+    ) -> TenantSettings:
+        if default_template not in TEMPLATES:
+            raise AppError(f"不支持的报告模板：{default_template}")
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.report_org_name = report_org_name.strip()
+        row.report_title = report_title.strip()
+        row.report_confidential = report_confidential.strip()
+        row.default_template = default_template
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def branding(self, tenant_id: str) -> ReportBranding:
+        """租户覆盖优先，空值回落全局配置，再回落内置默认。"""
+        row = await self._row(tenant_id)
+        base = branding_from_settings()
+        if row is None:
+            return base
+        return ReportBranding(
+            org_name=row.report_org_name or base.org_name,
+            title=row.report_title or base.title,
+            confidential=row.report_confidential or base.confidential,
+        )
+
+    async def default_template(self, tenant_id: str) -> str:
+        row = await self._row(tenant_id)
+        template = (row.default_template if row else "") or "standard"
+        return template if template in TEMPLATES else "standard"
