@@ -8,7 +8,7 @@ import csv
 import io
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.assets.connectors import (
@@ -98,6 +98,7 @@ def _source_read(source: DataSource) -> dict:
         "config": source.config or {},
         "status": source.status,
         "last_synced_at": source.last_synced_at,
+        "last_attempt_at": source.last_attempt_at,
         "last_error": source.last_error,
         "asset_count": 0,
         "field_count": 0,
@@ -264,9 +265,19 @@ class AssetService:
         return result
 
     async def _upsert_rows(
-        self, tenant_id: str, source_id: str, rows: list[dict[str, str]]
+        self,
+        tenant_id: str,
+        source_id: str,
+        rows: list[dict[str, str]],
+        *,
+        table_hashes: dict[str, str] | None = None,
+        commit: bool = True,
     ) -> dict:
-        """按资产名 + 字段名 upsert；人工确认的分级不被自动识别覆盖。"""
+        """按资产名 + 字段名 upsert；人工确认的分级不被自动识别覆盖。
+
+        `table_hashes` 只在连接器同步时传入，用于把表结构指纹写回资产；
+        `commit=False` 由调用方在清理已删表/字段后统一提交。
+        """
         assets = {
             item.name: item
             for item in await self.session.scalars(
@@ -314,6 +325,8 @@ class AssetService:
                 await self.session.flush()
                 assets[asset_name] = asset
                 assets_created += 1
+            if table_hashes is not None and asset_name in table_hashes:
+                asset.meta_hash = table_hashes[asset_name]
 
             key = (asset.id, row["field"])
             field = existing_fields.get(key)
@@ -360,7 +373,8 @@ class AssetService:
             if result.level == "sensitive":
                 sensitive_fields.add(field.id)
 
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
         return {
             "source_id": source_id,
             "assets_created": assets_created,
@@ -370,23 +384,68 @@ class AssetService:
             "skipped_rows": 0,
         }
 
-    async def sync_source(self, tenant_id: str, source_id: str) -> dict:
-        """从数据库连接器拉取元数据并复用 upsert 流程。"""
+    async def _delete_fields(self, tenant_id: str, field_ids: list[str]) -> None:
+        """删除字段及其分级记录；表/字段在远端已不存在时使用。"""
+        if not field_ids:
+            return
+        for model, condition in (
+            (Classification, Classification.field_id.in_(field_ids)),
+            (DataField, DataField.id.in_(field_ids)),
+        ):
+            await self.session.execute(
+                delete(model)
+                .where(model.tenant_id == tenant_id, condition)
+                .execution_options(synchronize_session=False)
+            )
+
+    async def sync_source(
+        self, tenant_id: str, source_id: str, *, trigger: str = "manual"
+    ) -> dict:
+        """从数据库连接器拉取元数据，按表结构指纹做增量同步。
+
+        1. 指纹（表名/注释/列名/类型/注释）与上次一致的表跳过采样与字段写入；
+        2. 变化或新增的表照常 upsert，并删除该表已不存在的字段；
+        3. 表清单未被 `max_tables` 截断时，删除远端已不存在的表及其字段与分级；
+        4. 人工确认的分级不被自动识别覆盖，但远端删表/删列会连带清理记录。
+        """
         source = await self._source(tenant_id, source_id)
         if source.kind not in DATABASE_KINDS:
             raise AppError("只有数据库类型的数据源支持同步")
+        now = datetime.now(UTC)
+        assets = list(
+            await self.session.scalars(
+                select(DataAsset).where(
+                    DataAsset.tenant_id == tenant_id,
+                    DataAsset.source_id == source_id,
+                )
+            )
+        )
+        known = {item.name: item.meta_hash for item in assets if item.meta_hash}
         try:
-            fields = await introspect(source.kind, source.config or {})
+            result = await introspect(
+                source.kind, source.config or {}, known_hashes=known
+            )
         except ConnectorError as exc:
             source.status = "error"
             source.last_error = str(exc)[:500]
+            source.last_attempt_at = now
             await self.session.commit()
             raise AppError(str(exc)) from exc
-        if not fields:
+        if not result.fields:
             source.status = "error"
             source.last_error = "未读取到任何表或字段"
+            source.last_attempt_at = now
             await self.session.commit()
             raise AppError("未读取到任何表或字段，请检查 schema / 连接配置")
+
+        changed = {
+            name
+            for name, digest in result.table_hashes.items()
+            if known.get(name) != digest
+        }
+        remote_fields: dict[str, set[str]] = {}
+        for item in result.fields:
+            remote_fields.setdefault(item.asset, set()).add(item.field)
         rows = [
             {
                 "asset": item.asset,
@@ -395,15 +454,80 @@ class AssetService:
                 "comment": item.comment,
                 "sample": item.sample,
             }
-            for item in fields
+            for item in result.fields
+            if item.asset in changed
         ]
-        result = await self._upsert_rows(tenant_id, source_id, rows)
+
+        if rows:
+            counts = await self._upsert_rows(
+                tenant_id,
+                source_id,
+                rows,
+                table_hashes={name: result.table_hashes[name] for name in changed},
+                commit=False,
+            )
+        else:
+            counts = {
+                "source_id": source_id,
+                "assets_created": 0,
+                "fields_created": 0,
+                "fields_updated": 0,
+                "sensitive_fields": 0,
+                "skipped_rows": 0,
+            }
+
+        fields_removed = 0
+        for asset in assets:
+            if asset.name not in changed:
+                continue
+            existing = (
+                await self.session.execute(
+                    select(DataField.id, DataField.name).where(
+                        DataField.tenant_id == tenant_id,
+                        DataField.asset_id == asset.id,
+                    )
+                )
+            ).all()
+            removed_ids = [
+                field_id
+                for field_id, name in existing
+                if name not in remote_fields.get(asset.name, set())
+            ]
+            await self._delete_fields(tenant_id, removed_ids)
+            fields_removed += len(removed_ids)
+
+        assets_removed = 0
+        # 截断时远端表清单不完整，不能据此判定「表已删除」
+        if not result.truncated:
+            for asset in assets:
+                if asset.name in result.table_hashes:
+                    continue
+                field_ids = list(
+                    await self.session.scalars(
+                        select(DataField.id).where(
+                            DataField.tenant_id == tenant_id,
+                            DataField.asset_id == asset.id,
+                        )
+                    )
+                )
+                await self._delete_fields(tenant_id, field_ids)
+                await self.session.delete(asset)
+                fields_removed += len(field_ids)
+                assets_removed += 1
+
         source.status = "ready"
         source.last_error = ""
-        source.last_synced_at = datetime.now(UTC)
+        source.last_synced_at = now
+        source.last_attempt_at = now
         await self.session.commit()
-        result["last_synced_at"] = source.last_synced_at
-        return result
+        counts.update(
+            tables_skipped=len(result.table_hashes) - len(changed),
+            assets_removed=assets_removed,
+            fields_removed=fields_removed,
+            trigger=trigger,
+            last_synced_at=now,
+        )
+        return counts
 
     async def test_source(self, tenant_id: str, source_id: str) -> None:
         source = await self._source(tenant_id, source_id)

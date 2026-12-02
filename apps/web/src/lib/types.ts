@@ -208,6 +208,7 @@ export type DataSourceItem = {
   config: Record<string, unknown>;
   status: "ready" | "error" | string;
   last_synced_at: string | null;
+  last_attempt_at: string | null;
   last_error: string;
   asset_count: number;
   field_count: number;
@@ -285,5 +286,9 @@ export type DataSourceSyncResult = {
   fields_updated: number;
   sensitive_fields: number;
   skipped_rows: number;
+  tables_skipped: number;
+  assets_removed: number;
+  fields_removed: number;
+  trigger: string;
   last_synced_at: string | null;
 };

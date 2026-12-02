@@ -105,6 +105,7 @@ async def create_source(
             config=source.config or {},
             status=source.status,
             last_synced_at=source.last_synced_at,
+            last_attempt_at=source.last_attempt_at,
             last_error=source.last_error,
             created_at=source.created_at,
         ),
@@ -159,6 +160,10 @@ async def sync_source(
             "fields_created": result["fields_created"],
             "fields_updated": result["fields_updated"],
             "sensitive_fields": result["sensitive_fields"],
+            "tables_skipped": result["tables_skipped"],
+            "assets_removed": result["assets_removed"],
+            "fields_removed": result["fields_removed"],
+            "trigger": "manual",
         },
     )
     return ApiResponse(data=DataSourceSyncResult(**result), trace_id=_trace(request))

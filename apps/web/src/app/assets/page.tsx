@@ -105,6 +105,7 @@ export default function AssetsPage() {
   const [kind, setKind] = useState<"csv" | "postgresql" | "mysql" | "sqlite">("csv");
   const [dsnEnv, setDsnEnv] = useState("");
   const [schemaName, setSchemaName] = useState("");
+  const [syncInterval, setSyncInterval] = useState("0");
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -278,12 +279,14 @@ export default function AssetsPage() {
                 schema: schemaName.trim(),
                 max_tables: 50,
                 sample_rows: 3,
+                sync_interval_minutes: Number(syncInterval) || 0,
               },
       });
       setName("");
       setDescription("");
       setDsnEnv("");
       setSchemaName("");
+      setSyncInterval("0");
       setNotice(
         kind === "csv"
           ? `已创建数据源「${source.name}」，可导入字段元数据`
@@ -329,7 +332,11 @@ export default function AssetsPage() {
       const result = await syncAssetSource(activeId);
       setNotice(
         `同步完成：新增资产 ${result.assets_created} 个、字段 ${result.fields_created} 个，` +
-          `更新 ${result.fields_updated} 个，敏感字段 ${result.sensitive_fields} 个`,
+          `更新 ${result.fields_updated} 个，敏感字段 ${result.sensitive_fields} 个，` +
+          `跳过未变表 ${result.tables_skipped} 个` +
+          (result.assets_removed || result.fields_removed
+            ? `，清理远端已删资产 ${result.assets_removed} 个、字段 ${result.fields_removed} 个`
+            : ""),
       );
       await Promise.all([loadOverview(), loadFields()]);
     } catch (err) {
@@ -550,6 +557,17 @@ export default function AssetsPage() {
                   className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
+              <label className="flex min-w-[130px] flex-col gap-1 text-xs text-ink-muted">
+                自动同步（分钟）
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={syncInterval}
+                  onChange={(event) => setSyncInterval(event.target.value)}
+                  className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
             </>
           ) : null}
           <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs text-ink-muted">
@@ -659,6 +677,9 @@ export default function AssetsPage() {
                   {activeSource.last_synced_at
                     ? `最近同步 ${new Date(activeSource.last_synced_at).toLocaleString("zh-CN", { hour12: false })}`
                     : "尚未同步"}
+                  {Number(activeSource.config.sync_interval_minutes ?? 0) > 0
+                    ? ` · 自动同步每 ${Number(activeSource.config.sync_interval_minutes)} 分钟`
+                    : " · 自动同步关闭"}
                 </span>
               </>
             ) : null}

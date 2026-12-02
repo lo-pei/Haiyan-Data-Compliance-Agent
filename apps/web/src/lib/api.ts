@@ -326,6 +326,7 @@ export function createAssetSource(payload: {
     schema?: string;
     max_tables: number;
     sample_rows: number;
+    sync_interval_minutes?: number;
   };
 }): Promise<DataSourceItem> {
   return request<DataSourceItem>("/api/v1/assets/sources", {

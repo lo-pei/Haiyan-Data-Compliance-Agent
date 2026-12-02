@@ -4,9 +4,11 @@
 SQLite（本地演示/文件型库），连接串可写原生前缀，自动补异步驱动。
 """
 
+import hashlib
+import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -35,6 +37,17 @@ class SourceField:
     data_type: str
     comment: str
     sample: str
+    # 所属表的元数据指纹，用于增量同步判定表结构是否变化
+    table_hash: str = ""
+
+
+@dataclass(frozen=True)
+class Introspection:
+    """一次内省的结果：字段行、每张表的指纹与是否被表数上限截断。"""
+
+    fields: list[SourceField] = field(default_factory=list)
+    table_hashes: dict[str, str] = field(default_factory=dict)
+    truncated: bool = False
 
 
 def normalize_config(kind: str, config: dict | None) -> dict:
@@ -53,17 +66,23 @@ def normalize_config(kind: str, config: dict | None) -> dict:
     try:
         max_tables = int(raw.get("max_tables") or 50)
         sample_rows = int(raw.get("sample_rows") or 3)
+        sync_interval = int(raw.get("sync_interval_minutes") or 0)
     except (TypeError, ValueError) as exc:
-        raise ConnectorError("max_tables / sample_rows 必须为整数") from exc
+        raise ConnectorError(
+            "max_tables / sample_rows / sync_interval_minutes 必须为整数"
+        ) from exc
     if not 1 <= max_tables <= 200:
         raise ConnectorError("max_tables 需在 1~200 之间")
     if not 1 <= sample_rows <= 10:
         raise ConnectorError("sample_rows 需在 1~10 之间")
+    if not 0 <= sync_interval <= 1440:
+        raise ConnectorError("sync_interval_minutes 需在 0~1440 之间，0 表示关闭自动同步")
     return {
         "dsn_env": env_name,
         "schema": schema,
         "max_tables": max_tables,
         "sample_rows": sample_rows,
+        "sync_interval_minutes": sync_interval,
     }
 
 
@@ -113,8 +132,24 @@ async def test_connection(kind: str, config: dict) -> None:
         await engine.dispose()
 
 
-def _collect_tables(sync_connection, schema: str | None, max_tables: int) -> list[dict]:
-    """同步内省：表名、注释与列信息。由 AsyncConnection.run_sync 调用。"""
+def _table_hash(name: str, comment: str, columns: list[dict]) -> str:
+    """表结构指纹：表名 + 表注释 + 列名/类型/注释；数据行变化不影响。"""
+    payload = json.dumps(
+        {"name": name, "comment": comment, "columns": columns},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def _collect_tables(
+    sync_connection, schema: str | None, max_tables: int
+) -> tuple[list[dict], bool]:
+    """同步内省：表名、注释与列信息。由 AsyncConnection.run_sync 调用。
+
+    返回 `(表列表, 是否被 max_tables 截断)`；截断时调用方不得据此清理远端已删表，
+    否则会误删未读取到的表。
+    """
     inspector = sa.inspect(sync_connection)
     target_schema = schema
     if target_schema and target_schema in SYSTEM_SCHEMAS:
@@ -123,6 +158,7 @@ def _collect_tables(sync_connection, schema: str | None, max_tables: int) -> lis
         names = inspector.get_table_names(schema=target_schema)
     except Exception as exc:  # noqa: BLE001 方言差异或权限不足
         raise ConnectorError(f"读取表清单失败：{exc}") from exc
+    truncated = len(names) > max_tables
     tables: list[dict] = []
     for name in names[:max_tables]:
         columns = [
@@ -149,9 +185,10 @@ def _collect_tables(sync_connection, schema: str | None, max_tables: int) -> lis
                 "schema": target_schema,
                 "comment": comment,
                 "columns": columns,
+                "hash": _table_hash(str(name), comment, columns),
             }
         )
-    return tables
+    return tables, truncated
 
 
 def _quote(engine, name: str) -> str:
@@ -189,20 +226,37 @@ async def _sample_rows(connection, engine, table: dict, limit: int) -> dict[str,
     return {name: " | ".join(values) for name, values in samples.items()}
 
 
-async def introspect(kind: str, config: dict) -> list[SourceField]:
-    """读取远端表/字段并采样，返回与 CSV 导入同构的字段行。"""
+async def introspect(
+    kind: str,
+    config: dict,
+    *,
+    known_hashes: dict[str, str] | None = None,
+) -> Introspection:
+    """读取远端表/字段并按需采样。
+
+    `known_hashes` 传入平台已存表的指纹：指纹一致的表跳过采样（增量同步的主要
+    开销在采样），但仍返回字段行供调用方更新元数据并计入「跳过」。
+    """
     dsn = resolve_dsn(kind, config)
     schema = str((config or {}).get("schema") or "").strip() or None
     max_tables = int((config or {}).get("max_tables") or 50)
     sample_rows = int((config or {}).get("sample_rows") or 3)
+    known = known_hashes or {}
     engine = create_async_engine(dsn, pool_pre_ping=True)
     try:
         async with engine.connect() as connection:
-            tables = await connection.run_sync(_collect_tables, schema, max_tables)
+            tables, truncated = await connection.run_sync(
+                _collect_tables, schema, max_tables
+            )
             rows: list[SourceField] = []
             for table in tables:
-                samples = await _sample_rows(connection, engine, table, sample_rows)
                 table_comment = table["comment"]
+                table_hash = table["hash"]
+                samples = (
+                    {}
+                    if known.get(table["name"]) == table_hash
+                    else await _sample_rows(connection, engine, table, sample_rows)
+                )
                 for column in table["columns"]:
                     comment = column["comment"] or table_comment
                     rows.append(
@@ -212,9 +266,14 @@ async def introspect(kind: str, config: dict) -> list[SourceField]:
                             data_type=column["type"][:50],
                             comment=comment[:255],
                             sample=samples.get(column["name"], ""),
+                            table_hash=table_hash,
                         )
                     )
-            return rows
+            return Introspection(
+                fields=rows,
+                table_hashes={table["name"]: table["hash"] for table in tables},
+                truncated=truncated,
+            )
     except ConnectorError:
         raise
     except Exception as exc:  # noqa: BLE001 远端异常需要带回页面

@@ -314,6 +314,8 @@ class DataSourceConfig(BaseModel):
     schema_name: str = Field(default="", alias="schema", max_length=64)
     max_tables: int = Field(default=50, ge=1, le=200)
     sample_rows: int = Field(default=3, ge=1, le=10)
+    # 自动同步间隔（分钟），0 表示关闭；由进程内 worker 巡检到期源
+    sync_interval_minutes: int = Field(default=0, ge=0, le=1440)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -333,6 +335,7 @@ class DataSourceRead(BaseModel):
     config: dict = Field(default_factory=dict)
     status: str = "ready"
     last_synced_at: datetime | None = None
+    last_attempt_at: datetime | None = None
     last_error: str = ""
     asset_count: int = 0
     field_count: int = 0
@@ -398,6 +401,11 @@ class DataSourceSyncResult(BaseModel):
     fields_updated: int
     sensitive_fields: int
     skipped_rows: int = 0
+    # 增量同步：结构未变而跳过的表数、远端已删除的资产/字段数
+    tables_skipped: int = 0
+    assets_removed: int = 0
+    fields_removed: int = 0
+    trigger: str = "manual"
     last_synced_at: datetime | None = None
 
 

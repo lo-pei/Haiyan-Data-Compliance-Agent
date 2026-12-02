@@ -350,6 +350,10 @@ class DataSource(Base):
         DateTime(timezone=True), nullable=True
     )
     last_error: Mapped[str] = mapped_column(String(500), default="")
+    # 上次同步尝试时刻：成功/失败都更新，自动同步按它 + 间隔计算是否到期
+    last_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_by: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -369,6 +373,8 @@ class DataAsset(Base):
     )
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(String(255), default="")
+    # 上次内省的表结构指纹（表名/注释/列名/类型/注释），一致则同步时跳过
+    meta_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

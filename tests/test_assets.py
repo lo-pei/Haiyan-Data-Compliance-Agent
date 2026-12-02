@@ -2,6 +2,7 @@
 
 import io
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from conftest import TENANT_B, auth_header
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from idca.domains.assets.connectors import ConnectorError, resolve_dsn
 from idca.domains.assets.masking import mask_value
+from idca.domains.assets.scheduler import run_due_sources
 from idca.knowledge.classification import classify_field
 from idca.platform.models import DataAsset, DataField, DataSource
 
@@ -541,6 +543,135 @@ async def test_field_pagination_and_map_fields(client, tokens):
     assert len(heat_asset["fields"]) == 4
     assert {field["level"] for field in heat_asset["fields"]} >= {"sensitive", "personal"}
     assert data_map.json()["data"]["fields_truncated"] is False
+
+
+async def test_incremental_sync_skips_and_prunes(client, tokens, tmp_path, monkeypatch):
+    database = tmp_path / "incremental.db"
+    _sqlite_source(database)
+    monkeypatch.setenv(
+        "IDCA_TEST_INCREMENTAL_DSN", f"sqlite:///{database.as_posix()}"
+    )
+    created = await client.post(
+        "/api/v1/assets/sources",
+        json={
+            "name": "增量同步库",
+            "kind": "sqlite",
+            "config": {
+                "dsn_env": "IDCA_TEST_INCREMENTAL_DSN",
+                "max_tables": 10,
+                "sample_rows": 2,
+            },
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    async def sync() -> dict:
+        response = await client.post(
+            f"/api/v1/assets/sources/{source_id}/sync",
+            headers=auth_header(tokens["admin"]),
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    first = await sync()
+    assert first["fields_created"] == 8
+    assert first["tables_skipped"] == 0
+    assert first["trigger"] == "manual"
+
+    # 结构未变：两张表都跳过采样与写入
+    second = await sync()
+    assert second["tables_skipped"] == 2
+    assert second["assets_created"] == 0
+    assert second["fields_created"] == 0
+    assert second["fields_updated"] == 0
+
+    def execute(statement: str) -> None:
+        connection = sqlite3.connect(database)
+        connection.execute(statement)
+        connection.commit()
+        connection.close()
+
+    # 新增列只让 customers 变化，orders 仍跳过
+    execute("ALTER TABLE customers ADD COLUMN email TEXT")
+    third = await sync()
+    assert third["fields_created"] == 1
+    assert third["tables_skipped"] == 1
+
+    # 删除列：该表已不存在的字段连带分级一起清理
+    execute("ALTER TABLE customers DROP COLUMN note")
+    fourth = await sync()
+    assert fourth["fields_removed"] == 1
+    assert fourth["tables_skipped"] == 1
+
+    # 远端删表：资产与字段一并清理
+    execute("DROP TABLE orders")
+    fifth = await sync()
+    assert fifth["assets_removed"] == 1
+    assert fifth["fields_removed"] == 3
+    assert fifth["tables_skipped"] == 1
+
+    detail = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    payload = detail.json()["data"]
+    assert [asset["name"] for asset in payload["assets"]] == ["customers"]
+    assert payload["source"]["field_count"] == 5
+
+
+async def test_scheduled_sync_due_and_audit(client, tokens, session, tmp_path, monkeypatch):
+    database = tmp_path / "scheduled.db"
+    _sqlite_source(database)
+    monkeypatch.setenv("IDCA_TEST_SCHEDULED_DSN", f"sqlite:///{database.as_posix()}")
+    created = await client.post(
+        "/api/v1/assets/sources",
+        json={
+            "name": "定时同步库",
+            "kind": "sqlite",
+            "config": {
+                "dsn_env": "IDCA_TEST_SCHEDULED_DSN",
+                "max_tables": 10,
+                "sample_rows": 1,
+                "sync_interval_minutes": 1,
+            },
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+    assert created.json()["data"]["config"]["sync_interval_minutes"] == 1
+
+    # 从未尝试过的源立即到期
+    assert await run_due_sources() == 1
+    detail = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    source = detail.json()["data"]["source"]
+    assert source["status"] == "ready"
+    assert source["last_synced_at"] is not None
+    assert source["last_attempt_at"] is not None
+
+    # 刚同步过：未到下一间隔，不再执行
+    assert await run_due_sources() == 0
+
+    # 回拨上次尝试时刻后重新到期
+    record = await session.get(DataSource, source_id)
+    record.last_attempt_at = datetime.now(UTC) - timedelta(minutes=2)
+    await session.commit()
+    assert await run_due_sources() == 1
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "data_source_synced", "limit": 20},
+        headers=auth_header(tokens["admin"]),
+    )
+    items = audit.json()["data"]["items"]
+    assert any(
+        item["detail"].get("source_id") == source_id
+        and item["detail"].get("trigger") == "auto"
+        for item in items
+    )
 
 
 async def test_export_fields_excel(client, tokens):

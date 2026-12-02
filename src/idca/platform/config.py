@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # 已结束任务行的保留天数，由 scripts/purge_review_jobs.py 清理，0 表示不清理
     review_job_retention_days: int = 30
 
+    # 数据源自动同步巡检间隔：只处理配置了 sync_interval_minutes 的数据库源
+    asset_sync_poll_seconds: float = 30.0
+
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
     # 审查留存：超过该天数的终态审查由 scripts/purge_reviews.py 清理，0 表示长期保留（默认）

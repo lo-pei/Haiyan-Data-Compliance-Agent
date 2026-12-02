@@ -16,6 +16,7 @@ from idca.api.routers import (
     rules,
 )
 from idca.api.routers import settings as settings_router
+from idca.domains.assets.scheduler import AssetSyncWorker
 from idca.domains.auth.service import AuthService
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
@@ -39,9 +40,12 @@ async def lifespan(app: FastAPI):
             )
     worker = ReviewWorker()
     await worker.start()
+    asset_worker = AssetSyncWorker()
+    await asset_worker.start()
     try:
         yield
     finally:
+        await asset_worker.stop()
         await worker.stop()
 
 
