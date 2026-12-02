@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.audit import AuditContext
+from idca.platform.config import get_settings
 from idca.platform.db import get_session, set_tenant_context
 from idca.platform.errors import ForbiddenError, UnauthorizedError
 from idca.platform.models import User
@@ -62,11 +63,24 @@ RulesReadUser = Annotated[User, Depends(require("rules:read"))]
 AuditReadUser = Annotated[User, Depends(require("audit:read"))]
 
 
+def client_ip(request: Request) -> str:
+    """直连地址；直连来自受信代理时，取 X-Forwarded-For 最左地址。"""
+    host = request.client.host if request.client else ""
+    trusted = {
+        item.strip() for item in get_settings().trusted_proxies.split(",") if item.strip()
+    }
+    if host and host in trusted:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+    return host
+
+
 def audit_context(request: Request) -> AuditContext:
-    """从请求提取审计上下文。IP 取直连地址，反代场景需另行解析转发头。"""
-    client = request.client
+    """从请求提取审计上下文，IP 解析遵循受信代理配置。"""
     return AuditContext(
-        ip=client.host if client else "",
+        ip=client_ip(request),
         user_agent=request.headers.get("user-agent", ""),
         trace_id=getattr(request.state, "trace_id", ""),
     )

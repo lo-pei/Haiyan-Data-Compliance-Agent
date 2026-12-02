@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
-import { ApiError, getUser, listAuditLogs } from "@/lib/api";
+import { ApiError, exportAuditLogs, getUser, listAuditLogs } from "@/lib/api";
 import type { AuditLogItem } from "@/lib/types";
 
 const PAGE_SIZE = 20;
@@ -61,6 +61,7 @@ export default function AuditPage() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -110,6 +111,23 @@ export default function AuditPage() {
     setDraft(EMPTY_FILTERS);
     setPageIndex(0);
     setFilters(EMPTY_FILTERS);
+  }
+
+  async function exportCsv() {
+    setExporting(true);
+    setError("");
+    try {
+      await exportAuditLogs({
+        event: filters.event || undefined,
+        actorEmail: filters.actorEmail.trim() || undefined,
+        since: filters.since ? `${filters.since}T00:00:00` : undefined,
+        until: filters.until ? `${filters.until}T23:59:59` : undefined,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出失败，请稍后重试");
+    } finally {
+      setExporting(false);
+    }
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -192,6 +210,14 @@ export default function AuditPage() {
                 className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
               >
                 重置
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportCsv()}
+                disabled={exporting}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                {exporting ? "正在导出…" : "导出 CSV"}
               </button>
             </div>
           </section>

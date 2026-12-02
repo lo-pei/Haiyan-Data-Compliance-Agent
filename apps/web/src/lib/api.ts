@@ -176,6 +176,37 @@ export function listAuditLogs(params: {
   return request<AuditLogPage>(`/api/v1/audit-logs?${query.toString()}`);
 }
 
+export async function exportAuditLogs(params: {
+  event?: string;
+  actorEmail?: string;
+  since?: string;
+  until?: string;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.event) query.set("event", params.event);
+  if (params.actorEmail) query.set("actor_email", params.actorEmail);
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
+  const url = `${baseUrl()}/api/v1/audit-logs/export?${query.toString()}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "导出审计日志失败", response.status);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = "审计日志.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export function getSegments(documentId: string): Promise<Segment[]> {
   return request<Segment[]>(`/api/v1/documents/${documentId}/segments`);
 }

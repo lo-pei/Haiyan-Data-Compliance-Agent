@@ -1,13 +1,43 @@
+import csv
+import io
+import json
 from datetime import datetime
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from idca.api.deps import AuditReadUser, SessionDep
 from idca.api.schemas import ApiResponse, AuditLogPage, AuditLogRead
 from idca.platform.audit import list_audit_logs
+from idca.platform.models import AuditLog
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
+
+EXPORT_LIMIT = 5000
+CSV_HEADER = ["时间", "事件", "操作者邮箱", "操作者ID", "IP", "User-Agent", "详情"]
+
+
+def _to_csv(items: list[AuditLog]) -> str:
+    """带 BOM 的 UTF-8 CSV，Excel 直接打开不乱码。"""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(CSV_HEADER)
+    for item in items:
+        writer.writerow(
+            [
+                item.created_at.isoformat(sep=" ", timespec="seconds")
+                if item.created_at
+                else "",
+                item.event,
+                item.actor_email,
+                item.actor_id,
+                item.ip,
+                item.user_agent,
+                json.dumps(item.detail or {}, ensure_ascii=False, separators=(",", ":")),
+            ]
+        )
+    return "\ufeff" + buffer.getvalue()
 
 
 @router.get("", response_model=ApiResponse[AuditLogPage])
@@ -40,4 +70,33 @@ async def list_audit_logs_endpoint(
             offset=offset,
         ),
         trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/export")
+async def export_audit_logs(
+    request: Request,
+    session: SessionDep,
+    user: AuditReadUser,
+    event: str | None = None,
+    actor_email: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+) -> Response:
+    """按当前筛选导出 CSV，单次最多 EXPORT_LIMIT 条，按时间倒序。"""
+    items, _ = await list_audit_logs(
+        session,
+        user.tenant_id,
+        event=event,
+        actor_email=actor_email,
+        since=since,
+        until=until,
+        limit=EXPORT_LIMIT,
+        offset=0,
+    )
+    filename = quote("审计日志.csv")
+    return Response(
+        content=_to_csv(items),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )

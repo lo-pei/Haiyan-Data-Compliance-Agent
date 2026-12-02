@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     review_job_poll_seconds: float = 1.0
     review_job_timeout_seconds: int = 300
 
+    # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
+    audit_retention_days: int = 180
+    # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
+    trusted_proxies: str = ""
+
     # 首次启动时创建管理员，留空则不创建
     bootstrap_email: str = ""
     bootstrap_password: str = ""

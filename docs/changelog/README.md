@@ -192,6 +192,7 @@ docs/changelog/
 | [CR-20261202-047](2026/CR-20261202-047-review-job-queue.md) | 2026-12-02 | v0.22.0 → v0.23.0 | feat | 审查改任务表 + 进程内 worker，启动回收中断任务，单任务超时判定失败 | src/idca/domains/reviews、api、platform、alembic、tests | A | 生效 |
 | [CR-20261202-048](2026/CR-20261202-048-audit-log-query.md) | 2026-12-02 | v0.23.0 → v0.24.0 | feat | 新增审计日志查询接口与只读页面，支持事件/操作者/时间范围过滤与分页 | src/idca/api、platform、apps/web、tests | A | 生效 |
 | [CR-20261202-049](2026/CR-20261202-049-audit-coverage.md) | 2026-12-02 | v0.24.0 → v0.25.0 | feat | 审计覆盖面扩展：文档上传、审查创建、复核决策留痕并接入筛选 | src/idca/api、platform、apps/web、tests | A | 生效 |
+| [CR-20261202-050](2026/CR-20261202-050-audit-retention.md) | 2026-12-02 | v0.25.0 → v0.26.0 | feat | 审计留存清理脚本、CSV 导出与受信代理真实客户端 IP | src/idca/platform、api、scripts、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

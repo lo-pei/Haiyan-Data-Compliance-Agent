@@ -13,6 +13,8 @@ os.environ["IDCA_DATABASE_URL"] = f"sqlite+aiosqlite:///{(_TMP / 'test.db').as_p
 os.environ["IDCA_STORAGE_ROOT"] = str(_TMP / "storage")
 # 测试里把 worker 轮询压到 100ms，避免每个审查用例空等 1 秒
 os.environ["IDCA_REVIEW_JOB_POLL_SECONDS"] = "0.1"
+# ASGITransport 的直连地址固定为 127.0.0.1；把它设为受信代理，便于验证 X-Forwarded-For
+os.environ["IDCA_TRUSTED_PROXIES"] = "127.0.0.1"
 
 TENANT_A = "00000000-0000-0000-0000-000000000001"
 TENANT_B = "00000000-0000-0000-0000-000000000002"

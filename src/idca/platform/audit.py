@@ -6,9 +6,9 @@
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import AuditLog
@@ -95,3 +95,24 @@ async def list_audit_logs(
         .offset(offset)
     )
     return list(rows), int(total or 0)
+
+
+async def purge_audit_logs(
+    session: AsyncSession, *, retention_days: int, dry_run: bool = False
+) -> int:
+    """删除早于保留期的流水，返回删除（或 dry-run 下命中）条数。
+
+    留存是平台级运维动作，不按租户拆分；`retention_days <= 0` 视为不清理。
+    """
+    if retention_days <= 0:
+        return 0
+    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+    condition = AuditLog.created_at < cutoff
+    if dry_run:
+        matched = await session.scalar(
+            select(func.count()).select_from(AuditLog).where(condition)
+        )
+        return int(matched or 0)
+    result = await session.execute(delete(AuditLog).where(condition))
+    await session.commit()
+    return int(result.rowcount or 0)
