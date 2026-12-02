@@ -15,6 +15,9 @@ const EVENT_OPTIONS = [
   { value: "account_locked", label: "账号锁定" },
   { value: "logout", label: "登出" },
   { value: "token_revoked", label: "令牌吊销" },
+  { value: "document_uploaded", label: "文档上传" },
+  { value: "review_created", label: "审查发起" },
+  { value: "finding_decided", label: "复核决策" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -27,6 +30,9 @@ const EVENT_COLOR: Record<string, string> = {
   account_locked: "text-danger",
   logout: "text-ink-muted",
   token_revoked: "text-warn",
+  document_uploaded: "text-ink",
+  review_created: "text-ink",
+  finding_decided: "text-accent",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];
@@ -114,7 +120,7 @@ export default function AuditPage() {
         <div>
           <h1 className="font-serif text-2xl text-ink">审计日志</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            登录、锁定、登出与令牌吊销等安全事件流水，只追加不修改，可按租户内事件与操作者检索。
+            登录、上传、审查与复核等关键操作流水，只追加不修改，可按租户内事件与操作者检索。
           </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">共 {total} 条流水</div>

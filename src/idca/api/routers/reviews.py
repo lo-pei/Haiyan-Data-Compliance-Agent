@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response, status
 
-from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep
+from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep, audit_context
 from idca.api.schemas import (
     ApiResponse,
     FindingRead,
@@ -16,6 +16,7 @@ from idca.api.schemas import (
 from idca.domains.reviews.report import build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
 from idca.knowledge.profile import is_coverage_gap
+from idca.platform.audit import record_audit
 from idca.platform.errors import AppError
 from idca.platform.models import Review
 
@@ -57,7 +58,22 @@ async def create_review(
         document_id=payload.document_id,
         created_by=user.id,
     )
-    return ApiResponse(data=_review_read(review), trace_id=_trace(request))
+    response_data = _review_read(review)
+    await record_audit(
+        session,
+        event="review_created",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "review_id": review.id,
+            "document_id": review.document_id,
+            "document_filename": review.document_filename,
+            "rule_set_version": review.rule_set_version,
+        },
+    )
+    return ApiResponse(data=response_data, trace_id=_trace(request))
 
 
 @router.get("", response_model=ApiResponse[ReviewPage])

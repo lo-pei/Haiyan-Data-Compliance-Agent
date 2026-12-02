@@ -5,6 +5,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.platform.audit import AuditContext
 from idca.platform.db import get_session, set_tenant_context
 from idca.platform.errors import ForbiddenError, UnauthorizedError
 from idca.platform.models import User
@@ -59,3 +60,13 @@ ReviewWriteUser = Annotated[User, Depends(require("review:write"))]
 ReviewDecideUser = Annotated[User, Depends(require("review:decide"))]
 RulesReadUser = Annotated[User, Depends(require("rules:read"))]
 AuditReadUser = Annotated[User, Depends(require("audit:read"))]
+
+
+def audit_context(request: Request) -> AuditContext:
+    """从请求提取审计上下文。IP 取直连地址，反代场景需另行解析转发头。"""
+    client = request.client
+    return AuditContext(
+        ip=client.host if client else "",
+        user_agent=request.headers.get("user-agent", ""),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )

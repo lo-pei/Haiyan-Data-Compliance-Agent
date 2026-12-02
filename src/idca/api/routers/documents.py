@@ -2,9 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile, status
 
-from idca.api.deps import DocumentReadUser, DocumentWriteUser, SessionDep
+from idca.api.deps import DocumentReadUser, DocumentWriteUser, SessionDep, audit_context
 from idca.api.schemas import ApiResponse, DocumentRead, SegmentRead
 from idca.domains.documents.service import DocumentService
+from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.errors import PayloadTooLargeError
 
@@ -34,7 +35,23 @@ async def upload_document(
         data=data,
         declared_scope=scope,
     )
-    return ApiResponse(data=DocumentRead.model_validate(document), trace_id=_trace(request))
+    response_data = DocumentRead.model_validate(document)
+    await record_audit(
+        session,
+        event="document_uploaded",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "document_id": document.id,
+            "filename": document.filename,
+            "size_bytes": document.size_bytes,
+            "declared_scope": document.declared_scope,
+            "status": document.status,
+        },
+    )
+    return ApiResponse(data=response_data, trace_id=_trace(request))
 
 
 @router.get("", response_model=ApiResponse[list[DocumentRead]])
