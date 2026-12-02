@@ -1,0 +1,82 @@
+{
+  "version": "test-v8-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "每份文档只标注其实际涉及的规则；未列出的规则视为不适用。v8-01 与 v8-10 为合规对照，v8-02~09 各含一处明确缺口。标注先于运行，不得据结果调整规则或 Prompt。",
+  "labels": {
+    "v8-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-003", "CN-PIPL-17-004",
+        "CN-PIPL-19-001", "CN-PIPL-15-001", "CN-PIPL-44-001", "CN-PIPL-45-001",
+        "CN-PIPL-48-001", "CN-PIPL-50-001", "CN-PIPL-51-001", "CN-PIPL-52-001",
+        "CN-PIPL-55-001", "CN-PIPL-57-001"
+      ],
+      "note": "目的具体、联系方式、保存期限与删除、权利途径、时限、安全、负责人、影响评估、泄露处置齐备"
+    },
+    "v8-02": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-004"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "目的空泛、无联系方式、无权利行使程序；保存期限与删除、加密已写"
+    },
+    "v8-03": {
+      "doc_type": "privacy_policy",
+      "violated": [
+        "CN-PIPL-15-001", "CN-PIPL-44-001", "CN-PIPL-45-001", "CN-PIPL-48-001",
+        "CN-PIPL-50-001"
+      ],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-003", "CN-PIPL-19-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "有联系方式但缺撤回、查阅/复制/更正/删除、可携带、解释说明与响应时限"
+    },
+    "v8-04": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-29-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "体检报告与心率属敏感个人信息，未说明单独同意"
+    },
+    "v8-05": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "订单信息交由服务商处理，属向第三方提供，未说明接收方与单独同意"
+    },
+    "v8-06": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-31-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "未满十四岁用户可自行注册且不联系家长，未取得监护人同意"
+    },
+    "v8-07": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-38-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "数据传至新加坡，属出境，未说明安全评估、认证或标准合同"
+    },
+    "v8-08": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-51-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001"],
+      "note": "只有「高度重视信息安全、完善管理制度」，未说明具体安全措施"
+    },
+    "v8-09": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-24-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "自动生成内容推荐属自动化决策，未提供不针对个人特征的选项或便捷拒绝方式"
+    },
+    "v8-10": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001",
+        "CN-PIPL-29-001", "CN-PIPL-23-001", "CN-PIPL-38-001", "CN-PIPL-31-001"
+      ],
+      "note": "敏感信息单独同意、共享另行同意并告知接收方、出境安全评估+标准合同、未成年人监护人同意"
+    }
+  }
+}

@@ -221,6 +221,7 @@ docs/changelog/
 | [CR-20261202-076](2026/CR-20261202-076-highrisk-recheck-17-001.md) | 2026-12-02 | v0.49.0 → v0.49.1 | fix | test-v7 高风险复测 0.947，robust-7 复现并修 17-001 空泛目的近义词，规则集 2026.12.14 | src/idca/rules、eval、docs、tests | A | 生效 |
 | [CR-20261202-077](2026/CR-20261202-077-semantic-model-eval.md) | 2026-12-02 | v0.49.1 → v0.49.2 | test | 语义通道真实模型评测：semantic-1 定向集召回 0→0.833，17-001 抖动与冲突率超标 | eval、docs | A | 生效 |
 | [CR-20261202-078](2026/CR-20261202-078-semantic-prompt-v2.md) | 2026-12-02 | v0.49.2 → v0.49.3 | fix | 语义 Prompt v2：17-001 具体性判据，定向集 4/4 全对、dev 零误报 | src/idca/llm、eval、docs、tests | A | 生效 |
+| [CR-20261202-079](2026/CR-20261202-079-semantic-v3-test-v8.md) | 2026-12-02 | v0.49.3 → v0.49.4 | fix | 语义 v3 条件规则适用性，冲突率 31.9%→5.9%；新增 test-v8 封存复核 P=0.875/R=1.0 | src/idca/llm、eval、docs、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
