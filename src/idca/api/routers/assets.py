@@ -203,6 +203,7 @@ async def list_fields(
     ] = None,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     source_id: str | None = None,
+    asset_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[DataFieldPage]:
@@ -211,6 +212,7 @@ async def list_fields(
         level=level,
         status=status_filter,
         source_id=source_id,
+        asset_id=asset_id,
         limit=limit,
         offset=offset,
     )
@@ -262,6 +264,7 @@ async def export_fields(
     ] = None,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     source_id: str | None = None,
+    asset_id: str | None = None,
     format: Annotated[str, Query(pattern="^(csv|xlsx)$")] = "csv",
 ) -> Response:
     """导出分级台账：CSV（带 BOM）或 Excel（冻结表头 + 自动筛选）。"""
@@ -270,6 +273,7 @@ async def export_fields(
         level=level,
         status=status_filter,
         source_id=source_id,
+        asset_id=asset_id,
         limit=EXPORT_LIMIT,
     )
     values = _export_values(rows)
@@ -318,6 +322,7 @@ async def export_fields(
             "level": level or "",
             "status": status_filter or "",
             "source_id": source_id or "",
+            "asset_id": asset_id or "",
         },
     )
     filename = quote(f"数据资产分级台账.{suffix}")

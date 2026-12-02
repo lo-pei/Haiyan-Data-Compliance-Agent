@@ -369,12 +369,16 @@ export async function importAssetFields(
 export function listAssetFields(params: {
   level?: string;
   status?: string;
+  sourceId?: string;
+  assetId?: string;
   limit?: number;
   offset?: number;
 }): Promise<AssetFieldPage> {
   const query = new URLSearchParams();
   if (params.level) query.set("level", params.level);
   if (params.status) query.set("status", params.status);
+  if (params.sourceId) query.set("source_id", params.sourceId);
+  if (params.assetId) query.set("asset_id", params.assetId);
   query.set("limit", String(params.limit ?? 50));
   query.set("offset", String(params.offset ?? 0));
   return request<AssetFieldPage>(`/api/v1/assets/fields?${query.toString()}`);
@@ -406,6 +410,7 @@ export async function exportAssetFields(params: {
   level?: string;
   status?: string;
   sourceId?: string;
+  assetId?: string;
   format?: "csv" | "xlsx";
 }): Promise<void> {
   const format = params.format ?? "csv";
@@ -413,6 +418,7 @@ export async function exportAssetFields(params: {
   if (params.level) query.set("level", params.level);
   if (params.status) query.set("status", params.status);
   if (params.sourceId) query.set("source_id", params.sourceId);
+  if (params.assetId) query.set("asset_id", params.assetId);
   query.set("format", format);
   const url = `${baseUrl()}/api/v1/assets/fields/export?${query.toString()}`;
   let response = await fetch(url, { credentials: "include" });

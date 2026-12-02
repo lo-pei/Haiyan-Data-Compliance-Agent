@@ -487,6 +487,62 @@ async def test_export_fields_csv(client, tokens):
     assert forbidden.status_code == 403
 
 
+async def test_field_pagination_and_map_fields(client, tokens):
+    source_id = await _source(client, tokens["admin"], "分页与热力库")
+    assert (await _import(client, tokens["admin"], source_id)).status_code == 200
+
+    first = await client.get(
+        "/api/v1/assets/fields",
+        params={"source_id": source_id, "limit": 2, "offset": 0},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["total"] == 5
+    assert len(first.json()["data"]["items"]) == 2
+
+    last = await client.get(
+        "/api/v1/assets/fields",
+        params={"source_id": source_id, "limit": 2, "offset": 4},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert len(last.json()["data"]["items"]) == 1
+
+    detail = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    users = next(
+        asset for asset in detail.json()["data"]["assets"] if asset["name"] == "users"
+    )
+    filtered = await client.get(
+        "/api/v1/assets/fields",
+        params={"asset_id": users["id"], "limit": 20},
+        headers=auth_header(tokens["admin"]),
+    )
+    body = filtered.json()["data"]
+    assert body["total"] == 4
+    assert all(item["asset_name"] == "users" for item in body["items"])
+
+    exported = await client.get(
+        "/api/v1/assets/fields/export",
+        params={"asset_id": users["id"]},
+        headers=auth_header(tokens["admin"]),
+    )
+    lines = exported.text.lstrip("\ufeff").splitlines()
+    assert len(lines) == 5
+    assert all(",users," in line for line in lines[1:])
+
+    data_map = await client.get(
+        "/api/v1/assets/map", headers=auth_header(tokens["admin"])
+    )
+    entry = next(
+        item for item in data_map.json()["data"]["sources"] if item["id"] == source_id
+    )
+    heat_asset = next(asset for asset in entry["assets"] if asset["name"] == "users")
+    assert len(heat_asset["fields"]) == 4
+    assert {field["level"] for field in heat_asset["fields"]} >= {"sensitive", "personal"}
+    assert data_map.json()["data"]["fields_truncated"] is False
+
+
 async def test_export_fields_excel(client, tokens):
     source_id = await _source(client, tokens["admin"], "Excel 台账库")
     assert (await _import(client, tokens["admin"], source_id)).status_code == 200

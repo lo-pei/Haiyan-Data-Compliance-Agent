@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
@@ -9,10 +9,10 @@ import {
   createAssetSource,
   exportAssetFields,
   getAssetMap,
-  getAssetSource,
   getAssetStats,
   getUser,
   importAssetFields,
+  listAssetFields,
   listAssetSources,
   reclassifyAssetField,
   syncAssetSource,
@@ -23,7 +23,6 @@ import type {
   AssetStats,
   ClassificationLevel,
   DataMap,
-  DataSourceDetail,
   DataSourceItem,
 } from "@/lib/types";
 
@@ -50,6 +49,12 @@ const LEVEL_BAR = [
   { key: "public", className: "bg-ok" },
   { key: "unknown", className: "bg-line" },
 ];
+
+const LEVEL_BG: Record<string, string> = Object.fromEntries(
+  LEVEL_BAR.map((item) => [item.key, item.className]),
+);
+
+const PAGE_SIZE = 20;
 
 const KIND_LABEL: Record<string, string> = {
   csv: "CSV 导入",
@@ -88,9 +93,12 @@ export default function AssetsPage() {
   const [sources, setSources] = useState<DataSourceItem[]>([]);
   const [dataMap, setDataMap] = useState<DataMap | null>(null);
   const [activeId, setActiveId] = useState("");
-  const [detail, setDetail] = useState<DataSourceDetail | null>(null);
   const [assetFilter, setAssetFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState<"" | ClassificationLevel>("");
+  const [pageItems, setPageItems] = useState<AssetField[]>([]);
+  const [pageTotal, setPageTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [fieldsLoading, setFieldsLoading] = useState(false);
   const [canWrite, setCanWrite] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -141,17 +149,30 @@ export default function AssetsPage() {
     }
   }, []);
 
-  const loadDetail = useCallback(async (sourceId: string) => {
-    if (!sourceId) {
-      setDetail(null);
+  const loadFields = useCallback(async () => {
+    if (!activeId) {
+      setPageItems([]);
+      setPageTotal(0);
       return;
     }
+    setFieldsLoading(true);
     try {
-      setDetail(await getAssetSource(sourceId));
+      const page = await listAssetFields({
+        level: levelFilter || undefined,
+        sourceId: activeId,
+        assetId: assetFilter || undefined,
+        limit: PAGE_SIZE,
+        offset: pageIndex * PAGE_SIZE,
+      });
+      setPageItems(page.items);
+      setPageTotal(page.total);
+      setError("");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "读取数据源详情失败");
+      setError(err instanceof ApiError ? err.message : "读取字段台账失败");
+    } finally {
+      setFieldsLoading(false);
     }
-  }, []);
+  }, [activeId, levelFilter, assetFilter, pageIndex]);
 
   useEffect(() => {
     void loadOverview();
@@ -159,22 +180,24 @@ export default function AssetsPage() {
 
   useEffect(() => {
     setAssetFilter("");
-    void loadDetail(activeId);
-  }, [activeId, loadDetail]);
+    setPageIndex(0);
+  }, [activeId]);
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [assetFilter, levelFilter]);
+
+  useEffect(() => {
+    void loadFields();
+  }, [loadFields]);
 
   const activeSource = sources.find((item) => item.id === activeId) ?? null;
-
-  const fields = useMemo(() => {
-    const all = (detail?.assets ?? [])
-      .filter((asset) => !assetFilter || asset.id === assetFilter)
-      .flatMap((asset) => asset.fields);
-    if (!levelFilter) return all;
-    return all.filter((item) => item.classification.level === levelFilter);
-  }, [detail, assetFilter, levelFilter]);
+  const fields = pageItems;
+  const pageCount = Math.max(1, Math.ceil(pageTotal / PAGE_SIZE));
 
   useEffect(() => {
     setSelectedIds([]);
-  }, [activeId, assetFilter, levelFilter]);
+  }, [activeId, assetFilter, levelFilter, pageIndex]);
 
   const allSelected =
     fields.length > 0 && fields.every((field) => selectedIds.includes(field.id));
@@ -204,7 +227,7 @@ export default function AssetsPage() {
       const [nextStats, nextMap] = await Promise.all([getAssetStats(), getAssetMap()]);
       setStats(nextStats);
       setDataMap(nextMap);
-      await loadDetail(activeId);
+      await loadFields();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "批量确认失败");
     } finally {
@@ -219,6 +242,7 @@ export default function AssetsPage() {
       await exportAssetFields({
         level: levelFilter || undefined,
         sourceId: activeId || undefined,
+        assetId: assetFilter || undefined,
         format,
       });
       setNotice(`台账已导出（${format.toUpperCase()}）`);
@@ -290,7 +314,7 @@ export default function AssetsPage() {
           `跳过 ${result.skipped_rows} 行`,
       );
       if (fileRef.current) fileRef.current.value = "";
-      await Promise.all([loadOverview(), loadDetail(activeId)]);
+      await Promise.all([loadOverview(), loadFields()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导入失败");
     } finally {
@@ -307,7 +331,7 @@ export default function AssetsPage() {
         `同步完成：新增资产 ${result.assets_created} 个、字段 ${result.fields_created} 个，` +
           `更新 ${result.fields_updated} 个，敏感字段 ${result.sensitive_fields} 个`,
       );
-      await Promise.all([loadOverview(), loadDetail(activeId)]);
+      await Promise.all([loadOverview(), loadFields()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "同步失败");
       await loadOverview();
@@ -334,16 +358,9 @@ export default function AssetsPage() {
     setNotice("");
     try {
       const updated = await reclassifyAssetField(field.id, level);
-      setDetail((current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          assets: current.assets.map((asset) => ({
-            ...asset,
-            fields: asset.fields.map((item) => (item.id === field.id ? updated : item)),
-          })),
-        };
-      });
+      setPageItems((current) =>
+        current.map((item) => (item.id === field.id ? updated : item)),
+      );
       const [nextStats, nextMap] = await Promise.all([getAssetStats(), getAssetMap()]);
       setStats(nextStats);
       setDataMap(nextMap);
@@ -392,6 +409,7 @@ export default function AssetsPage() {
           <h2 className="text-sm text-ink">数据地图</h2>
           <p className="text-[11px] text-ink-muted">
             颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
+            {dataMap?.fields_truncated ? " · 字段过多，热力仅展示前 2000 个" : ""}
           </p>
         </div>
         <div className="mt-4 space-y-5">
@@ -409,7 +427,10 @@ export default function AssetsPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveId(source.id)}
+                  onClick={() => {
+                    setActiveId(source.id);
+                    setAssetFilter("");
+                  }}
                   className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
                 >
                   查看台账
@@ -439,6 +460,22 @@ export default function AssetsPage() {
                         {asset.field_count} 字段 · 敏感 {asset.by_level.sensitive ?? 0} ·
                         个人信息 {asset.by_level.personal ?? 0}
                       </p>
+                      {asset.fields.length > 0 ? (
+                        <span className="mt-1.5 flex flex-wrap items-center gap-0.5">
+                          {asset.fields.slice(0, 80).map((item) => (
+                            <span
+                              key={item.id}
+                              title={`${item.name} · ${LEVEL_LABEL[item.level] ?? item.level}`}
+                              className={`h-2 w-2 ${LEVEL_BG[item.level] ?? "bg-line"}`}
+                            />
+                          ))}
+                          {asset.fields.length > 80 ? (
+                            <span className="text-[10px] text-ink-muted">
+                              +{asset.fields.length - 80}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -812,14 +849,41 @@ export default function AssetsPage() {
               {fields.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-xs text-ink-muted">
-                    {activeId
-                      ? "当前筛选下没有字段；导入 CSV 或同步连接器后会自动识别分级。"
-                      : "选择或创建一个数据源后查看字段。"}
+                    {fieldsLoading
+                      ? "字段读取中…"
+                      : activeId
+                        ? "当前筛选下没有字段；导入 CSV 或同步连接器后会自动识别分级。"
+                        : "选择或创建一个数据源后查看字段。"}
                   </td>
                 </tr>
               ) : null}
             </tbody>
           </table>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-ink-muted">
+          <span>
+            共 {pageTotal} 条 · 第 {pageIndex + 1}/{pageCount} 页
+            {fieldsLoading ? " · 读取中…" : ""}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pageIndex === 0 || fieldsLoading}
+              onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+              className="h-8 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              disabled={pageIndex + 1 >= pageCount || fieldsLoading}
+              onClick={() => setPageIndex((index) => index + 1)}
+              className="h-8 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+            >
+              下一页
+            </button>
+          </div>
         </div>
       </section>
     </AppShell>

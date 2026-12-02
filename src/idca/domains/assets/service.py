@@ -28,6 +28,8 @@ MAX_IMPORT_BYTES = 5 * 1024 * 1024
 REQUIRED_COLUMNS = ("asset", "field")
 SAMPLE_MAX = 500
 SOURCE_KINDS = {"csv", "manual"} | DATABASE_KINDS
+# 数据地图内嵌字段热力的上限，超出只做聚合不做字段级展示
+MAP_FIELDS_LIMIT = 2000
 
 
 def _decode(data: bytes) -> str:
@@ -453,6 +455,23 @@ class AssetService:
             if level:
                 entry["levels"][level] = entry["levels"].get(level, 0) + int(count)
 
+        # 字段级热力：只取 id/名称/级别，限量避免地图响应过大
+        field_rows = (
+            await self.session.execute(
+                select(DataField.id, DataField.asset_id, DataField.name, Classification.level)
+                .outerjoin(Classification, Classification.field_id == DataField.id)
+                .where(DataField.tenant_id == tenant_id)
+                .order_by(DataField.asset_id, DataField.name)
+                .limit(MAP_FIELDS_LIMIT + 1)
+            )
+        ).all()
+        fields_truncated = len(field_rows) > MAP_FIELDS_LIMIT
+        fields_by_asset: dict[str, list[dict]] = {}
+        for field_id, asset_id, name, level in field_rows[:MAP_FIELDS_LIMIT]:
+            fields_by_asset.setdefault(asset_id, []).append(
+                {"id": field_id, "name": name, "level": level or "unknown"}
+            )
+
         assets_by_source: dict[str, list[dict]] = {}
         for asset in assets:
             entry = by_asset.get(asset.id, {"total": 0, "levels": {}})
@@ -465,6 +484,7 @@ class AssetService:
                     "field_count": total,
                     "by_level": levels,
                     "sensitive_ratio": round(levels["sensitive"] / total, 3) if total else 0.0,
+                    "fields": fields_by_asset.get(asset.id, []),
                 }
             )
 
@@ -483,7 +503,7 @@ class AssetService:
                     "assets": source_assets,
                 }
             )
-        return {"sources": result}
+        return {"sources": result, "fields_truncated": fields_truncated}
 
     async def list_fields(
         self,
@@ -492,6 +512,7 @@ class AssetService:
         level: str | None = None,
         status: str | None = None,
         source_id: str | None = None,
+        asset_id: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[dict], int]:
@@ -502,6 +523,8 @@ class AssetService:
             condition.append(Classification.status == status)
         if source_id:
             condition.append(DataAsset.source_id == source_id)
+        if asset_id:
+            condition.append(DataField.asset_id == asset_id)
         base = (
             select(DataField, DataAsset.name, Classification)
             .join(DataAsset, DataAsset.id == DataField.asset_id)
@@ -532,6 +555,7 @@ class AssetService:
         level: str | None = None,
         status: str | None = None,
         source_id: str | None = None,
+        asset_id: str | None = None,
         limit: int = 10000,
     ) -> list[dict]:
         """分级台账明细：含数据源名与分级依据，按数据源/资产/字段排序。"""
@@ -542,6 +566,8 @@ class AssetService:
             condition.append(Classification.status == status)
         if source_id:
             condition.append(DataAsset.source_id == source_id)
+        if asset_id:
+            condition.append(DataField.asset_id == asset_id)
         rows = (
             await self.session.execute(
                 select(DataField, DataAsset.name, DataSource.name, Classification)

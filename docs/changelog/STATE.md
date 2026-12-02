@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.40.0` · 对应 CR [CR-20261202-065](2026/CR-20261202-065-sample-masking-excel-ledger.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.41.0` · 对应 CR [CR-20261202-066](2026/CR-20261202-066-asset-ledger-pagination-heatmap.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.40.0` |
+| 当前版本 | `v0.41.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -64,6 +64,7 @@
 | 数据源连接器与地图 | 迁移 0018 给 `datasources` 加 `config/status/last_synced_at/last_error`；PostgreSQL / MySQL / SQLite 连接器从环境变量取 DSN（凭据不落库），Inspector 内省表/字段/注释并限量采样，只读且禁读系统 schema；`POST /assets/sources/{id}/test·sync` 与 `GET /assets/map`，同步写审计 `data_source_synced`；前端数据地图按级别占比着色、点资产下钻台账；MySQL 由 CI `mysql:8.0` 任务验证 |
 | 台账导出与批量确认 | `GET /assets/fields/export` 按数据源/级别/状态导出 CSV（14 列、BOM、上限 1 万条，写审计 `data_fields_exported`）；`POST /assets/fields/decisions` 批量确认 1–100 个字段（同一级别/类别、整批事务、任一条越权整批拒绝，写审计 `data_fields_reclassified_batch`）；前端台账支持勾选/全选、批量改级与导出 |
 | 采样脱敏与 Excel 台账 | 样例值在识别后、入库前统一掩码（证件/手机保留首尾、邮箱保留域名、文本保留少量首尾），页面与导出不再出现明文；历史样例需重新导入/同步才替换；导出支持 `format=xlsx`（冻结首行、自动筛选、列宽），审计记录格式 |
+| 台账分页与字段热力 | 字段台账改服务端分页（每页 20 条）并支持按资产过滤，导出沿用同一筛选；数据地图每个资产内嵌字段级热力方块（级别着色，单租户上限 2000 字段，超出提示截断），点资产下钻台账 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -99,8 +100,8 @@
 | POST | `/api/v1/assets/sources` | `asset:write`，新建数据源（csv/manual），写审计 `data_source_created` |
 | GET | `/api/v1/assets/sources/{id}` | `asset:read`，数据源详情（资产 → 字段 → 分级） |
 | POST | `/api/v1/assets/sources/{id}/import` | `asset:write`，导入字段元数据 CSV（asset/field 必填），写审计 `data_fields_imported` |
-| GET | `/api/v1/assets/fields` | `asset:read`，字段台账分页，支持级别/状态/数据源过滤 |
-| GET | `/api/v1/assets/fields/export` | `asset:read`，分级台账 CSV / Excel（BOM、上限 1 万条），写审计 `data_fields_exported` |
+| GET | `/api/v1/assets/fields` | `asset:read`，字段台账分页，支持级别/状态/数据源/资产过滤 |
+| GET | `/api/v1/assets/fields/export` | `asset:read`，分级台账 CSV / Excel（BOM、上限 1 万条），按级别/状态/数据源/资产筛选，写审计 `data_fields_exported` |
 | POST | `/api/v1/assets/fields/decisions` | `asset:write`，批量确认 1–100 个字段（整批事务），写审计 `data_fields_reclassified_batch` |
 | PATCH | `/api/v1/assets/fields/{id}` | `asset:write`，人工确认分级，写审计 `data_field_reclassified` |
 | POST | `/api/v1/assets/sources/{id}/test` | `asset:write`，测试数据库连接 |
@@ -144,7 +145,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 190 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 191 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -176,8 +177,9 @@ docker compose up -d --build
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
 - 报告导出指标只覆盖近 24 小时总量与模板分布，依赖审计流水存在，无趋势与告警；审查留存默认关闭，清理为直接删除无归档，只清理审查侧数据，原始文档与审计流水保留。
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，无定时/增量同步，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
-- 数据地图只有数据源 → 资产两级聚合与占比色条，无字段级热力与导出；资产/字段无删除、改名接口，远端删表不会从平台同步删除；分级矩阵仍只有一套内置版本。
-- 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据需重新导入/同步才会替换，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页；数据量大时前端一次渲染全部字段。
+- 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无删除、改名接口，远端删表不会从平台同步删除；分级矩阵仍只有一套内置版本。
+- 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据需重新导入/同步才会替换，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
+- 台账分页固定每页 20 条，无页大小切换与页码跳转，只有上一页/下一页；分页与筛选不写入 URL，刷新回第一页；地图内嵌字段只含级别、无字段名搜索。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
 - RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。
 - 列表分页每页 10 条，只有上一页／下一页，无页码跳转与页大小切换；筛选仅支持 document_id。
@@ -199,7 +201,7 @@ docker compose up -d --build
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 分类分级后续：台账分页与字段级热力、定时/增量同步、历史样例一次性脱敏脚本、矩阵模板切换。
+2. 分类分级后续：定时/增量同步、历史样例一次性脱敏脚本、矩阵模板切换。
 3. 导出趋势与告警、审查删除前归档；DPIA/事件响应、法规库检索。
 4. 队列硬化：多副本租约、`review_jobs` 清理策略、重启回收任务接入自动重试。
 

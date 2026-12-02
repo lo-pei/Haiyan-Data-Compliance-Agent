@@ -401,12 +401,19 @@ class DataSourceSyncResult(BaseModel):
     last_synced_at: datetime | None = None
 
 
+class DataMapField(BaseModel):
+    id: str
+    name: str
+    level: str
+
+
 class DataMapAsset(BaseModel):
     id: str
     name: str
     field_count: int
     by_level: dict[str, int] = Field(default_factory=dict)
     sensitive_ratio: float = 0.0
+    fields: list[DataMapField] = Field(default_factory=list)
 
 
 class DataMapSource(BaseModel):
@@ -425,6 +432,8 @@ class DataMapSource(BaseModel):
 
 class DataMapRead(BaseModel):
     sources: list[DataMapSource] = Field(default_factory=list)
+    # 字段级热力超过上限时只保留聚合
+    fields_truncated: bool = False
 
 
 class AssetStatsRead(BaseModel):

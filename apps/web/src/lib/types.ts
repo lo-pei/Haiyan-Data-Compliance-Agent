@@ -244,12 +244,19 @@ export type AssetStats = {
   matrix_version: string;
 };
 
+export type DataMapField = {
+  id: string;
+  name: string;
+  level: ClassificationLevel;
+};
+
 export type DataMapAsset = {
   id: string;
   name: string;
   field_count: number;
   by_level: Record<string, number>;
   sensitive_ratio: number;
+  fields: DataMapField[];
 };
 
 export type DataMapSource = {
@@ -268,6 +275,7 @@ export type DataMapSource = {
 
 export type DataMap = {
   sources: DataMapSource[];
+  fields_truncated: boolean;
 };
 
 export type DataSourceSyncResult = {
