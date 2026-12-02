@@ -10,6 +10,8 @@ import {
   exportAssetFields,
   getAssetMap,
   getAssetStats,
+  getSourceSyncs,
+  getSyncAlerts,
   getUser,
   importAssetFields,
   listAssetFields,
@@ -24,6 +26,8 @@ import type {
   ClassificationLevel,
   DataMap,
   DataSourceItem,
+  SourceSyncItem,
+  SyncAlert,
 } from "@/lib/types";
 
 const LEVELS: { value: ClassificationLevel; label: string; tone: string }[] = [
@@ -66,6 +70,12 @@ const KIND_LABEL: Record<string, string> = {
 
 const DATABASE_KINDS = new Set(["postgresql", "mysql", "sqlite"]);
 const WRITE_ROLES = ["platform_admin", "tenant_admin", "steward"];
+
+const SYNC_TRIGGER_LABEL: Record<string, string> = {
+  manual: "手动",
+  auto: "定时",
+  script: "脚本",
+};
 
 function LevelBar({ counts }: { counts: Record<string, number> }) {
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
@@ -115,6 +125,9 @@ export default function AssetsPage() {
   const [batchLevel, setBatchLevel] = useState<ClassificationLevel>("internal");
   const [batchBusy, setBatchBusy] = useState(false);
   const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
+  const [alerts, setAlerts] = useState<SyncAlert[]>([]);
+  const [syncs, setSyncs] = useState<SourceSyncItem[]>([]);
+  const [syncsOpen, setSyncsOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -133,14 +146,16 @@ export default function AssetsPage() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const [nextStats, nextSources, nextMap] = await Promise.all([
+      const [nextStats, nextSources, nextMap, nextAlerts] = await Promise.all([
         getAssetStats(),
         listAssetSources(),
         getAssetMap(),
+        getSyncAlerts(),
       ]);
       setStats(nextStats);
       setSources(nextSources);
       setDataMap(nextMap);
+      setAlerts(nextAlerts);
       setActiveId((current) => current || nextSources[0]?.id || "");
       setError("");
     } catch (err) {
@@ -149,6 +164,19 @@ export default function AssetsPage() {
       setLoading(false);
     }
   }, []);
+
+  const loadSyncs = useCallback(async () => {
+    if (!activeId) {
+      setSyncs([]);
+      return;
+    }
+    try {
+      const page = await getSourceSyncs(activeId, 5);
+      setSyncs(page.items);
+    } catch {
+      setSyncs([]);
+    }
+  }, [activeId]);
 
   const loadFields = useCallback(async () => {
     if (!activeId) {
@@ -339,12 +367,20 @@ export default function AssetsPage() {
             : ""),
       );
       await Promise.all([loadOverview(), loadFields()]);
+      if (syncsOpen) await loadSyncs();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "同步失败");
       await loadOverview();
+      if (syncsOpen) await loadSyncs();
     } finally {
       setSyncing("");
     }
+  }
+
+  async function toggleSyncs() {
+    const next = !syncsOpen;
+    setSyncsOpen(next);
+    if (next) await loadSyncs();
   }
 
   async function submitTest() {
@@ -412,6 +448,23 @@ export default function AssetsPage() {
         ))}
       </section>
 
+      {alerts.length > 0 ? (
+        <section className="mt-6 border-l-2 border-danger bg-surface px-4 py-3">
+          <p className="text-sm text-ink">
+            同步失败告警：{alerts.length} 个数据源连续失败，请检查连接配置或 DSN 环境变量
+          </p>
+          <ul className="mt-2 space-y-1">
+            {alerts.map((item) => (
+              <li key={item.source_id} className="text-[11px] text-ink-muted">
+                <span className="text-danger">{item.name}</span>
+                {` · 连续失败 ${item.consecutive_failures} 次`}
+                {item.last_error ? ` · ${item.last_error}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-2">
           <h2 className="text-sm text-ink">数据地图</h2>
@@ -431,6 +484,11 @@ export default function AssetsPage() {
                   </span>
                   {source.status === "error" ? (
                     <span className="font-mono text-[11px] text-danger">同步失败</span>
+                  ) : null}
+                  {(source.consecutive_failures ?? 0) > 0 ? (
+                    <span className="font-mono text-[11px] text-danger">
+                      连续失败 {source.consecutive_failures} 次
+                    </span>
                   ) : null}
                 </div>
                 <button
@@ -683,6 +741,14 @@ export default function AssetsPage() {
                 >
                   {syncing === "full" ? "全量同步中…" : "全量同步"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleSyncs()}
+                  aria-expanded={syncsOpen}
+                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                >
+                  {syncsOpen ? "收起同步记录" : "同步记录"}
+                </button>
                 <span className="text-[11px] text-ink-muted">
                   {activeSource.last_synced_at
                     ? `最近同步 ${new Date(activeSource.last_synced_at).toLocaleString("zh-CN", { hour12: false })}`
@@ -726,6 +792,44 @@ export default function AssetsPage() {
                 ))}
               </select>
             </label>
+          </div>
+        ) : null}
+
+        {syncsOpen && activeSource && DATABASE_KINDS.has(activeSource.kind) ? (
+          <div className="mt-3 border border-line bg-surface px-3 py-2">
+            <p className="text-[11px] text-ink-muted">
+              最近 5 次同步（成功与失败都留痕）
+            </p>
+            {syncs.length === 0 ? (
+              <p className="mt-1 text-[11px] text-ink-muted">暂无同步记录。</p>
+            ) : (
+              <ul className="mt-1 divide-y divide-line">
+                {syncs.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-1 text-[11px]"
+                  >
+                    <span className={item.ok ? "text-ok" : "text-danger"}>
+                      {item.ok ? "成功" : "失败"}
+                    </span>
+                    <span className="font-mono text-ink-muted">
+                      {new Date(item.started_at).toLocaleString("zh-CN", {
+                        hour12: false,
+                      })}
+                    </span>
+                    <span className="text-ink-muted">
+                      {SYNC_TRIGGER_LABEL[item.trigger] ?? item.trigger}
+                      {item.full ? " · 全量" : ""} · {item.duration_ms} ms
+                    </span>
+                    <span className={item.ok ? "text-ink-muted" : "text-danger"}>
+                      {item.ok
+                        ? `新增字段 ${item.counts.fields_created ?? 0} · 更新 ${item.counts.fields_updated ?? 0} · 跳过表 ${item.counts.tables_skipped ?? 0}`
+                        : item.error}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         ) : null}
 

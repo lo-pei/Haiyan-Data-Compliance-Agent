@@ -79,6 +79,18 @@ async def run_due_sources(now: datetime | None = None, limit: int = SYNC_BATCH_L
                 )
             except Exception as exc:  # noqa: BLE001 单源失败不能让巡检停摆
                 logger.warning("定时同步失败：source=%s error=%s", source_id, exc)
+                await record_audit(
+                    session,
+                    event="data_source_sync_failed",
+                    context=AuditContext(trace_id="asset-sync-worker"),
+                    tenant_id=tenant_id,
+                    actor_email="asset-sync",
+                    detail={
+                        "source_id": source_id,
+                        "trigger": "auto",
+                        "error": str(exc)[:200],
+                    },
+                )
                 continue
             await record_audit(
                 session,
@@ -158,6 +170,19 @@ async def full_sync_sources(
                 )
             except Exception as exc:  # noqa: BLE001 单源失败不阻塞其它源，结果带回脚本
                 logger.warning("全量同步失败：source=%s error=%s", item_id, exc)
+                await record_audit(
+                    session,
+                    event="data_source_sync_failed",
+                    context=AuditContext(trace_id=f"full-sync-{uuid4().hex[:8]}"),
+                    tenant_id=item_tenant,
+                    actor_email=actor_email,
+                    detail={
+                        "source_id": item_id,
+                        "trigger": "script",
+                        "full": True,
+                        "error": str(exc)[:200],
+                    },
+                )
                 results.append(
                     {
                         **base,

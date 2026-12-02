@@ -19,7 +19,9 @@ from idca.api.schemas import (
     DataSourceCreate,
     DataSourceDetail,
     DataSourceRead,
+    DataSourceSyncPage,
     DataSourceSyncResult,
+    SyncAlertRead,
 )
 from idca.domains.assets.service import AssetService
 from idca.platform.audit import record_audit
@@ -153,9 +155,27 @@ async def sync_source(
 
     `full=true` 忽略指纹重新采样全部表，用于切换分级矩阵后刷新已有字段。
     """
-    result = await AssetService(session).sync_source(
-        user.tenant_id, source_id, full=full
-    )
+    try:
+        result = await AssetService(session).sync_source(
+            user.tenant_id, source_id, full=full
+        )
+    except Exception as exc:
+        # 失败也留一条审计，便于告警与追责；历史表已由服务层写入
+        await record_audit(
+            session,
+            event="data_source_sync_failed",
+            context=audit_context(request),
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={
+                "source_id": source_id,
+                "trigger": "manual",
+                "full": full,
+                "error": str(exc)[:200],
+            },
+        )
+        raise
     await record_audit(
         session,
         event="data_source_synced",
@@ -177,6 +197,35 @@ async def sync_source(
         },
     )
     return ApiResponse(data=DataSourceSyncResult(**result), trace_id=_trace(request))
+
+
+@router.get(
+    "/sources/{source_id}/syncs", response_model=ApiResponse[DataSourceSyncPage]
+)
+async def list_source_syncs(
+    request: Request,
+    session: SessionDep,
+    user: AssetReadUser,
+    source_id: str,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[DataSourceSyncPage]:
+    """同步历史：成功与失败逐条倒序，含耗时与计数快照。"""
+    data = await AssetService(session).list_syncs(
+        user.tenant_id, source_id, limit=limit, offset=offset
+    )
+    return ApiResponse(data=DataSourceSyncPage(**data), trace_id=_trace(request))
+
+
+@router.get("/sync-alerts", response_model=ApiResponse[list[SyncAlertRead]])
+async def sync_alerts(
+    request: Request, session: SessionDep, user: AssetReadUser
+) -> ApiResponse[list[SyncAlertRead]]:
+    """连续同步失败的数据源清单，供告警条与运维排查。"""
+    data = await AssetService(session).sync_alerts(user.tenant_id)
+    return ApiResponse(
+        data=[SyncAlertRead(**item) for item in data], trace_id=_trace(request)
+    )
 
 
 @router.post(

@@ -18,6 +18,8 @@ import type {
   ReviewStats,
   ReportSettings,
   Segment,
+  SourceSyncPage,
+  SyncAlert,
   User,
 } from "@/lib/types";
 
@@ -355,6 +357,19 @@ export function syncAssetSource(
     `/api/v1/assets/sources/${sourceId}/sync${query}`,
     { method: "POST" },
   );
+}
+
+export function getSourceSyncs(
+  sourceId: string,
+  limit = 5,
+): Promise<SourceSyncPage> {
+  return request<SourceSyncPage>(
+    `/api/v1/assets/sources/${sourceId}/syncs?limit=${limit}`,
+  );
+}
+
+export function getSyncAlerts(): Promise<SyncAlert[]> {
+  return request<SyncAlert[]>("/api/v1/assets/sync-alerts");
 }
 
 export function getClassificationSettings(): Promise<ClassificationSettings> {

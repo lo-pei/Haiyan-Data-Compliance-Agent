@@ -210,6 +210,7 @@ export type DataSourceItem = {
   last_synced_at: string | null;
   last_attempt_at: string | null;
   last_error: string;
+  consecutive_failures: number;
   asset_count: number;
   field_count: number;
   created_at: string | null;
@@ -292,6 +293,7 @@ export type DataMapSource = {
   status: string;
   last_synced_at: string | null;
   last_error: string;
+  consecutive_failures?: number;
   field_count: number;
   by_level: Record<string, number>;
   assets: DataMapAsset[];
@@ -314,4 +316,33 @@ export type DataSourceSyncResult = {
   fields_removed: number;
   trigger: string;
   last_synced_at: string | null;
+};
+
+export type SourceSyncItem = {
+  id: string;
+  source_id: string;
+  trigger: string;
+  full: boolean;
+  ok: boolean;
+  started_at: string;
+  duration_ms: number;
+  error: string;
+  counts: Record<string, number>;
+};
+
+export type SourceSyncPage = {
+  items: SourceSyncItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type SyncAlert = {
+  source_id: string;
+  name: string;
+  kind: string;
+  status: string;
+  consecutive_failures: number;
+  last_error: string;
+  last_attempt_at: string | null;
 };

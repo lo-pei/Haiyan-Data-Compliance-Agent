@@ -6,6 +6,7 @@ MVP 只做元数据导入与确定性识别：CSV 每行一个字段，按「样
 
 import csv
 import io
+import time
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select
@@ -32,6 +33,7 @@ from idca.platform.models import (
     DataAsset,
     DataField,
     DataSource,
+    DataSourceSync,
     TenantSettings,
 )
 
@@ -101,6 +103,11 @@ def _field_read(field: DataField, asset_name: str, classification: Classificatio
     }
 
 
+def _elapsed_ms(started: float) -> int:
+    """同步耗时（毫秒）。"""
+    return max(0, int((time.perf_counter() - started) * 1000))
+
+
 def _source_read(source: DataSource) -> dict:
     return {
         "id": source.id,
@@ -112,9 +119,24 @@ def _source_read(source: DataSource) -> dict:
         "last_synced_at": source.last_synced_at,
         "last_attempt_at": source.last_attempt_at,
         "last_error": source.last_error,
+        "consecutive_failures": source.consecutive_failures,
         "asset_count": 0,
         "field_count": 0,
         "created_at": source.created_at,
+    }
+
+
+def _sync_read(row: DataSourceSync) -> dict:
+    return {
+        "id": row.id,
+        "source_id": row.source_id,
+        "trigger": row.trigger,
+        "full": row.full,
+        "ok": row.ok,
+        "started_at": row.started_at,
+        "duration_ms": row.duration_ms,
+        "error": row.error,
+        "counts": row.counts or {},
     }
 
 
@@ -440,7 +462,38 @@ class AssetService:
         source = await self._source(tenant_id, source_id)
         if source.kind not in DATABASE_KINDS:
             raise AppError("只有数据库类型的数据源支持同步")
-        now = datetime.now(UTC)
+        started_at = datetime.now(UTC)
+        clock = time.perf_counter()
+        try:
+            counts = await self._run_sync(tenant_id, source, full=full)
+        except Exception as exc:  # noqa: BLE001 失败同样留历史与计数，随后原样抛出
+            await self._record_sync(
+                source,
+                trigger=trigger,
+                full=full,
+                started_at=started_at,
+                duration_ms=_elapsed_ms(clock),
+                error=str(exc)[:500] or exc.__class__.__name__,
+                counts={},
+            )
+            raise
+        finished_at = await self._record_sync(
+            source,
+            trigger=trigger,
+            full=full,
+            started_at=started_at,
+            duration_ms=_elapsed_ms(clock),
+            error="",
+            counts=counts,
+        )
+        counts.update(trigger=trigger, last_synced_at=finished_at)
+        return counts
+
+    async def _run_sync(
+        self, tenant_id: str, source: DataSource, *, full: bool
+    ) -> dict:
+        """执行一次内省与 upsert；状态与历史由 `_record_sync` 统一收尾。"""
+        source_id = source.id
         assets = list(
             await self.session.scalars(
                 select(DataAsset).where(
@@ -460,16 +513,8 @@ class AssetService:
                 source.kind, source.config or {}, known_hashes=known
             )
         except ConnectorError as exc:
-            source.status = "error"
-            source.last_error = str(exc)[:500]
-            source.last_attempt_at = now
-            await self.session.commit()
             raise AppError(str(exc)) from exc
         if not result.fields:
-            source.status = "error"
-            source.last_error = "未读取到任何表或字段"
-            source.last_attempt_at = now
-            await self.session.commit()
             raise AppError("未读取到任何表或字段，请检查 schema / 连接配置")
 
         changed = {
@@ -549,19 +594,108 @@ class AssetService:
                 fields_removed += len(field_ids)
                 assets_removed += 1
 
-        source.status = "ready"
-        source.last_error = ""
-        source.last_synced_at = now
-        source.last_attempt_at = now
-        await self.session.commit()
         counts.update(
             tables_skipped=len(result.table_hashes) - len(changed),
             assets_removed=assets_removed,
             fields_removed=fields_removed,
-            trigger=trigger,
-            last_synced_at=now,
         )
         return counts
+
+    async def _record_sync(
+        self,
+        source: DataSource,
+        *,
+        trigger: str,
+        full: bool,
+        started_at: datetime,
+        duration_ms: int,
+        error: str,
+        counts: dict,
+    ) -> datetime:
+        """写一条同步历史，同时更新源状态、连续失败次数与最近尝试时间。"""
+        finished_at = datetime.now(UTC)
+        source.last_attempt_at = finished_at
+        if error:
+            source.status = "error"
+            source.last_error = error
+            source.consecutive_failures += 1
+        else:
+            source.status = "ready"
+            source.last_error = ""
+            source.last_synced_at = finished_at
+            source.consecutive_failures = 0
+        self.session.add(
+            DataSourceSync(
+                tenant_id=source.tenant_id,
+                source_id=source.id,
+                trigger=trigger,
+                full=full,
+                ok=not error,
+                started_at=started_at,
+                duration_ms=duration_ms,
+                error=error,
+                # 只存计数，时间与触发方式已在列上
+                counts={
+                    key: value
+                    for key, value in counts.items()
+                    if key not in {"source_id", "trigger", "last_synced_at"}
+                },
+            )
+        )
+        await self.session.commit()
+        return finished_at
+
+    async def list_syncs(
+        self, tenant_id: str, source_id: str, *, limit: int = 20, offset: int = 0
+    ) -> dict:
+        """同步历史分页，按开始时间倒序。"""
+        await self._source(tenant_id, source_id)
+        condition = (
+            DataSourceSync.tenant_id == tenant_id,
+            DataSourceSync.source_id == source_id,
+        )
+        total = await self.session.scalar(
+            select(func.count(DataSourceSync.id)).where(*condition)
+        )
+        rows = await self.session.scalars(
+            select(DataSourceSync)
+            .where(*condition)
+            .order_by(DataSourceSync.started_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return {
+            "items": [_sync_read(row) for row in rows],
+            "total": int(total or 0),
+            "limit": limit,
+            "offset": offset,
+        }
+
+    async def sync_alerts(self, tenant_id: str) -> list[dict]:
+        """连续失败的数据源，按失败次数倒序，供告警条与运维排查。"""
+        rows = await self.session.scalars(
+            select(DataSource)
+            .where(
+                DataSource.tenant_id == tenant_id,
+                DataSource.consecutive_failures > 0,
+            )
+            .order_by(
+                DataSource.consecutive_failures.desc(),
+                DataSource.last_attempt_at.desc(),
+            )
+        )
+        return [
+            {
+                "source_id": source.id,
+                "name": source.name,
+                "kind": source.kind,
+                "status": source.status,
+                "consecutive_failures": source.consecutive_failures,
+                "last_error": source.last_error,
+                "last_attempt_at": source.last_attempt_at,
+            }
+            for source in rows
+        ]
 
     async def test_source(self, tenant_id: str, source_id: str) -> None:
         source = await self._source(tenant_id, source_id)

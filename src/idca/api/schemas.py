@@ -363,9 +363,40 @@ class DataSourceRead(BaseModel):
     last_synced_at: datetime | None = None
     last_attempt_at: datetime | None = None
     last_error: str = ""
+    # 连续失败次数：成功同步清零，用于告警提示
+    consecutive_failures: int = 0
     asset_count: int = 0
     field_count: int = 0
     created_at: datetime | None = None
+
+
+class DataSourceSyncRead(BaseModel):
+    id: str
+    source_id: str
+    trigger: str
+    full: bool
+    ok: bool
+    started_at: datetime
+    duration_ms: int
+    error: str = ""
+    counts: dict = Field(default_factory=dict)
+
+
+class DataSourceSyncPage(BaseModel):
+    items: list[DataSourceSyncRead] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 20
+    offset: int = 0
+
+
+class SyncAlertRead(BaseModel):
+    source_id: str
+    name: str
+    kind: str
+    status: str
+    consecutive_failures: int
+    last_error: str = ""
+    last_attempt_at: datetime | None = None
 
 
 class ClassificationRead(BaseModel):
@@ -459,6 +490,7 @@ class DataMapSource(BaseModel):
     status: str = "ready"
     last_synced_at: datetime | None = None
     last_error: str = ""
+    consecutive_failures: int = 0
     field_count: int = 0
     by_level: dict[str, int] = Field(default_factory=dict)
     assets: list[DataMapAsset] = Field(default_factory=list)

@@ -357,10 +357,33 @@ class DataSource(Base):
     last_attempt_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 连续失败次数：成功同步清零，用于失败告警与前端提示
+    consecutive_failures: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )
     created_by: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class DataSourceSync(Base):
+    """同步历史：手动 / 定时 / 脚本触发的每次同步一行，成功与失败都记录。"""
+
+    __tablename__ = "data_source_syncs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    source_id: Mapped[str] = mapped_column(String(36), index=True)
+    # manual / auto / script
+    trigger: Mapped[str] = mapped_column(String(20), default="manual")
+    full: Mapped[bool] = mapped_column(Boolean, default=False)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(500), default="")
+    # 计数快照：新增资产/字段、更新字段、跳过表、清理数、敏感字段
+    counts: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class DataAsset(Base):
