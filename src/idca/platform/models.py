@@ -361,6 +361,14 @@ class DataSource(Base):
     consecutive_failures: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0"
     )
+    # 告警处理：确认记录操作者；静默到期前默认告警清单不展示，成功同步后一并清空
+    alert_acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    alert_acknowledged_by: Mapped[str] = mapped_column(String(255), default="")
+    alert_silenced_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_by: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

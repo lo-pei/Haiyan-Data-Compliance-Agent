@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, Query, Request, Response, UploadFile, statu
 
 from idca.api.deps import AssetReadUser, AssetWriteUser, SessionDep, audit_context
 from idca.api.schemas import (
+    AlertSilenceUpdate,
     ApiResponse,
     AssetStatsRead,
     ClassificationBatchResult,
@@ -223,17 +224,77 @@ async def sync_alerts(
     session: SessionDep,
     user: AssetReadUser,
     min_failures: Annotated[int | None, Query(ge=1, le=100)] = None,
+    include_silenced: Annotated[bool, Query()] = False,
 ) -> ApiResponse[list[SyncAlertRead]]:
     """连续同步失败达到阈值的数据源清单，供告警条与运维排查。
 
-    阈值缺省取 `IDCA_ASSET_SYNC_ALERT_THRESHOLD`（默认 2），可用 `min_failures` 覆盖。
+    阈值缺省取 `IDCA_ASSET_SYNC_ALERT_THRESHOLD`（默认 2），可用 `min_failures`
+    覆盖；默认排除静默期内的源，`include_silenced=true` 一并返回。
     """
     data = await AssetService(session).sync_alerts(
-        user.tenant_id, min_failures=min_failures
+        user.tenant_id,
+        min_failures=min_failures,
+        include_silenced=include_silenced,
     )
     return ApiResponse(
         data=[SyncAlertRead(**item) for item in data], trace_id=_trace(request)
     )
+
+
+@router.post(
+    "/sources/{source_id}/alert/ack", response_model=ApiResponse[SyncAlertRead]
+)
+async def acknowledge_sync_alert(
+    request: Request, session: SessionDep, user: AssetWriteUser, source_id: str
+) -> ApiResponse[SyncAlertRead]:
+    """人工确认告警：记录操作者，条目仍留在清单中。"""
+    data = await AssetService(session).acknowledge_alert(
+        user.tenant_id, source_id, actor=user.email
+    )
+    await record_audit(
+        session,
+        event="data_source_alert_acked",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": source_id,
+            "name": data["name"],
+            "consecutive_failures": data["consecutive_failures"],
+        },
+    )
+    return ApiResponse(data=SyncAlertRead(**data), trace_id=_trace(request))
+
+
+@router.post(
+    "/sources/{source_id}/alert/silence", response_model=ApiResponse[SyncAlertRead]
+)
+async def silence_sync_alert(
+    request: Request,
+    session: SessionDep,
+    user: AssetWriteUser,
+    source_id: str,
+    payload: AlertSilenceUpdate,
+) -> ApiResponse[SyncAlertRead]:
+    """静默告警：`hours=0` 解除静默，1~720 小时内默认清单不再展示。"""
+    data = await AssetService(session).silence_alert(
+        user.tenant_id, source_id, hours=payload.hours
+    )
+    await record_audit(
+        session,
+        event="data_source_alert_silenced",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": source_id,
+            "name": data["name"],
+            "hours": payload.hours,
+        },
+    )
+    return ApiResponse(data=SyncAlertRead(**data), trace_id=_trace(request))
 
 
 @router.post(

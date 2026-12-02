@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
+  acknowledgeSyncAlert,
   ApiError,
   batchReclassifyAssetFields,
   createAssetSource,
@@ -17,6 +18,7 @@ import {
   listAssetFields,
   listAssetSources,
   reclassifyAssetField,
+  silenceSyncAlert,
   syncAssetSource,
   testAssetSource,
 } from "@/lib/api";
@@ -137,6 +139,7 @@ export default function AssetsPage() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
   const [alerts, setAlerts] = useState<SyncAlert[]>([]);
+  const [alertBusy, setAlertBusy] = useState("");
   const [syncs, setSyncs] = useState<SourceSyncItem[]>([]);
   const [syncsOpen, setSyncsOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -161,7 +164,7 @@ export default function AssetsPage() {
         getAssetStats(),
         listAssetSources(),
         getAssetMap(),
-        getSyncAlerts(),
+        getSyncAlerts(true),
       ]);
       setStats(nextStats);
       setSources(nextSources);
@@ -394,6 +397,34 @@ export default function AssetsPage() {
     if (next) await loadSyncs();
   }
 
+  async function acknowledgeAlert(sourceId: string) {
+    setAlertBusy(sourceId);
+    setNotice("");
+    try {
+      await acknowledgeSyncAlert(sourceId);
+      await loadOverview();
+      setNotice("已确认该告警");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "确认告警失败");
+    } finally {
+      setAlertBusy("");
+    }
+  }
+
+  async function silenceAlert(sourceId: string, hours: number) {
+    setAlertBusy(sourceId);
+    setNotice("");
+    try {
+      await silenceSyncAlert(sourceId, hours);
+      await loadOverview();
+      setNotice(hours ? `已静默 ${hours} 小时` : "已取消静默");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "静默告警失败");
+    } finally {
+      setAlertBusy("");
+    }
+  }
+
   async function submitTest() {
     setTesting(true);
     setNotice("");
@@ -462,17 +493,60 @@ export default function AssetsPage() {
       {alerts.length > 0 ? (
         <section className="mt-6 border-l-2 border-danger bg-surface px-4 py-3">
           <p className="text-sm text-ink">
-            同步失败告警：{alerts.length} 个数据源连续失败，失败后按 2 倍间隔退避重试，请检查连接配置或 DSN 环境变量
+            同步失败告警：{alerts.filter((item) => !item.silenced).length} 个数据源连续失败
+            {alerts.some((item) => item.silenced)
+              ? `，另有 ${alerts.filter((item) => item.silenced).length} 条已静默`
+              : ""}
+            ，失败后按 2 倍间隔退避重试，请检查连接配置或 DSN 环境变量
           </p>
-          <ul className="mt-2 space-y-1">
+          <ul className="mt-2 space-y-1.5">
             {alerts.map((item) => (
-              <li key={item.source_id} className="text-[11px] text-ink-muted">
-                <span className="text-danger">{item.name}</span>
-                {` · 连续失败 ${item.consecutive_failures} 次`}
-                {item.next_attempt_at
-                  ? ` · 下次重试 ${formatRetry(item.next_attempt_at)}`
-                  : ""}
-                {item.last_error ? ` · ${item.last_error}` : ""}
+              <li
+                key={item.source_id}
+                className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-muted ${
+                  item.silenced ? "opacity-60" : ""
+                }`}
+              >
+                <span className={item.silenced ? "text-ink-muted" : "text-danger"}>
+                  {item.name}
+                </span>
+                <span>{`连续失败 ${item.consecutive_failures} 次`}</span>
+                {item.next_attempt_at ? (
+                  <span>{`下次重试 ${formatRetry(item.next_attempt_at)}`}</span>
+                ) : null}
+                {item.acknowledged_by ? (
+                  <span className="font-mono text-ok">
+                    已确认 · {item.acknowledged_by}
+                  </span>
+                ) : null}
+                {item.silenced && item.silenced_until ? (
+                  <span>静默至 {formatRetry(item.silenced_until)}</span>
+                ) : null}
+                {item.last_error ? <span className="break-all">{item.last_error}</span> : null}
+                {canWrite ? (
+                  <span className="flex items-center gap-3">
+                    {!item.acknowledged_by ? (
+                      <button
+                        type="button"
+                        disabled={alertBusy === item.source_id}
+                        onClick={() => void acknowledgeAlert(item.source_id)}
+                        className="underline underline-offset-4 hover:text-ink disabled:cursor-not-allowed disabled:text-ink-muted/50"
+                      >
+                        确认
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={alertBusy === item.source_id}
+                      onClick={() =>
+                        void silenceAlert(item.source_id, item.silenced ? 0 : 24)
+                      }
+                      className="underline underline-offset-4 hover:text-ink disabled:cursor-not-allowed disabled:text-ink-muted/50"
+                    >
+                      {item.silenced ? "取消静默" : "静默 24 小时"}
+                    </button>
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

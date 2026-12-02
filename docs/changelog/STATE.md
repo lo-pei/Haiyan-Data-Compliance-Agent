@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.47.0` · 对应 CR [CR-20261202-073](2026/CR-20261202-073-sync-backoff-alert-threshold.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.48.0` · 对应 CR [CR-20261202-074](2026/CR-20261202-074-alert-webhook-ack.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.47.0` |
+| 当前版本 | `v0.48.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -35,7 +35,7 @@
 | 审计查询 | `GET /api/v1/audit-logs`（`audit:read`）：租户内按事件/操作者/时间范围过滤 + 分页倒序；`/audit-logs/export` 按同一筛选导出 CSV（上限 5000 条、带 BOM）；前端「审计日志」页含全部 8 类事件筛选、分页、导出与无权空态 |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0021，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0022，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -72,6 +72,7 @@
 | 同步历史与失败告警 | 迁移 0021 新建 `data_source_syncs`、给 `datasources` 加 `consecutive_failures`；每次手动/定时/脚本同步都落一条历史（触发方式、是否全量、成败、耗时、错误、计数快照），成功清零计数、失败自增；`GET /assets/sources/{id}/syncs` 分页查询、`GET /assets/sync-alerts` 列连续失败源；失败补审计 `data_source_sync_failed`（manual/auto/script）；资产页新增告警条、「连续失败 N 次」徽标与「同步记录」最近 5 次明细 |
 | 同步历史留存 | `IDCA_ASSET_SYNC_HISTORY_RETENTION_DAYS`（默认 90，0 长期保留）+ [scripts/purge_sync_history.py](../../scripts/purge_sync_history.py)（`--days` / `--dry-run`，缺表退出码 2）；按 `started_at` 删除过期历史，只清明细、不改源状态与连续失败计数 |
 | 同步退避与告警阈值 | 新增 `domains/assets/backoff.py`：连续失败按 2 的幂倍增等待（30 分钟源 30→60→120→240，`IDCA_ASSET_SYNC_BACKOFF_MAX_MINUTES` 默认 360 封顶且不低于源间隔）；`is_due` 复用同一计算；数据源响应新增 `next_attempt_at`；告警清单按 `IDCA_ASSET_SYNC_ALERT_THRESHOLD`（默认 2）过滤，`GET /assets/sync-alerts?min_failures=` 可覆盖；前端告警条与卡片显示下次重试时间 |
+| 告警通知与确认静默 | 迁移 0022 给 `datasources` 加 `alert_silenced_until` / `alert_acknowledged_at` / `alert_acknowledged_by`；`domains/assets/alerts.py` 在失败达到阈值与恢复时 best-effort 推送 Webhook（`IDCA_ASSET_ALERT_WEBHOOK_URL` 留空关闭）；`POST /assets/sources/{id}/alert/ack` 与 `/alert/silence`（0 解除、1–720 小时）写审计 `data_source_alert_acked` / `data_source_alert_silenced`；`sync-alerts` 默认排除静默并支持 `include_silenced`；前端告警条可确认、静默、取消静默 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -114,7 +115,9 @@
 | POST | `/api/v1/assets/fields/decisions` | `asset:write`，批量确认 1–100 个字段（整批事务），写审计 `data_fields_reclassified_batch` |
 | PATCH | `/api/v1/assets/fields/{id}` | `asset:write`，人工确认分级，写审计 `data_field_reclassified` |
 | GET | `/api/v1/assets/sources/{id}/syncs` | `asset:read`，同步历史分页（触发方式、成败、耗时、错误、计数快照） |
-| GET | `/api/v1/assets/sync-alerts` | `asset:read`，连续失败达到阈值的数据源清单（次数、最近错误与时间、下次重试），`min_failures` 可覆盖默认阈值 |
+| GET | `/api/v1/assets/sync-alerts` | `asset:read`，连续失败达到阈值的数据源清单（次数、最近错误与时间、下次重试、确认与静默状态），`min_failures` 可覆盖默认阈值，`include_silenced` 一并返回静默条目 |
+| POST | `/api/v1/assets/sources/{id}/alert/ack` | `asset:write`，确认告警并记录操作者，写审计 `data_source_alert_acked` |
+| POST | `/api/v1/assets/sources/{id}/alert/silence` | `asset:write`，静默 `{hours: 0..720}`（0 解除），写审计 `data_source_alert_silenced` |
 | POST | `/api/v1/assets/sources/{id}/test` | `asset:write`，测试数据库连接 |
 | POST | `/api/v1/assets/sources/{id}/sync` | `asset:write`，按表结构指纹增量内省并同步分级（返回跳过表数、清理资产/字段数），`full=true` 忽略指纹重新采样；写审计 `data_source_synced`（`trigger=manual`） |
 | GET | `/api/v1/assets/map` | `asset:read`，数据地图（数据源 → 资产，级别计数与敏感占比） |
@@ -156,7 +159,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 204 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 217 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -192,7 +195,7 @@ docker compose up -d --build
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
 - 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
-- 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，但无通知渠道（邮件/Webhook）与静默/确认，也不按租户区分；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
+- 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
 - 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换但不支持在线编辑、自定义规则与版本历史；切换不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据需重新导入/同步才会替换，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
@@ -218,7 +221,7 @@ docker compose up -d --build
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 分类分级后续：告警通知渠道与静默/确认、历史样例一次性脱敏脚本、矩阵版本化与自定义规则。
+2. 分类分级后续：历史样例一次性脱敏脚本、矩阵版本化与自定义规则。
 3. 导出趋势与告警、审查删除前归档；DPIA/事件响应、法规库检索。
 4. 队列硬化：多副本租约、`review_jobs` 清理策略、重启回收任务接入自动重试。
 
@@ -244,6 +247,7 @@ docker compose up -d --build
 | [src/idca/knowledge/matrices](../../src/idca/knowledge/matrices) | 三套内置分级矩阵（个人信息 / GB/T 43697 / 金融 JR/T 0197） |
 | [src/idca/domains/assets/scheduler.py](../../src/idca/domains/assets/scheduler.py) | 数据源定时同步巡检：到期判断、批量执行与自动同步审计 |
 | [src/idca/domains/assets/backoff.py](../../src/idca/domains/assets/backoff.py) | 失败退避：重试等待计算与下次尝试时间 |
+| [src/idca/domains/assets/alerts.py](../../src/idca/domains/assets/alerts.py) | 同步告警通知：跨阈值判定、payload 构造与 Webhook 推送 |
 | [src/idca/domains/assets/retention.py](../../src/idca/domains/assets/retention.py) | 同步历史留存清理：按 `started_at` 删除过期记录 |
 | [scripts/purge_sync_history.py](../../scripts/purge_sync_history.py) | 同步历史清理脚本（`--days` / `--dry-run`） |
 | [src/idca/domains/assets/service.py](../../src/idca/domains/assets/service.py) | 资产/字段分级、连接器同步、同步历史与失败计数 |
@@ -263,7 +267,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0021 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0022 |
 
 ## 10. 协作约定摘要
 

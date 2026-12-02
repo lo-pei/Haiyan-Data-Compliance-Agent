@@ -348,4 +348,8 @@ export type SyncAlert = {
   last_error: string;
   last_attempt_at: string | null;
   next_attempt_at: string | null;
+  acknowledged_at: string | null;
+  acknowledged_by: string;
+  silenced_until: string | null;
+  silenced: boolean;
 };

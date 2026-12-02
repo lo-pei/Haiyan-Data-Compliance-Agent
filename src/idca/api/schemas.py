@@ -400,6 +400,16 @@ class SyncAlertRead(BaseModel):
     last_error: str = ""
     last_attempt_at: datetime | None = None
     next_attempt_at: datetime | None = None
+    # 告警处理：确认后带操作者，静默条目默认不在清单中
+    acknowledged_at: datetime | None = None
+    acknowledged_by: str = ""
+    silenced_until: datetime | None = None
+    silenced: bool = False
+
+
+class AlertSilenceUpdate(BaseModel):
+    # 0 表示解除静默
+    hours: int = Field(ge=0, le=720)
 
 
 class ClassificationRead(BaseModel):

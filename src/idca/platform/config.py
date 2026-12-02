@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     asset_sync_backoff_max_minutes: int = 360
     # 连续失败达到该次数才进入告警清单；卡片徽标仍显示实际次数
     asset_sync_alert_threshold: int = 2
+    # 告警 Webhook：留空关闭；跨阈值与恢复时 POST JSON，失败只记日志不阻塞同步
+    asset_alert_webhook_url: str = ""
+    asset_alert_webhook_timeout_seconds: float = 5.0
     # 同步历史保留天数：超过该天数的记录由 scripts/purge_sync_history.py 清理，0 表示长期保留
     asset_sync_history_retention_days: int = 90
 

@@ -368,8 +368,25 @@ export function getSourceSyncs(
   );
 }
 
-export function getSyncAlerts(): Promise<SyncAlert[]> {
-  return request<SyncAlert[]>("/api/v1/assets/sync-alerts");
+export function getSyncAlerts(includeSilenced = false): Promise<SyncAlert[]> {
+  const query = includeSilenced ? "?include_silenced=true" : "";
+  return request<SyncAlert[]>(`/api/v1/assets/sync-alerts${query}`);
+}
+
+export function acknowledgeSyncAlert(sourceId: string): Promise<SyncAlert> {
+  return request<SyncAlert>(`/api/v1/assets/sources/${sourceId}/alert/ack`, {
+    method: "POST",
+  });
+}
+
+export function silenceSyncAlert(
+  sourceId: string,
+  hours: number,
+): Promise<SyncAlert> {
+  return request<SyncAlert>(`/api/v1/assets/sources/${sourceId}/alert/silence`, {
+    method: "POST",
+    body: JSON.stringify({ hours }),
+  });
 }
 
 export function getClassificationSettings(): Promise<ClassificationSettings> {

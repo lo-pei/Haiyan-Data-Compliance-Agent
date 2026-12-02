@@ -7,11 +7,12 @@ MVP 只做元数据导入与确定性识别：CSV 每行一个字段，按「样
 import csv
 import io
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.assets.alerts import build_payload, send_alert, should_notify
 from idca.domains.assets.backoff import next_attempt_at
 from idca.domains.assets.connectors import (
     DATABASE_KINDS,
@@ -140,6 +141,28 @@ def _sync_read(row: DataSourceSync) -> dict:
         "duration_ms": row.duration_ms,
         "error": row.error,
         "counts": row.counts or {},
+    }
+
+
+def _alert_read(source: DataSource, *, now: datetime | None = None) -> dict:
+    """告警条目：静默是否仍在生效按读取时刻计算，避免前端本地时区判断。"""
+    current = now or datetime.now(UTC)
+    silenced_until = source.alert_silenced_until
+    if silenced_until is not None and silenced_until.tzinfo is None:
+        silenced_until = silenced_until.replace(tzinfo=UTC)
+    return {
+        "source_id": source.id,
+        "name": source.name,
+        "kind": source.kind,
+        "status": source.status,
+        "consecutive_failures": source.consecutive_failures,
+        "last_error": source.last_error,
+        "last_attempt_at": source.last_attempt_at,
+        "next_attempt_at": next_attempt_at(source),
+        "acknowledged_at": source.alert_acknowledged_at,
+        "acknowledged_by": source.alert_acknowledged_by,
+        "silenced_until": source.alert_silenced_until,
+        "silenced": bool(silenced_until and silenced_until > current),
     }
 
 
@@ -615,18 +638,46 @@ class AssetService:
         error: str,
         counts: dict,
     ) -> datetime:
-        """写一条同步历史，同时更新源状态、连续失败次数与最近尝试时间。"""
+        """写一条同步历史，同时更新源状态、连续失败次数与最近尝试时间。
+
+        跨过告警阈值（失败达到阈值 / 从阈值以上恢复）时，提交后 best-effort
+        推送一次 Webhook；通知失败只记日志，不影响同步结果。
+        """
         finished_at = datetime.now(UTC)
+        previous_failures = source.consecutive_failures or 0
+        threshold = max(1, get_settings().asset_sync_alert_threshold)
         source.last_attempt_at = finished_at
         if error:
             source.status = "error"
             source.last_error = error
-            source.consecutive_failures += 1
+            source.consecutive_failures = previous_failures + 1
         else:
             source.status = "ready"
             source.last_error = ""
             source.last_synced_at = finished_at
             source.consecutive_failures = 0
+            # 告警期结束：确认与静默一并清空，下一轮故障重新开始
+            source.alert_acknowledged_at = None
+            source.alert_acknowledged_by = ""
+            source.alert_silenced_until = None
+        event = should_notify(previous_failures, source.consecutive_failures, threshold)
+        payload = (
+            build_payload(
+                event=event,
+                tenant_id=source.tenant_id,
+                source_id=source.id,
+                name=source.name,
+                kind=source.kind,
+                status=source.status,
+                consecutive_failures=source.consecutive_failures,
+                previous_failures=previous_failures,
+                threshold=threshold,
+                last_error=source.last_error,
+                last_attempt_at=source.last_attempt_at,
+            )
+            if event
+            else None
+        )
         self.session.add(
             DataSourceSync(
                 tenant_id=source.tenant_id,
@@ -646,6 +697,8 @@ class AssetService:
             )
         )
         await self.session.commit()
+        if payload is not None:
+            await send_alert(payload)
         return finished_at
 
     async def list_syncs(
@@ -675,12 +728,17 @@ class AssetService:
         }
 
     async def sync_alerts(
-        self, tenant_id: str, *, min_failures: int | None = None
+        self,
+        tenant_id: str,
+        *,
+        min_failures: int | None = None,
+        include_silenced: bool = False,
     ) -> list[dict]:
         """连续失败达到阈值的数据源，按失败次数倒序，供告警条与运维排查。
 
         阈值缺省取 `IDCA_ASSET_SYNC_ALERT_THRESHOLD`（默认 2）：单次瞬时失败只
-        留在卡片徽标上，连续失败才进入告警清单。`min_failures` 由接口显式覆盖。
+        留在卡片徽标上，连续失败才进入告警清单。`min_failures` 由接口显式覆盖；
+        默认排除静默期内的源，`include_silenced=True` 用于展示与取消静默。
         """
         threshold = max(
             1,
@@ -688,30 +746,56 @@ class AssetService:
             if min_failures is None
             else min_failures,
         )
+        conditions = [
+            DataSource.tenant_id == tenant_id,
+            DataSource.consecutive_failures >= threshold,
+        ]
+        now = datetime.now(UTC)
+        if not include_silenced:
+            conditions.append(
+                or_(
+                    DataSource.alert_silenced_until.is_(None),
+                    DataSource.alert_silenced_until <= now,
+                )
+            )
         rows = await self.session.scalars(
             select(DataSource)
-            .where(
-                DataSource.tenant_id == tenant_id,
-                DataSource.consecutive_failures >= threshold,
-            )
+            .where(*conditions)
             .order_by(
                 DataSource.consecutive_failures.desc(),
                 DataSource.last_attempt_at.desc(),
             )
         )
-        return [
-            {
-                "source_id": source.id,
-                "name": source.name,
-                "kind": source.kind,
-                "status": source.status,
-                "consecutive_failures": source.consecutive_failures,
-                "last_error": source.last_error,
-                "last_attempt_at": source.last_attempt_at,
-                "next_attempt_at": next_attempt_at(source),
-            }
-            for source in rows
-        ]
+        return [_alert_read(source, now=now) for source in rows]
+
+    async def acknowledge_alert(
+        self, tenant_id: str, source_id: str, *, actor: str
+    ) -> dict:
+        """人工确认告警：记录操作者，条目仍留在清单中。"""
+        source = await self._source(tenant_id, source_id)
+        if (source.consecutive_failures or 0) < 1:
+            raise AppError("该数据源当前没有失败告警")
+        source.alert_acknowledged_at = datetime.now(UTC)
+        source.alert_acknowledged_by = (actor or "")[:255]
+        await self.session.commit()
+        await self.session.refresh(source)
+        return _alert_read(source)
+
+    async def silence_alert(
+        self, tenant_id: str, source_id: str, *, hours: int
+    ) -> dict:
+        """静默告警：hours=0 解除静默，1~720 小时内默认清单不再展示。"""
+        source = await self._source(tenant_id, source_id)
+        if not 0 <= hours <= 720:
+            raise AppError("静默时长需在 0~720 小时之间")
+        if hours and (source.consecutive_failures or 0) < 1:
+            raise AppError("该数据源当前没有失败告警")
+        source.alert_silenced_until = (
+            datetime.now(UTC) + timedelta(hours=hours) if hours else None
+        )
+        await self.session.commit()
+        await self.session.refresh(source)
+        return _alert_read(source)
 
     async def test_source(self, tenant_id: str, source_id: str) -> None:
         source = await self._source(tenant_id, source_id)
