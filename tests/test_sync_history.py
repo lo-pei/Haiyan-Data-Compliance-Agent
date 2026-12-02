@@ -66,7 +66,9 @@ async def test_failed_sync_records_history_alert_and_audit(
     assert first["duration_ms"] >= 0
 
     alerts = await client.get(
-        "/api/v1/assets/sync-alerts", headers=auth_header(tokens["admin"])
+        "/api/v1/assets/sync-alerts",
+        params={"min_failures": 1},
+        headers=auth_header(tokens["admin"]),
     )
     assert alerts.status_code == 200, alerts.text
     items = {item["source_id"]: item for item in alerts.json()["data"]}

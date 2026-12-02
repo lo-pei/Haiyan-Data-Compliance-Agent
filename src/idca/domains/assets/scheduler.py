@@ -2,18 +2,19 @@
 
 进程内单循环：按 `IDCA_ASSET_SYNC_POLL_SECONDS` 巡检配置了
 `sync_interval_minutes` 的数据库源，把到期的源逐个交给 `AssetService.sync_source`
-做增量同步。上次尝试时刻（成功或失败）都会写入 `last_attempt_at`，失败也等一个
-间隔再重试，避免连接异常时按巡检频率反复打远端。
+做增量同步。上次尝试时刻（成功或失败）都会写入 `last_attempt_at`；失败按连续
+失败次数倍增等待（见 `backoff.py`），避免连接异常时按巡检频率反复打远端。
 """
 
 import asyncio
 import logging
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import select
 
+from idca.domains.assets.backoff import next_attempt_at, sync_interval_minutes
 from idca.domains.assets.connectors import DATABASE_KINDS
 from idca.domains.assets.service import AssetService
 from idca.domains.settings.service import SettingsService
@@ -26,33 +27,19 @@ from idca.platform.models import DataSource
 logger = logging.getLogger(__name__)
 
 STOP_GRACE_SECONDS = 5.0
-MAX_INTERVAL_MINUTES = 1440
 # 单次巡检最多同步的数据源数，避免一次循环占用过久
 SYNC_BATCH_LIMIT = 20
 
 
-def sync_interval_minutes(source: DataSource) -> int:
-    """读取源配置的自动同步间隔；非法值按关闭处理。"""
-    try:
-        value = int((source.config or {}).get("sync_interval_minutes") or 0)
-    except (TypeError, ValueError):
-        return 0
-    return max(0, min(value, MAX_INTERVAL_MINUTES))
-
-
 def is_due(source: DataSource, now: datetime | None = None) -> bool:
-    """按上次尝试时刻 + 间隔判断是否到期；从未尝试过的源立即到期。"""
-    interval = sync_interval_minutes(source)
-    if interval <= 0:
+    """按上次尝试时刻 + 间隔（失败时倍增）判断是否到期；从未尝试过的源立即到期。"""
+    if sync_interval_minutes(source) <= 0:
         return False
-    now = now or datetime.now(UTC)
-    last = source.last_attempt_at or source.last_synced_at
-    if last is None:
+    if source.last_attempt_at is None and source.last_synced_at is None:
         return True
-    # SQLite 读回的时间不带时区，统一按 UTC 比较
-    if last.tzinfo is None:
-        last = last.replace(tzinfo=UTC)
-    return last + timedelta(minutes=interval) <= now
+    now = now or datetime.now(UTC)
+    due_at = next_attempt_at(source)
+    return due_at is not None and due_at <= now
 
 
 async def run_due_sources(now: datetime | None = None, limit: int = SYNC_BATCH_LIMIT) -> int:

@@ -211,6 +211,7 @@ export type DataSourceItem = {
   last_attempt_at: string | null;
   last_error: string;
   consecutive_failures: number;
+  next_attempt_at: string | null;
   asset_count: number;
   field_count: number;
   created_at: string | null;
@@ -294,6 +295,7 @@ export type DataMapSource = {
   last_synced_at: string | null;
   last_error: string;
   consecutive_failures?: number;
+  next_attempt_at?: string | null;
   field_count: number;
   by_level: Record<string, number>;
   assets: DataMapAsset[];
@@ -345,4 +347,5 @@ export type SyncAlert = {
   consecutive_failures: number;
   last_error: string;
   last_attempt_at: string | null;
+  next_attempt_at: string | null;
 };

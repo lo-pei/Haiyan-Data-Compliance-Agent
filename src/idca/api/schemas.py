@@ -365,6 +365,8 @@ class DataSourceRead(BaseModel):
     last_error: str = ""
     # 连续失败次数：成功同步清零，用于告警提示
     consecutive_failures: int = 0
+    # 下次自动同步时间：失败后按次数倍增退避；未配置间隔或从未同步为 null
+    next_attempt_at: datetime | None = None
     asset_count: int = 0
     field_count: int = 0
     created_at: datetime | None = None
@@ -397,6 +399,7 @@ class SyncAlertRead(BaseModel):
     consecutive_failures: int
     last_error: str = ""
     last_attempt_at: datetime | None = None
+    next_attempt_at: datetime | None = None
 
 
 class ClassificationRead(BaseModel):
@@ -491,6 +494,7 @@ class DataMapSource(BaseModel):
     last_synced_at: datetime | None = None
     last_error: str = ""
     consecutive_failures: int = 0
+    next_attempt_at: datetime | None = None
     field_count: int = 0
     by_level: dict[str, int] = Field(default_factory=dict)
     assets: list[DataMapAsset] = Field(default_factory=list)

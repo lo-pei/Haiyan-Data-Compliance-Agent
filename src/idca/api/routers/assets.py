@@ -219,10 +219,18 @@ async def list_source_syncs(
 
 @router.get("/sync-alerts", response_model=ApiResponse[list[SyncAlertRead]])
 async def sync_alerts(
-    request: Request, session: SessionDep, user: AssetReadUser
+    request: Request,
+    session: SessionDep,
+    user: AssetReadUser,
+    min_failures: Annotated[int | None, Query(ge=1, le=100)] = None,
 ) -> ApiResponse[list[SyncAlertRead]]:
-    """连续同步失败的数据源清单，供告警条与运维排查。"""
-    data = await AssetService(session).sync_alerts(user.tenant_id)
+    """连续同步失败达到阈值的数据源清单，供告警条与运维排查。
+
+    阈值缺省取 `IDCA_ASSET_SYNC_ALERT_THRESHOLD`（默认 2），可用 `min_failures` 覆盖。
+    """
+    data = await AssetService(session).sync_alerts(
+        user.tenant_id, min_failures=min_failures
+    )
     return ApiResponse(
         data=[SyncAlertRead(**item) for item in data], trace_id=_trace(request)
     )

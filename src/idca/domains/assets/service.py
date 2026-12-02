@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.assets.backoff import next_attempt_at
 from idca.domains.assets.connectors import (
     DATABASE_KINDS,
     ConnectorError,
@@ -27,6 +28,7 @@ from idca.knowledge.classification import (
     load_matrix,
     normalize_matrix_id,
 )
+from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import (
     Classification,
@@ -120,6 +122,7 @@ def _source_read(source: DataSource) -> dict:
         "last_attempt_at": source.last_attempt_at,
         "last_error": source.last_error,
         "consecutive_failures": source.consecutive_failures,
+        "next_attempt_at": next_attempt_at(source),
         "asset_count": 0,
         "field_count": 0,
         "created_at": source.created_at,
@@ -671,13 +674,25 @@ class AssetService:
             "offset": offset,
         }
 
-    async def sync_alerts(self, tenant_id: str) -> list[dict]:
-        """连续失败的数据源，按失败次数倒序，供告警条与运维排查。"""
+    async def sync_alerts(
+        self, tenant_id: str, *, min_failures: int | None = None
+    ) -> list[dict]:
+        """连续失败达到阈值的数据源，按失败次数倒序，供告警条与运维排查。
+
+        阈值缺省取 `IDCA_ASSET_SYNC_ALERT_THRESHOLD`（默认 2）：单次瞬时失败只
+        留在卡片徽标上，连续失败才进入告警清单。`min_failures` 由接口显式覆盖。
+        """
+        threshold = max(
+            1,
+            get_settings().asset_sync_alert_threshold
+            if min_failures is None
+            else min_failures,
+        )
         rows = await self.session.scalars(
             select(DataSource)
             .where(
                 DataSource.tenant_id == tenant_id,
-                DataSource.consecutive_failures > 0,
+                DataSource.consecutive_failures >= threshold,
             )
             .order_by(
                 DataSource.consecutive_failures.desc(),
@@ -693,6 +708,7 @@ class AssetService:
                 "consecutive_failures": source.consecutive_failures,
                 "last_error": source.last_error,
                 "last_attempt_at": source.last_attempt_at,
+                "next_attempt_at": next_attempt_at(source),
             }
             for source in rows
         ]

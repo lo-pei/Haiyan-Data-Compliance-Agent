@@ -50,6 +50,10 @@ class Settings(BaseSettings):
 
     # 数据源自动同步巡检间隔：只处理配置了 sync_interval_minutes 的数据库源
     asset_sync_poll_seconds: float = 30.0
+    # 失败退避上限：连续失败按 2 的幂倍增等待，不超过该分钟数（且不低于源间隔）
+    asset_sync_backoff_max_minutes: int = 360
+    # 连续失败达到该次数才进入告警清单；卡片徽标仍显示实际次数
+    asset_sync_alert_threshold: int = 2
     # 同步历史保留天数：超过该天数的记录由 scripts/purge_sync_history.py 清理，0 表示长期保留
     asset_sync_history_retention_days: int = 90
 

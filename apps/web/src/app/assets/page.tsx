@@ -69,6 +69,17 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 const DATABASE_KINDS = new Set(["postgresql", "mysql", "sqlite"]);
+
+const formatRetry = (value: string | null | undefined): string =>
+  value
+    ? new Date(value).toLocaleString("zh-CN", {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : "";
 const WRITE_ROLES = ["platform_admin", "tenant_admin", "steward"];
 
 const SYNC_TRIGGER_LABEL: Record<string, string> = {
@@ -451,13 +462,16 @@ export default function AssetsPage() {
       {alerts.length > 0 ? (
         <section className="mt-6 border-l-2 border-danger bg-surface px-4 py-3">
           <p className="text-sm text-ink">
-            同步失败告警：{alerts.length} 个数据源连续失败，请检查连接配置或 DSN 环境变量
+            同步失败告警：{alerts.length} 个数据源连续失败，失败后按 2 倍间隔退避重试，请检查连接配置或 DSN 环境变量
           </p>
           <ul className="mt-2 space-y-1">
             {alerts.map((item) => (
               <li key={item.source_id} className="text-[11px] text-ink-muted">
                 <span className="text-danger">{item.name}</span>
                 {` · 连续失败 ${item.consecutive_failures} 次`}
+                {item.next_attempt_at
+                  ? ` · 下次重试 ${formatRetry(item.next_attempt_at)}`
+                  : ""}
                 {item.last_error ? ` · ${item.last_error}` : ""}
               </li>
             ))}
@@ -488,6 +502,12 @@ export default function AssetsPage() {
                   {(source.consecutive_failures ?? 0) > 0 ? (
                     <span className="font-mono text-[11px] text-danger">
                       连续失败 {source.consecutive_failures} 次
+                    </span>
+                  ) : null}
+                  {(source.consecutive_failures ?? 0) > 0 &&
+                  source.next_attempt_at ? (
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      下次重试 {formatRetry(source.next_attempt_at)}
                     </span>
                   ) : null}
                 </div>
