@@ -133,6 +133,13 @@ jobs:
         working-directory: apps/web
         run: npm ci
 
+      - name: 迁移 SQLite 数据库
+        env:
+          IDCA_DATABASE_URL: sqlite+aiosqlite:///./var/design.db
+        run: |
+          mkdir -p var
+          uv run alembic upgrade head
+
       - name: 启动 API（SQLite）
         env:
           IDCA_DATABASE_URL: sqlite+aiosqlite:///./var/design.db

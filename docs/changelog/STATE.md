@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.29.0` · 对应 CR [CR-20261202-053](2026/CR-20261202-053-report-batch-filters.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.29.1` · 对应 CR [CR-20261202-054](2026/CR-20261202-054-rls-migration-fix.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.29.0` |
+| 当前版本 | `v0.29.1` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -58,7 +58,7 @@
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
 | 容器化 | `deploy/api.Dockerfile`（uv + 启动自动迁移）、`apps/web/Dockerfile`（Next standalone 三阶段）、compose 三服务 postgres/api/web + `.env.example`；本机无 Docker，未实机构建 |
-| RLS 真库验证 | `tests/test_rls_postgres.py` 建非超级用户角色，验证 documents/segments 本租户可读、无上下文零可见、跨租户写入被拒；CI `rls` 任务接 Postgres 16 service 真跑 |
+| RLS 真库验证 | `tests/test_rls_postgres.py` 建非超级用户角色，验证 documents/segments 本租户可读、无上下文零可见、跨租户写入被拒；迁移 0003 的 `varchar = uuid` 运算符错误已修正，临时 PostgreSQL 实例跑通 0001–0012 与 4 项用例；CI `rls` 任务首次运行待推送确认 |
 | 审查测试竞态 | `ReviewService.create(enqueue=False)` 支持同步执行，消除 worker 与测试同时执行同一审查导致的偶发结论覆盖 |
 
 ## 3. 接口清单
@@ -160,7 +160,7 @@ docker compose up -d --build
 - 声明只在创建文档时写入，暂不支持上传后修改；改声明需重新上传。
 - 缺口项仍写入 `Evidence` 表（锚定首段），接口层用 `is_gap` 屏蔽展示，数据层尚未清理。
 - 容器化配置未经本机构建验证（无 Docker）；API 容器启动即迁移，多副本并行启动会竞争迁移锁；前端镜像按同主机 8000 端口设计，跨域部署需另配 `NEXT_PUBLIC_API_BASE` 与 Cookie 策略。
-- RLS 只覆盖 `documents` / `segments`，`reviews`、`findings`、`audit_logs` 仍只有应用层租户过滤；RLS 用例仅在 CI 的 Postgres 上运行，本地默认跳过。
+- RLS 只覆盖 `documents` / `segments`，`reviews`、`findings`、`audit_logs` 仍只有应用层租户过滤；RLS 用例默认跳过，需设 `IDCA_TEST_POSTGRES_URL`，已在临时 PostgreSQL 实例验证通过，CI 首次运行待确认。
 - 登录态设计扫描依赖 GitHub 托管镜像预装 Chrome，审计页尚未纳入；截图只上传产物，无像素对比与阈值告警；`--cdp` 扫描按页面当前视口执行。
 - 报告模板内置三套、不可在线编辑；抬头/标题/保密声明是全局配置，不按租户区分；管理层摘要不含中低风险明细；导出内容不受页面筛选影响。
 - 批量审查上限 50 份、逐条事务提交，单条失败只跳过不重试；只写一条 `reviews_batch_created` 审计，不为每条审查补 `review_created`；进度看板只有当前快照，无历史趋势与预计完成时间。
@@ -169,7 +169,7 @@ docker compose up -d --build
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 首次推送后核对 CI 的 `rls` 与 `design` 任务：镜像内 Chrome 路径、截图产物与扫描耗时。
+2. 首次推送后确认 `rls` / `design` / `web` 任务实际运行（本地已用 actionlint 与临时 Postgres 预演，design 非构建步骤已复现）。
 3. 分类分级、DPIA/事件响应、法规库检索。
 4. 模板在线编辑与按租户配置；批量审查进度、失败重试与队列深度。
 

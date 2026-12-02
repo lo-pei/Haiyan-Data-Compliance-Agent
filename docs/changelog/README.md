@@ -196,6 +196,7 @@ docs/changelog/
 | [CR-20261202-051](2026/CR-20261202-051-container-rls-design.md) | 2026-12-02 | v0.26.0 → v0.27.0 | feat | API/前端容器化、Postgres RLS 验证与登录态 CDP 设计扫描 | deploy、apps/web、scripts、tests、CI、docs/design | A | 生效 |
 | [CR-20261202-052](2026/CR-20261202-052-batch-review.md) | 2026-12-02 | v0.27.0 → v0.28.0 | feat | 审查详情按类别筛选与批量复核，新增批量决策接口与审计事件 | src/idca/api、domains/reviews、apps/web、tests | A | 生效 |
 | [CR-20261202-053](2026/CR-20261202-053-report-batch-filters.md) | 2026-12-02 | v0.28.0 → v0.29.0 | feat | 三套报告模板与抬头配置、严重度/状态组合筛选、批量审查与进度看板 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
+| [CR-20261202-054](2026/CR-20261202-054-rls-migration-fix.md) | 2026-12-02 | v0.29.0 → v0.29.1 | fix | 修正 RLS 策略 varchar/uuid 运算符错误与 design 任务缺迁移步骤，临时 PG 验证 4 项用例通过 | alembic、.github/workflows、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

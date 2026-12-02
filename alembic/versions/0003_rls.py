@@ -25,11 +25,13 @@ def upgrade() -> None:
     for table in TENANT_TABLES:
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+        # tenant_id 是 varchar(36)，与 current_setting 返回的 text 直接比较；
+        # 早期写成 ::uuid 会因 varchar = uuid 无运算符而让迁移在 PostgreSQL 上直接失败。
         op.execute(
             f"""
             CREATE POLICY tenant_isolation_{table} ON {table}
-            USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
-            WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid)
+            USING (tenant_id = current_setting('app.tenant_id', true))
+            WITH CHECK (tenant_id = current_setting('app.tenant_id', true))
             """
         )
 
