@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     review_job_max_attempts: int = 3
     review_job_backoff_seconds: float = 30.0
     review_job_backoff_max_seconds: float = 300.0
+    # 领取租约：执行期按 1/3 时长心跳续租，需大于单任务超时，否则会被其它副本误回收
+    review_job_lease_seconds: int = 600
+    # 实例标识，多副本部署时用于区分租约归属；留空取 hostname:pid
+    review_job_worker_id: str = ""
+    # 已结束任务行的保留天数，由 scripts/purge_review_jobs.py 清理，0 表示不清理
+    review_job_retention_days: int = 30
 
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180

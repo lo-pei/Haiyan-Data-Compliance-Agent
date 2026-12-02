@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.32.0` · 对应 CR [CR-20261202-057](2026/CR-20261202-057-tenant-report-settings.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.33.0` · 对应 CR [CR-20261202-058](2026/CR-20261202-058-review-queue-lease.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.32.0` |
+| 当前版本 | `v0.33.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -35,7 +35,7 @@
 | 审计查询 | `GET /api/v1/audit-logs`（`audit:read`）：租户内按事件/操作者/时间范围过滤 + 分页倒序；`/audit-logs/export` 按同一筛选导出 CSV（上限 5000 条、带 BOM）；前端「审计日志」页含全部 8 类事件筛选、分页、导出与无权空态 |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0014，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0015，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -57,6 +57,7 @@
 | 队列指标与退避 | 迁移 0013 给 `review_jobs` 加 `next_run_at`；失败未达上限（默认 3 次）按 30→60→120 秒指数退避自动重排，达上限才判 failed；`stats` 新增平均等待（近 24 小时）、近 1 小时完成数、队首等待；工作台指标条与「等待重试」状态；手动重试忽略退避 |
 | 报告按租户配置 | 迁移 0014 新建 `tenant_settings`；`GET/PUT /settings/report`（`settings:read` / `settings:write`）保存抬头、标题、保密声明与默认模板，空值回落全局 `IDCA_REPORT_*`；导出未传 `template` 时用租户默认；前端「报告设置」页与审计事件 `settings_updated`；启动时同步预置角色权限 |
 | 任务回收 | 启动时把上次进程遗留的 `running` 任务与审查判失败并给出原因；单任务超时（默认 300 秒）判定失败；停机先停循环、5 秒宽限后再退出 |
+| 队列租约与清理 | 迁移 0015 给 `review_jobs` 加 `lease_owner` / `lease_expires_at`；领取改为 CAS 条件更新，执行期每 1/3 租约（默认 600 秒）心跳续租；只有租约过期才回收，回收按剩余次数退避重排或判 failed，运行期每 60 秒巡检；`scripts/purge_review_jobs.py`（`--days` 默认 30、`--dry-run`）清理终态任务行 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -125,7 +126,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 159 passed + 4 skipped（RLS 需 Postgres）
+uv run pytest -q            # 168 passed + 4 skipped（RLS 需 Postgres）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -152,8 +153,8 @@ docker compose up -d --build
 - 复核只保留最后一次结论，无变更历史；批量复核会覆盖所选风险项原有意见，无撤销，勾选与类别筛选不写入 URL。
 - 审计覆盖登录/锁定/登出/吊销与上传/审查/复核八类事件，读取、报告导出、任务重跑仍不留痕，属「关键写操作」级而非全量操作日志；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索只支持事件/操作者/时间，不能按 IP 或 trace_id 查；`actor_email` 仅精确匹配，时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警。
 - 报告正文结构固定，无客户模板编辑、签章与页码；抬头/标题/保密声明与默认模板已可按租户配置，但无历史版本、无预览对比，且不能按模板分别配置抬头。
-- 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒），进程重启回收的 `running` 任务不参与自动重试；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
-- 多副本部署时各副本 worker 会轮询同一张 `review_jobs`，无行级锁与租约，可能重复领取同一任务（退避的 `next_run_at` 对多个副本同时到期，挡不住重复领取）；`review_jobs` 也没有清理策略。
+- 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
+- 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
 - RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。

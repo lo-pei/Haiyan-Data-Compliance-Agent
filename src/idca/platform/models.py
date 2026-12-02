@@ -214,7 +214,8 @@ class ReviewJob(Base):
 
     审查创建时与 `Review` 同一事务落库，由 worker 从 `queued` 领取执行：
     `queued → running → done/failed`。失败且未达最大次数时按退避时间重新入队
-    （`next_run_at` 为最早可领取时刻）。进程重启留下的 `running` 条目在启动时回收。
+    （`next_run_at` 为最早可领取时刻）。领取用租约互斥：`lease_owner` 记录执行实例，
+    `lease_expires_at` 到期前其它副本不得接管；崩溃实例留下的任务待租约过期后回收。
     """
 
     __tablename__ = "review_jobs"
@@ -235,6 +236,12 @@ class ReviewJob(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 退避重排后的最早可领取时刻；为空表示立即可领取
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 租约归属实例（hostname:pid 或配置覆盖）；空表示当前无人执行
+    lease_owner: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # 租约到期时刻；为空按已过期处理（兼容加租约前的历史行）
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     review: Mapped[Review] = relationship(back_populates="job")
 

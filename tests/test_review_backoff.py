@@ -153,7 +153,8 @@ async def test_retry_clears_next_run_at(client, session, tokens):
     )
     assert response.status_code == 200, response.text
     data = response.json()["data"]
-    assert data["job"]["status"] == "queued"
+    # worker 轮询可能已经把它领走，两种状态都说明已重新入队
+    assert data["job"]["status"] in {"queued", "running"}
     assert data["job"]["next_run_at"] is None
 
     completed = await wait_review(client, tokens["reviewer"], review_id)

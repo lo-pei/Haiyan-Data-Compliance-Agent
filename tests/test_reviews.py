@@ -331,10 +331,11 @@ async def _wait_job(session, review_id: str, timeout: float = 10.0):
 
 
 async def test_worker_recovers_orphaned_job(client, session):
-    """进程重启遗留的 running 任务要回收成失败，不能永远挂着。"""
+    """进程重启遗留的 running 任务：租约过期且次数耗尽后判失败，不能永远挂着。"""
     from datetime import UTC, datetime
 
     from idca.domains.reviews.worker import ORPHAN_ERROR, recover_orphans
+    from idca.platform.config import get_settings
     from idca.platform.models import Review, ReviewJob
 
     review = Review(
@@ -349,6 +350,7 @@ async def test_worker_recovers_orphaned_job(client, session):
         tenant_id=TENANT_A,
         review_id=review.id,
         status="running",
+        attempts=get_settings().review_job_max_attempts,
         started_at=datetime.now(UTC),
     )
     session.add(job)

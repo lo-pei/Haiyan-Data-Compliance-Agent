@@ -306,6 +306,9 @@ class ReviewService:
             job.status = "done"
             job.error = None
             job.finished_at = datetime.now(UTC)
+            # 结束即释放租约：此后旧执行实例的收尾不得再改动该行
+            job.lease_owner = ""
+            job.lease_expires_at = None
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 
@@ -500,6 +503,9 @@ class ReviewService:
             job.next_run_at = None
             job.started_at = None
             job.finished_at = None
+            # 重新入队的任务不再持有任何实例的租约
+            job.lease_owner = ""
+            job.lease_expires_at = None
         review.status = "running"
         review.error = None
         await self.session.commit()
