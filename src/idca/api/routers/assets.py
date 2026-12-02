@@ -10,9 +10,11 @@ from idca.api.schemas import (
     DataFieldPage,
     DataFieldRead,
     DataImportResult,
+    DataMapRead,
     DataSourceCreate,
     DataSourceDetail,
     DataSourceRead,
+    DataSourceSyncResult,
 )
 from idca.domains.assets.service import AssetService
 from idca.platform.audit import record_audit
@@ -60,6 +62,7 @@ async def create_source(
         description=payload.description,
         kind=payload.kind,
         created_by=user.id,
+        config=payload.config.model_dump(by_alias=True),
     )
     await record_audit(
         session,
@@ -76,6 +79,10 @@ async def create_source(
             name=source.name,
             kind=source.kind,
             description=source.description,
+            config=source.config or {},
+            status=source.status,
+            last_synced_at=source.last_synced_at,
+            last_error=source.last_error,
             created_at=source.created_at,
         ),
         trace_id=_trace(request),
@@ -88,6 +95,50 @@ async def get_source(
 ) -> ApiResponse[DataSourceDetail]:
     data = await AssetService(session).get_source(user.tenant_id, source_id)
     return ApiResponse(data=DataSourceDetail(**data), trace_id=_trace(request))
+
+
+@router.get("/map", response_model=ApiResponse[DataMapRead])
+async def data_map(
+    request: Request, session: SessionDep, user: AssetReadUser
+) -> ApiResponse[DataMapRead]:
+    """数据地图：数据源 → 资产两级，带各级别计数与敏感占比。"""
+    data = await AssetService(session).data_map(user.tenant_id)
+    return ApiResponse(data=DataMapRead(**data), trace_id=_trace(request))
+
+
+@router.post("/sources/{source_id}/test", response_model=ApiResponse[dict])
+async def test_source(
+    request: Request, session: SessionDep, user: AssetWriteUser, source_id: str
+) -> ApiResponse[dict]:
+    """按 DSN 环境变量测试数据库连接，不读取表结构。"""
+    await AssetService(session).test_source(user.tenant_id, source_id)
+    return ApiResponse(data={"ok": True}, trace_id=_trace(request))
+
+
+@router.post(
+    "/sources/{source_id}/sync", response_model=ApiResponse[DataSourceSyncResult]
+)
+async def sync_source(
+    request: Request, session: SessionDep, user: AssetWriteUser, source_id: str
+) -> ApiResponse[DataSourceSyncResult]:
+    """从数据库连接器拉取表/字段与样例，重新识别分级。"""
+    result = await AssetService(session).sync_source(user.tenant_id, source_id)
+    await record_audit(
+        session,
+        event="data_source_synced",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": source_id,
+            "assets_created": result["assets_created"],
+            "fields_created": result["fields_created"],
+            "fields_updated": result["fields_updated"],
+            "sensitive_fields": result["sensitive_fields"],
+        },
+    )
+    return ApiResponse(data=DataSourceSyncResult(**result), trace_id=_trace(request))
 
 
 @router.post(

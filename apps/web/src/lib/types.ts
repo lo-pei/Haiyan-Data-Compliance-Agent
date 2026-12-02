@@ -205,6 +205,10 @@ export type DataSourceItem = {
   name: string;
   kind: string;
   description: string;
+  config: Record<string, unknown>;
+  status: "ready" | "error" | string;
+  last_synced_at: string | null;
+  last_error: string;
   asset_count: number;
   field_count: number;
   created_at: string | null;
@@ -238,4 +242,40 @@ export type AssetStats = {
   unknown_fields: number;
   by_level: Record<string, number>;
   matrix_version: string;
+};
+
+export type DataMapAsset = {
+  id: string;
+  name: string;
+  field_count: number;
+  by_level: Record<string, number>;
+  sensitive_ratio: number;
+};
+
+export type DataMapSource = {
+  id: string;
+  name: string;
+  kind: string;
+  description: string;
+  config: Record<string, unknown>;
+  status: string;
+  last_synced_at: string | null;
+  last_error: string;
+  field_count: number;
+  by_level: Record<string, number>;
+  assets: DataMapAsset[];
+};
+
+export type DataMap = {
+  sources: DataMapSource[];
+};
+
+export type DataSourceSyncResult = {
+  source_id: string;
+  assets_created: number;
+  fields_created: number;
+  fields_updated: number;
+  sensitive_fields: number;
+  skipped_rows: number;
+  last_synced_at: string | null;
 };

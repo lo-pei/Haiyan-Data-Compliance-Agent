@@ -1,7 +1,10 @@
-"""数据资产分类分级：识别器与接口。"""
+"""数据资产分类分级：识别器、连接器与接口。"""
+
+import sqlite3
 
 from conftest import auth_header
 
+from idca.domains.assets.connectors import ConnectorError, resolve_dsn
 from idca.knowledge.classification import classify_field
 
 CSV = """asset,field,type,comment,sample
@@ -169,3 +172,161 @@ async def test_import_writes_audit(client, tokens):
         assert any(
             item["detail"].get("source_id") == source_id for item in items
         ), f"缺少审计事件 {event}"
+
+
+def test_connector_dsn_normalization(monkeypatch):
+    monkeypatch.setenv("IDCA_TEST_PG_DSN", "postgresql://user:pass@db:5432/idca")
+    assert resolve_dsn("postgresql", {"dsn_env": "IDCA_TEST_PG_DSN"}).startswith(
+        "postgresql+asyncpg://"
+    )
+    monkeypatch.setenv("IDCA_TEST_SQLITE_DSN", "sqlite:///./var/demo.db")
+    assert resolve_dsn("sqlite", {"dsn_env": "IDCA_TEST_SQLITE_DSN"}).startswith(
+        "sqlite+aiosqlite:///"
+    )
+    monkeypatch.delenv("IDCA_TEST_MISSING_DSN", raising=False)
+    try:
+        resolve_dsn("postgresql", {"dsn_env": "IDCA_TEST_MISSING_DSN"})
+    except ConnectorError:
+        pass
+    else:
+        raise AssertionError("缺失环境变量应报错")
+
+
+def _sqlite_source(path) -> None:
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "CREATE TABLE customers ("
+        "id INTEGER, name TEXT, id_card TEXT, phone TEXT, note TEXT)"
+    )
+    connection.execute(
+        "INSERT INTO customers VALUES "
+        "(1, '张三', '110101199001011234', '13800138000', '普通备注')"
+    )
+    connection.execute("CREATE TABLE orders (id INTEGER, order_no TEXT, amount REAL)")
+    connection.execute("INSERT INTO orders VALUES (1, 'SO20261202', 12.5)")
+    connection.commit()
+    connection.close()
+
+
+async def test_sqlite_connector_sync_and_data_map(client, tokens, tmp_path, monkeypatch):
+    database = tmp_path / "source.db"
+    _sqlite_source(database)
+    monkeypatch.setenv(
+        "IDCA_TEST_CONNECTOR_DSN", f"sqlite:///{database.as_posix()}"
+    )
+    created = await client.post(
+        "/api/v1/assets/sources",
+        json={
+            "name": "本地业务库",
+            "kind": "sqlite",
+            "config": {
+                "dsn_env": "IDCA_TEST_CONNECTOR_DSN",
+                "max_tables": 10,
+                "sample_rows": 2,
+            },
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+    assert created.json()["data"]["kind"] == "sqlite"
+
+    test = await client.post(
+        f"/api/v1/assets/sources/{source_id}/test",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert test.status_code == 200, test.text
+
+    synced = await client.post(
+        f"/api/v1/assets/sources/{source_id}/sync",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert synced.status_code == 200, synced.text
+    result = synced.json()["data"]
+    assert result["assets_created"] == 2
+    assert result["fields_created"] == 8
+    assert result["sensitive_fields"] >= 1
+    assert result["last_synced_at"] is not None
+
+    detail = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    fields = {
+        field["name"]: field
+        for asset in detail.json()["data"]["assets"]
+        for field in asset["fields"]
+    }
+    assert fields["id_card"]["classification"]["level"] == "sensitive"
+    assert fields["phone"]["classification"]["level"] == "personal"
+    assert detail.json()["data"]["source"]["status"] == "ready"
+
+    data_map = await client.get(
+        "/api/v1/assets/map", headers=auth_header(tokens["admin"])
+    )
+    assert data_map.status_code == 200, data_map.text
+    entry = next(
+        item
+        for item in data_map.json()["data"]["sources"]
+        if item["id"] == source_id
+    )
+    assert entry["field_count"] == 8
+    assert {asset["name"] for asset in entry["assets"]} == {"customers", "orders"}
+    customers = next(asset for asset in entry["assets"] if asset["name"] == "customers")
+    assert customers["by_level"]["sensitive"] == 1
+    assert customers["sensitive_ratio"] > 0
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "data_source_synced", "limit": 20},
+        headers=auth_header(tokens["admin"]),
+    )
+    items = audit.json()["data"]["items"]
+    assert any(item["detail"].get("source_id") == source_id for item in items)
+
+
+async def test_connector_missing_env_marks_error(client, tokens, monkeypatch):
+    monkeypatch.delenv("IDCA_TEST_MISSING_DSN", raising=False)
+    created = await client.post(
+        "/api/v1/assets/sources",
+        json={
+            "name": "缺配置库",
+            "kind": "postgresql",
+            "config": {"dsn_env": "IDCA_TEST_MISSING_DSN"},
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    synced = await client.post(
+        f"/api/v1/assets/sources/{source_id}/sync",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert synced.status_code == 400
+    assert "IDCA_TEST_MISSING_DSN" in synced.json()["message"]
+
+    detail = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    assert detail.json()["data"]["source"]["status"] == "error"
+
+
+async def test_connector_config_validation(client, tokens):
+    response = await client.post(
+        "/api/v1/assets/sources",
+        json={"name": "空配置库", "kind": "postgresql", "config": {"dsn_env": ""}},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 400
+    assert "dsn_env" in response.json()["message"]
+
+    invalid = await client.post(
+        "/api/v1/assets/sources",
+        json={
+            "name": "非法环境变量",
+            "kind": "postgresql",
+            "config": {"dsn_env": "lower-case"},
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert invalid.status_code == 400

@@ -6,8 +6,10 @@ import type {
   AuditLogPage,
   BatchReviewResult,
   ClassificationLevel,
+  DataMap,
   DataSourceDetail,
   DataSourceItem,
+  DataSourceSyncResult,
   DocumentItem,
   Finding,
   Review,
@@ -318,11 +320,33 @@ export function listAssetSources(): Promise<DataSourceItem[]> {
 export function createAssetSource(payload: {
   name: string;
   description: string;
-  kind: "csv" | "manual";
+  kind: "csv" | "manual" | "postgresql" | "sqlite";
+  config?: {
+    dsn_env: string;
+    schema?: string;
+    max_tables: number;
+    sample_rows: number;
+  };
 }): Promise<DataSourceItem> {
   return request<DataSourceItem>("/api/v1/assets/sources", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function getAssetMap(): Promise<DataMap> {
+  return request<DataMap>("/api/v1/assets/map");
+}
+
+export function testAssetSource(sourceId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/api/v1/assets/sources/${sourceId}/test`, {
+    method: "POST",
+  });
+}
+
+export function syncAssetSource(sourceId: string): Promise<DataSourceSyncResult> {
+  return request<DataSourceSyncResult>(`/api/v1/assets/sources/${sourceId}/sync`, {
+    method: "POST",
   });
 }
 

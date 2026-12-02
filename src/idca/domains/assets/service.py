@@ -11,6 +11,13 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.assets.connectors import (
+    DATABASE_KINDS,
+    ConnectorError,
+    introspect,
+    normalize_config,
+    test_connection,
+)
 from idca.knowledge.classification import LEVELS, classify_field, level_labels, load_matrix
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import Classification, DataAsset, DataField, DataSource
@@ -19,6 +26,7 @@ MAX_IMPORT_ROWS = 5000
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 REQUIRED_COLUMNS = ("asset", "field")
 SAMPLE_MAX = 500
+SOURCE_KINDS = {"csv", "manual"} | DATABASE_KINDS
 
 
 def _decode(data: bytes) -> str:
@@ -78,6 +86,22 @@ def _field_read(field: DataField, asset_name: str, classification: Classificatio
     }
 
 
+def _source_read(source: DataSource) -> dict:
+    return {
+        "id": source.id,
+        "name": source.name,
+        "kind": source.kind,
+        "description": source.description,
+        "config": source.config or {},
+        "status": source.status,
+        "last_synced_at": source.last_synced_at,
+        "last_error": source.last_error,
+        "asset_count": 0,
+        "field_count": 0,
+        "created_at": source.created_at,
+    }
+
+
 class AssetService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -96,17 +120,23 @@ class AssetService:
         description: str,
         kind: str,
         created_by: str,
+        config: dict | None = None,
     ) -> DataSource:
         name = name.strip()
         if not name:
             raise AppError("数据源名称不能为空")
-        if kind not in {"csv", "manual"}:
-            raise AppError("数据源类型只支持 csv 或 manual")
+        if kind not in SOURCE_KINDS:
+            raise AppError("数据源类型只支持 csv / manual / postgresql / sqlite")
+        try:
+            normalized = normalize_config(kind, config)
+        except ConnectorError as exc:
+            raise AppError(str(exc)) from exc
         source = DataSource(
             tenant_id=tenant_id,
             name=name,
             description=description.strip(),
             kind=kind,
+            config=normalized,
             created_by=created_by,
         )
         self.session.add(source)
@@ -143,13 +173,9 @@ class AssetService:
         )
         return [
             {
-                "id": source.id,
-                "name": source.name,
-                "kind": source.kind,
-                "description": source.description,
+                **_source_read(source),
                 "asset_count": int(asset_counts.get(source.id, 0)),
                 "field_count": int(field_counts.get(source.id, 0)),
-                "created_at": source.created_at,
             }
             for source in sources
         ]
@@ -184,13 +210,9 @@ class AssetService:
                 )
         return {
             "source": {
-                "id": source.id,
-                "name": source.name,
-                "kind": source.kind,
-                "description": source.description,
+                **_source_read(source),
                 "asset_count": len(assets),
                 "field_count": sum(len(items) for items in fields_by_asset.values()),
-                "created_at": source.created_at,
             },
             "assets": [
                 {
@@ -234,6 +256,14 @@ class AssetService:
         if not rows:
             raise AppError("CSV 没有可导入的数据行")
 
+        result = await self._upsert_rows(tenant_id, source_id, rows)
+        result["skipped_rows"] = skipped
+        return result
+
+    async def _upsert_rows(
+        self, tenant_id: str, source_id: str, rows: list[dict[str, str]]
+    ) -> dict:
+        """按资产名 + 字段名 upsert；人工确认的分级不被自动识别覆盖。"""
         assets = {
             item.name: item
             for item in await self.session.scalars(
@@ -333,8 +363,125 @@ class AssetService:
             "fields_created": fields_created,
             "fields_updated": fields_updated,
             "sensitive_fields": len(sensitive_fields),
-            "skipped_rows": skipped,
+            "skipped_rows": 0,
         }
+
+    async def sync_source(self, tenant_id: str, source_id: str) -> dict:
+        """从数据库连接器拉取元数据并复用 upsert 流程。"""
+        source = await self._source(tenant_id, source_id)
+        if source.kind not in DATABASE_KINDS:
+            raise AppError("只有数据库类型的数据源支持同步")
+        try:
+            fields = await introspect(source.kind, source.config or {})
+        except ConnectorError as exc:
+            source.status = "error"
+            source.last_error = str(exc)[:500]
+            await self.session.commit()
+            raise AppError(str(exc)) from exc
+        if not fields:
+            source.status = "error"
+            source.last_error = "未读取到任何表或字段"
+            await self.session.commit()
+            raise AppError("未读取到任何表或字段，请检查 schema / 连接配置")
+        rows = [
+            {
+                "asset": item.asset,
+                "field": item.field,
+                "type": item.data_type,
+                "comment": item.comment,
+                "sample": item.sample,
+            }
+            for item in fields
+        ]
+        result = await self._upsert_rows(tenant_id, source_id, rows)
+        source.status = "ready"
+        source.last_error = ""
+        source.last_synced_at = datetime.now(UTC)
+        await self.session.commit()
+        result["last_synced_at"] = source.last_synced_at
+        return result
+
+    async def test_source(self, tenant_id: str, source_id: str) -> None:
+        source = await self._source(tenant_id, source_id)
+        if source.kind not in DATABASE_KINDS:
+            raise AppError("只有数据库类型的数据源支持连接测试")
+        try:
+            await test_connection(source.kind, source.config or {})
+        except ConnectorError as exc:
+            source.status = "error"
+            source.last_error = str(exc)[:500]
+            await self.session.commit()
+            raise AppError(str(exc)) from exc
+        source.status = "ready"
+        source.last_error = ""
+        await self.session.commit()
+
+    async def data_map(self, tenant_id: str) -> dict:
+        """数据地图：数据源 → 资产两级，带各级别计数与敏感占比。"""
+        sources = list(
+            await self.session.scalars(
+                select(DataSource)
+                .where(DataSource.tenant_id == tenant_id)
+                .order_by(DataSource.created_at.desc())
+            )
+        )
+        assets = list(
+            await self.session.scalars(
+                select(DataAsset)
+                .where(DataAsset.tenant_id == tenant_id)
+                .order_by(DataAsset.name)
+            )
+        )
+        counts = (
+            await self.session.execute(
+                select(
+                    DataField.asset_id,
+                    Classification.level,
+                    func.count(DataField.id),
+                )
+                .outerjoin(Classification, Classification.field_id == DataField.id)
+                .where(DataField.tenant_id == tenant_id)
+                .group_by(DataField.asset_id, Classification.level)
+            )
+        ).all()
+        by_asset: dict[str, dict] = {}
+        for asset_id, level, count in counts:
+            entry = by_asset.setdefault(asset_id, {"total": 0, "levels": {}})
+            entry["total"] += int(count)
+            if level:
+                entry["levels"][level] = entry["levels"].get(level, 0) + int(count)
+
+        assets_by_source: dict[str, list[dict]] = {}
+        for asset in assets:
+            entry = by_asset.get(asset.id, {"total": 0, "levels": {}})
+            levels = {name: int(entry["levels"].get(name, 0)) for name in LEVELS}
+            total = int(entry["total"])
+            assets_by_source.setdefault(asset.source_id, []).append(
+                {
+                    "id": asset.id,
+                    "name": asset.name,
+                    "field_count": total,
+                    "by_level": levels,
+                    "sensitive_ratio": round(levels["sensitive"] / total, 3) if total else 0.0,
+                }
+            )
+
+        result = []
+        for source in sources:
+            source_assets = assets_by_source.get(source.id, [])
+            levels = {name: 0 for name in LEVELS}
+            for asset in source_assets:
+                for name in LEVELS:
+                    levels[name] += asset["by_level"][name]
+            result.append(
+                {
+                    **_source_read(source),
+                    "field_count": sum(asset["field_count"] for asset in source_assets),
+                    "by_level": levels,
+                    "assets": source_assets,
+                }
+            )
+        return {"sources": result}
 
     async def list_fields(
         self,

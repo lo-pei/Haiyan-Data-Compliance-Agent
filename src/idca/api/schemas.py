@@ -307,10 +307,22 @@ class ReportSettingsUpdate(BaseModel):
 DataLevel = Literal["public", "internal", "personal", "sensitive", "unknown"]
 
 
+class DataSourceConfig(BaseModel):
+    """数据库连接器配置：凭据不落库，只保存 DSN 所在的环境变量名。"""
+
+    dsn_env: str = Field(default="", max_length=120)
+    schema_name: str = Field(default="", alias="schema", max_length=64)
+    max_tables: int = Field(default=50, ge=1, le=200)
+    sample_rows: int = Field(default=3, ge=1, le=10)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class DataSourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=255)
-    kind: Literal["csv", "manual"] = "csv"
+    kind: Literal["csv", "manual", "postgresql", "sqlite"] = "csv"
+    config: DataSourceConfig = Field(default_factory=DataSourceConfig)
 
 
 class DataSourceRead(BaseModel):
@@ -318,6 +330,10 @@ class DataSourceRead(BaseModel):
     name: str
     kind: str
     description: str
+    config: dict = Field(default_factory=dict)
+    status: str = "ready"
+    last_synced_at: datetime | None = None
+    last_error: str = ""
     asset_count: int = 0
     field_count: int = 0
     created_at: datetime | None = None
@@ -373,6 +389,42 @@ class DataImportResult(BaseModel):
     fields_updated: int
     sensitive_fields: int
     skipped_rows: int
+
+
+class DataSourceSyncResult(BaseModel):
+    source_id: str
+    assets_created: int
+    fields_created: int
+    fields_updated: int
+    sensitive_fields: int
+    skipped_rows: int = 0
+    last_synced_at: datetime | None = None
+
+
+class DataMapAsset(BaseModel):
+    id: str
+    name: str
+    field_count: int
+    by_level: dict[str, int] = Field(default_factory=dict)
+    sensitive_ratio: float = 0.0
+
+
+class DataMapSource(BaseModel):
+    id: str
+    name: str
+    kind: str
+    description: str
+    config: dict = Field(default_factory=dict)
+    status: str = "ready"
+    last_synced_at: datetime | None = None
+    last_error: str = ""
+    field_count: int = 0
+    by_level: dict[str, int] = Field(default_factory=dict)
+    assets: list[DataMapAsset] = Field(default_factory=list)
+
+
+class DataMapRead(BaseModel):
+    sources: list[DataMapSource] = Field(default_factory=list)
 
 
 class AssetStatsRead(BaseModel):

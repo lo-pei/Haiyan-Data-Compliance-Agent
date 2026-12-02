@@ -6,17 +6,21 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   createAssetSource,
+  getAssetMap,
   getAssetSource,
   getAssetStats,
   getUser,
   importAssetFields,
   listAssetSources,
   reclassifyAssetField,
+  syncAssetSource,
+  testAssetSource,
 } from "@/lib/api";
 import type {
   AssetField,
   AssetStats,
   ClassificationLevel,
+  DataMap,
   DataSourceDetail,
   DataSourceItem,
 } from "@/lib/types";
@@ -37,19 +41,63 @@ const LEVEL_TONE: Record<string, string> = Object.fromEntries(
   LEVELS.map((item) => [item.value, item.tone]),
 );
 
+const LEVEL_BAR = [
+  { key: "sensitive", className: "bg-danger" },
+  { key: "personal", className: "bg-warn" },
+  { key: "internal", className: "bg-ink" },
+  { key: "public", className: "bg-ok" },
+  { key: "unknown", className: "bg-line" },
+];
+
+const KIND_LABEL: Record<string, string> = {
+  csv: "CSV 导入",
+  manual: "手工",
+  postgresql: "PostgreSQL",
+  sqlite: "SQLite",
+};
+
+const DATABASE_KINDS = new Set(["postgresql", "sqlite"]);
 const WRITE_ROLES = ["platform_admin", "tenant_admin", "steward"];
+
+function LevelBar({ counts }: { counts: Record<string, number> }) {
+  const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
+  if (total === 0) return <div className="h-1.5 bg-line" />;
+  return (
+    <div className="flex h-1.5 overflow-hidden">
+      {LEVEL_BAR.map((item) => {
+        const count = counts[item.key] ?? 0;
+        if (count === 0) return null;
+        return (
+          <div
+            key={item.key}
+            className={item.className}
+            style={{ width: `${(count / total) * 100}%` }}
+            title={`${LEVEL_LABEL[item.key]} ${count}`}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export default function AssetsPage() {
   const [stats, setStats] = useState<AssetStats | null>(null);
   const [sources, setSources] = useState<DataSourceItem[]>([]);
+  const [dataMap, setDataMap] = useState<DataMap | null>(null);
   const [activeId, setActiveId] = useState("");
   const [detail, setDetail] = useState<DataSourceDetail | null>(null);
+  const [assetFilter, setAssetFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState<"" | ClassificationLevel>("");
   const [canWrite, setCanWrite] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [kind, setKind] = useState<"csv" | "postgresql" | "sqlite">("csv");
+  const [dsnEnv, setDsnEnv] = useState("");
+  const [schemaName, setSchemaName] = useState("");
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [savingField, setSavingField] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -69,12 +117,14 @@ export default function AssetsPage() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const [nextStats, nextSources] = await Promise.all([
+      const [nextStats, nextSources, nextMap] = await Promise.all([
         getAssetStats(),
         listAssetSources(),
+        getAssetMap(),
       ]);
       setStats(nextStats);
       setSources(nextSources);
+      setDataMap(nextMap);
       setActiveId((current) => current || nextSources[0]?.id || "");
       setError("");
     } catch (err) {
@@ -101,19 +151,28 @@ export default function AssetsPage() {
   }, [loadOverview]);
 
   useEffect(() => {
+    setAssetFilter("");
     void loadDetail(activeId);
   }, [activeId, loadDetail]);
 
+  const activeSource = sources.find((item) => item.id === activeId) ?? null;
+
   const fields = useMemo(() => {
-    const all = (detail?.assets ?? []).flatMap((asset) => asset.fields);
+    const all = (detail?.assets ?? [])
+      .filter((asset) => !assetFilter || asset.id === assetFilter)
+      .flatMap((asset) => asset.fields);
     if (!levelFilter) return all;
     return all.filter((item) => item.classification.level === levelFilter);
-  }, [detail, levelFilter]);
+  }, [detail, assetFilter, levelFilter]);
 
   async function submitSource(event: React.FormEvent) {
     event.preventDefault();
     if (!name.trim()) {
       setError("数据源名称不能为空");
+      return;
+    }
+    if (kind !== "csv" && !dsnEnv.trim()) {
+      setError("数据库连接器需要填写 DSN 环境变量名");
       return;
     }
     setCreating(true);
@@ -122,11 +181,26 @@ export default function AssetsPage() {
       const source = await createAssetSource({
         name: name.trim(),
         description: description.trim(),
-        kind: "csv",
+        kind,
+        config:
+          kind === "csv"
+            ? undefined
+            : {
+                dsn_env: dsnEnv.trim(),
+                schema: schemaName.trim(),
+                max_tables: 50,
+                sample_rows: 3,
+              },
       });
       setName("");
       setDescription("");
-      setNotice(`已创建数据源「${source.name}」，可导入字段元数据`);
+      setDsnEnv("");
+      setSchemaName("");
+      setNotice(
+        kind === "csv"
+          ? `已创建数据源「${source.name}」，可导入字段元数据`
+          : `已创建数据源「${source.name}」，请先测试连接再同步元数据`,
+      );
       await loadOverview();
       setActiveId(source.id);
     } catch (err) {
@@ -160,6 +234,37 @@ export default function AssetsPage() {
     }
   }
 
+  async function submitSync() {
+    setSyncing(true);
+    setNotice("");
+    try {
+      const result = await syncAssetSource(activeId);
+      setNotice(
+        `同步完成：新增资产 ${result.assets_created} 个、字段 ${result.fields_created} 个，` +
+          `更新 ${result.fields_updated} 个，敏感字段 ${result.sensitive_fields} 个`,
+      );
+      await Promise.all([loadOverview(), loadDetail(activeId)]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "同步失败");
+      await loadOverview();
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function submitTest() {
+    setTesting(true);
+    setNotice("");
+    try {
+      await testAssetSource(activeId);
+      setNotice("连接成功");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "连接失败");
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function changeLevel(field: AssetField, level: ClassificationLevel) {
     setSavingField(field.id);
     setNotice("");
@@ -175,7 +280,9 @@ export default function AssetsPage() {
           })),
         };
       });
-      setStats(await getAssetStats());
+      const [nextStats, nextMap] = await Promise.all([getAssetStats(), getAssetMap()]);
+      setStats(nextStats);
+      setDataMap(nextMap);
       setNotice(
         `已确认 ${field.asset_name}.${field.name} 为「${LEVEL_LABEL[level]}」`,
       );
@@ -185,6 +292,8 @@ export default function AssetsPage() {
       setSavingField("");
     }
   }
+
+  const activeMap = dataMap?.sources.find((item) => item.id === activeId) ?? null;
 
   return (
     <AppShell active="assets">
@@ -214,12 +323,86 @@ export default function AssetsPage() {
         ))}
       </section>
 
+      <section className="mt-8">
+        <div className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-2">
+          <h2 className="text-sm text-ink">数据地图</h2>
+          <p className="text-[11px] text-ink-muted">
+            颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
+          </p>
+        </div>
+        <div className="mt-4 space-y-5">
+          {(dataMap?.sources ?? []).map((source) => (
+            <div key={source.id} className="border border-line bg-surface px-4 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm text-ink">{source.name}</span>
+                  <span className="font-mono text-[11px] text-ink-muted">
+                    {KIND_LABEL[source.kind] ?? source.kind} · {source.field_count} 字段
+                  </span>
+                  {source.status === "error" ? (
+                    <span className="font-mono text-[11px] text-danger">同步失败</span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveId(source.id)}
+                  className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  查看台账
+                </button>
+              </div>
+              <div className="mt-2">
+                <LevelBar counts={source.by_level} />
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {source.assets.map((asset) => {
+                  const risky = asset.sensitive_ratio >= 0.3;
+                  const warn = asset.sensitive_ratio > 0 && !risky;
+                  return (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveId(source.id);
+                        setAssetFilter(asset.id);
+                      }}
+                      className={`border-l-2 bg-paper px-3 py-2 text-left transition-colors duration-150 hover:bg-surface ${
+                        risky ? "border-danger" : warn ? "border-warn" : "border-line"
+                      } ${assetFilter === asset.id ? "outline outline-1 outline-ink" : ""}`}
+                    >
+                      <p className="font-mono text-xs text-ink">{asset.name}</p>
+                      <p className="mt-1 text-[11px] text-ink-muted">
+                        {asset.field_count} 字段 · 敏感 {asset.by_level.sensitive ?? 0} ·
+                        个人信息 {asset.by_level.personal ?? 0}
+                      </p>
+                    </button>
+                  );
+                })}
+                {source.assets.length === 0 ? (
+                  <p className="text-[11px] text-ink-muted">
+                    尚无资产，导入 CSV 或同步连接器后展示。
+                  </p>
+                ) : null}
+              </div>
+              {source.status === "error" && source.last_error ? (
+                <p className="mt-2 border-l-2 border-danger pl-2 text-[11px] text-danger">
+                  {source.last_error}
+                </p>
+              ) : null}
+            </div>
+          ))}
+          {(dataMap?.sources ?? []).length === 0 ? (
+            <p className="text-xs text-ink-muted">尚无数据源，先创建一个再导入或同步。</p>
+          ) : null}
+        </div>
+      </section>
+
       {canWrite ? (
         <form
           onSubmit={submitSource}
-          className="mt-6 flex flex-wrap items-end gap-3 border border-line bg-surface px-5 py-4"
+          className="mt-8 flex flex-wrap items-end gap-3 border border-line bg-surface px-5 py-4"
         >
-          <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-xs text-ink-muted">
+          <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs text-ink-muted">
             新建数据源
             <input
               value={name}
@@ -229,7 +412,45 @@ export default function AssetsPage() {
               className="h-9 border border-line bg-paper px-2 text-sm text-ink outline-none focus:border-ink"
             />
           </label>
-          <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-xs text-ink-muted">
+          <label className="flex min-w-[130px] flex-col gap-1 text-xs text-ink-muted">
+            类型
+            <select
+              value={kind}
+              onChange={(event) =>
+                setKind(event.target.value as "csv" | "postgresql" | "sqlite")
+              }
+              className="h-9 border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              <option value="csv">CSV 导入</option>
+              <option value="postgresql">PostgreSQL</option>
+              <option value="sqlite">SQLite</option>
+            </select>
+          </label>
+          {kind !== "csv" ? (
+            <>
+              <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-xs text-ink-muted">
+                DSN 环境变量名
+                <input
+                  value={dsnEnv}
+                  onChange={(event) => setDsnEnv(event.target.value)}
+                  maxLength={120}
+                  placeholder="例如：IDCA_CONN_CRM_DSN"
+                  className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex min-w-[120px] flex-col gap-1 text-xs text-ink-muted">
+                Schema（可选）
+                <input
+                  value={schemaName}
+                  onChange={(event) => setSchemaName(event.target.value)}
+                  maxLength={64}
+                  placeholder="public"
+                  className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+            </>
+          ) : null}
+          <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs text-ink-muted">
             说明（可选）
             <input
               value={description}
@@ -246,6 +467,9 @@ export default function AssetsPage() {
           >
             {creating ? "创建中…" : "创建"}
           </button>
+          <p className="w-full text-[11px] leading-5 text-ink-muted">
+            凭据不落库：数据库连接器只保存 DSN 所在的环境变量名，DSN 由部署侧注入；同步时按新样例重新识别，人工确认结果不覆盖。
+          </p>
         </form>
       ) : null}
 
@@ -281,13 +505,16 @@ export default function AssetsPage() {
               <span className="ml-2 font-mono text-[11px] opacity-70">
                 {source.field_count}
               </span>
+              {source.status === "error" ? (
+                <span className="ml-1 font-mono text-[11px] text-danger">!</span>
+              ) : null}
             </button>
           ))}
         </div>
 
         {activeId ? (
           <div className="mt-5 flex flex-wrap items-end gap-3">
-            {canWrite ? (
+            {canWrite && activeSource?.kind === "csv" ? (
               <>
                 <label className="flex flex-col gap-1 text-xs text-ink-muted">
                   字段元数据 CSV
@@ -308,6 +535,31 @@ export default function AssetsPage() {
                 </button>
               </>
             ) : null}
+            {canWrite && activeSource && DATABASE_KINDS.has(activeSource.kind) ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void submitTest()}
+                  disabled={testing}
+                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                >
+                  {testing ? "测试中…" : "测试连接"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void submitSync()}
+                  disabled={syncing}
+                  className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                >
+                  {syncing ? "同步中…" : "同步元数据"}
+                </button>
+                <span className="text-[11px] text-ink-muted">
+                  {activeSource.last_synced_at
+                    ? `最近同步 ${new Date(activeSource.last_synced_at).toLocaleString("zh-CN", { hour12: false })}`
+                    : "尚未同步"}
+                </span>
+              </>
+            ) : null}
             <label className="ml-auto flex flex-col gap-1 text-xs text-ink-muted">
               分级筛选
               <select
@@ -326,6 +578,19 @@ export default function AssetsPage() {
               </select>
             </label>
           </div>
+        ) : null}
+
+        {assetFilter ? (
+          <p className="mt-3 text-[11px] text-ink-muted">
+            已按资产筛选：{activeMap?.assets.find((item) => item.id === assetFilter)?.name}
+            <button
+              type="button"
+              onClick={() => setAssetFilter("")}
+              className="ml-2 underline underline-offset-4 hover:text-ink"
+            >
+              清除
+            </button>
+          </p>
         ) : null}
 
         <p className="mt-3 text-[11px] leading-5 text-ink-muted">
@@ -415,7 +680,7 @@ export default function AssetsPage() {
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-xs text-ink-muted">
                     {activeId
-                      ? "当前筛选下没有字段；导入 CSV 后会自动识别分级。"
+                      ? "当前筛选下没有字段；导入 CSV 或同步连接器后会自动识别分级。"
                       : "选择或创建一个数据源后查看字段。"}
                   </td>
                 </tr>

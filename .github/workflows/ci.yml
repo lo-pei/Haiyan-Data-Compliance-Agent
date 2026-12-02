@@ -106,6 +106,9 @@ jobs:
       - name: RLS 越权用例
         run: uv run pytest -q tests/test_rls_postgres.py
 
+      - name: 数据源连接器用例（Postgres）
+        run: uv run pytest -q tests/test_assets_postgres.py
+
   design:
     name: 登录态设计扫描
     runs-on: ubuntu-latest

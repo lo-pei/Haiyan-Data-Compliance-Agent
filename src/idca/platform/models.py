@@ -85,6 +85,7 @@ class AuditLog(Base):
     # / document_uploaded / review_created / finding_decided / findings_decided_batch
     # / reviews_batch_created / review_retried / settings_updated / report_exported
     # / data_source_created / data_fields_imported / data_field_reclassified
+    # / data_source_synced
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
@@ -331,16 +332,24 @@ class TenantSettings(Base):
 
 
 class DataSource(Base):
-    """数据源：MVP 支持手工/CSV 元数据导入，外部库连接器后续接入。"""
+    """数据源：支持 CSV 元数据导入与数据库连接器同步。"""
 
     __tablename__ = "datasources"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
     name: Mapped[str] = mapped_column(String(120))
-    # csv / manual
+    # csv / manual / postgresql / sqlite
     kind: Mapped[str] = mapped_column(String(20), default="csv")
     description: Mapped[str] = mapped_column(String(255), default="")
+    # 数据库连接器配置：{"dsn_env": "...", "schema": "...", "max_tables": 50, "sample_rows": 3}
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    # ready / error
+    status: Mapped[str] = mapped_column(String(20), default="ready")
+    last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str] = mapped_column(String(500), default="")
     created_by: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

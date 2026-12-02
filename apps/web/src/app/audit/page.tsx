@@ -26,6 +26,7 @@ const EVENT_OPTIONS = [
   { value: "data_source_created", label: "数据源创建" },
   { value: "data_fields_imported", label: "字段导入" },
   { value: "data_field_reclassified", label: "分级确认" },
+  { value: "data_source_synced", label: "数据源同步" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -49,6 +50,7 @@ const EVENT_COLOR: Record<string, string> = {
   data_source_created: "text-ink",
   data_fields_imported: "text-ink",
   data_field_reclassified: "text-warn",
+  data_source_synced: "text-accent",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];
