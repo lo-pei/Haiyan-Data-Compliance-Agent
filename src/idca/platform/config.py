@@ -50,6 +50,8 @@ class Settings(BaseSettings):
 
     # 数据源自动同步巡检间隔：只处理配置了 sync_interval_minutes 的数据库源
     asset_sync_poll_seconds: float = 30.0
+    # 同步历史保留天数：超过该天数的记录由 scripts/purge_sync_history.py 清理，0 表示长期保留
+    asset_sync_history_retention_days: int = 90
 
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
