@@ -20,7 +20,7 @@ from idca.domains.assets.scheduler import AssetSyncWorker
 from idca.domains.auth.service import AuthService
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
-from idca.platform.db import get_session_factory
+from idca.platform.db import get_session_factory, require_schema
 from idca.platform.errors import AppError, app_error_handler
 from idca.platform.responses import UTF8JSONResponse
 
@@ -29,6 +29,8 @@ from idca.platform.responses import UTF8JSONResponse
 async def lifespan(app: FastAPI):
     settings = get_settings()
     settings.storage_root.mkdir(parents=True, exist_ok=True)
+    # 库未迁移时在启动阶段就报出可读原因，避免后续查询抛方言相关的「表不存在」
+    await require_schema()
     async with get_session_factory()() as session:
         # 预置角色权限随版本升级同步到已存在的租户
         await AuthService(session).sync_role_presets()

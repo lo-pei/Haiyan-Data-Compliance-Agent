@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.44.0` · 对应 CR [CR-20261202-069](2026/CR-20261202-069-full-sync-after-matrix-script.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.44.1` · 对应 CR [CR-20261202-070](2026/CR-20261202-070-db-schema-preflight.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.44.0` |
+| 当前版本 | `v0.44.1` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -68,6 +68,7 @@
 | 定时与增量同步 | 迁移 0019 给 `data_assets` 加 `meta_hash`、`datasources` 加 `last_attempt_at`；同步按表结构指纹跳过未变表（不采样、不写字段），变化表删远端已删列，表清单完整时删远端已删表（含分级）；源配置 `sync_interval_minutes`（0 关闭）+ 进程内 `AssetSyncWorker` 巡检，自动同步写审计 `trigger=auto`；前端创建表单可设间隔并展示跳过/清理条数 |
 | 分级矩阵模板切换 | 三套内置矩阵（GB/T 35273-2020 默认、GB/T 43697-2024、金融 JR/T 0197-2020）外置在 `knowledge/matrices/*.yaml`；迁移 0020 给 `tenant_settings` 加 `classification_matrix`，`GET/PUT /settings/classification` 切换并写审计 `classification_matrix_updated`；导入/同步按租户模板识别，统计返回当前模板；数据库源 `sync?full=true` 忽略指纹重新采样，供切换后刷新已有字段；设置页改「平台设置」并新增矩阵区块 |
 | 全量同步脚本 | `scripts/full_sync_after_matrix.py` 复用 `full_sync_sources` 批量执行全量同步：支持 `--tenant` / `--source` / `--dry-run`，CSV 源跳过并提示重新导入，逐源写审计 `data_source_synced`（`trigger=script`、`full=true`、`actor_email=ops-script`），有失败退出码 1 |
+| 库结构前置校验 | `platform/db.py` 新增 `missing_tables` / `require_schema` / `SchemaNotReadyError`：对比 `Base.metadata` 与库内表，缺表时给出缺失张数、前 6 张表名、当前连接（隐藏密码）与「`alembic upgrade head` 或改指已迁移库」两条出路；API lifespan 首步校验，4 个运维脚本缺表时输出 `[错误]` 并以退出码 2 结束；`get_engine()` 为 SQLite 文件库自动补建父目录；默认 `var/idca.db` 已迁移至 0020 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -150,7 +151,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 198 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 201 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -183,6 +184,7 @@ docker compose up -d --build
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
 - 报告导出指标只覆盖近 24 小时总量与模板分布，依赖审计流水存在，无趋势与告警；审查留存默认关闭，清理为直接删除无归档，只清理审查侧数据，原始文档与审计流水保留。
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
+- 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败等一个完整间隔再重试，无退避递增、告警与同步历史；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
 - 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换但不支持在线编辑、自定义规则与版本历史；切换不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
@@ -224,6 +226,7 @@ docker compose up -d --build
 | [src/idca/api/deps.py](../../src/idca/api/deps.py) | 认证与权限依赖 |
 | [src/idca/api/routers/audit.py](../../src/idca/api/routers/audit.py) | 审计日志查询接口：租户隔离、过滤与分页 |
 | [src/idca/platform/models.py](../../src/idca/platform/models.py) | 全部数据模型 |
+| [src/idca/platform/db.py](../../src/idca/platform/db.py) | 引擎与会话工厂、库结构前置校验（缺表指引与 SQLite 父目录兜底） |
 | [src/idca/platform/audit.py](../../src/idca/platform/audit.py) | 审计日志写入、查询与留存清理：上下文与 best-effort 落库 |
 | [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py) | 审计留存清理脚本（`--days` / `--dry-run`） |
 | [scripts/full_sync_after_matrix.py](../../scripts/full_sync_after_matrix.py) | 矩阵切换后批量全量同步（`--tenant` / `--source` / `--dry-run`） |

@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
+from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -14,10 +15,29 @@ _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
+class SchemaNotReadyError(RuntimeError):
+    """数据库缺表：连接可用但迁移未执行，需给出可执行的修复指引。"""
+
+
+def _sqlite_file(url: str) -> Path | None:
+    """SQLite 文件库返回库文件路径；内存库与其它方言返回 None。"""
+    if not url.startswith("sqlite"):
+        return None
+    path = url.split(":///", 1)[-1] if ":///" in url else ""
+    if not path or path == ":memory:" or path.startswith("file:"):
+        return None
+    return Path(path)
+
+
 def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
-        _engine = create_async_engine(get_settings().database_url, future=True)
+        url = get_settings().database_url
+        # 首次克隆时 var/ 不存在，SQLite 会报「unable to open database file」
+        sqlite_file = _sqlite_file(url)
+        if sqlite_file is not None and sqlite_file.parent != Path("."):
+            sqlite_file.parent.mkdir(parents=True, exist_ok=True)
+        _engine = create_async_engine(url, future=True)
     return _engine
 
 
@@ -39,6 +59,37 @@ async def init_db() -> None:
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+
+async def missing_tables(engine: AsyncEngine | None = None) -> list[str]:
+    """返回模型已声明但库中不存在的表名（升序）。"""
+    from idca.platform.models import Base
+
+    target = engine or get_engine()
+    async with target.connect() as conn:
+        existing = set(
+            await conn.run_sync(lambda sync_conn: inspect(sync_conn).get_table_names())
+        )
+    return sorted(set(Base.metadata.tables) - existing)
+
+
+async def require_schema(engine: AsyncEngine | None = None) -> None:
+    """启动前置校验：库能连上但缺表时抛出带修复指引的异常。
+
+    典型场景是 `IDCA_DATABASE_URL` 指向新建的空库或未迁移的旧库，此时后续
+    查询会抛出各数据库方言各异的「表不存在」错误，难以定位。
+    """
+    target = engine or get_engine()
+    missing = await missing_tables(target)
+    if not missing:
+        return
+    preview = "、".join(missing[:6]) + ("…" if len(missing) > 6 else "")
+    raise SchemaNotReadyError(
+        f"数据库未初始化：缺少 {len(missing)} 张表（{preview}）。"
+        f"当前连接 {target.url.render_as_string(hide_password=True)}；"
+        "请先执行 `alembic upgrade head` 完成迁移，"
+        "或把 IDCA_DATABASE_URL 指向已迁移的数据库。"
+    )
 
 
 async def set_tenant_context(session: AsyncSession, tenant_id: str) -> None:

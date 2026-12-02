@@ -16,9 +16,11 @@ import asyncio
 import sys
 
 from idca.domains.assets.scheduler import full_sync_sources
+from idca.platform.db import SchemaNotReadyError, require_schema
 
 
 async def run(tenant_id: str, source_id: str, dry_run: bool) -> int:
+    await require_schema()
     results = await full_sync_sources(
         tenant_id=tenant_id, source_id=source_id, dry_run=dry_run
     )
@@ -68,7 +70,11 @@ def main() -> None:
     parser.add_argument("--source", default="", help="只处理指定数据源 ID")
     parser.add_argument("--dry-run", action="store_true", help="只列出将处理的数据源")
     args = parser.parse_args()
-    sys.exit(asyncio.run(run(args.tenant, args.source, args.dry_run)))
+    try:
+        sys.exit(asyncio.run(run(args.tenant, args.source, args.dry_run)))
+    except SchemaNotReadyError as exc:
+        print(f"[错误] {exc}", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

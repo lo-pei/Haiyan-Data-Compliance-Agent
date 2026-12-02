@@ -212,6 +212,7 @@ docs/changelog/
 | [CR-20261202-067](2026/CR-20261202-067-asset-scheduled-incremental-sync.md) | 2026-12-02 | v0.41.0 → v0.42.0 | feat | 数据源按表结构指纹增量同步、远端删除清理与进程内定时同步 worker | src/idca/domains/assets、api、platform、alembic、apps/web、tests | A | 生效 |
 | [CR-20261202-068](2026/CR-20261202-068-classification-matrix-switch.md) | 2026-12-02 | v0.42.0 → v0.43.0 | feat | 三套内置分级矩阵模板、租户级切换、全量同步刷新与设置页矩阵区块 | src/idca/knowledge、domains/settings、domains/assets、api、alembic、apps/web、tests | A | 生效 |
 | [CR-20261202-069](2026/CR-20261202-069-full-sync-after-matrix-script.md) | 2026-12-02 | v0.43.0 → v0.44.0 | feat | 矩阵切换后按租户/数据源批量全量同步的运维脚本与 dry-run | src/idca/domains/assets、scripts、tests | A | 生效 |
+| [CR-20261202-070](2026/CR-20261202-070-db-schema-preflight.md) | 2026-12-02 | v0.44.0 → v0.44.1 | fix | 库缺表前置校验：API 启动与运维脚本给出中文修复指引，退出码 2 | src/idca/platform、api、scripts、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
