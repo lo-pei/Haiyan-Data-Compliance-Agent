@@ -4,6 +4,9 @@
 字段名、注释与分级依据不受影响。
 """
 
+# 入库时多值样例用该分隔符拼接，历史脱敏脚本按同一分隔符拆分
+SEPARATOR = " | "
+
 
 def mask_value(value: str) -> str:
     text = (value or "").strip()
@@ -31,3 +34,14 @@ def mask_value(value: str) -> str:
 
 def mask_samples(values: list[str]) -> list[str]:
     return [mask_value(value) for value in values]
+
+
+def remask_sample_text(value: str, *, max_chars: int = 500) -> str:
+    """把库内历史样例文本重新掩码，供一次性脱敏脚本使用。
+
+    已含 `*` 的片段视为已掩码并原样保留，避免对掩码结果二次截断；
+    未掩码片段按当前规则处理，空片段丢弃。
+    """
+    tokens = [item.strip() for item in (value or "").split(SEPARATOR) if item.strip()]
+    masked = [item if "*" in item else mask_value(item) for item in tokens]
+    return SEPARATOR.join(masked)[:max_chars]
