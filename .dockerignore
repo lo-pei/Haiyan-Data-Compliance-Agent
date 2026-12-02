@@ -1,0 +1,17 @@
+.git
+.venv
+node_modules
+**/node_modules
+.next
+**/.next
+var
+.screenshots
+eval
+docs
+tests
+**/__pycache__
+.ruff_cache
+.pytest_cache
+*.log
+.env
+.env.*

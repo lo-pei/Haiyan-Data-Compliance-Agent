@@ -179,8 +179,13 @@ class ReviewService:
         _sort_findings(review)
         return review
 
-    async def create(self, tenant_id: str, document_id: str, created_by: str) -> Review:
-        """落库并投递任务：审查与队列条目同一事务写入，由 worker 执行。"""
+    async def create(
+        self, tenant_id: str, document_id: str, created_by: str, *, enqueue: bool = True
+    ) -> Review:
+        """落库并投递任务：审查与队列条目同一事务写入，由 worker 执行。
+
+        `enqueue=False` 供测试等同步执行场景：不写队列，避免 worker 并发领取同一条审查。
+        """
         document = await DocumentService(self.session).get(tenant_id, document_id)
         if document.status != "parsed":
             raise AppError("文档未完成解析，无法发起审查")
@@ -201,9 +206,10 @@ class ReviewService:
         self.session.add(review)
         await self.session.flush()
         # 与审查同一事务入队：避免出现「有审查、无任务」的孤儿记录
-        self.session.add(
-            ReviewJob(tenant_id=tenant_id, review_id=review.id, status="queued")
-        )
+        if enqueue:
+            self.session.add(
+                ReviewJob(tenant_id=tenant_id, review_id=review.id, status="queued")
+            )
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 

@@ -360,7 +360,10 @@ export default function ReviewPage() {
             </div>
           </section>
 
-          <section aria-label="风险清单" className="xl:border-l xl:border-line xl:pl-8">
+          <section
+            aria-label="风险清单"
+            className="xl:max-h-[74vh] xl:overflow-y-auto xl:border-l xl:border-line xl:pl-8 xl:pr-2"
+          >
             <div className="mb-3 flex items-baseline justify-between">
               <h2 className="text-xs uppercase tracking-wider text-ink-muted">风险清单</h2>
               <span className="font-mono text-xs text-ink-muted">
@@ -421,7 +424,10 @@ export default function ReviewPage() {
             )}
           </section>
 
-          <section aria-label="证据" className="xl:border-l xl:border-line xl:pl-8">
+          <section
+            aria-label="证据"
+            className="xl:max-h-[74vh] xl:overflow-y-auto xl:border-l xl:border-line xl:pl-8 xl:pr-2"
+          >
             <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
               证据与依据
             </h2>

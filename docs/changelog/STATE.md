@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.26.0` · 对应 CR [CR-20261202-050](2026/CR-20261202-050-audit-retention.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.27.0` · 对应 CR [CR-20261202-051](2026/CR-20261202-051-container-rls-design.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.26.0` |
+| 当前版本 | `v0.27.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -54,8 +54,11 @@
 | 审查异步化 | 创建即返回 `running`，审查与任务同事务入队（`review_jobs`），进程内单并发 worker 轮询执行；失败写 `reviews.error`；复核页轮询 1.5 秒、工作台有未完成审查时 4 秒自刷新 |
 | 任务回收 | 启动时把上次进程遗留的 `running` 任务与审查判失败并给出原因；单任务超时（默认 300 秒）判定失败；停机先停循环、5 秒宽限后再退出 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
-| 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测 |
-| 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档，命中即失败 |
+| 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
+| 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
+| 容器化 | `deploy/api.Dockerfile`（uv + 启动自动迁移）、`apps/web/Dockerfile`（Next standalone 三阶段）、compose 三服务 postgres/api/web + `.env.example`；本机无 Docker，未实机构建 |
+| RLS 真库验证 | `tests/test_rls_postgres.py` 建非超级用户角色，验证 documents/segments 本租户可读、无上下文零可见、跨租户写入被拒；CI `rls` 任务接 Postgres 16 service 真跑 |
+| 审查测试竞态 | `ReviewService.create(enqueue=False)` 支持同步执行，消除 worker 与测试同时执行同一审查导致的偶发结论覆盖 |
 
 ## 3. 接口清单
 
@@ -83,9 +86,6 @@
 ## 4. 未开始
 
 - 语义通道的金标集评测（真实模型质量未量化）
-- 前端容器化并入 compose
-- 视觉回归接入 CI
-- RLS 在真实 PostgreSQL 上的越权验证
 - 分类分级、DPIA/事件响应、法规库检索
 - 报告模板客户化、批量复核、按类别筛选
 
@@ -116,10 +116,18 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 125 项后端测试
+uv run pytest -q            # 125 passed + 4 skipped（RLS 需 Postgres）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
+```
+
+一键启动（需 Docker）：
+
+```powershell
+cd deploy/compose
+Copy-Item .env.example .env      # 修改 IDCA_JWT_SECRET 与初始化管理员密码
+docker compose up -d --build
 ```
 
 ## 7. 已知限制
@@ -147,13 +155,16 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 - 片段判定仍是关键词级：文中出现「安全」即视为覆盖该章，弱覆盖会被判成已覆盖，缺口可能漏算；用户声明可覆盖该推断，但声明本身无交叉校验。
 - 声明只在创建文档时写入，暂不支持上传后修改；改声明需重新上传。
 - 缺口项仍写入 `Evidence` 表（锚定首段），接口层用 `is_gap` 屏蔽展示，数据层尚未清理。
+- 容器化配置未经本机构建验证（无 Docker）；API 容器启动即迁移，多副本并行启动会竞争迁移锁；前端镜像按同主机 8000 端口设计，跨域部署需另配 `NEXT_PUBLIC_API_BASE` 与 Cookie 策略。
+- RLS 只覆盖 `documents` / `segments`，`reviews`、`findings`、`audit_logs` 仍只有应用层租户过滤；RLS 用例仅在 CI 的 Postgres 上运行，本地默认跳过。
+- 登录态设计扫描依赖 GitHub 托管镜像预装 Chrome，审计页尚未纳入；截图只上传产物，无像素对比与阈值告警；`--cdp` 扫描按页面当前视口执行。
 
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 前端容器化并入 compose，形成一键启动（本机无 Docker，尚不可验证）。
-3. 用 CDP 挂载登录态，把工作台与审查详情纳入设计扫描；截图脚本接进 CI 作为视觉基线。
-4. 补 RLS 越权测试（需 Postgres 环境）。
+2. 首次推送后核对 CI 的 `rls` 与 `design` 任务：镜像内 Chrome 路径、截图产物与扫描耗时。
+3. 分类分级、DPIA/事件响应、法规库检索。
+4. 报告模板客户化、批量复核、按类别筛选。
 
 ## 9. 关键文件索引
 
@@ -176,6 +187,12 @@ node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 | [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
+| [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |
+| [deploy/api.Dockerfile](../../deploy/api.Dockerfile) | API 镜像：uv 依赖 + 启动自动迁移 |
+| [apps/web/Dockerfile](../../apps/web/Dockerfile) | 前端镜像：Next standalone 三阶段构建 |
+| [deploy/compose/docker-compose.yml](../../deploy/compose/docker-compose.yml) | postgres / api / web 一键启动 |
+| [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
+| [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
 | [alembic/versions](../../alembic/versions) | 迁移链 0001–0012 |
 

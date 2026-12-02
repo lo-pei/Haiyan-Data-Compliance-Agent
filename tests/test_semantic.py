@@ -134,7 +134,7 @@ async def test_semantic_both_channels_agree(client, session, tokens):
         ]
     )
     service = ReviewService(session, semantic=SemanticChannel(fake, max_rules=1))
-    review = await service.create(TENANT_A, document_id, "tester")
+    review = await service.create(TENANT_A, document_id, "tester", enqueue=False)
     review = await service.execute(TENANT_A, review.id)
 
     finding = next(item for item in review.findings if item.rule_id == "CN-PIPL-17-001")
@@ -169,7 +169,7 @@ async def test_semantic_only_finding_added(client, session, tokens):
         ]
     )
     service = ReviewService(session, semantic=SemanticChannel(fake, max_rules=2))
-    review = await service.create(TENANT_A, document_id, "tester")
+    review = await service.create(TENANT_A, document_id, "tester", enqueue=False)
     review = await service.execute(TENANT_A, review.id)
 
     assert review.semantic_status == "ok"
@@ -183,7 +183,7 @@ async def test_semantic_only_finding_added(client, session, tokens):
 async def test_semantic_failure_degrades(client, session, tokens):
     document_id = await _upload(client, tokens["reviewer"])
     service = ReviewService(session, semantic=SemanticChannel(BrokenClient(), max_rules=1))
-    review = await service.create(TENANT_A, document_id, "tester")
+    review = await service.create(TENANT_A, document_id, "tester", enqueue=False)
     review = await service.execute(TENANT_A, review.id)
 
     assert review.semantic_status == "failed"

@@ -3,19 +3,81 @@ services:
     image: postgres:16-alpine
     container_name: idca-postgres
     environment:
-      POSTGRES_USER: idca
-      POSTGRES_PASSWORD: idca
-      POSTGRES_DB: idca
+      POSTGRES_USER: ${POSTGRES_USER:-idca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-idca}
+      POSTGRES_DB: ${POSTGRES_DB:-idca}
       TZ: Asia/Shanghai
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U idca -d idca"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-idca} -d ${POSTGRES_DB:-idca}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/api.Dockerfile
+    container_name: idca-api
+    environment:
+      # 本机一键启动默认 dev；生产改为 prod 并务必换 JWT 密钥
+      IDCA_ENV: ${IDCA_ENV:-dev}
+      IDCA_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-idca}:${POSTGRES_PASSWORD:-idca}@postgres:5432/${POSTGRES_DB:-idca}
+      IDCA_STORAGE_ROOT: /data/storage
+      IDCA_JWT_SECRET: ${IDCA_JWT_SECRET:?请复制 deploy/compose/.env.example 为 .env 并设置 IDCA_JWT_SECRET}
+      IDCA_BOOTSTRAP_EMAIL: ${IDCA_BOOTSTRAP_EMAIL:-admin@idca.local}
+      IDCA_BOOTSTRAP_PASSWORD: ${IDCA_BOOTSTRAP_PASSWORD:-ChangeMe#12345}
+      # 本地 http 访问保持 false；上 HTTPS 必须改 true
+      IDCA_COOKIE_SECURE: ${IDCA_COOKIE_SECURE:-false}
+      IDCA_CORS_ORIGINS: '${IDCA_CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}'
+    ports:
+      - "8000:8000"
+    volumes:
+      - idca-storage:/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  web:
+    build:
+      context: ../../apps/web
+    container_name: idca-web
+    environment:
+      # 浏览器按页面主机名访问宿主机 8000 端口，留空即可
+      NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
 volumes:
   pgdata:
+  idca-storage:

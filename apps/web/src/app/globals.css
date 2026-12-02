@@ -26,7 +26,7 @@
   --accent: oklch(0.52 0.17 27);
   --accent-weak: oklch(0.95 0.025 27);
   --ok: oklch(0.52 0.09 155);
-  --warn: oklch(0.62 0.13 70);
+  --warn: oklch(0.52 0.13 70);
   --danger: oklch(0.52 0.17 27);
 }
 

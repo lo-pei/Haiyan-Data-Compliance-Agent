@@ -78,7 +78,7 @@ export default function AppShell({
             ) : (
               <span
                 key={item.key}
-                className="flex shrink-0 items-center justify-between gap-2 whitespace-nowrap py-2 text-sm text-ink-muted/50 lg:pl-3"
+                className="flex shrink-0 items-center justify-between gap-2 whitespace-nowrap py-2 text-sm text-ink-muted lg:pl-3"
                 title="尚未开放"
               >
                 {item.label}

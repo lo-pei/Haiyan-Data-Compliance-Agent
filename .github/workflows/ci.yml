@@ -66,6 +66,151 @@ jobs:
       - name: 单元与集成测试
         run: uv run pytest -q
 
+  rls:
+    name: RLS 越权验证（Postgres）
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: idca
+          POSTGRES_PASSWORD: idca
+          POSTGRES_DB: idca
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U idca -d idca"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      IDCA_DATABASE_URL: postgresql+asyncpg://idca:idca@127.0.0.1:5432/idca
+      IDCA_TEST_POSTGRES_URL: postgresql+asyncpg://idca:idca@127.0.0.1:5432/idca
+      IDCA_STORAGE_ROOT: ./var/rls-storage
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: 安装依赖
+        run: uv sync --frozen
+
+      - name: 迁移到最新版本
+        run: uv run alembic upgrade head
+
+      - name: RLS 越权用例
+        run: uv run pytest -q tests/test_rls_postgres.py
+
+  design:
+    name: 登录态设计扫描
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: 安装后端依赖
+        run: uv sync --frozen
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: apps/web
+        run: npm ci
+
+      - name: 启动 API（SQLite）
+        env:
+          IDCA_DATABASE_URL: sqlite+aiosqlite:///./var/design.db
+          IDCA_STORAGE_ROOT: ./var/design-storage
+          IDCA_BOOTSTRAP_EMAIL: ci@idca.local
+          IDCA_BOOTSTRAP_PASSWORD: "Ci#12345678"
+        run: |
+          mkdir -p var/design-storage
+          nohup uv run uvicorn idca.api.main:app --host 127.0.0.1 --port 8000 > /tmp/idca-api.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API 未在 60 秒内就绪" >&2
+          cat /tmp/idca-api.log >&2
+          exit 1
+
+      - name: 准备审查数据
+        run: |
+          review_id=$(uv run python scripts/seed_demo_review.py \
+            --api http://127.0.0.1:8000 \
+            --email ci@idca.local \
+            --password "Ci#12345678" | sed -n 's/^REVIEW_ID=//p')
+          if [ -z "$review_id" ]; then
+            echo "未能生成审查样本" >&2
+            exit 1
+          fi
+          echo "REVIEW_ID=$review_id" >> "$GITHUB_ENV"
+
+      - name: 构建并启动前端
+        working-directory: apps/web
+        run: |
+          npm run build
+          nohup npm run start > /tmp/idca-web.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/login > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "前端未在 60 秒内就绪" >&2
+          cat /tmp/idca-web.log >&2
+          exit 1
+
+      - name: 登录态设计扫描（工作台 + 审查详情）
+        working-directory: apps/web
+        env:
+          IDCA_EMAIL: ci@idca.local
+          IDCA_PASSWORD: "Ci#12345678"
+        run: |
+          export CHROME_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          node scripts/scan-authed.mjs
+
+      - name: 多视口截图（视觉基线）
+        working-directory: apps/web
+        env:
+          IDCA_EMAIL: ci@idca.local
+          IDCA_PASSWORD: "Ci#12345678"
+        run: |
+          export CHROME_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          node scripts/shoot.mjs
+
+      - name: 上传截图基线
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: apps/web/.screenshots
+          if-no-files-found: ignore
+
+      - name: 停止服务
+        if: always()
+        run: |
+          pkill -f "next start" || true
+          pkill -f "uvicorn idca.api.main" || true
+
   web:
     name: 前端构建
     runs-on: ubuntu-latest
