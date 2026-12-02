@@ -1,0 +1,68 @@
+{
+  "version": "semantic-1-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "只标注每份样本的目标规则：s1-01~06 为目标违规（规则关键词均不覆盖），s1-07~10 为同主题合规对照。未列出的规则视为该文档不涉及，不进入语义通道指标。",
+  "labels": {
+    "s1-01": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「提升业务水平」空泛，未说明具体处理目的"
+    },
+    "s1-02": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-29-001"],
+      "compliant": [],
+      "note": "健康档案与体检结果属敏感个人信息，未说明单独同意"
+    },
+    "s1-03": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": [],
+      "note": "订单信息交由服务商处理，属向第三方提供，未说明单独同意"
+    },
+    "s1-04": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-31-001"],
+      "compliant": [],
+      "note": "未满十四岁的孩子可自行注册且不联系家长，未取得监护人同意"
+    },
+    "s1-05": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-38-001"],
+      "compliant": [],
+      "note": "数据传至新加坡，属出境，未说明安全评估、认证或标准合同"
+    },
+    "s1-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-51-001"],
+      "compliant": [],
+      "note": "只有「完善的安全防护措施」这类笼统表述，未说明具体措施"
+    },
+    "s1-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "账号注册、身份验证与订单配送，目的具体"
+    },
+    "s1-08": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-29-001"],
+      "note": "指纹信息前单独取得同意"
+    },
+    "s1-09": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-38-001"],
+      "note": "出境前完成安全评估并签署标准合同"
+    },
+    "s1-10": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-51-001"],
+      "note": "明确加密存储、访问控制与审计日志"
+    }
+  }
+}

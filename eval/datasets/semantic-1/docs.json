@@ -1,0 +1,67 @@
+{
+  "version": "semantic-1-2026.12",
+  "sealed": true,
+  "note": "语义通道定向集：6 份违规样本均刻意避开规则关键词（空泛目的、健康档案、服务商、未满十四岁、新加坡、笼统安全措施），规则通道应全部漏报；4 份合规样本给出具体写法，用于检查语义通道是否误报。标注先于运行，不用于规则调参。",
+  "docs": [
+    {
+      "doc_id": "s1-01",
+      "doc_type": "app_privacy",
+      "quality": "adversarial",
+      "text": "运动社区隐私说明\n\n一、信息与用途\n为了提升业务水平，我们收集您的姓名与手机号。\n\n二、保存期限\n账号注销后删除。\n\n三、安全\n数据采用加密存储。"
+    },
+    {
+      "doc_id": "s1-02",
+      "doc_type": "privacy_policy",
+      "quality": "adversarial",
+      "text": "健康管理隐私说明\n\n一、信息与用途\n我们会处理您的健康档案与体检结果，用于健康管理。\n\n二、保存期限\n服务终止后删除。\n\n三、安全\n数据采用加密存储。"
+    },
+    {
+      "doc_id": "s1-03",
+      "doc_type": "privacy_policy",
+      "quality": "adversarial",
+      "text": "同城配送隐私说明\n\n一、信息与用途\n为完成配送，我们会将您的订单信息交由服务商处理。\n\n二、保存期限\n订单完成后保存三十天。\n\n三、安全\n数据采用加密存储。"
+    },
+    {
+      "doc_id": "s1-04",
+      "doc_type": "app_privacy",
+      "quality": "adversarial",
+      "text": "青少年社区隐私说明\n\n一、信息与用途\n未满十四岁的孩子可以自行注册，我们不会额外联系家长。\n\n二、保存期限\n账号注销后删除。\n\n三、安全\n数据采用加密存储。"
+    },
+    {
+      "doc_id": "s1-05",
+      "doc_type": "privacy_policy",
+      "quality": "adversarial",
+      "text": "国际购物隐私说明\n\n一、信息与用途\n为完成国际订单，我们会处理您的姓名与收货地址。\n\n二、数据传输\n您的个人信息会传输至位于新加坡的数据中心。\n\n三、安全\n数据采用加密存储。"
+    },
+    {
+      "doc_id": "s1-06",
+      "doc_type": "privacy_policy",
+      "quality": "adversarial",
+      "text": "内部办公隐私说明\n\n一、信息与用途\n为了完成考勤统计，我们收集您的姓名与考勤记录。\n\n二、安全\n我们采取了完善的安全防护措施，确保您的信息安全。\n\n三、保存期限\n离职后删除。"
+    },
+    {
+      "doc_id": "s1-07",
+      "doc_type": "privacy_policy",
+      "quality": "paraphrase",
+      "text": "我们收集您的姓名与手机号，用于账号注册、身份验证与订单配送。"
+    },
+    {
+      "doc_id": "s1-08",
+      "doc_type": "app_privacy",
+      "quality": "paraphrase",
+      "text": "处理您的指纹信息前，我们会取得您的单独同意。"
+    },
+    {
+      "doc_id": "s1-09",
+      "doc_type": "privacy_policy",
+      "quality": "paraphrase",
+      "text": "数据出境前，我们会完成安全评估并签署标准合同。"
+    },
+    {
+      "doc_id": "s1-10",
+      "doc_type": "privacy_policy",
+      "quality": "paraphrase",
+      "text": "我们采用加密存储、访问控制与审计日志保护您的信息。"
+    }
+  ]
+}
