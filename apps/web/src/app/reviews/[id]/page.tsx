@@ -426,7 +426,9 @@ export default function ReviewPage() {
               <p className="mt-3 font-mono text-xs text-ink-muted">
                 规则集 {review.rule_set_version || "—"} ·{" "}
                 {review.job?.status === "queued"
-                  ? "排队中"
+                  ? review.job.attempts > 0
+                    ? `等待自动重试（已尝试 ${review.job.attempts} 次）`
+                    : "排队中"
                   : `执行中${review.job?.attempts ? `（第 ${review.job.attempts} 次）` : ""}`}
               </p>
             </>

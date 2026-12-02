@@ -198,6 +198,7 @@ docs/changelog/
 | [CR-20261202-053](2026/CR-20261202-053-report-batch-filters.md) | 2026-12-02 | v0.28.0 → v0.29.0 | feat | 三套报告模板与抬头配置、严重度/状态组合筛选、批量审查与进度看板 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
 | [CR-20261202-054](2026/CR-20261202-054-rls-migration-fix.md) | 2026-12-02 | v0.29.0 → v0.29.1 | fix | 修正 RLS 策略 varchar/uuid 运算符错误与 design 任务缺迁移步骤，临时 PG 验证 4 项用例通过 | alembic、.github/workflows、docs | A | 生效 |
 | [CR-20261202-055](2026/CR-20261202-055-review-retry-queue.md) | 2026-12-02 | v0.29.1 → v0.30.0 | feat | 审查任务状态透出（排队/尝试次数）与失败重试，看板新增排队深度 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
+| [CR-20261202-056](2026/CR-20261202-056-review-queue-metrics.md) | 2026-12-02 | v0.30.0 → v0.31.0 | feat | 队列等待/吞吐指标与失败自动退避重排，新增 review_jobs.next_run_at | src/idca/domains/reviews、api、platform、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

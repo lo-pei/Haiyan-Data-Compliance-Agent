@@ -130,6 +130,8 @@ class ReviewJobRead(BaseModel):
     enqueued_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    # 失败退避重排后的最早可执行时刻；为空表示立即可领取
+    next_run_at: datetime | None = None
 
 
 class ReviewRead(BaseModel):
@@ -189,6 +191,10 @@ class ReviewStatsRead(BaseModel):
     completed: int
     failed: int
     documents: int
+    # 队列指标：近 24 小时平均等待、近 1 小时完成数、队首已等待时长（秒）
+    avg_wait_seconds: float = 0.0
+    throughput_1h: int = 0
+    oldest_wait_seconds: int = 0
 
 
 class BatchReviewCreate(BaseModel):

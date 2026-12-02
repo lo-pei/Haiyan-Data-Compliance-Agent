@@ -51,6 +51,12 @@ function formatTime(value: string): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0 秒";
+  if (seconds < 60) return `${Math.round(seconds)} 秒`;
+  return `${(seconds / 60).toFixed(1)} 分钟`;
+}
+
 export default function WorkbenchPage() {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -224,6 +230,12 @@ export default function WorkbenchPage() {
         ))}
       </section>
 
+      <section className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 font-mono text-[11px] text-ink-muted">
+        <span>平均等待 {formatDuration(stats?.avg_wait_seconds ?? 0)}</span>
+        <span>队首等待 {formatDuration(stats?.oldest_wait_seconds ?? 0)}</span>
+        <span>近 1 小时完成 {stats?.throughput_1h ?? 0} 次</span>
+      </section>
+
       <section
         onDragOver={(event) => {
           event.preventDefault();
@@ -339,7 +351,11 @@ export default function WorkbenchPage() {
                       {review.document_profile?.scope === "fragment" ? "片段审查" : "全文审查"}
                       {review.status === "running" || review.status === "pending" ? (
                         <span className="ml-2 text-warn">
-                          {review.job?.status === "queued" ? "排队中" : "审查中"}
+                          {review.job?.status === "queued"
+                            ? review.job.attempts > 0
+                              ? "等待重试"
+                              : "排队中"
+                            : "审查中"}
                           {review.job?.attempts ? ` · 第 ${review.job.attempts} 次` : ""}
                         </span>
                       ) : null}

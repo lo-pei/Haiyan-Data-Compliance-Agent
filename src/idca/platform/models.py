@@ -213,7 +213,8 @@ class ReviewJob(Base):
     """审查任务队列条目。
 
     审查创建时与 `Review` 同一事务落库，由 worker 从 `queued` 领取执行：
-    `queued → running → done/failed`。进程重启留下的 `running` 条目在启动时回收。
+    `queued → running → done/failed`。失败且未达最大次数时按退避时间重新入队
+    （`next_run_at` 为最早可领取时刻）。进程重启留下的 `running` 条目在启动时回收。
     """
 
     __tablename__ = "review_jobs"
@@ -232,6 +233,8 @@ class ReviewJob(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 退避重排后的最早可领取时刻；为空表示立即可领取
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     review: Mapped[Review] = relationship(back_populates="job")
 

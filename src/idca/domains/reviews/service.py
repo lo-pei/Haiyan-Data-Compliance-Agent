@@ -1,6 +1,6 @@
 import asyncio
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,6 +159,11 @@ def _sort_findings(review: Review) -> None:
     )
 
 
+def _as_utc(value: datetime) -> datetime:
+    """SQLite 读回的时间不带时区，统一按 UTC 处理后才能做差。"""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 class ReviewService:
     def __init__(
         self, session: AsyncSession, semantic: SemanticChannel | None = None
@@ -308,7 +313,7 @@ class ReviewService:
         return await self._load(tenant_id, review_id)
 
     async def stats(self, tenant_id: str) -> dict:
-        """工作台进度看板：按状态汇总审查数，并给出文档总数。"""
+        """工作台进度看板：状态汇总、队列等待与近 1 小时吞吐。"""
         rows = await self.session.execute(
             select(Review.status, func.count())
             .where(Review.tenant_id == tenant_id)
@@ -323,6 +328,45 @@ class ReviewService:
             .select_from(ReviewJob)
             .where(ReviewJob.tenant_id == tenant_id, ReviewJob.status == "queued")
         )
+
+        now = datetime.now(UTC)
+        oldest = await self.session.scalar(
+            select(func.min(ReviewJob.enqueued_at)).where(
+                ReviewJob.tenant_id == tenant_id, ReviewJob.status == "queued"
+            )
+        )
+        oldest_wait = (
+            max(0, int((now - _as_utc(oldest)).total_seconds())) if oldest is not None else 0
+        )
+
+        # 平均等待取近 24 小时内被领取的任务，最多 200 条，避免全表扫描
+        starts = await self.session.execute(
+            select(ReviewJob.enqueued_at, ReviewJob.started_at)
+            .where(
+                ReviewJob.tenant_id == tenant_id,
+                ReviewJob.started_at.is_not(None),
+                ReviewJob.started_at >= now - timedelta(hours=24),
+            )
+            .order_by(ReviewJob.started_at.desc())
+            .limit(200)
+        )
+        waits = [
+            max(0.0, (_as_utc(started) - _as_utc(enqueued)).total_seconds())
+            for enqueued, started in starts
+        ]
+        avg_wait = round(sum(waits) / len(waits), 1) if waits else 0.0
+
+        finished = await self.session.scalar(
+            select(func.count())
+            .select_from(ReviewJob)
+            .where(
+                ReviewJob.tenant_id == tenant_id,
+                ReviewJob.status == "done",
+                ReviewJob.finished_at.is_not(None),
+                ReviewJob.finished_at >= now - timedelta(hours=1),
+            )
+        )
+
         return {
             "total": sum(counts.values()),
             # 历史数据里 pending 与 running 都是「未完成」，看板合并展示
@@ -331,7 +375,11 @@ class ReviewService:
             "completed": counts.get("completed", 0),
             "failed": counts.get("failed", 0),
             "documents": int(documents or 0),
+            "avg_wait_seconds": avg_wait,
+            "throughput_1h": int(finished or 0),
+            "oldest_wait_seconds": oldest_wait,
         }
+
 
     async def create_batch(
         self, tenant_id: str, document_ids: list[str], created_by: str
@@ -448,6 +496,8 @@ class ReviewService:
             job.status = "queued"
             job.error = None
             job.enqueued_at = now
+            # 手动重试忽略自动退避的等待时间，立即回到可领取状态
+            job.next_run_at = None
             job.started_at = None
             job.finished_at = None
         review.status = "running"

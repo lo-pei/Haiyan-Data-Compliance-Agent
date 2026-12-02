@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # 审查队列：worker 轮询间隔与单任务执行上限
     review_job_poll_seconds: float = 1.0
     review_job_timeout_seconds: int = 300
+    # 失败自动重试：达到最大尝试次数后判失败；退避从 base 秒按 2 的幂递增，不超过 max
+    review_job_max_attempts: int = 3
+    review_job_backoff_seconds: float = 30.0
+    review_job_backoff_max_seconds: float = 300.0
 
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180

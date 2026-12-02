@@ -67,6 +67,7 @@ export type ReviewJob = {
   enqueued_at: string;
   started_at: string | null;
   finished_at: string | null;
+  next_run_at: string | null;
 };
 
 export type Review = {
@@ -129,6 +130,9 @@ export type ReviewStats = {
   completed: number;
   failed: number;
   documents: number;
+  avg_wait_seconds: number;
+  throughput_1h: number;
+  oldest_wait_seconds: number;
 };
 
 export type BatchReviewResult = {

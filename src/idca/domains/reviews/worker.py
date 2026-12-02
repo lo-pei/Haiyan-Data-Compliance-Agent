@@ -7,9 +7,9 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from idca.domains.reviews.service import ReviewService
 from idca.llm import build_semantic_channel
@@ -49,35 +49,73 @@ async def run_review_job(tenant_id: str, review_id: str) -> None:
 
 
 async def claim_next() -> ClaimedJob | None:
-    """领取最早入队的任务并置为 running；没有待办时返回 None。"""
+    """领取最早入队且已到可执行时刻的任务并置为 running；没有待办时返回 None。"""
+    now = datetime.now(UTC)
     async with get_session_factory()() as session:
         job = await session.scalar(
             select(ReviewJob)
-            .where(ReviewJob.status == "queued")
+            .where(
+                ReviewJob.status == "queued",
+                # 失败退避中的任务未到 next_run_at 前不领取，避免异常时立即空转重跑
+                or_(ReviewJob.next_run_at.is_(None), ReviewJob.next_run_at <= now),
+            )
             .order_by(ReviewJob.enqueued_at, ReviewJob.id)
             .limit(1)
         )
         if job is None:
             return None
         job.status = "running"
-        job.started_at = datetime.now(UTC)
+        job.started_at = now
+        job.next_run_at = None
         job.attempts = (job.attempts or 0) + 1
         await session.commit()
         return ClaimedJob(id=job.id, tenant_id=job.tenant_id, review_id=job.review_id)
 
 
+def backoff_delay(attempts: int) -> float:
+    """第 attempts 次失败后的退避秒数：base × 2^(attempts-1)，不超过上限。"""
+    settings = get_settings()
+    delay = settings.review_job_backoff_seconds * (2 ** max(attempts - 1, 0))
+    return min(delay, settings.review_job_backoff_max_seconds)
+
+
 async def finish_job(job_id: str, review_id: str, error: str | None = None) -> None:
-    """收尾：写任务终态；失败时同步把审查记录置 failed（已完成的不覆盖）。"""
+    """收尾：成功写 done；失败未达最大次数按退避重新入队，达上限才判 failed。"""
+    settings = get_settings()
     async with get_session_factory()() as session:
         job = await session.get(ReviewJob, job_id)
-        if job is not None:
-            job.status = "done" if error is None else "failed"
-            job.error = error
-            job.finished_at = datetime.now(UTC)
         review = await session.get(Review, review_id)
-        if error is not None and review is not None and review.status != "completed":
-            review.status = "failed"
-            review.error = error[:500]
+        now = datetime.now(UTC)
+        if error is None:
+            if job is not None:
+                job.status = "done"
+                job.error = None
+                job.finished_at = now
+                job.next_run_at = None
+        else:
+            attempts = job.attempts if job is not None else 0
+            retry = attempts < settings.review_job_max_attempts
+            if job is not None:
+                job.status = "queued" if retry else "failed"
+                job.error = error
+                job.finished_at = None if retry else now
+                job.next_run_at = (
+                    now + timedelta(seconds=backoff_delay(attempts)) if retry else None
+                )
+                if retry:
+                    job.started_at = None
+            if review is not None and review.status != "completed":
+                # 退避期间审查仍算进行中，带上最近一次失败原因便于排查
+                review.status = "running" if retry else "failed"
+                review.error = error[:500]
+            if retry:
+                logger.warning(
+                    "审查任务失败，%.0f 秒后重试（第 %s/%s 次）：job=%s",
+                    backoff_delay(attempts),
+                    attempts,
+                    settings.review_job_max_attempts,
+                    job_id,
+                )
         await session.commit()
 
 
