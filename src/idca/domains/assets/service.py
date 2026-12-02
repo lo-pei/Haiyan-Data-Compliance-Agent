@@ -126,7 +126,7 @@ class AssetService:
         if not name:
             raise AppError("数据源名称不能为空")
         if kind not in SOURCE_KINDS:
-            raise AppError("数据源类型只支持 csv / manual / postgresql / sqlite")
+            raise AppError("数据源类型只支持 csv / manual / postgresql / mysql / sqlite")
         try:
             normalized = normalize_config(kind, config)
         except ConnectorError as exc:

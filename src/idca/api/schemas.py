@@ -321,7 +321,7 @@ class DataSourceConfig(BaseModel):
 class DataSourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=255)
-    kind: Literal["csv", "manual", "postgresql", "sqlite"] = "csv"
+    kind: Literal["csv", "manual", "postgresql", "mysql", "sqlite"] = "csv"
     config: DataSourceConfig = Field(default_factory=DataSourceConfig)
 
 

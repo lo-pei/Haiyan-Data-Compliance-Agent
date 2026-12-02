@@ -3,6 +3,7 @@
 import sqlite3
 
 from conftest import auth_header
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from idca.domains.assets.connectors import ConnectorError, resolve_dsn
 from idca.knowledge.classification import classify_field
@@ -183,6 +184,11 @@ def test_connector_dsn_normalization(monkeypatch):
     assert resolve_dsn("sqlite", {"dsn_env": "IDCA_TEST_SQLITE_DSN"}).startswith(
         "sqlite+aiosqlite:///"
     )
+    monkeypatch.setenv("IDCA_TEST_MYSQL_DSN", "mysql://user:pass@db:3306/idca")
+    mysql_dsn = resolve_dsn("mysql", {"dsn_env": "IDCA_TEST_MYSQL_DSN"})
+    assert mysql_dsn.startswith("mysql+aiomysql://")
+    # 驱动可加载即可，不在这里发起连接
+    assert create_async_engine(mysql_dsn).dialect.name == "mysql"
     monkeypatch.delenv("IDCA_TEST_MISSING_DSN", raising=False)
     try:
         resolve_dsn("postgresql", {"dsn_env": "IDCA_TEST_MISSING_DSN"})

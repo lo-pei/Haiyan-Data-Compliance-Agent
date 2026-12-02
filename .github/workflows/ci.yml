@@ -109,6 +109,40 @@ jobs:
       - name: 数据源连接器用例（Postgres）
         run: uv run pytest -q tests/test_assets_postgres.py
 
+  mysql:
+    name: MySQL 连接器
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: idca
+          MYSQL_DATABASE: idca
+        ports:
+          - "3306:3306"
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pidca"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      IDCA_TEST_MYSQL_URL: mysql+aiomysql://root:idca@127.0.0.1:3306/idca
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: 安装依赖
+        run: uv sync --frozen
+
+      - name: MySQL 连接器用例
+        run: uv run pytest -q tests/test_assets_mysql.py
+
   design:
     name: 登录态设计扫描
     runs-on: ubuntu-latest

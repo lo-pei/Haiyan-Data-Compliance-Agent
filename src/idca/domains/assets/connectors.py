@@ -11,9 +11,17 @@ from dataclasses import dataclass
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
-DATABASE_KINDS = {"postgresql", "sqlite"}
+DATABASE_KINDS = {"postgresql", "mysql", "sqlite"}
 DSN_ENV_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
-SYSTEM_SCHEMAS = {"information_schema", "pg_catalog", "pg_toast", "sqlite_master"}
+SYSTEM_SCHEMAS = {
+    "information_schema",
+    "pg_catalog",
+    "pg_toast",
+    "sqlite_master",
+    "mysql",
+    "performance_schema",
+    "sys",
+}
 
 
 class ConnectorError(Exception):
@@ -76,6 +84,13 @@ def resolve_dsn(kind: str, config: dict) -> str:
             raise ConnectorError(
                 "PostgreSQL DSN 需以 postgresql:// 或 postgresql+asyncpg:// 开头"
             )
+    elif kind == "mysql":
+        if dsn.startswith("mysql://"):
+            dsn = "mysql+aiomysql://" + dsn[len("mysql://") :]
+        elif dsn.startswith("mysql+pymysql://"):
+            dsn = "mysql+aiomysql://" + dsn[len("mysql+pymysql://") :]
+        if not dsn.startswith("mysql+aiomysql://"):
+            raise ConnectorError("MySQL DSN 需以 mysql:// 或 mysql+aiomysql:// 开头")
     elif kind == "sqlite":
         if dsn.startswith("sqlite:///") and not dsn.startswith("sqlite+aiosqlite:///"):
             dsn = "sqlite+aiosqlite:///" + dsn[len("sqlite:///") :]

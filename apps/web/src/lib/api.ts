@@ -320,7 +320,7 @@ export function listAssetSources(): Promise<DataSourceItem[]> {
 export function createAssetSource(payload: {
   name: string;
   description: string;
-  kind: "csv" | "manual" | "postgresql" | "sqlite";
+  kind: "csv" | "manual" | "postgresql" | "mysql" | "sqlite";
   config?: {
     dsn_env: string;
     schema?: string;

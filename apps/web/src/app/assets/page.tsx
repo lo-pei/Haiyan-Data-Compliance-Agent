@@ -53,10 +53,11 @@ const KIND_LABEL: Record<string, string> = {
   csv: "CSV 导入",
   manual: "手工",
   postgresql: "PostgreSQL",
+  mysql: "MySQL",
   sqlite: "SQLite",
 };
 
-const DATABASE_KINDS = new Set(["postgresql", "sqlite"]);
+const DATABASE_KINDS = new Set(["postgresql", "mysql", "sqlite"]);
 const WRITE_ROLES = ["platform_admin", "tenant_admin", "steward"];
 
 function LevelBar({ counts }: { counts: Record<string, number> }) {
@@ -91,7 +92,7 @@ export default function AssetsPage() {
   const [canWrite, setCanWrite] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [kind, setKind] = useState<"csv" | "postgresql" | "sqlite">("csv");
+  const [kind, setKind] = useState<"csv" | "postgresql" | "mysql" | "sqlite">("csv");
   const [dsnEnv, setDsnEnv] = useState("");
   const [schemaName, setSchemaName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -417,12 +418,13 @@ export default function AssetsPage() {
             <select
               value={kind}
               onChange={(event) =>
-                setKind(event.target.value as "csv" | "postgresql" | "sqlite")
+                setKind(event.target.value as "csv" | "postgresql" | "mysql" | "sqlite")
               }
               className="h-9 border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="csv">CSV 导入</option>
               <option value="postgresql">PostgreSQL</option>
+              <option value="mysql">MySQL</option>
               <option value="sqlite">SQLite</option>
             </select>
           </label>
@@ -439,12 +441,12 @@ export default function AssetsPage() {
                 />
               </label>
               <label className="flex min-w-[120px] flex-col gap-1 text-xs text-ink-muted">
-                Schema（可选）
+                Schema / 数据库（可选）
                 <input
                   value={schemaName}
                   onChange={(event) => setSchemaName(event.target.value)}
                   maxLength={64}
-                  placeholder="public"
+                  placeholder={kind === "mysql" ? "默认取 DSN 中的库" : "public"}
                   className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>

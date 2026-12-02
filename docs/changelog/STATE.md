@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.37.0` · 对应 CR [CR-20261202-062](2026/CR-20261202-062-asset-connectors-data-map.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.38.0` · 对应 CR [CR-20261202-063](2026/CR-20261202-063-mysql-connector.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.37.0` |
+| 当前版本 | `v0.38.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -61,7 +61,7 @@
 | 报告导出审计与分模板抬头 | 迁移 0016 给 `tenant_settings` 加 `report_template_branding`（JSON）；三套模板可分别覆盖标题/保密声明，空值回落租户通用与全局配置；导出写审计 `report_exported`（审查 ID、格式、模板、操作者）；设置页新增分模板输入，审计页补事件筛选 |
 | 导出指标与审查留存 | `GET /reviews/stats` 新增近 24 小时导出次数与模板分布（取自 `report_exported` 审计）；工作台指标条展示导出次数；新增 `IDCA_REVIEW_RETENTION_DAYS`（默认 0 长期保留）与 `scripts/purge_reviews.py`，按保留期删除终态审查及其风险项/证据/任务行，不删原始文档 |
 | 数据资产分类分级 | 迁移 0017 新建 `datasources` / `data_assets` / `data_fields` / `classifications`；CSV 导入字段元数据，13 条规则按「样例优先、字段名其次」识别，五档分级（公开/内部/个人信息/敏感个人信息/待确认）；人工确认不回退，重导不覆盖；`GET/POST /assets/*` 六个接口与「数据资产」页；审计新增 `data_source_created` / `data_fields_imported` / `data_field_reclassified` |
-| 数据源连接器与地图 | 迁移 0018 给 `datasources` 加 `config/status/last_synced_at/last_error`；PostgreSQL/SQLite 连接器从环境变量取 DSN（凭据不落库），Inspector 内省表/字段/注释并限量采样，只读且禁读系统 schema；`POST /assets/sources/{id}/test·sync` 与 `GET /assets/map`，同步写审计 `data_source_synced`；前端数据地图按级别占比着色、点资产下钻台账 |
+| 数据源连接器与地图 | 迁移 0018 给 `datasources` 加 `config/status/last_synced_at/last_error`；PostgreSQL / MySQL / SQLite 连接器从环境变量取 DSN（凭据不落库），Inspector 内省表/字段/注释并限量采样，只读且禁读系统 schema；`POST /assets/sources/{id}/test·sync` 与 `GET /assets/map`，同步写审计 `data_source_synced`；前端数据地图按级别占比着色、点资产下钻台账；MySQL 由 CI `mysql:8.0` 任务验证 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -140,7 +140,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 185 passed + 5 skipped（RLS 与 PG 连接器需 Postgres）
+uv run pytest -q            # 185 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -171,7 +171,7 @@ docker compose up -d --build
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
 - 报告导出指标只覆盖近 24 小时总量与模板分布，依赖审计流水存在，无趋势与告警；审查留存默认关闭，清理为直接删除无归档，只清理审查侧数据，原始文档与审计流水保留。
-- 数据资产连接器只支持 PostgreSQL 与 SQLite，MySQL / Oracle / ClickHouse / S3 未接入；一次只读一个 schema，无定时/增量同步，超 `max_tables` 会静默截断；采样读取真实行且未掩码，生产需脱敏视图或最小权限账号；PG 路径仅 CI 验证（推送后确认）。
+- 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，无定时/增量同步，超 `max_tables` 会静默截断；采样读取真实行且未掩码，生产需脱敏视图或最小权限账号。
 - 数据地图只有数据源 → 资产两级聚合与占比色条，无字段级热力与导出；资产/字段无删除、改名接口，远端删表不会从平台同步删除；分级矩阵仍只有一套内置版本。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
 - RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。
@@ -194,7 +194,7 @@ docker compose up -d --build
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
-2. 分类分级后续：MySQL 连接器、定时/增量同步、采样脱敏、台账导出与字段级热力、矩阵模板切换。
+2. 分类分级后续：定时/增量同步、采样脱敏、台账导出与字段级热力、矩阵模板切换。
 3. 导出趋势与告警、审查删除前归档；DPIA/事件响应、法规库检索。
 4. 队列硬化：多副本租约、`review_jobs` 清理策略、重启回收任务接入自动重试。
 
