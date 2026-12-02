@@ -133,6 +133,8 @@ export type ReviewStats = {
   avg_wait_seconds: number;
   throughput_1h: number;
   oldest_wait_seconds: number;
+  report_exports_24h: number;
+  report_exports_by_template: Record<string, number>;
 };
 
 export type BatchReviewResult = {

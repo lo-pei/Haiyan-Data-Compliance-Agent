@@ -292,3 +292,21 @@ async def test_report_export_writes_audit(client, tokens):
     assert matched[0]["detail"]["format"] == "docx"
     assert matched[0]["detail"]["template"] == "standard"
     assert matched[0]["actor_email"] == "reviewer@idca.local"
+
+
+async def test_stats_reports_export_metrics(client, tokens):
+    review_id = await _completed_review(client, tokens["reviewer"])
+    response = await client.get(
+        f"/api/v1/reviews/{review_id}/report",
+        params={"format": "md", "template": "audit"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+
+    stats = await client.get(
+        "/api/v1/reviews/stats", headers=auth_header(tokens["reviewer"])
+    )
+    assert stats.status_code == 200, stats.text
+    data = stats.json()["data"]
+    assert data["report_exports_24h"] >= 1
+    assert data["report_exports_by_template"]["audit"] >= 1

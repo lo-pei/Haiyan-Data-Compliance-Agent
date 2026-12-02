@@ -1,0 +1,39 @@
+"""按保留期清理已结束的审查记录。
+
+用法：
+    python scripts/purge_reviews.py            # 保留天数取 IDCA_REVIEW_RETENTION_DAYS
+    python scripts/purge_reviews.py --days 365 # 覆盖保留天数
+    python scripts/purge_reviews.py --dry-run  # 只统计命中条数，不删除
+
+只删 completed/failed 的审查及其风险项、证据、任务行；原始文档与进行中审查不受影响。
+"""
+
+import argparse
+import asyncio
+
+from idca.domains.reviews.retention import purge_reviews
+from idca.platform.config import get_settings
+from idca.platform.db import get_session_factory
+
+
+async def main(days: int | None, dry_run: bool) -> None:
+    retention = get_settings().review_retention_days if days is None else days
+    if retention <= 0:
+        print("保留天数为 0，跳过清理。")
+        return
+    async with get_session_factory()() as session:
+        affected = await purge_reviews(
+            session, retention_days=retention, dry_run=dry_run
+        )
+    action = "命中" if dry_run else "删除"
+    print(f"保留 {retention} 天：{action} {affected} 条审查记录。")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="按保留期清理已结束的审查记录")
+    parser.add_argument(
+        "--days", type=int, default=None, help="保留天数，覆盖 IDCA_REVIEW_RETENTION_DAYS"
+    )
+    parser.add_argument("--dry-run", action="store_true", help="只统计不删除")
+    args = parser.parse_args()
+    asyncio.run(main(args.days, args.dry_run))

@@ -234,6 +234,7 @@ export default function WorkbenchPage() {
         <span>平均等待 {formatDuration(stats?.avg_wait_seconds ?? 0)}</span>
         <span>队首等待 {formatDuration(stats?.oldest_wait_seconds ?? 0)}</span>
         <span>近 1 小时完成 {stats?.throughput_1h ?? 0} 次</span>
+        <span>近 24 小时导出 {stats?.report_exports_24h ?? 0} 次</span>
       </section>
 
       <section

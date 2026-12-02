@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.documents.service import DocumentService
+from idca.domains.reviews.report import TEMPLATES
 from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import Document, Evidence, Finding, Review, ReviewJob
+from idca.platform.models import AuditLog, Document, Evidence, Finding, Review, ReviewJob
 from idca.rules.dsl import Rule
 from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
@@ -370,6 +371,22 @@ class ReviewService:
             )
         )
 
+        # 报告导出指标取审计流水：按模板统计近 24 小时，行数有限直接聚合
+        exports = await self.session.execute(
+            select(AuditLog.detail).where(
+                AuditLog.tenant_id == tenant_id,
+                AuditLog.event == "report_exported",
+                AuditLog.created_at >= now - timedelta(hours=24),
+            )
+        )
+        exports_by_template = {name: 0 for name in TEMPLATES}
+        exports_total = 0
+        for (detail,) in exports:
+            exports_total += 1
+            template = (detail or {}).get("template")
+            if template in exports_by_template:
+                exports_by_template[template] += 1
+
         return {
             "total": sum(counts.values()),
             # 历史数据里 pending 与 running 都是「未完成」，看板合并展示
@@ -381,6 +398,8 @@ class ReviewService:
             "avg_wait_seconds": avg_wait,
             "throughput_1h": int(finished or 0),
             "oldest_wait_seconds": oldest_wait,
+            "report_exports_24h": exports_total,
+            "report_exports_by_template": exports_by_template,
         }
 
 

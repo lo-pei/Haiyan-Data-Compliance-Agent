@@ -195,6 +195,9 @@ class ReviewStatsRead(BaseModel):
     avg_wait_seconds: float = 0.0
     throughput_1h: int = 0
     oldest_wait_seconds: int = 0
+    # 报告导出指标：近 24 小时导出次数与按模板分布
+    report_exports_24h: int = 0
+    report_exports_by_template: dict[str, int] = Field(default_factory=dict)
 
 
 class BatchReviewCreate(BaseModel):

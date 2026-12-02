@@ -202,6 +202,7 @@ docs/changelog/
 | [CR-20261202-057](2026/CR-20261202-057-tenant-report-settings.md) | 2026-12-02 | v0.31.0 → v0.32.0 | feat | 报告抬头与默认模板按租户配置，新增 tenant_settings 与设置页 | src/idca/domains/settings、api、platform、alembic、apps/web、tests | A | 生效 |
 | [CR-20261202-058](2026/CR-20261202-058-review-queue-lease.md) | 2026-12-02 | v0.32.0 → v0.33.0 | feat | 审查任务租约：CAS 领取、心跳续租、过期回收接入退避重排，新增清理脚本 | src/idca/domains/reviews、platform、alembic、scripts、tests | A | 生效 |
 | [CR-20261202-059](2026/CR-20261202-059-report-export-audit-branding.md) | 2026-12-02 | v0.33.0 → v0.34.0 | feat | 报告导出写审计，租户可分别配置三套模板的标题与保密声明 | src/idca/domains/settings、api、platform、alembic、apps/web、tests | A | 生效 |
+| [CR-20261202-060](2026/CR-20261202-060-report-metrics-review-retention.md) | 2026-12-02 | v0.34.0 → v0.35.0 | feat | 报告导出次数/模板分布指标，审查留存清理脚本与配置（默认关闭） | src/idca/domains/reviews、platform、api、scripts、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
