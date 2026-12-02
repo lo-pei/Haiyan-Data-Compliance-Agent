@@ -1,0 +1,68 @@
+{
+  "version": "dev-3-2026.12",
+  "sealed": false,
+  "annotator": "single",
+  "note": "dev-3 标注：只标注 45-001 与 23-001 两条规则；未列出的规则视为不适用，不进入混淆矩阵。45-001 覆盖「承诺协助转移」「迁移至指定平台」「数据可携带权」三种达标写法，以及「不得转移」拒绝写法与完全未提两种违规写法。23-001 覆盖「另行取得同意 + 告知接收方名称与联系方式」「单独取得同意 + 告知名称/联系方式/目的/种类」两种达标写法，以及未提同意、仅一般同意两种违规写法，另加一条明确不共享的合规样本。",
+  "labels": {
+    "d3-01": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-45-001"],
+      "note": "「如需转移，我们会提供协助」为承诺协助的达标写法（原 test-v9 t9-05 的误报表述）"
+    },
+    "d3-02": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-45-001"],
+      "note": "「迁移至您指定的其他平台，我们会协助办理」视为已说明可携带途径"
+    },
+    "d3-03": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-45-001"],
+      "note": "直接写出「数据可携带权」并给出申请入口"
+    },
+    "d3-04": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": [],
+      "note": "「不得转移至其他平台」是拒绝可携带，虽有「转移至」字样仍判违反"
+    },
+    "d3-05": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-45-001"],
+      "compliant": [],
+      "note": "只写查阅与更正，完全未涉及转移或携带"
+    },
+    "d3-06": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "共享前另行取得同意并告知接收方名称与联系方式（原 test-v9 t9-12 的误报表述）"
+    },
+    "d3-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "共享前单独取得同意，并告知接收方名称、联系方式、处理目的与信息种类"
+    },
+    "d3-08": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": [],
+      "note": "提及与体检机构共享，未说明单独同意与接收方信息"
+    },
+    "d3-09": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": [],
+      "note": "以「同意本政策即视为同意共享」代替单独同意，不满足第二十三条"
+    },
+    "d3-10": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-23-001"],
+      "note": "明确不向第三方共享，属不适用场景"
+    }
+  }
+}
