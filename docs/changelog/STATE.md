@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.28.0` · 对应 CR [CR-20261202-052](2026/CR-20261202-052-batch-review.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.29.0` · 对应 CR [CR-20261202-053](2026/CR-20261202-053-report-batch-filters.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.28.0` |
+| 当前版本 | `v0.29.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -39,8 +39,9 @@
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.13；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
-| 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持按类别筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
-| 报告导出 | Markdown 与 Word 两种格式，含摘要、明细、证据与复核状态 |
+| 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持类别/严重度/状态组合筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
+| 报告导出 | Markdown 与 Word 两种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明由 `IDCA_REPORT_*` 配置，默认值开箱可用 |
+| 批量审查与看板 | `POST /reviews/batch`（1–50 份、去重、单条失败跳过）+ `GET /reviews/stats`；工作台四格进度看板、文档多选与批量发起，进行中自动刷新 |
 | 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级 |
 | 评测方案 | [金标集评测方案](../eval/金标集评测方案.md)：36 份分层样本、标注口径、9 项发布门槛 |
 | 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 / robust-1 ~ robust-6 均已运行消耗 |
@@ -74,10 +75,12 @@
 | GET | `/api/v1/documents/{id}` | `document:read` |
 | GET | `/api/v1/documents/{id}/segments` | `document:read` |
 | POST | `/api/v1/reviews` | `review:write`，只落库入队并返回 `running`，结论由 worker 产出 |
+| POST | `/api/v1/reviews/batch` | `review:write`，`document_ids` 1–50 个去重入队，单条失败进 `skipped` |
 | GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings，含 `gap_count`、`error` |
+| GET | `/api/v1/reviews/stats` | `review:read`，租户内审查总数/进行中/已完成/失败/文档数 |
 | GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`，每条 finding 带 `is_gap`；`status` 为 `running/completed/failed` |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
-| GET | `/api/v1/reviews/{id}/report` | `review:read` |
+| GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template=standard|executive|audit` |
 | POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
 | POST | `/api/v1/reviews/{id}/decisions` | `review:decide`，批量复核 `{finding_ids(1..100),decision,note}`，返回刷新后的审查详情；任一条不属于该审查即 404 |
 | GET | `/api/v1/rules` | `rules:read` |
@@ -88,7 +91,7 @@
 
 - 语义通道的金标集评测（真实模型质量未量化）
 - 分类分级、DPIA/事件响应、法规库检索
-- 报告模板客户化、批量审查与进度看板
+- 模板在线编辑与按租户配置、批量审查进度与失败重试
 
 ## 5. 阻塞项 / 待确认
 
@@ -117,7 +120,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 132 passed + 4 skipped（RLS 需 Postgres）
+uv run pytest -q            # 141 passed + 4 skipped（RLS 需 Postgres）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
@@ -159,13 +162,16 @@ docker compose up -d --build
 - 容器化配置未经本机构建验证（无 Docker）；API 容器启动即迁移，多副本并行启动会竞争迁移锁；前端镜像按同主机 8000 端口设计，跨域部署需另配 `NEXT_PUBLIC_API_BASE` 与 Cookie 策略。
 - RLS 只覆盖 `documents` / `segments`，`reviews`、`findings`、`audit_logs` 仍只有应用层租户过滤；RLS 用例仅在 CI 的 Postgres 上运行，本地默认跳过。
 - 登录态设计扫描依赖 GitHub 托管镜像预装 Chrome，审计页尚未纳入；截图只上传产物，无像素对比与阈值告警；`--cdp` 扫描按页面当前视口执行。
+- 报告模板内置三套、不可在线编辑；抬头/标题/保密声明是全局配置，不按租户区分；管理层摘要不含中低风险明细；导出内容不受页面筛选影响。
+- 批量审查上限 50 份、逐条事务提交，单条失败只跳过不重试；只写一条 `reviews_batch_created` 审计，不为每条审查补 `review_created`；进度看板只有当前快照，无历史趋势与预计完成时间。
+- 严重度/状态筛选只在前端生效、不入 URL；勾选与筛选刷新后重置。
 
 ## 8. 下一步（按优先级）
 
 1. 语义通道真实模型评测：17-001 的空泛目的仍是唯一未过门槛项。
 2. 首次推送后核对 CI 的 `rls` 与 `design` 任务：镜像内 Chrome 路径、截图产物与扫描耗时。
 3. 分类分级、DPIA/事件响应、法规库检索。
-4. 报告模板客户化（内置多套 + 占位符配置）；批量审查与进度看板；严重度/状态组合筛选。
+4. 模板在线编辑与按租户配置；批量审查进度、失败重试与队列深度。
 
 ## 9. 关键文件索引
 

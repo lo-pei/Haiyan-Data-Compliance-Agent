@@ -52,6 +52,9 @@ export default function ReviewPage() {
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [batchNote, setBatchNote] = useState("");
   const [category, setCategory] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [template, setTemplate] = useState("standard");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -135,8 +138,14 @@ export default function ReviewPage() {
     return [...counts.entries()].sort((left, right) => left[0].localeCompare(right[0], "zh-CN"));
   }, [findings]);
   const visibleFindings = useMemo(
-    () => (category === "all" ? findings : findings.filter((item) => item.category === category)),
-    [findings, category],
+    () =>
+      findings.filter(
+        (item) =>
+          (category === "all" || item.category === category) &&
+          (severityFilter === "all" || item.severity === severityFilter) &&
+          (statusFilter === "all" || item.status === statusFilter),
+      ),
+    [findings, category, severityFilter, statusFilter],
   );
   const evidenceFindings = useMemo(
     () => visibleFindings.filter((item) => !item.is_gap),
@@ -227,7 +236,7 @@ export default function ReviewPage() {
     setExporting(format);
     setError("");
     try {
-      await downloadReport(reviewId, format);
+      await downloadReport(reviewId, format, template);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导出失败");
     } finally {
@@ -327,7 +336,17 @@ export default function ReviewPage() {
               {completed ? `另有缺口 ${review?.gap_count ?? 0} 项` : "审查尚未完成"}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-end gap-2">
+            <select
+              aria-label="报告模板"
+              value={template}
+              onChange={(event) => setTemplate(event.target.value)}
+              className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              <option value="standard">标准报告</option>
+              <option value="executive">管理层摘要</option>
+              <option value="audit">监管举证</option>
+            </select>
             <button
               type="button"
               onClick={() => void exportReport("md")}
@@ -455,6 +474,34 @@ export default function ReviewPage() {
                     </option>
                   ))}
                 </select>
+                <label htmlFor="severity-filter" className="ml-2 text-ink-muted">
+                  严重度
+                </label>
+                <select
+                  id="severity-filter"
+                  value={severityFilter}
+                  onChange={(event) => setSeverityFilter(event.target.value)}
+                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="all">全部</option>
+                  <option value="high">高</option>
+                  <option value="medium">中</option>
+                  <option value="low">低</option>
+                </select>
+                <label htmlFor="status-filter" className="ml-2 text-ink-muted">
+                  状态
+                </label>
+                <select
+                  id="status-filter"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="all">全部</option>
+                  <option value="pending">待复核</option>
+                  <option value="accepted">已采纳</option>
+                  <option value="rejected">已驳回</option>
+                </select>
                 <button
                   type="button"
                   onClick={toggleSelectAll}
@@ -510,7 +557,7 @@ export default function ReviewPage() {
               </div>
             ) : visibleFindings.length === 0 ? (
               <p className="border border-line bg-surface px-4 py-6 text-xs text-ink-muted">
-                该类别下没有风险项，切换类别查看其他结论。
+                当前筛选条件下没有风险项，可放宽类别、严重度或状态后重试。
               </p>
             ) : (
               <div className="space-y-6">

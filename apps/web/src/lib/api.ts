@@ -1,9 +1,11 @@
 import type {
   AuditLogPage,
+  BatchReviewResult,
   DocumentItem,
   Finding,
   Review,
   ReviewPage,
+  ReviewStats,
   Segment,
   User,
 } from "@/lib/types";
@@ -132,6 +134,17 @@ export function listReviews(limit = 10, offset = 0): Promise<ReviewPage> {
   return request<ReviewPage>(`/api/v1/reviews?limit=${limit}&offset=${offset}`);
 }
 
+export function getReviewStats(): Promise<ReviewStats> {
+  return request<ReviewStats>("/api/v1/reviews/stats");
+}
+
+export function batchCreateReviews(documentIds: string[]): Promise<BatchReviewResult> {
+  return request<BatchReviewResult>("/api/v1/reviews/batch", {
+    method: "POST",
+    body: JSON.stringify({ document_ids: documentIds }),
+  });
+}
+
 export function getRuleSetVersion(): Promise<string> {
   return request<{ version: string }>("/api/v1/rules").then((data) => data.version);
 }
@@ -234,8 +247,18 @@ export function decideFindings(
   });
 }
 
-export async function downloadReport(reviewId: string, format: "md" | "docx"): Promise<void> {
-  const url = `${baseUrl()}/api/v1/reviews/${reviewId}/report?format=${format}`;
+const REPORT_TEMPLATE_LABEL: Record<string, string> = {
+  standard: "标准报告",
+  executive: "管理层摘要",
+  audit: "监管举证",
+};
+
+export async function downloadReport(
+  reviewId: string,
+  format: "md" | "docx",
+  template = "standard",
+): Promise<void> {
+  const url = `${baseUrl()}/api/v1/reviews/${reviewId}/report?format=${format}&template=${template}`;
   let response = await fetch(url, { credentials: "include" });
   if (response.status === 401 && (await refreshSession())) {
     response = await fetch(url, { credentials: "include" });
@@ -248,7 +271,7 @@ export async function downloadReport(reviewId: string, format: "md" | "docx"): P
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = `合规审查报告.${format}`;
+  link.download = `合规审查报告-${REPORT_TEMPLATE_LABEL[template] ?? template}.${format}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

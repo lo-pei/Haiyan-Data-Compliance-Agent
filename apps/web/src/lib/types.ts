@@ -111,3 +111,21 @@ export type AuditLogPage = {
   limit: number;
   offset: number;
 };
+
+export type ReviewStats = {
+  total: number;
+  running: number;
+  completed: number;
+  failed: number;
+  documents: number;
+};
+
+export type BatchReviewResult = {
+  created: {
+    id: string;
+    document_id: string;
+    document_filename: string;
+    status: string;
+  }[];
+  skipped: { document_id: string; reason: string }[];
+};

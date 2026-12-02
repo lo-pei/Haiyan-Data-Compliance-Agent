@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
     trusted_proxies: str = ""
 
+    # 报告抬头与页脚：客户化占位符，留空则用内置默认值
+    report_org_name: str = "IDCA 智能数据合规"
+    report_title: str = "个人信息保护合规审查报告"
+    report_confidential: str = "内部资料 · 请勿外传"
+
     # 首次启动时创建管理员，留空则不创建
     bootstrap_email: str = ""
     bootstrap_password: str = ""

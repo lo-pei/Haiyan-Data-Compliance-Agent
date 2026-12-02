@@ -169,6 +169,35 @@ class ReviewPage(BaseModel):
     offset: int
 
 
+class ReviewStatsRead(BaseModel):
+    total: int
+    running: int
+    completed: int
+    failed: int
+    documents: int
+
+
+class BatchReviewCreate(BaseModel):
+    document_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+class BatchReviewItem(BaseModel):
+    id: str
+    document_id: str
+    document_filename: str
+    status: str
+
+
+class BatchReviewSkip(BaseModel):
+    document_id: str
+    reason: str
+
+
+class BatchReviewResult(BaseModel):
+    created: list[BatchReviewItem]
+    skipped: list[BatchReviewSkip]
+
+
 class FindingDecisionRequest(BaseModel):
     decision: Literal["accepted", "rejected", "pending"]
     note: str = ""

@@ -1,5 +1,13 @@
-"""审查报告生成：Markdown 与 DOCX。"""
+"""审查报告生成：Markdown 与 DOCX，内置三套模板。
 
+- standard：完整明细，含原文引用与复核状态；
+- executive：管理层摘要，只保留结论、高风险清单与整改建议；
+- audit：监管举证，逐条附法条、原文、复核人与意见，并标注追溯信息。
+
+抬头、标题与保密声明由 `IDCA_REPORT_*` 配置注入，未配置时用内置默认值。
+"""
+
+from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
 
@@ -14,6 +22,34 @@ SEMANTIC_LABEL = {
     "ok": "已启用",
     "failed": "调用失败，已降级为仅规则通道",
 }
+
+TEMPLATES: dict[str, str] = {
+    "standard": "标准报告",
+    "executive": "管理层摘要",
+    "audit": "监管举证报告",
+}
+
+
+@dataclass(frozen=True)
+class ReportBranding:
+    org_name: str = "IDCA 智能数据合规"
+    title: str = "个人信息保护合规审查报告"
+    confidential: str = "内部资料 · 请勿外传"
+
+    @property
+    def footer(self) -> str:
+        return f"{self.org_name} · {self.confidential}"
+
+
+def branding_from_settings() -> ReportBranding:
+    from idca.platform.config import get_settings
+
+    settings = get_settings()
+    return ReportBranding(
+        org_name=settings.report_org_name or ReportBranding.org_name,
+        title=settings.report_title or ReportBranding.title,
+        confidential=settings.report_confidential or ReportBranding.confidential,
+    )
 
 
 def _profile_label(profile: dict) -> str:
@@ -76,26 +112,21 @@ def summarize(review: Review) -> dict:
     }
 
 
-def build_markdown(review: Review) -> str:
-    data = summarize(review)
-    evidence, gaps = split_findings(review)
-    lines = [
-        "# 个人信息保护合规审查报告",
-        "",
-        "## 一、基本信息",
-        "",
-        "| 项目 | 内容 |",
-        "| --- | --- |",
-        f"| 受审文档 | {review.document_filename} |",
-        f"| 审查编号 | {review.id} |",
-        f"| 规则集版本 | {review.rule_set_version} |",
-        f"| 语义通道 | {SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)} |",
-        f"| 文档画像 | {_profile_label(review.document_profile)} |",
-        f"| 文档完整性 | {_scope_label(review.document_profile)} |",
-        f"| 生成时间 | {datetime.now().strftime('%Y-%m-%d %H:%M')} |",
-        "",
-        "## 二、结论摘要",
-        "",
+def _meta_rows(review: Review) -> list[tuple[str, str]]:
+    return [
+        ("受审文档", review.document_filename),
+        ("审查编号", review.id),
+        ("租户", review.tenant_id),
+        ("规则集版本", review.rule_set_version),
+        ("语义通道", SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)),
+        ("文档画像", _profile_label(review.document_profile)),
+        ("文档完整性", _scope_label(review.document_profile)),
+        ("生成时间", datetime.now().strftime("%Y-%m-%d %H:%M")),
+    ]
+
+
+def _summary_sentences(data: dict) -> list[str]:
+    return [
         (
             f"共发现 {data['total']} 项：证据类风险 {data['evidence']} 项、"
             f"覆盖缺口 {data['gaps']} 项。其中高风险 {data['severity']['high']} 项、"
@@ -107,6 +138,41 @@ def build_markdown(review: Review) -> str:
             f"已驳回 {data['status']['rejected']} 项。"
         ),
     ]
+
+
+def build_markdown(
+    review: Review,
+    *,
+    template: str = "standard",
+    branding: ReportBranding | None = None,
+) -> str:
+    if template not in TEMPLATES:
+        raise ValueError(f"未知报告模板：{template}")
+    brand = branding or branding_from_settings()
+    if template == "executive":
+        return _markdown_executive(review, brand)
+    if template == "audit":
+        return _markdown_audit(review, brand)
+    return _markdown_standard(review, brand)
+
+
+def _markdown_standard(review: Review, brand: ReportBranding) -> str:
+    data = summarize(review)
+    evidence, gaps = split_findings(review)
+    lines = [
+        f"# {brand.title}",
+        "",
+        f"> {brand.footer}",
+        "",
+        "## 一、基本信息",
+        "",
+        "| 项目 | 内容 |",
+        "| --- | --- |",
+    ]
+    lines += [f"| {key} | {value} |" for key, value in _meta_rows(review)]
+
+    lines += ["", "## 二、结论摘要", ""]
+    lines += _summary_sentences(data)
 
     if data["fragment"]:
         lines.append("")
@@ -146,6 +212,7 @@ def build_markdown(review: Review) -> str:
         lines.append(f"整改建议：{finding.suggestion}")
         lines.append("")
 
+    note_index = "四"
     if gaps:
         gap_title = (
             "四、覆盖缺口（片段审查，仅供参考）"
@@ -168,53 +235,196 @@ def build_markdown(review: Review) -> str:
             )
         lines.append("")
         note_index = "五"
-    else:
-        note_index = "四"
 
     lines += [
         f"## {note_index}、说明",
         "",
         "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。",
-        "未命中的条款不代表不存在风险；语义判定尚未接入，人工复核结论以复核状态为准。",
+        "未命中的条款不代表不存在风险；人工复核结论以复核状态为准。",
+        "",
+        f"> {brand.footer}",
         "",
     ]
     return "\n".join(lines)
 
 
-def build_docx(review: Review) -> bytes:
+def _markdown_executive(review: Review, brand: ReportBranding) -> str:
+    data = summarize(review)
+    evidence, _ = split_findings(review)
+    high = [item for item in evidence if item.severity == "high"]
+    lines = [
+        f"# {brand.title}（管理层摘要）",
+        "",
+        f"> {brand.footer}",
+        "",
+        "## 一、审查对象",
+        "",
+        "| 项目 | 内容 |",
+        "| --- | --- |",
+    ]
+    for key, value in _meta_rows(review):
+        if key in ("租户", "文档画像"):
+            continue
+        lines.append(f"| {key} | {value} |")
+
+    lines += ["", "## 二、结论摘要", ""]
+    lines += _summary_sentences(data)
+    if data["fragment"]:
+        lines.append("")
+        lines.append("文档按片段审查处理，覆盖缺口结论仅供参考。")
+
+    lines += ["", "## 三、高风险清单", ""]
+    if high:
+        lines += [
+            "| # | 规则 | 分类 | 依据 | 复核状态 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for index, finding in enumerate(high, start=1):
+            lines.append(
+                f"| {index} | {finding.rule_id} {finding.rule_name} | {finding.category} | "
+                f"{finding.law} {finding.article} | "
+                f"{STATUS_LABEL.get(finding.status, finding.status)} |"
+            )
+    else:
+        lines.append("本次审查没有高风险结论。")
+
+    lines += ["", "## 四、优先整改建议", ""]
+    if high:
+        for finding in high:
+            lines.append(f"- {finding.rule_name}：{finding.suggestion}")
+    else:
+        lines.append("无需优先整改的高风险项，按常规节奏处理中低风险即可。")
+
+    lines += [
+        "",
+        "## 五、说明",
+        "",
+        "本摘要由规则引擎自动生成，完整证据与逐条依据见标准报告或监管举证报告。",
+        "",
+        f"> {brand.footer}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _markdown_audit(review: Review, brand: ReportBranding) -> str:
+    data = summarize(review)
+    evidence, gaps = split_findings(review)
+    lines = [
+        f"# {brand.title}（监管举证）",
+        "",
+        f"> {brand.confidential}",
+        "",
+        "## 一、审查基本信息",
+        "",
+        "| 项目 | 内容 |",
+        "| --- | --- |",
+    ]
+    lines += [f"| {key} | {value} |" for key, value in _meta_rows(review)]
+
+    lines += ["", "## 二、结论摘要", ""]
+    lines += _summary_sentences(data)
+
+    lines += ["", "## 三、逐条证据", ""]
+    if not evidence:
+        lines.append("未在文档已覆盖的章节中发现风险项。")
+    for index, finding in enumerate(evidence, start=1):
+        lines += [
+            f"### 证据 {index}：{finding.rule_name}",
+            "",
+            f"- 规则编号：{finding.rule_id}",
+            f"- 严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}",
+            f"- 分类：{finding.category}",
+            f"- 法条依据：{finding.law} {finding.article}",
+            f"- 判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}",
+            f"- 复核状态：{STATUS_LABEL.get(finding.status, finding.status)}",
+        ]
+        if finding.decision_note:
+            lines.append(f"- 复核意见：{finding.decision_note}")
+        if finding.decided_by:
+            lines.append(f"- 复核人：{finding.decided_by}")
+        if finding.conflict:
+            lines.append("- 通道冲突：规则与语义结论不一致，已交人工判断")
+        quote = finding.evidences[0].quote if finding.evidences else ""
+        if quote:
+            lines += ["", "原文引用：", ""]
+            for quote_line in quote.splitlines():
+                lines.append(f"> {quote_line}")
+        lines += ["", f"整改建议：{finding.suggestion}", ""]
+
+    if gaps:
+        gap_title = "四、覆盖缺口（确实缺失）"
+        if data["fragment"]:
+            gap_title = "四、覆盖缺口（片段审查，仅供参考）"
+        lines += [
+            f"## {gap_title}",
+            "",
+            _gap_note(review.document_profile),
+            "",
+            "| # | 规则 | 严重度 | 分类 | 整改建议 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for index, finding in enumerate(gaps, start=1):
+            lines.append(
+                f"| {index} | {finding.rule_id} {finding.rule_name} | "
+                f"{SEVERITY_LABEL.get(finding.severity, finding.severity)} | "
+                f"{finding.category} | {finding.suggestion} |"
+            )
+        lines.append("")
+
+    lines += [
+        "## 五、追溯与声明",
+        "",
+        f"- 审查编号：{review.id}",
+        f"- 规则集版本：{review.rule_set_version}",
+        f"- 报告生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        "- 生成方式：确定性规则引擎自动生成，逐条结论可回溯至审查记录与原文偏移。",
+        "- 声明：未命中的条款不代表不存在风险，本报告不等同于完整合规评估。",
+        "",
+        f"> {brand.footer}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def build_docx(
+    review: Review,
+    *,
+    template: str = "standard",
+    branding: ReportBranding | None = None,
+) -> bytes:
+    if template not in TEMPLATES:
+        raise ValueError(f"未知报告模板：{template}")
+    brand = branding or branding_from_settings()
+    if template == "executive":
+        return _docx_executive(review, brand)
+    if template == "audit":
+        return _docx_audit(review, brand)
+    return _docx_standard(review, brand)
+
+
+def _docx_footer(document, brand: ReportBranding) -> None:
+    document.add_paragraph(brand.footer)
+
+
+def _docx_standard(review: Review, brand: ReportBranding) -> bytes:
     from docx import Document as DocxDocument
 
     data = summarize(review)
     evidence, gaps = split_findings(review)
     document = DocxDocument()
-    document.add_heading("个人信息保护合规审查报告", level=1)
+    document.add_heading(brand.title, level=1)
 
     document.add_heading("一、基本信息", level=2)
     table = document.add_table(rows=0, cols=2)
-    for key, value in [
-        ("受审文档", review.document_filename),
-        ("审查编号", review.id),
-        ("规则集版本", review.rule_set_version),
-        ("语义通道", SEMANTIC_LABEL.get(review.semantic_status, review.semantic_status)),
-        ("文档画像", _profile_label(review.document_profile)),
-        ("文档完整性", _scope_label(review.document_profile)),
-        ("生成时间", datetime.now().strftime("%Y-%m-%d %H:%M")),
-    ]:
+    for key, value in _meta_rows(review):
         row = table.add_row().cells
         row[0].text = key
         row[1].text = value
 
     document.add_heading("二、结论摘要", level=2)
-    document.add_paragraph(
-        f"共发现 {data['total']} 项：证据类风险 {data['evidence']} 项、"
-        f"覆盖缺口 {data['gaps']} 项。其中高风险 {data['severity']['high']} 项、"
-        f"中风险 {data['severity']['medium']} 项、低风险 {data['severity']['low']} 项。"
-    )
-    document.add_paragraph(
-        f"复核状态：待复核 {data['status']['pending']} 项、"
-        f"已采纳 {data['status']['accepted']} 项、"
-        f"已驳回 {data['status']['rejected']} 项。"
-    )
+    for sentence in _summary_sentences(data):
+        document.add_paragraph(sentence)
     if data["fragment"]:
         document.add_paragraph(
             "本文档未覆盖全部核心章节，按片段审查处理；覆盖缺口类结论仅供参考，"
@@ -251,7 +461,8 @@ def build_docx(review: Review) -> bytes:
         document.add_paragraph(_gap_note(review.document_profile))
         for finding in gaps:
             document.add_paragraph(
-                f"{finding.rule_id} {finding.rule_name}：{finding.suggestion}", style="List Bullet"
+                f"{finding.rule_id} {finding.rule_name}：{finding.suggestion}",
+                style="List Bullet",
             )
 
     document.add_heading("五、说明" if gaps else "四、说明", level=2)
@@ -259,6 +470,119 @@ def build_docx(review: Review) -> bytes:
         "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。"
         "未命中的条款不代表不存在风险；人工复核结论以复核状态为准。"
     )
+    _docx_footer(document, brand)
+
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _docx_executive(review: Review, brand: ReportBranding) -> bytes:
+    from docx import Document as DocxDocument
+
+    data = summarize(review)
+    evidence, _ = split_findings(review)
+    high = [item for item in evidence if item.severity == "high"]
+    document = DocxDocument()
+    document.add_heading(f"{brand.title}（管理层摘要）", level=1)
+    document.add_heading("一、审查对象", level=2)
+    table = document.add_table(rows=0, cols=2)
+    for key, value in _meta_rows(review):
+        if key in ("租户", "文档画像"):
+            continue
+        row = table.add_row().cells
+        row[0].text = key
+        row[1].text = value
+
+    document.add_heading("二、结论摘要", level=2)
+    for sentence in _summary_sentences(data):
+        document.add_paragraph(sentence)
+
+    document.add_heading("三、高风险清单", level=2)
+    if high:
+        for finding in high:
+            document.add_paragraph(
+                f"{finding.rule_id} {finding.rule_name}（{finding.category}）："
+                f"{finding.law} {finding.article}，"
+                f"{STATUS_LABEL.get(finding.status, finding.status)}",
+                style="List Bullet",
+            )
+    else:
+        document.add_paragraph("本次审查没有高风险结论。")
+
+    document.add_heading("四、优先整改建议", level=2)
+    for finding in high:
+        document.add_paragraph(f"{finding.rule_name}：{finding.suggestion}", style="List Bullet")
+    if not high:
+        document.add_paragraph("无需优先整改的高风险项。")
+
+    document.add_heading("五、说明", level=2)
+    document.add_paragraph("本摘要由规则引擎自动生成，完整证据见标准报告或监管举证报告。")
+    _docx_footer(document, brand)
+
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _docx_audit(review: Review, brand: ReportBranding) -> bytes:
+    from docx import Document as DocxDocument
+
+    data = summarize(review)
+    evidence, gaps = split_findings(review)
+    document = DocxDocument()
+    document.add_heading(f"{brand.title}（监管举证）", level=1)
+    document.add_paragraph(brand.confidential)
+
+    document.add_heading("一、审查基本信息", level=2)
+    table = document.add_table(rows=0, cols=2)
+    for key, value in _meta_rows(review):
+        row = table.add_row().cells
+        row[0].text = key
+        row[1].text = value
+
+    document.add_heading("二、结论摘要", level=2)
+    for sentence in _summary_sentences(data):
+        document.add_paragraph(sentence)
+
+    document.add_heading("三、逐条证据", level=2)
+    for index, finding in enumerate(evidence, start=1):
+        document.add_heading(f"证据 {index}：{finding.rule_name}", level=3)
+        document.add_paragraph(
+            f"规则编号：{finding.rule_id}　"
+            f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
+            f"分类：{finding.category}"
+        )
+        document.add_paragraph(f"法条依据：{finding.law} {finding.article}")
+        document.add_paragraph(
+            f"复核状态：{STATUS_LABEL.get(finding.status, finding.status)}"
+        )
+        if finding.decision_note:
+            document.add_paragraph(f"复核意见：{finding.decision_note}")
+        quote = finding.evidences[0].quote if finding.evidences else ""
+        if quote:
+            document.add_paragraph(quote, style="Intense Quote")
+        document.add_paragraph(f"整改建议：{finding.suggestion}")
+
+    if gaps:
+        document.add_heading("四、覆盖缺口", level=2)
+        document.add_paragraph(_gap_note(review.document_profile))
+        for finding in gaps:
+            document.add_paragraph(
+                f"{finding.rule_id} {finding.rule_name}：{finding.suggestion}",
+                style="List Bullet",
+            )
+
+    document.add_heading("五、追溯与声明", level=2)
+    document.add_paragraph(
+        f"审查编号：{review.id}；规则集版本：{review.rule_set_version}；"
+        f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}。"
+    )
+    document.add_paragraph(
+        "本报告由确定性规则引擎自动生成，逐条结论可回溯至审查记录与原文偏移；"
+        "未命中的条款不代表不存在风险。"
+    )
+    _docx_footer(document, brand)
 
     buffer = BytesIO()
     document.save(buffer)

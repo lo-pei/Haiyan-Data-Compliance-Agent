@@ -195,6 +195,7 @@ docs/changelog/
 | [CR-20261202-050](2026/CR-20261202-050-audit-retention.md) | 2026-12-02 | v0.25.0 → v0.26.0 | feat | 审计留存清理脚本、CSV 导出与受信代理真实客户端 IP | src/idca/platform、api、scripts、apps/web、tests | A | 生效 |
 | [CR-20261202-051](2026/CR-20261202-051-container-rls-design.md) | 2026-12-02 | v0.26.0 → v0.27.0 | feat | API/前端容器化、Postgres RLS 验证与登录态 CDP 设计扫描 | deploy、apps/web、scripts、tests、CI、docs/design | A | 生效 |
 | [CR-20261202-052](2026/CR-20261202-052-batch-review.md) | 2026-12-02 | v0.27.0 → v0.28.0 | feat | 审查详情按类别筛选与批量复核，新增批量决策接口与审计事件 | src/idca/api、domains/reviews、apps/web、tests | A | 生效 |
+| [CR-20261202-053](2026/CR-20261202-053-report-batch-filters.md) | 2026-12-02 | v0.28.0 → v0.29.0 | feat | 三套报告模板与抬头配置、严重度/状态组合筛选、批量审查与进度看板 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

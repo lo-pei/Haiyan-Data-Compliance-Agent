@@ -14,13 +14,18 @@ from idca.api.deps import (
 from idca.api.schemas import (
     ApiResponse,
     BatchDecisionRequest,
+    BatchReviewCreate,
+    BatchReviewItem,
+    BatchReviewResult,
+    BatchReviewSkip,
     FindingRead,
     ReviewCreate,
     ReviewPage,
     ReviewRead,
+    ReviewStatsRead,
     ReviewSummary,
 )
-from idca.domains.reviews.report import build_docx, build_markdown
+from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
 from idca.knowledge.profile import is_coverage_gap
 from idca.platform.audit import record_audit
@@ -106,6 +111,46 @@ async def list_reviews(
     )
 
 
+@router.get("/stats", response_model=ApiResponse[ReviewStatsRead])
+async def review_stats(
+    request: Request, session: SessionDep, user: ReviewReadUser
+) -> ApiResponse[ReviewStatsRead]:
+    data = await ReviewService(session).stats(user.tenant_id)
+    return ApiResponse(data=ReviewStatsRead(**data), trace_id=_trace(request))
+
+
+@router.post("/batch", response_model=ApiResponse[BatchReviewResult])
+async def create_reviews_batch(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    payload: BatchReviewCreate,
+) -> ApiResponse[BatchReviewResult]:
+    created, skipped = await ReviewService(session).create_batch(
+        tenant_id=user.tenant_id,
+        document_ids=payload.document_ids,
+        created_by=user.id,
+    )
+    data = BatchReviewResult(
+        created=[BatchReviewItem(**item) for item in created],
+        skipped=[BatchReviewSkip(**item) for item in skipped],
+    )
+    await record_audit(
+        session,
+        event="reviews_batch_created",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "count": len(created),
+            "skipped": len(skipped),
+            "review_ids": [item["id"] for item in created],
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
 @router.post("/{review_id}/decisions", response_model=ApiResponse[ReviewRead])
 async def decide_findings(
     request: Request,
@@ -163,16 +208,19 @@ async def download_report(
     user: ReviewReadUser,
     review_id: str,
     format: str = "md",
+    template: str = "standard",
 ) -> Response:
     review = await ReviewService(session).get(user.tenant_id, review_id)
     stem = Path(review.document_filename or "report").stem
+    if template not in TEMPLATES:
+        raise AppError(f"不支持的报告模板：{template}，可选 standard / executive / audit")
 
     if format == "md":
-        content = build_markdown(review).encode("utf-8")
+        content = build_markdown(review, template=template).encode("utf-8")
         media_type = "text/markdown; charset=utf-8"
         suffix = "md"
     elif format == "docx":
-        content = build_docx(review)
+        content = build_docx(review, template=template)
         media_type = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
@@ -180,7 +228,7 @@ async def download_report(
     else:
         raise AppError("不支持的报告格式，可选 md 或 docx")
 
-    filename = quote(f"{stem}-合规审查报告.{suffix}")
+    filename = quote(f"{stem}-{TEMPLATES[template]}.{suffix}")
     return Response(
         content=content,
         media_type=media_type,

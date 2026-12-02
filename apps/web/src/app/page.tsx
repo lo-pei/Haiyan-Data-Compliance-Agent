@@ -6,13 +6,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  batchCreateReviews,
   createReview,
+  getReviewStats,
   getRuleSetVersion,
   listDocuments,
   listReviews,
   uploadDocument,
 } from "@/lib/api";
-import type { DocumentItem, ReviewSummary } from "@/lib/types";
+import type { DocumentItem, ReviewStats, ReviewSummary } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 
@@ -54,23 +56,28 @@ export default function WorkbenchPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [reviewTotal, setReviewTotal] = useState(0);
+  const [stats, setStats] = useState<ReviewStats | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [pageIndex, setPageIndex] = useState(0);
   const [scope, setScope] = useState<ScopeValue>("auto");
   const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
 
   const refresh = useCallback(async (index = pageIndex) => {
     try {
-      const [documentList, reviewPage] = await Promise.all([
+      const [documentList, reviewPage, reviewStats] = await Promise.all([
         listDocuments(),
         listReviews(PAGE_SIZE, index * PAGE_SIZE),
+        getReviewStats(),
       ]);
       setDocuments(documentList);
       setReviews(reviewPage.items);
       setReviewTotal(reviewPage.total);
+      setStats(reviewStats);
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载文档失败");
@@ -88,9 +95,47 @@ export default function WorkbenchPage() {
   }, [refresh]);
 
   // 有审查在后台执行时自动刷新列表，避免用户手动刷页面
-  const hasRunning = reviews.some(
-    (review) => review.status === "running" || review.status === "pending",
-  );
+  const hasRunning =
+    reviews.some((review) => review.status === "running" || review.status === "pending") ||
+    (stats?.running ?? 0) > 0;
+
+  const parsedDocIds = documents
+    .filter((document) => document.status === "parsed")
+    .map((document) => document.id);
+  const allParsedSelected =
+    parsedDocIds.length > 0 && parsedDocIds.every((id) => selectedDocIds.includes(id));
+
+  function toggleDoc(documentId: string) {
+    setSelectedDocIds((current) =>
+      current.includes(documentId)
+        ? current.filter((id) => id !== documentId)
+        : [...current, documentId],
+    );
+  }
+
+  function toggleAllDocs() {
+    setSelectedDocIds(allParsedSelected ? [] : parsedDocIds);
+  }
+
+  async function runBatchReviews() {
+    if (selectedDocIds.length === 0) return;
+    setBusy("正在批量发起审查…");
+    setError("");
+    setNotice("");
+    try {
+      const result = await batchCreateReviews(selectedDocIds);
+      setSelectedDocIds([]);
+      await refresh();
+      const skipped = result.skipped.length
+        ? `，跳过 ${result.skipped.length} 条（${result.skipped[0].reason}）`
+        : "";
+      setNotice(`已发起 ${result.created.length} 条审查${skipped}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量发起审查失败");
+    } finally {
+      setBusy("");
+    }
+  }
 
   useEffect(() => {
     if (!hasRunning) return;
@@ -146,6 +191,20 @@ export default function WorkbenchPage() {
           {ruleVersion ? ` · 规则集 ${ruleVersion}` : ""}
         </div>
       </div>
+
+      <section className="mt-6 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4">
+        {[
+          { label: "审查进行中", value: stats?.running ?? 0, tone: "text-warn" },
+          { label: "已完成", value: stats?.completed ?? 0, tone: "text-ok" },
+          { label: "失败", value: stats?.failed ?? 0, tone: "text-danger" },
+          { label: "文档总数", value: stats?.documents ?? documents.length, tone: "text-ink" },
+        ].map((item) => (
+          <div key={item.label} className="bg-surface px-4 py-3">
+            <p className="text-xs text-ink-muted">{item.label}</p>
+            <p className={`mt-1 font-mono text-xl ${item.tone}`}>{item.value}</p>
+          </div>
+        ))}
+      </section>
 
       <section
         onDragOver={(event) => {
@@ -215,6 +274,11 @@ export default function WorkbenchPage() {
       {error ? (
         <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
           {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mt-4 border-l-2 border-ok pl-3 text-xs text-ok">
+          {notice}
         </p>
       ) : null}
 
@@ -331,7 +395,19 @@ export default function WorkbenchPage() {
       <section className="mt-8">
         <div className="flex items-center justify-between border-b border-line pb-2">
           <h2 className="text-sm text-ink">最近文档</h2>
-          <span className="text-xs text-ink-muted">按上传时间倒序</span>
+          <div className="flex items-center gap-4">
+            <span className="text-xs text-ink-muted">按上传时间倒序</span>
+            {selectedDocIds.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void runBatchReviews()}
+                disabled={Boolean(busy)}
+                className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+              >
+                {busy ? "提交中…" : `批量发起审查（${selectedDocIds.length}）`}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {loading ? (
@@ -347,6 +423,16 @@ export default function WorkbenchPage() {
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                <th className="w-8 py-2 pr-2 font-normal">
+                  <input
+                    type="checkbox"
+                    aria-label="全选可审查文档"
+                    checked={allParsedSelected}
+                    onChange={toggleAllDocs}
+                    disabled={parsedDocIds.length === 0}
+                    className="h-4 w-4 cursor-pointer accent-[var(--ink)]"
+                  />
+                </th>
                 <th className="py-2 pr-4 font-normal">文档</th>
                 <th className="hidden py-2 pr-4 font-normal sm:table-cell">状态</th>
                 <th className="hidden py-2 pr-4 text-right font-normal md:table-cell">字符</th>
@@ -358,6 +444,16 @@ export default function WorkbenchPage() {
             <tbody>
               {documents.map((document) => (
                 <tr key={document.id} className="border-b border-line align-middle">
+                  <td className="py-3 pr-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`选择文档 ${document.filename}`}
+                      checked={selectedDocIds.includes(document.id)}
+                      onChange={() => toggleDoc(document.id)}
+                      disabled={document.status !== "parsed"}
+                      className="h-4 w-4 cursor-pointer accent-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
+                    />
+                  </td>
                   <td className="py-3 pr-4">
                     <span className="block max-w-[36ch] truncate text-sm text-ink">
                       {document.filename}

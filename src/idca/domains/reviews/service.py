@@ -10,7 +10,7 @@ from idca.domains.documents.service import DocumentService
 from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import Evidence, Finding, Review, ReviewJob
+from idca.platform.models import Document, Evidence, Finding, Review, ReviewJob
 from idca.rules.dsl import Rule
 from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
@@ -285,6 +285,52 @@ class ReviewService:
 
     async def get(self, tenant_id: str, review_id: str) -> Review:
         return await self._load(tenant_id, review_id)
+
+    async def stats(self, tenant_id: str) -> dict:
+        """工作台进度看板：按状态汇总审查数，并给出文档总数。"""
+        rows = await self.session.execute(
+            select(Review.status, func.count())
+            .where(Review.tenant_id == tenant_id)
+            .group_by(Review.status)
+        )
+        counts = {status: int(count) for status, count in rows}
+        documents = await self.session.scalar(
+            select(func.count()).select_from(Document).where(Document.tenant_id == tenant_id)
+        )
+        return {
+            "total": sum(counts.values()),
+            # 历史数据里 pending 与 running 都是「未完成」，看板合并展示
+            "running": counts.get("running", 0) + counts.get("pending", 0),
+            "completed": counts.get("completed", 0),
+            "failed": counts.get("failed", 0),
+            "documents": int(documents or 0),
+        }
+
+    async def create_batch(
+        self, tenant_id: str, document_ids: list[str], created_by: str
+    ) -> tuple[list[dict], list[dict]]:
+        """批量发起审查：逐条落库入队，单条失败只跳过并给出原因。"""
+        created: list[dict] = []
+        skipped: list[dict] = []
+        seen: set[str] = set()
+        for document_id in document_ids:
+            if document_id in seen:
+                continue
+            seen.add(document_id)
+            try:
+                review = await self.create(tenant_id, document_id, created_by)
+            except AppError as exc:
+                skipped.append({"document_id": document_id, "reason": exc.message})
+                continue
+            created.append(
+                {
+                    "id": review.id,
+                    "document_id": review.document_id,
+                    "document_filename": review.document_filename,
+                    "status": review.status,
+                }
+            )
+        return created, skipped
 
     async def decide(
         self,
