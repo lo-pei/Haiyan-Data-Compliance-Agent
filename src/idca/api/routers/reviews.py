@@ -4,9 +4,16 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response, status
 
-from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep, audit_context
+from idca.api.deps import (
+    ReviewDecideUser,
+    ReviewReadUser,
+    ReviewWriteUser,
+    SessionDep,
+    audit_context,
+)
 from idca.api.schemas import (
     ApiResponse,
+    BatchDecisionRequest,
     FindingRead,
     ReviewCreate,
     ReviewPage,
@@ -97,6 +104,40 @@ async def list_reviews(
         ),
         trace_id=_trace(request),
     )
+
+
+@router.post("/{review_id}/decisions", response_model=ApiResponse[ReviewRead])
+async def decide_findings(
+    request: Request,
+    session: SessionDep,
+    user: ReviewDecideUser,
+    review_id: str,
+    payload: BatchDecisionRequest,
+) -> ApiResponse[ReviewRead]:
+    review = await ReviewService(session).decide_many(
+        tenant_id=user.tenant_id,
+        review_id=review_id,
+        finding_ids=payload.finding_ids,
+        decision=payload.decision,
+        note=payload.note,
+        user_id=user.id,
+    )
+    response_data = _review_read(review)
+    await record_audit(
+        session,
+        event="findings_decided_batch",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "review_id": review.id,
+            "decision": payload.decision,
+            "count": len(payload.finding_ids),
+            "finding_ids": payload.finding_ids,
+        },
+    )
+    return ApiResponse(data=response_data, trace_id=_trace(request))
 
 
 @router.get("/{review_id}", response_model=ApiResponse[ReviewRead])

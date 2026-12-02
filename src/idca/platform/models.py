@@ -82,7 +82,7 @@ class AuditLog(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
     # login_success / login_failed / account_locked / logout / token_revoked
-    # / document_uploaded / review_created / finding_decided
+    # / document_uploaded / review_created / finding_decided / findings_decided_batch
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")

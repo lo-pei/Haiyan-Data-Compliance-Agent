@@ -8,6 +8,7 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   decideFinding,
+  decideFindings,
   downloadReport,
   getDocument,
   getReview,
@@ -48,6 +49,9 @@ export default function ReviewPage() {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [note, setNote] = useState("");
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [batchNote, setBatchNote] = useState("");
+  const [category, setCategory] = useState("all");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -123,11 +127,27 @@ export default function ReviewPage() {
   const evidenceCount = completed
     ? (review?.findings_count ?? 0) - (review?.gap_count ?? 0)
     : null;
-  const evidenceFindings = useMemo(
-    () => findings.filter((item) => !item.is_gap),
-    [findings],
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const finding of findings) {
+      counts.set(finding.category, (counts.get(finding.category) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((left, right) => left[0].localeCompare(right[0], "zh-CN"));
+  }, [findings]);
+  const visibleFindings = useMemo(
+    () => (category === "all" ? findings : findings.filter((item) => item.category === category)),
+    [findings, category],
   );
-  const gapFindings = useMemo(() => findings.filter((item) => item.is_gap), [findings]);
+  const evidenceFindings = useMemo(
+    () => visibleFindings.filter((item) => !item.is_gap),
+    [visibleFindings],
+  );
+  const gapFindings = useMemo(
+    () => visibleFindings.filter((item) => item.is_gap),
+    [visibleFindings],
+  );
+  const allVisibleSelected =
+    visibleFindings.length > 0 && visibleFindings.every((item) => checkedIds.includes(item.id));
   const selected = useMemo(
     () => findings.find((item) => item.id === selectedId) ?? findings[0] ?? null,
     [findings, selectedId],
@@ -135,14 +155,14 @@ export default function ReviewPage() {
 
   const flaggedSegments = useMemo(() => {
     const map = new Map<number, Finding[]>();
-    for (const finding of evidenceFindings) {
-      if (finding.segment_index === null) continue;
+    for (const finding of findings) {
+      if (finding.is_gap || finding.segment_index === null) continue;
       const list = map.get(finding.segment_index) ?? [];
       list.push(finding);
       map.set(finding.segment_index, list);
     }
     return map;
-  }, [evidenceFindings]);
+  }, [findings]);
 
   function jumpTo(finding: Finding) {
     setSelectedId(finding.id);
@@ -170,6 +190,39 @@ export default function ReviewPage() {
     }
   }
 
+  function toggleChecked(findingId: string) {
+    setCheckedIds((current) =>
+      current.includes(findingId)
+        ? current.filter((item) => item !== findingId)
+        : [...current, findingId],
+    );
+  }
+
+  function toggleSelectAll() {
+    const visibleIds = visibleFindings.map((item) => item.id);
+    if (allVisibleSelected) {
+      setCheckedIds((current) => current.filter((id) => !visibleIds.includes(id)));
+      return;
+    }
+    setCheckedIds((current) => [...new Set([...current, ...visibleIds])]);
+  }
+
+  async function decideBatch(decision: "accepted" | "rejected") {
+    if (checkedIds.length === 0) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await decideFindings(reviewId, checkedIds, decision, batchNote);
+      setReview(updated);
+      setCheckedIds([]);
+      setBatchNote("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量复核失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function exportReport(format: "md" | "docx") {
     setExporting(format);
     setError("");
@@ -187,15 +240,27 @@ export default function ReviewPage() {
     const status = STATUS[finding.status] ?? STATUS.pending;
     const active = selected?.id === finding.id;
     return (
-      <li key={finding.id}>
+      <li
+        key={finding.id}
+        className="flex items-stretch border-l-[3px]"
+        style={{ borderLeftColor: severity.color }}
+      >
+        <label className="flex cursor-pointer items-center pl-2">
+          <input
+            type="checkbox"
+            aria-label={`选择风险项 ${finding.rule_name}`}
+            checked={checkedIds.includes(finding.id)}
+            onChange={() => toggleChecked(finding.id)}
+            className="h-4 w-4 cursor-pointer accent-[var(--ink)]"
+          />
+        </label>
         <button
           type="button"
           onClick={() => jumpTo(finding)}
           aria-pressed={active}
-          className={`block w-full border-l-[3px] py-4 pl-4 pr-3 text-left transition-colors duration-150 ${
+          className={`block min-w-0 flex-1 py-4 pl-2 pr-3 text-left transition-colors duration-150 ${
             active ? "bg-accent-weak/50" : "hover:bg-surface"
           }`}
-          style={{ borderLeftColor: severity.color }}
         >
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-ink">{finding.rule_name}</span>
@@ -371,6 +436,71 @@ export default function ReviewPage() {
                 {review?.rejected_count ?? 0}
               </span>
             </div>
+
+            {findings.length > 0 ? (
+              <div className="mb-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
+                <label htmlFor="category-filter" className="text-ink-muted">
+                  类别
+                </label>
+                <select
+                  id="category-filter"
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="all">全部（{findings.length}）</option>
+                  {categories.map(([name, count]) => (
+                    <option key={name} value={name}>
+                      {name}（{count}）
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  {allVisibleSelected ? "取消全选" : "全选当前"}
+                </button>
+              </div>
+            ) : null}
+
+            {checkedIds.length > 0 ? (
+              <div className="mb-3 flex flex-wrap items-center gap-2 border border-line bg-surface px-2 py-2 text-xs">
+                <span className="font-mono text-ink-muted">已选 {checkedIds.length} 项</span>
+                <input
+                  aria-label="批量复核意见"
+                  placeholder="批量意见（可选）"
+                  value={batchNote}
+                  onChange={(event) => setBatchNote(event.target.value)}
+                  className="h-8 min-w-0 flex-1 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                />
+                <button
+                  type="button"
+                  onClick={() => void decideBatch("accepted")}
+                  disabled={busy}
+                  className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  批量采纳
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void decideBatch("rejected")}
+                  disabled={busy}
+                  className="h-8 border border-line px-3 text-xs text-ink-muted hover:text-ink disabled:opacity-40"
+                >
+                  批量驳回
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCheckedIds([])}
+                  className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  取消
+                </button>
+              </div>
+            ) : null}
+
             {findings.length === 0 ? (
               <div className="border border-line bg-surface p-5">
                 <p className="text-sm text-ink">内置规则未发现风险</p>
@@ -378,6 +508,10 @@ export default function ReviewPage() {
                   这只代表当前规则集覆盖的检查项通过，不等同于整体合规。语义判定通道尚未接入。
                 </p>
               </div>
+            ) : visibleFindings.length === 0 ? (
+              <p className="border border-line bg-surface px-4 py-6 text-xs text-ink-muted">
+                该类别下没有风险项，切换类别查看其他结论。
+              </p>
             ) : (
               <div className="space-y-6">
                 <div>

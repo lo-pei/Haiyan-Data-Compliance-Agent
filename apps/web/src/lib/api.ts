@@ -222,6 +222,18 @@ export function decideFinding(
   });
 }
 
+export function decideFindings(
+  reviewId: string,
+  findingIds: string[],
+  decision: "accepted" | "rejected" | "pending",
+  note = "",
+): Promise<Review> {
+  return request<Review>(`/api/v1/reviews/${reviewId}/decisions`, {
+    method: "POST",
+    body: JSON.stringify({ finding_ids: findingIds, decision, note }),
+  });
+}
+
 export async function downloadReport(reviewId: string, format: "md" | "docx"): Promise<void> {
   const url = `${baseUrl()}/api/v1/reviews/${reviewId}/report?format=${format}`;
   let response = await fetch(url, { credentials: "include" });

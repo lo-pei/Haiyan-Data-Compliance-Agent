@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from idca.platform.models import User
 
@@ -170,6 +170,14 @@ class ReviewPage(BaseModel):
 
 
 class FindingDecisionRequest(BaseModel):
+    decision: Literal["accepted", "rejected", "pending"]
+    note: str = ""
+
+
+class BatchDecisionRequest(BaseModel):
+    """一次复核多条风险项；上限与列表分页上限保持一致，避免单请求过大。"""
+
+    finding_ids: list[str] = Field(min_length=1, max_length=100)
     decision: Literal["accepted", "rejected", "pending"]
     note: str = ""
 

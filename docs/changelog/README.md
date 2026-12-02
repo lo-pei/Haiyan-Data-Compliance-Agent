@@ -194,6 +194,7 @@ docs/changelog/
 | [CR-20261202-049](2026/CR-20261202-049-audit-coverage.md) | 2026-12-02 | v0.24.0 → v0.25.0 | feat | 审计覆盖面扩展：文档上传、审查创建、复核决策留痕并接入筛选 | src/idca/api、platform、apps/web、tests | A | 生效 |
 | [CR-20261202-050](2026/CR-20261202-050-audit-retention.md) | 2026-12-02 | v0.25.0 → v0.26.0 | feat | 审计留存清理脚本、CSV 导出与受信代理真实客户端 IP | src/idca/platform、api、scripts、apps/web、tests | A | 生效 |
 | [CR-20261202-051](2026/CR-20261202-051-container-rls-design.md) | 2026-12-02 | v0.26.0 → v0.27.0 | feat | API/前端容器化、Postgres RLS 验证与登录态 CDP 设计扫描 | deploy、apps/web、scripts、tests、CI、docs/design | A | 生效 |
+| [CR-20261202-052](2026/CR-20261202-052-batch-review.md) | 2026-12-02 | v0.27.0 → v0.28.0 | feat | 审查详情按类别筛选与批量复核，新增批量决策接口与审计事件 | src/idca/api、domains/reviews、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

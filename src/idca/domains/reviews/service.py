@@ -312,6 +312,47 @@ class ReviewService:
         await self.session.refresh(finding)
         return finding
 
+    async def decide_many(
+        self,
+        tenant_id: str,
+        review_id: str,
+        finding_ids: list[str],
+        decision: str,
+        note: str,
+        user_id: str,
+    ) -> Review:
+        """一次复核同一审查下的多条风险项，返回刷新后的审查详情。
+
+        任一条不属于该租户或该审查即整体拒绝，避免「部分成功」让前端状态难以判断。
+        """
+        if decision not in DECISIONS:
+            raise AppError(f"复核结论无效：{decision}")
+        unique_ids = list(dict.fromkeys(finding_ids))
+        if not unique_ids:
+            raise AppError("请选择至少一条风险项")
+
+        review = await self._load(tenant_id, review_id)
+        matched = list(
+            await self.session.scalars(
+                select(Finding).where(
+                    Finding.tenant_id == tenant_id,
+                    Finding.review_id == review.id,
+                    Finding.id.in_(unique_ids),
+                )
+            )
+        )
+        if len(matched) != len(unique_ids):
+            raise NotFoundError("部分风险项不存在或不属于该审查")
+
+        now = datetime.now(UTC)
+        for finding in matched:
+            finding.status = decision
+            finding.decision_note = note
+            finding.decided_by = user_id
+            finding.decided_at = now
+        await self.session.commit()
+        return await self._load(tenant_id, review.id)
+
     async def list_reviews(
         self,
         tenant_id: str,
