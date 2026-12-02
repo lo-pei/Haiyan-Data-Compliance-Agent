@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.43.0` · 对应 CR [CR-20261202-068](2026/CR-20261202-068-classification-matrix-switch.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.44.0` · 对应 CR [CR-20261202-069](2026/CR-20261202-069-full-sync-after-matrix-script.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.43.0` |
+| 当前版本 | `v0.44.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -67,6 +67,7 @@
 | 台账分页与字段热力 | 字段台账改服务端分页（每页 20 条）并支持按资产过滤，导出沿用同一筛选；数据地图每个资产内嵌字段级热力方块（级别着色，单租户上限 2000 字段，超出提示截断），点资产下钻台账 |
 | 定时与增量同步 | 迁移 0019 给 `data_assets` 加 `meta_hash`、`datasources` 加 `last_attempt_at`；同步按表结构指纹跳过未变表（不采样、不写字段），变化表删远端已删列，表清单完整时删远端已删表（含分级）；源配置 `sync_interval_minutes`（0 关闭）+ 进程内 `AssetSyncWorker` 巡检，自动同步写审计 `trigger=auto`；前端创建表单可设间隔并展示跳过/清理条数 |
 | 分级矩阵模板切换 | 三套内置矩阵（GB/T 35273-2020 默认、GB/T 43697-2024、金融 JR/T 0197-2020）外置在 `knowledge/matrices/*.yaml`；迁移 0020 给 `tenant_settings` 加 `classification_matrix`，`GET/PUT /settings/classification` 切换并写审计 `classification_matrix_updated`；导入/同步按租户模板识别，统计返回当前模板；数据库源 `sync?full=true` 忽略指纹重新采样，供切换后刷新已有字段；设置页改「平台设置」并新增矩阵区块 |
+| 全量同步脚本 | `scripts/full_sync_after_matrix.py` 复用 `full_sync_sources` 批量执行全量同步：支持 `--tenant` / `--source` / `--dry-run`，CSV 源跳过并提示重新导入，逐源写审计 `data_source_synced`（`trigger=script`、`full=true`、`actor_email=ops-script`），有失败退出码 1 |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -149,9 +150,10 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 197 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 198 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
+uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 ```
 
@@ -224,6 +226,7 @@ docker compose up -d --build
 | [src/idca/platform/models.py](../../src/idca/platform/models.py) | 全部数据模型 |
 | [src/idca/platform/audit.py](../../src/idca/platform/audit.py) | 审计日志写入、查询与留存清理：上下文与 best-effort 落库 |
 | [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py) | 审计留存清理脚本（`--days` / `--dry-run`） |
+| [scripts/full_sync_after_matrix.py](../../scripts/full_sync_after_matrix.py) | 矩阵切换后批量全量同步（`--tenant` / `--source` / `--dry-run`） |
 | [src/idca/domains/auth/service.py](../../src/idca/domains/auth/service.py) | 登录校验、锁定、吊销与审计落点 |
 | [src/idca/rules/builtin](../../src/idca/rules/builtin) | 33 条规则，9 个义务域 |
 | [rules/规则DSL语法.md](../rules/规则DSL语法.md) | 规则谓词、否定口径、句内/跨句窗口、改规则流程 |

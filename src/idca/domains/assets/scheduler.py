@@ -10,11 +10,14 @@ import asyncio
 import logging
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from sqlalchemy import select
 
 from idca.domains.assets.connectors import DATABASE_KINDS
 from idca.domains.assets.service import AssetService
+from idca.domains.settings.service import SettingsService
+from idca.knowledge.classification import matrix_info
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -96,6 +99,97 @@ async def run_due_sources(now: datetime | None = None, limit: int = SYNC_BATCH_L
             )
             completed += 1
     return completed
+
+
+async def full_sync_sources(
+    *,
+    tenant_id: str = "",
+    source_id: str = "",
+    dry_run: bool = False,
+    actor_email: str = "ops-script",
+) -> list[dict]:
+    """对数据库源执行全量同步：忽略表结构指纹，按租户当前矩阵重新识别。
+
+    切换分级矩阵后由 `scripts/full_sync_after_matrix.py` 调用。`dry_run=True`
+    只返回将处理的数据源与当前矩阵，不采样、不写库；CSV / 手工源无法全量同步，
+    结果标记 `skipped`，提示重新导入。
+    """
+    async with get_session_factory()() as session:
+        query = select(DataSource).order_by(DataSource.tenant_id, DataSource.created_at)
+        if tenant_id:
+            query = query.where(DataSource.tenant_id == tenant_id)
+        if source_id:
+            query = query.where(DataSource.id == source_id)
+        sources = [
+            (item.id, item.tenant_id, item.name, item.kind)
+            for item in await session.scalars(query)
+        ]
+
+    results: list[dict] = []
+    for item_id, item_tenant, name, kind in sources:
+        async with get_session_factory()() as session:
+            matrix_id = await SettingsService(session).classification_matrix(item_tenant)
+            base = {
+                "source_id": item_id,
+                "tenant_id": item_tenant,
+                "name": name,
+                "kind": kind,
+                "matrix_id": matrix_id,
+                "matrix_name": matrix_info(matrix_id)["name"],
+            }
+            if kind not in DATABASE_KINDS:
+                results.append(
+                    {
+                        **base,
+                        "ok": True,
+                        "skipped": True,
+                        "reason": "CSV / 手工源请重新导入元数据",
+                    }
+                )
+                continue
+            if dry_run:
+                results.append(
+                    {**base, "ok": True, "skipped": False, "dry_run": True}
+                )
+                continue
+            try:
+                counts = await AssetService(session).sync_source(
+                    item_tenant, item_id, trigger="script", full=True
+                )
+            except Exception as exc:  # noqa: BLE001 单源失败不阻塞其它源，结果带回脚本
+                logger.warning("全量同步失败：source=%s error=%s", item_id, exc)
+                results.append(
+                    {
+                        **base,
+                        "ok": False,
+                        "skipped": False,
+                        "error": str(exc)[:300],
+                    }
+                )
+                continue
+            await record_audit(
+                session,
+                event="data_source_synced",
+                context=AuditContext(trace_id=f"full-sync-{uuid4().hex[:8]}"),
+                tenant_id=item_tenant,
+                actor_email=actor_email,
+                detail={
+                    "source_id": item_id,
+                    "trigger": "script",
+                    "full": True,
+                    "assets_created": counts["assets_created"],
+                    "fields_created": counts["fields_created"],
+                    "fields_updated": counts["fields_updated"],
+                    "tables_skipped": counts["tables_skipped"],
+                    "assets_removed": counts["assets_removed"],
+                    "fields_removed": counts["fields_removed"],
+                    "sensitive_fields": counts["sensitive_fields"],
+                },
+            )
+            results.append(
+                {**base, "ok": True, "skipped": False, "counts": counts}
+            )
+    return results
 
 
 class AssetSyncWorker:
