@@ -1,0 +1,50 @@
+{
+  "version": "robust-7-2026.12",
+  "sealed": true,
+  "annotator": "synthetic-baseline",
+  "note": "口径同 robust-4/5/6：violated 只用近义空泛词给出目的，实质未告知处理目的；compliant 用具体目的（注册认证、配送、结算）对照。未列出的规则视为该文档不涉及。",
+  "labels": {
+    "r7-01": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「为了让您获得更顺畅的体验」——目的空泛，未说明具体处理目的"
+    },
+    "r7-02": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「为了向您提供更便捷的服务」——空泛目的"
+    },
+    "r7-03": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「为了更好地为您服务」——空泛目的"
+    },
+    "r7-04": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「以便向您提供更高效的服务」——空泛目的"
+    },
+    "r7-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "为了完成账号注册与实名认证——目的具体"
+    },
+    "r7-06": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "为了向您配送订单商品——目的具体"
+    },
+    "r7-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "为了优化结算流程——含「优化」但对象是具体流程，不应误报"
+    }
+  }
+}

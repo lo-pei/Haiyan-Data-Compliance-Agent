@@ -1,6 +1,6 @@
 # 规则 DSL 语法与写法约定
 
-> 适用版本：规则集 `2026.12.13` 及以后。实现见 [dsl.py](../../src/idca/rules/dsl.py) 与 [engine.py](../../src/idca/rules/engine.py)。
+> 适用版本：规则集 `2026.12.14` 及以后。实现见 [dsl.py](../../src/idca/rules/dsl.py) 与 [engine.py](../../src/idca/rules/engine.py)。
 > 改动规则前先读 [STATE](../changelog/STATE.md) 与 [下一步清单](../下一步清单.md)，并按本文第 6 节流程验证。
 
 ---

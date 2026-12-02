@@ -218,6 +218,7 @@ docs/changelog/
 | [CR-20261202-073](2026/CR-20261202-073-sync-backoff-alert-threshold.md) | 2026-12-02 | v0.46.0 → v0.47.0 | feat | 连续失败按 2 倍退避并封顶，告警阈值可配并透出下次重试时间 | src/idca/domains/assets、api、platform、apps/web、tests | A | 生效 |
 | [CR-20261202-074](2026/CR-20261202-074-alert-webhook-ack.md) | 2026-12-02 | v0.47.0 → v0.48.0 | feat | 告警 Webhook 跨阈值/恢复通知，确认与静默（迁移 0022） | src/idca/domains/assets、api、platform、alembic、apps/web、tests | A | 生效 |
 | [CR-20261202-075](2026/CR-20261202-075-sample-remask-script.md) | 2026-12-02 | v0.48.0 → v0.49.0 | feat | 历史字段样例一次性脱敏脚本（dry-run、租户可选、幂等） | src/idca/domains/assets、scripts、tests | A | 生效 |
+| [CR-20261202-076](2026/CR-20261202-076-highrisk-recheck-17-001.md) | 2026-12-02 | v0.49.0 → v0.49.1 | fix | test-v7 高风险复测 0.947，robust-7 复现并修 17-001 空泛目的近义词，规则集 2026.12.14 | src/idca/rules、eval、docs、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
