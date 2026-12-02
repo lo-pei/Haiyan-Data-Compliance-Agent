@@ -2,7 +2,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -36,6 +36,7 @@ class ReviewSummaryRow:
     accepted_count: int
     rejected_count: int
     created_at: datetime
+    job: ReviewJob | None = None
 
 
 @dataclass(slots=True)
@@ -216,6 +217,18 @@ class ReviewService:
     async def execute(self, tenant_id: str, review_id: str) -> Review:
         """执行审查。可被后台任务调用，异常由调用方负责置 failed。"""
         review = await self._load(tenant_id, review_id)
+        # 重试的审查可能残留上次失败前的部分结论，先清空并提交，避免重复累积
+        await self.session.execute(
+            delete(Evidence).where(
+                Evidence.finding_id.in_(
+                    select(Finding.id).where(Finding.review_id == review.id)
+                )
+            )
+        )
+        await self.session.execute(delete(Finding).where(Finding.review_id == review.id))
+        review.findings_count = 0
+        await self.session.commit()
+
         document = await DocumentService(self.session).get(tenant_id, review.document_id)
         if not document.segments:
             raise AppError("文档未切分出任何条款，无法发起审查")
@@ -280,6 +293,14 @@ class ReviewService:
         review.status = "completed"
         review.findings_count = len(merged)
         review.error = None
+        # 结论与任务终态同一事务写入：避免「审查已完成、任务仍显示执行中」的窗口
+        job = await self.session.scalar(
+            select(ReviewJob).where(ReviewJob.review_id == review.id)
+        )
+        if job is not None:
+            job.status = "done"
+            job.error = None
+            job.finished_at = datetime.now(UTC)
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 
@@ -297,10 +318,16 @@ class ReviewService:
         documents = await self.session.scalar(
             select(func.count()).select_from(Document).where(Document.tenant_id == tenant_id)
         )
+        queued = await self.session.scalar(
+            select(func.count())
+            .select_from(ReviewJob)
+            .where(ReviewJob.tenant_id == tenant_id, ReviewJob.status == "queued")
+        )
         return {
             "total": sum(counts.values()),
             # 历史数据里 pending 与 running 都是「未完成」，看板合并展示
             "running": counts.get("running", 0) + counts.get("pending", 0),
+            "queued": int(queued or 0),
             "completed": counts.get("completed", 0),
             "failed": counts.get("failed", 0),
             "documents": int(documents or 0),
@@ -399,6 +426,35 @@ class ReviewService:
         await self.session.commit()
         return await self._load(tenant_id, review.id)
 
+    async def retry(self, tenant_id: str, review_id: str) -> Review:
+        """重试失败的审查：清空错误、任务重新入队，由 worker 再次领取。"""
+        review = await self._load(tenant_id, review_id)
+        if review.status != "failed":
+            raise AppError("只有失败的审查可以重试")
+        job = await self.session.scalar(
+            select(ReviewJob).where(ReviewJob.review_id == review.id)
+        )
+        now = datetime.now(UTC)
+        if job is None:
+            self.session.add(
+                ReviewJob(
+                    tenant_id=tenant_id,
+                    review_id=review.id,
+                    status="queued",
+                    enqueued_at=now,
+                )
+            )
+        else:
+            job.status = "queued"
+            job.error = None
+            job.enqueued_at = now
+            job.started_at = None
+            job.finished_at = None
+        review.status = "running"
+        review.error = None
+        await self.session.commit()
+        return await self._load(tenant_id, review.id)
+
     async def list_reviews(
         self,
         tenant_id: str,
@@ -479,6 +535,7 @@ class ReviewService:
                 accepted_count=counts.get(review.id, {}).get("accepted", 0),
                 rejected_count=counts.get(review.id, {}).get("rejected", 0),
                 created_at=review.created_at,
+                job=review.job,
             )
             for review in reviews
         ]

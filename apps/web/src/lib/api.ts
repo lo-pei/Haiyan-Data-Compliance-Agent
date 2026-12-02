@@ -171,6 +171,10 @@ export function getReview(reviewId: string): Promise<Review> {
   return request<Review>(`/api/v1/reviews/${reviewId}`);
 }
 
+export function retryReview(reviewId: string): Promise<Review> {
+  return request<Review>(`/api/v1/reviews/${reviewId}/retry`, { method: "POST" });
+}
+
 export function listAuditLogs(params: {
   event?: string;
   actorEmail?: string;

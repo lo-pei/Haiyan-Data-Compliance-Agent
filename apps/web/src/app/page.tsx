@@ -12,6 +12,7 @@ import {
   getRuleSetVersion,
   listDocuments,
   listReviews,
+  retryReview,
   uploadDocument,
 } from "@/lib/api";
 import type { DocumentItem, ReviewStats, ReviewSummary } from "@/lib/types";
@@ -167,11 +168,27 @@ export default function WorkbenchPage() {
   async function runReview(documentId: string) {
     setBusy("正在发起审查…");
     setError("");
+    setNotice("");
     try {
       const review = await createReview(documentId);
       router.push(`/reviews/${review.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "审查失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function retry(reviewId: string) {
+    setBusy("正在重新发起审查…");
+    setError("");
+    setNotice("");
+    try {
+      await retryReview(reviewId);
+      await refresh();
+      setNotice("已重新入队，结论产出后列表会自动刷新");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "重试失败");
     } finally {
       setBusy("");
     }
@@ -192,9 +209,10 @@ export default function WorkbenchPage() {
         </div>
       </div>
 
-      <section className="mt-6 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4">
+      <section className="mt-6 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-5">
         {[
           { label: "审查进行中", value: stats?.running ?? 0, tone: "text-warn" },
+          { label: "排队中", value: stats?.queued ?? 0, tone: "text-ink-muted" },
           { label: "已完成", value: stats?.completed ?? 0, tone: "text-ok" },
           { label: "失败", value: stats?.failed ?? 0, tone: "text-danger" },
           { label: "文档总数", value: stats?.documents ?? documents.length, tone: "text-ink" },
@@ -320,7 +338,10 @@ export default function WorkbenchPage() {
                     <span className="font-mono text-xs text-ink-muted">
                       {review.document_profile?.scope === "fragment" ? "片段审查" : "全文审查"}
                       {review.status === "running" || review.status === "pending" ? (
-                        <span className="ml-2 text-warn">审查中</span>
+                        <span className="ml-2 text-warn">
+                          {review.job?.status === "queued" ? "排队中" : "审查中"}
+                          {review.job?.attempts ? ` · 第 ${review.job.attempts} 次` : ""}
+                        </span>
                       ) : null}
                       {review.status === "failed" ? (
                         <span className="ml-2 text-danger">审查失败</span>
@@ -348,13 +369,25 @@ export default function WorkbenchPage() {
                     {formatTime(review.created_at)}
                   </td>
                   <td className="py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/reviews/${review.id}`)}
-                      className="text-xs text-accent underline underline-offset-4"
-                    >
-                      进入复核
-                    </button>
+                    <div className="flex items-center justify-end gap-3">
+                      {review.status === "failed" ? (
+                        <button
+                          type="button"
+                          onClick={() => void retry(review.id)}
+                          disabled={Boolean(busy)}
+                          className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                        >
+                          重试
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/reviews/${review.id}`)}
+                        className="text-xs text-accent underline underline-offset-4"
+                      >
+                        进入复核
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

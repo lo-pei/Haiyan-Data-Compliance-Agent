@@ -83,7 +83,7 @@ class AuditLog(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
     # login_success / login_failed / account_locked / logout / token_revoked
     # / document_uploaded / review_created / finding_decided / findings_decided_batch
-    # / reviews_batch_created
+    # / reviews_batch_created / review_retried
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
@@ -192,6 +192,10 @@ class Review(Base):
         lazy="selectin",
     )
 
+    job: Mapped["ReviewJob | None"] = relationship(
+        back_populates="review", uselist=False, lazy="selectin", passive_deletes=True
+    )
+
     @property
     def pending_count(self) -> int:
         return sum(1 for finding in self.findings if finding.status == "pending")
@@ -228,6 +232,8 @@ class ReviewJob(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    review: Mapped[Review] = relationship(back_populates="job")
 
 
 class Finding(Base):

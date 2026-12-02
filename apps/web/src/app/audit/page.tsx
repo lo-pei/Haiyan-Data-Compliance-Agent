@@ -20,6 +20,7 @@ const EVENT_OPTIONS = [
   { value: "finding_decided", label: "复核决策" },
   { value: "findings_decided_batch", label: "批量复核" },
   { value: "reviews_batch_created", label: "批量发起审查" },
+  { value: "review_retried", label: "审查重试" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -37,6 +38,7 @@ const EVENT_COLOR: Record<string, string> = {
   finding_decided: "text-accent",
   findings_decided_batch: "text-accent",
   reviews_batch_created: "text-ink",
+  review_retried: "text-warn",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

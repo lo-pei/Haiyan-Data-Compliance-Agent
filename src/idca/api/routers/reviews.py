@@ -151,6 +151,30 @@ async def create_reviews_batch(
     return ApiResponse(data=data, trace_id=_trace(request))
 
 
+@router.post("/{review_id}/retry", response_model=ApiResponse[ReviewRead])
+async def retry_review(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    review_id: str,
+) -> ApiResponse[ReviewRead]:
+    review = await ReviewService(session).retry(user.tenant_id, review_id)
+    response_data = _review_read(review)
+    await record_audit(
+        session,
+        event="review_retried",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "review_id": review.id,
+            "attempts": review.job.attempts if review.job else 0,
+        },
+    )
+    return ApiResponse(data=response_data, trace_id=_trace(request))
+
+
 @router.post("/{review_id}/decisions", response_model=ApiResponse[ReviewRead])
 async def decide_findings(
     request: Request,

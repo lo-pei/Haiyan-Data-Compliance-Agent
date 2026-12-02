@@ -121,6 +121,17 @@ class FindingRead(BaseModel):
     evidences: list[EvidenceRead]
 
 
+class ReviewJobRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: str
+    attempts: int
+    error: str | None = None
+    enqueued_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class ReviewRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -139,6 +150,7 @@ class ReviewRead(BaseModel):
     error: str | None = None
     created_at: datetime
     findings: list[FindingRead]
+    job: ReviewJobRead | None = None
 
 
 class ReviewSummary(BaseModel):
@@ -160,6 +172,7 @@ class ReviewSummary(BaseModel):
     rejected_count: int
     error: str | None = None
     created_at: datetime
+    job: ReviewJobRead | None = None
 
 
 class ReviewPage(BaseModel):
@@ -172,6 +185,7 @@ class ReviewPage(BaseModel):
 class ReviewStatsRead(BaseModel):
     total: int
     running: int
+    queued: int = 0
     completed: int
     failed: int
     documents: int

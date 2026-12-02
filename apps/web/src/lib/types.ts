@@ -60,6 +60,15 @@ export type Finding = {
   evidences: Evidence[];
 };
 
+export type ReviewJob = {
+  status: string;
+  attempts: number;
+  error: string | null;
+  enqueued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
 export type Review = {
   id: string;
   document_id: string;
@@ -83,6 +92,7 @@ export type Review = {
   error: string | null;
   created_at: string;
   findings: Finding[];
+  job: ReviewJob | null;
 };
 
 export type ReviewSummary = Omit<Review, "findings">;
@@ -115,6 +125,7 @@ export type AuditLogPage = {
 export type ReviewStats = {
   total: number;
   running: number;
+  queued: number;
   completed: number;
   failed: number;
   documents: number;

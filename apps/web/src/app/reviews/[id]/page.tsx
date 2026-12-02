@@ -13,6 +13,7 @@ import {
   getDocument,
   getReview,
   getSegments,
+  retryReview,
 } from "@/lib/api";
 import type { DocumentItem, Finding, Review, Segment } from "@/lib/types";
 
@@ -232,6 +233,19 @@ export default function ReviewPage() {
     }
   }
 
+  async function retryRun() {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await retryReview(reviewId);
+      setReview(updated);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "重试失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function exportReport(format: "md" | "docx") {
     setExporting(format);
     setError("");
@@ -384,14 +398,24 @@ export default function ReviewPage() {
                 {review.error || "后台任务异常中断，未产出任何结论。"}
               </p>
               <p className="mt-2 text-xs leading-6 text-ink-muted">
-                请回到工作台，对该文档重新发起审查。
+                可直接重试，或回到工作台重新发起；任务会重新入队，本页会自动刷新。
               </p>
-              <Link
-                href="/"
-                className="mt-4 inline-block h-9 border border-line px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
-              >
-                返回工作台
-              </Link>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void retryRun()}
+                  disabled={busy}
+                  className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  {busy ? "提交中…" : "重试审查"}
+                </button>
+                <Link
+                  href="/"
+                  className="inline-block h-9 border border-line px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
+                >
+                  返回工作台
+                </Link>
+              </div>
             </>
           ) : (
             <>
@@ -400,7 +424,10 @@ export default function ReviewPage() {
                 规则与语义通道正在后台执行，本页每 1.5 秒自动刷新，完成后结论会直接出现在这里。
               </p>
               <p className="mt-3 font-mono text-xs text-ink-muted">
-                规则集 {review.rule_set_version || "—"} · 状态 {review.status}
+                规则集 {review.rule_set_version || "—"} ·{" "}
+                {review.job?.status === "queued"
+                  ? "排队中"
+                  : `执行中${review.job?.attempts ? `（第 ${review.job.attempts} 次）` : ""}`}
               </p>
             </>
           )}
