@@ -390,3 +390,43 @@ export function reclassifyAssetField(
     body: JSON.stringify({ level, category }),
   });
 }
+
+export function batchReclassifyAssetFields(
+  fieldIds: string[],
+  level: ClassificationLevel,
+  category = "",
+): Promise<{ updated: number; level: string }> {
+  return request<{ updated: number; level: string }>("/api/v1/assets/fields/decisions", {
+    method: "POST",
+    body: JSON.stringify({ field_ids: fieldIds, level, category }),
+  });
+}
+
+export async function exportAssetFields(params: {
+  level?: string;
+  status?: string;
+  sourceId?: string;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.level) query.set("level", params.level);
+  if (params.status) query.set("status", params.status);
+  if (params.sourceId) query.set("source_id", params.sourceId);
+  const url = `${baseUrl()}/api/v1/assets/fields/export?${query.toString()}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "导出台账失败", response.status);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = "数据资产分级台账.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}

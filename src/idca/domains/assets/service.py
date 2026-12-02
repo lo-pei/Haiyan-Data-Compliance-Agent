@@ -489,6 +489,7 @@ class AssetService:
         *,
         level: str | None = None,
         status: str | None = None,
+        source_id: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[dict], int]:
@@ -497,6 +498,8 @@ class AssetService:
             condition.append(Classification.level == level)
         if status:
             condition.append(Classification.status == status)
+        if source_id:
+            condition.append(DataAsset.source_id == source_id)
         base = (
             select(DataField, DataAsset.name, Classification)
             .join(DataAsset, DataAsset.id == DataField.asset_id)
@@ -519,6 +522,44 @@ class AssetService:
             _field_read(field, asset_name, classification)
             for field, asset_name, classification in rows
         ], int(total or 0)
+
+    async def export_fields(
+        self,
+        tenant_id: str,
+        *,
+        level: str | None = None,
+        status: str | None = None,
+        source_id: str | None = None,
+        limit: int = 10000,
+    ) -> list[dict]:
+        """分级台账明细：含数据源名与分级依据，按数据源/资产/字段排序。"""
+        condition = [DataField.tenant_id == tenant_id]
+        if level:
+            condition.append(Classification.level == level)
+        if status:
+            condition.append(Classification.status == status)
+        if source_id:
+            condition.append(DataAsset.source_id == source_id)
+        rows = (
+            await self.session.execute(
+                select(DataField, DataAsset.name, DataSource.name, Classification)
+                .join(DataAsset, DataAsset.id == DataField.asset_id)
+                .join(DataSource, DataSource.id == DataAsset.source_id)
+                .outerjoin(Classification, Classification.field_id == DataField.id)
+                .where(*condition)
+                .order_by(DataSource.name, DataAsset.name, DataField.name)
+                .limit(limit)
+            )
+        ).all()
+        return [
+            {
+                "source_name": source_name,
+                "asset_name": asset_name,
+                "field": field,
+                "classification": _classification_read(classification),
+            }
+            for field, asset_name, source_name, classification in rows
+        ]
 
     async def reclassify_field(
         self,
@@ -553,6 +594,53 @@ class AssetService:
         await self.session.commit()
         await self.session.refresh(classification)
         return _field_read(field, asset_name or "", classification)
+
+    async def reclassify_many(
+        self,
+        tenant_id: str,
+        field_ids: list[str],
+        *,
+        level: str,
+        category: str,
+        reviewed_by: str,
+    ) -> int:
+        """批量人工确认：任一条不存在或越权则整批拒绝，全部成功才提交。"""
+        unique_ids = list(dict.fromkeys(field_ids))
+        if not 1 <= len(unique_ids) <= 100:
+            raise AppError("单次批量确认 1~100 个字段")
+        if level not in LEVELS:
+            raise AppError(f"不支持的分级：{level}")
+        fields = list(
+            await self.session.scalars(
+                select(DataField).where(
+                    DataField.tenant_id == tenant_id, DataField.id.in_(unique_ids)
+                )
+            )
+        )
+        if len(fields) != len(unique_ids):
+            raise NotFoundError("部分字段不存在或不属于当前租户")
+        classifications = {
+            item.field_id: item
+            for item in await self.session.scalars(
+                select(Classification).where(Classification.field_id.in_(unique_ids))
+            )
+        }
+        now = datetime.now(UTC)
+        label = (category or level_labels().get(level, level)).strip()[:50]
+        for field in fields:
+            classification = classifications.get(field.id)
+            if classification is None:
+                classification = Classification(tenant_id=tenant_id, field_id=field.id)
+                self.session.add(classification)
+            classification.level = level
+            classification.category = label
+            classification.source = "manual"
+            classification.status = "confirmed"
+            classification.confidence = 1.0
+            classification.reviewed_by = reviewed_by
+            classification.reviewed_at = now
+        await self.session.commit()
+        return len(fields)
 
     async def stats(self, tenant_id: str) -> dict:
         by_level = {level: 0 for level in LEVELS}

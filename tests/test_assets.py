@@ -1,12 +1,14 @@
 """数据资产分类分级：识别器、连接器与接口。"""
 
 import sqlite3
+from uuid import uuid4
 
-from conftest import auth_header
+from conftest import TENANT_B, auth_header
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from idca.domains.assets.connectors import ConnectorError, resolve_dsn
 from idca.knowledge.classification import classify_field
+from idca.platform.models import DataAsset, DataField, DataSource
 
 CSV = """asset,field,type,comment,sample
 users,id_card,string,身份证号,110101199001011234
@@ -336,3 +338,134 @@ async def test_connector_config_validation(client, tokens):
         headers=auth_header(tokens["admin"]),
     )
     assert invalid.status_code == 400
+
+
+async def test_batch_reclassification(client, tokens):
+    source_id = await _source(client, tokens["admin"], "批量复核库")
+    assert (await _import(client, tokens["admin"], source_id)).status_code == 200
+    detail = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    fields = {
+        field["name"]: field
+        for asset in detail.json()["data"]["assets"]
+        for field in asset["fields"]
+    }
+    target_ids = [fields["id_card"]["id"], fields["misc"]["id"]]
+
+    response = await client.post(
+        "/api/v1/assets/fields/decisions",
+        json={"field_ids": target_ids, "level": "internal", "category": "内部编号"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["updated"] == 2
+
+    again = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    updated = {
+        field["id"]: field
+        for asset in again.json()["data"]["assets"]
+        for field in asset["fields"]
+    }
+    for field_id in target_ids:
+        classification = updated[field_id]["classification"]
+        assert classification["level"] == "internal"
+        assert classification["category"] == "内部编号"
+        assert classification["source"] == "manual"
+        assert classification["status"] == "confirmed"
+        assert classification["reviewed_by"] == "admin@idca.local"
+
+    # 重新导入不会覆盖批量确认结果
+    assert (await _import(client, tokens["admin"], source_id)).status_code == 200
+    after = await client.get(
+        f"/api/v1/assets/sources/{source_id}", headers=auth_header(tokens["admin"])
+    )
+    after_fields = {
+        field["id"]: field
+        for asset in after.json()["data"]["assets"]
+        for field in asset["fields"]
+    }
+    assert after_fields[target_ids[0]]["classification"]["level"] == "internal"
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "data_fields_reclassified_batch", "limit": 20},
+        headers=auth_header(tokens["admin"]),
+    )
+    items = audit.json()["data"]["items"]
+    assert any(item["detail"].get("updated") == 2 for item in items)
+
+
+async def test_batch_reclassification_rejects_foreign_field(client, session, tokens):
+    source = DataSource(tenant_id=TENANT_B, name="他人库", kind="manual")
+    session.add(source)
+    await session.flush()
+    asset = DataAsset(tenant_id=TENANT_B, source_id=source.id, name="他人表")
+    session.add(asset)
+    await session.flush()
+    field = DataField(tenant_id=TENANT_B, asset_id=asset.id, name="foreign_field")
+    session.add(field)
+    await session.commit()
+
+    own_source = await _source(client, tokens["admin"], "越权校验库")
+    assert (await _import(client, tokens["admin"], own_source)).status_code == 200
+    own = await client.get(
+        f"/api/v1/assets/sources/{own_source}", headers=auth_header(tokens["admin"])
+    )
+    own_field_id = own.json()["data"]["assets"][0]["fields"][0]["id"]
+
+    response = await client.post(
+        "/api/v1/assets/fields/decisions",
+        json={"field_ids": [own_field_id, field.id], "level": "public"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 404
+
+    # 整批拒绝：自己的字段也不能被改
+    check = await client.get(
+        f"/api/v1/assets/sources/{own_source}", headers=auth_header(tokens["admin"])
+    )
+    still = check.json()["data"]["assets"][0]["fields"][0]["classification"]
+    assert still["source"] == "rule"
+    assert still["status"] == "auto"
+
+    too_many = await client.post(
+        "/api/v1/assets/fields/decisions",
+        json={"field_ids": [str(uuid4()) for _ in range(101)], "level": "public"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert too_many.status_code == 422
+
+
+async def test_export_fields_csv(client, tokens):
+    source_id = await _source(client, tokens["admin"], "导出台账库")
+    assert (await _import(client, tokens["admin"], source_id)).status_code == 200
+
+    response = await client.get(
+        "/api/v1/assets/fields/export",
+        params={"level": "unknown", "source_id": source_id},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    text = response.text
+    assert text.startswith("\ufeff")
+    lines = text.lstrip("\ufeff").splitlines()
+    assert lines[0].startswith("数据源,资产,字段")
+    assert any(",misc," in line and "待确认" in line for line in lines[1:])
+    assert all("待确认" in line for line in lines[1:])
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "data_fields_exported", "limit": 20},
+        headers=auth_header(tokens["admin"]),
+    )
+    items = audit.json()["data"]["items"]
+    assert any(item["detail"].get("source_id") == source_id for item in items)
+
+    forbidden = await client.get(
+        "/api/v1/assets/fields/export", headers=auth_header(tokens["reviewer"])
+    )
+    assert forbidden.status_code == 403

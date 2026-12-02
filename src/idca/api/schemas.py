@@ -439,3 +439,14 @@ class AssetStatsRead(BaseModel):
 class ClassificationUpdate(BaseModel):
     level: DataLevel
     category: str = Field(default="", max_length=50)
+
+
+class ClassificationBatchUpdate(BaseModel):
+    field_ids: list[str] = Field(min_length=1, max_length=100)
+    level: DataLevel
+    category: str = Field(default="", max_length=50)
+
+
+class ClassificationBatchResult(BaseModel):
+    updated: int
+    level: str

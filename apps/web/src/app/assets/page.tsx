@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  batchReclassifyAssetFields,
   createAssetSource,
+  exportAssetFields,
   getAssetMap,
   getAssetSource,
   getAssetStats,
@@ -100,6 +102,10 @@ export default function AssetsPage() {
   const [syncing, setSyncing] = useState(false);
   const [testing, setTesting] = useState(false);
   const [savingField, setSavingField] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchLevel, setBatchLevel] = useState<ClassificationLevel>("internal");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -165,6 +171,62 @@ export default function AssetsPage() {
     if (!levelFilter) return all;
     return all.filter((item) => item.classification.level === levelFilter);
   }, [detail, assetFilter, levelFilter]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [activeId, assetFilter, levelFilter]);
+
+  const allSelected =
+    fields.length > 0 && fields.every((field) => selectedIds.includes(field.id));
+
+  function toggleField(fieldId: string) {
+    setSelectedIds((current) =>
+      current.includes(fieldId)
+        ? current.filter((item) => item !== fieldId)
+        : [...current, fieldId],
+    );
+  }
+
+  function toggleAll() {
+    setSelectedIds(allSelected ? [] : fields.map((field) => field.id));
+  }
+
+  async function submitBatch() {
+    if (selectedIds.length === 0) return;
+    setBatchBusy(true);
+    setNotice("");
+    try {
+      const result = await batchReclassifyAssetFields(selectedIds, batchLevel);
+      setNotice(
+        `已批量确认 ${result.updated} 个字段为「${LEVEL_LABEL[batchLevel]}」`,
+      );
+      setSelectedIds([]);
+      const [nextStats, nextMap] = await Promise.all([getAssetStats(), getAssetMap()]);
+      setStats(nextStats);
+      setDataMap(nextMap);
+      await loadDetail(activeId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量确认失败");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function submitExport() {
+    setExporting(true);
+    setNotice("");
+    try {
+      await exportAssetFields({
+        level: levelFilter || undefined,
+        sourceId: activeId || undefined,
+      });
+      setNotice("台账已导出");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出台账失败");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function submitSource(event: React.FormEvent) {
     event.preventDefault();
@@ -562,7 +624,15 @@ export default function AssetsPage() {
                 </span>
               </>
             ) : null}
-            <label className="ml-auto flex flex-col gap-1 text-xs text-ink-muted">
+            <button
+              type="button"
+              onClick={() => void submitExport()}
+              disabled={exporting}
+              className="ml-auto h-9 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+            >
+              {exporting ? "导出中…" : "导出台账"}
+            </button>
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
               分级筛选
               <select
                 value={levelFilter}
@@ -595,15 +665,58 @@ export default function AssetsPage() {
           </p>
         ) : null}
 
+        {selectedIds.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-3 border border-line bg-surface px-3 py-2 text-xs">
+            <span className="text-ink-muted">已选 {selectedIds.length} 个字段</span>
+            <select
+              value={batchLevel}
+              onChange={(event) =>
+                setBatchLevel(event.target.value as ClassificationLevel)
+              }
+              className="h-8 border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              {LEVELS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void submitBatch()}
+              disabled={batchBusy}
+              className="h-8 border border-ink bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+            >
+              {batchBusy ? "确认中…" : "批量确认"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="text-ink-muted underline underline-offset-4 hover:text-ink"
+            >
+              取消选择
+            </button>
+          </div>
+        ) : null}
+
         <p className="mt-3 text-[11px] leading-5 text-ink-muted">
           CSV 列：asset, field 必填，type / comment / sample 可选；sample 多个值用 | 分隔。
           识别按样例值优先、字段名与注释其次，未命中落到「待确认」。
         </p>
 
         <div className="mt-4 overflow-x-auto border border-line bg-surface">
-          <table className="w-full min-w-[880px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-line text-ink-muted">
+                <th className="w-8 px-4 py-2.5 font-normal">
+                  <input
+                    type="checkbox"
+                    aria-label="全选字段"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    className="h-3.5 w-3.5 accent-ink"
+                  />
+                </th>
                 <th className="px-4 py-2.5 font-normal">资产</th>
                 <th className="px-4 py-2.5 font-normal">字段</th>
                 <th className="px-4 py-2.5 font-normal">备注 / 样例</th>
@@ -615,6 +728,15 @@ export default function AssetsPage() {
             <tbody>
               {fields.map((field) => (
                 <tr key={field.id} className="border-b border-line last:border-0">
+                  <td className="px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`选择 ${field.asset_name}.${field.name}`}
+                      checked={selectedIds.includes(field.id)}
+                      onChange={() => toggleField(field.id)}
+                      className="h-3.5 w-3.5 accent-ink"
+                    />
+                  </td>
                   <td className="px-4 py-3 font-mono text-[11px] text-ink-muted">
                     {field.asset_name}
                   </td>
@@ -680,7 +802,7 @@ export default function AssetsPage() {
               ))}
               {fields.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-xs text-ink-muted">
+                  <td colSpan={7} className="px-4 py-10 text-center text-xs text-ink-muted">
                     {activeId
                       ? "当前筛选下没有字段；导入 CSV 或同步连接器后会自动识别分级。"
                       : "选择或创建一个数据源后查看字段。"}

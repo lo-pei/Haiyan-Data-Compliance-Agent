@@ -1,11 +1,16 @@
+import csv
+import io
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, File, Query, Request, UploadFile, status
+from fastapi import APIRouter, File, Query, Request, Response, UploadFile, status
 
 from idca.api.deps import AssetReadUser, AssetWriteUser, SessionDep, audit_context
 from idca.api.schemas import (
     ApiResponse,
     AssetStatsRead,
+    ClassificationBatchResult,
+    ClassificationBatchUpdate,
     ClassificationUpdate,
     DataFieldPage,
     DataFieldRead,
@@ -20,6 +25,24 @@ from idca.domains.assets.service import AssetService
 from idca.platform.audit import record_audit
 
 router = APIRouter(prefix="/assets", tags=["assets"])
+
+EXPORT_LIMIT = 10000
+EXPORT_HEADER = [
+    "数据源",
+    "资产",
+    "字段",
+    "类型",
+    "备注",
+    "样例",
+    "级别",
+    "类别",
+    "规则",
+    "置信度",
+    "来源",
+    "状态",
+    "复核人",
+    "复核时间",
+]
 
 
 def _trace(request: Request) -> str:
@@ -179,11 +202,17 @@ async def list_fields(
         str | None, Query(pattern="^(public|internal|personal|sensitive|unknown)$")
     ] = None,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
+    source_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[DataFieldPage]:
     items, total = await AssetService(session).list_fields(
-        user.tenant_id, level=level, status=status_filter, limit=limit, offset=offset
+        user.tenant_id,
+        level=level,
+        status=status_filter,
+        source_id=source_id,
+        limit=limit,
+        offset=offset,
     )
     return ApiResponse(
         data=DataFieldPage(
@@ -192,6 +221,106 @@ async def list_fields(
             limit=limit,
             offset=offset,
         ),
+        trace_id=_trace(request),
+    )
+
+
+@router.get("/fields/export")
+async def export_fields(
+    request: Request,
+    session: SessionDep,
+    user: AssetReadUser,
+    level: Annotated[
+        str | None, Query(pattern="^(public|internal|personal|sensitive|unknown)$")
+    ] = None,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    source_id: str | None = None,
+) -> Response:
+    """导出分级台账 CSV（上限 EXPORT_LIMIT 条，带 BOM）。"""
+    rows = await AssetService(session).export_fields(
+        user.tenant_id,
+        level=level,
+        status=status_filter,
+        source_id=source_id,
+        limit=EXPORT_LIMIT,
+    )
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(EXPORT_HEADER)
+    for row in rows:
+        field = row["field"]
+        classification = row["classification"]
+        reviewed_at = classification["reviewed_at"]
+        writer.writerow(
+            [
+                row["source_name"],
+                row["asset_name"],
+                field.name,
+                field.data_type,
+                field.comment,
+                field.sample,
+                classification["level_label"],
+                classification["category"],
+                classification["rule_id"],
+                f"{classification['confidence']:.2f}",
+                "人工确认" if classification["source"] == "manual" else "自动识别",
+                "已确认" if classification["status"] == "confirmed" else "自动",
+                classification["reviewed_by"],
+                reviewed_at.strftime("%Y-%m-%d %H:%M") if reviewed_at else "",
+            ]
+        )
+    await record_audit(
+        session,
+        event="data_fields_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "count": len(rows),
+            "level": level or "",
+            "status": status_filter or "",
+            "source_id": source_id or "",
+        },
+    )
+    filename = quote("数据资产分级台账.csv")
+    return Response(
+        content="\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
+
+
+@router.post("/fields/decisions", response_model=ApiResponse[ClassificationBatchResult])
+async def reclassify_fields(
+    request: Request,
+    session: SessionDep,
+    user: AssetWriteUser,
+    payload: ClassificationBatchUpdate,
+) -> ApiResponse[ClassificationBatchResult]:
+    """批量人工确认：任一条越权即整批拒绝，全部成功才提交。"""
+    updated = await AssetService(session).reclassify_many(
+        user.tenant_id,
+        payload.field_ids,
+        level=payload.level,
+        category=payload.category,
+        reviewed_by=user.email,
+    )
+    await record_audit(
+        session,
+        event="data_fields_reclassified_batch",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "updated": updated,
+            "level": payload.level,
+            "category": payload.category.strip(),
+        },
+    )
+    return ApiResponse(
+        data=ClassificationBatchResult(updated=updated, level=payload.level),
         trace_id=_trace(request),
     )
 

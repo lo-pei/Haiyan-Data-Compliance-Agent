@@ -85,7 +85,7 @@ class AuditLog(Base):
     # / document_uploaded / review_created / finding_decided / findings_decided_batch
     # / reviews_batch_created / review_retried / settings_updated / report_exported
     # / data_source_created / data_fields_imported / data_field_reclassified
-    # / data_source_synced
+    # / data_source_synced / data_fields_exported / data_fields_reclassified_batch
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
