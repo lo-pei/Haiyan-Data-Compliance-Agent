@@ -6,8 +6,8 @@ from pathlib import Path
 from idca.llm.base import LLMClient
 from idca.rules.dsl import Rule
 
-PROMPT_PATH = Path(__file__).parent / "prompts" / "semantic_review_v3.md"
-PROMPT_VERSION = "semantic-v3"
+PROMPT_PATH = Path(__file__).parent / "prompts" / "semantic_review_v4.md"
+PROMPT_VERSION = "semantic-v4"
 
 
 @dataclass(slots=True)

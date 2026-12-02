@@ -1,0 +1,93 @@
+{
+  "version": "test-v9-2026.12",
+  "sealed": true,
+  "annotator": "ai-pass-a",
+  "note": "第一遍标注（AI）。按「文档实际涉及的规则」逐条判定；未列出的规则视为不适用。t9-11 按严格口径认为 17-001 缺少信息种类，判违反。",
+  "labels": {
+    "t9-01": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "宠物寄养与健康观察为具体业务对象，期限、删除、加密齐备"
+    },
+    "t9-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "二手车过户核验为具体业务对象"
+    },
+    "t9-03": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "提升服务品质属抽象评价"
+    },
+    "t9-04": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "优化产品体验属抽象评价"
+    },
+    "t9-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-003", "CN-PIPL-17-004",
+        "CN-PIPL-19-001", "CN-PIPL-15-001", "CN-PIPL-44-001", "CN-PIPL-45-001",
+        "CN-PIPL-48-001", "CN-PIPL-50-001", "CN-PIPL-51-001"
+      ],
+      "note": "目的具体、联系方式、期限与删除、权利、时限、安全齐备"
+    },
+    "t9-06": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-002", "CN-PIPL-17-004"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "目的具体；缺联系方式与权利程序"
+    },
+    "t9-07": {
+      "doc_type": "app_privacy",
+      "violated": [
+        "CN-PIPL-15-001", "CN-PIPL-44-001", "CN-PIPL-45-001", "CN-PIPL-48-001",
+        "CN-PIPL-50-001"
+      ],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-003", "CN-PIPL-19-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "有联系方式，缺撤回、查阅、可携带、解释与时限"
+    },
+    "t9-08": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-29-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "既往病史属医疗健康类敏感信息，未说明单独同意"
+    },
+    "t9-09": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "与鲜花供应商共享订单信息，未说明接收方与单独同意"
+    },
+    "t9-10": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-31-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "未满十四周岁可自行注册且不联系家长"
+    },
+    "t9-11": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001", "CN-PIPL-38-001"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "目的为完成留学申请，但只写「您的个人信息」未列明种类；数据传至澳大利亚未说明合法路径"
+    },
+    "t9-12": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001",
+        "CN-PIPL-29-001", "CN-PIPL-23-001", "CN-PIPL-38-001", "CN-PIPL-31-001"
+      ],
+      "note": "指纹单独同意、共享另行同意、出境安全评估与标准合同、监护人同意"
+    }
+  }
+}

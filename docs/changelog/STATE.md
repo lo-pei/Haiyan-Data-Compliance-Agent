@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-02 · 对应版本 `v0.49.4` · 对应 CR [CR-20261202-079](2026/CR-20261202-079-semantic-v3-test-v8.md)
+> 最后更新：2026-12-02 · 对应版本 `v0.49.5` · 对应 CR [CR-20261202-080](2026/CR-20261202-080-17-001-convergence-test-v9.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.49.4` |
+| 当前版本 | `v0.49.5` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -37,18 +37,18 @@
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
 | 迁移 | Alembic 0001–0022，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
-| 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.14；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
+| 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.15；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
 | 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持类别/严重度/状态组合筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
 | 报告导出 | Markdown 与 Word 两种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明按租户配置并可按模板覆盖，默认值开箱可用 |
 | 批量审查与看板 | `POST /reviews/batch`（1–50 份、去重、单条失败跳过）+ `GET /reviews/stats`；工作台四格进度看板、文档多选与批量发起，进行中自动刷新 |
-| 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级；`semantic-v3` 区分条件规则适用性，冲突率 dev 1.3% / test-v7 5.9% / test-v8 9.0%，test-v8 P=0.875 / R=1.000 / 高风险 1.000 |
+| 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级；`semantic-v4` 按「动作 + 业务对象」判定目的具体性，test-v9 复核 P=0.875 / R=1.000 / 高风险 1.000、17-001 TP=3 / FP=0 |
 | 评测方案 | [金标集评测方案](../eval/金标集评测方案.md)：36 份分层样本、标注口径、9 项发布门槛 |
-| 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 / test-v8 / robust-1 ~ robust-7 / semantic-1 均已运行消耗 |
+| 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 / test-v8 / test-v9 / robust-1 ~ robust-7 / semantic-1 / semantic-2 均已运行消耗 |
 | 封存指标 | test-v7（标准写法基准）：首跑 P=1.000 / R=0.972 / F1=0.986 / 引用 100% / 高风险 0.947（未达 0.95）；2026-12-02 规则集 2026.12.13 复测 P=1.000 / R=0.986 / 高风险 0.947（唯一 FN 为 17-001）；补近义词后规则集 2026.12.14 复测 P=1.000 / R=1.000 / 高风险 1.000（**调参后复测，不作封存证据**） |
 | 鲁棒性下界 | robust-1（8 份全同义改写）：P=**0.000**（FP=49 / TN=2），证明 test-v7 的 1.000 不具鲁棒性；robust-2 误报 30→5；robust-3 误报 9→0 且 7 条违规全命中；robust-4 收紧后 R 0.400→1.000；robust-5 补拒绝/推诿写法后 R 0.000→1.000；robust-6 补跨句与后置否决后 R 0.000→1.000；robust-7 补 17-001 近义空泛词后 R 0.000→1.000 且 FP=0；dev 集 P/R 仍为 1.000 |
 | 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步语义通道评测与全文/片段声明 |
-| 质量结论 | test-v8 独立封存集九项门槛全部通过（P=0.875 / R=1.000 / 高风险 1.000 / 冲突 9.0%），但仅 10 份、单人标注，且 17-001 仍有 2 条误报；test-v7 已被规则调参污染，整体质量仍不得对外宣称达标 |
+| 质量结论 | test-v9 复核九项门槛全部通过（P=0.875 / R=1.000 / 高风险 1.000 / 冲突 4.6%），17-001 误报已收敛到 0；但仅 12 份、两遍 AI 标注（非人工），剩余 45-001 与 23-001 误报未修，整体质量仍不得对外宣称达标 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别；上传时可声明全文/片段，声明优先于自动推断，缺口结论据此区分「仅供参考」与「确实缺失」 |
 | 结论分组 | 判定口径收敛到 `is_coverage_gap`；接口输出 `is_gap` / `gap_count`；工作台与复核页按证据类、缺口分组 |
@@ -75,7 +75,7 @@
 | 告警通知与确认静默 | 迁移 0022 给 `datasources` 加 `alert_silenced_until` / `alert_acknowledged_at` / `alert_acknowledged_by`；`domains/assets/alerts.py` 在失败达到阈值与恢复时 best-effort 推送 Webhook（`IDCA_ASSET_ALERT_WEBHOOK_URL` 留空关闭）；`POST /assets/sources/{id}/alert/ack` 与 `/alert/silence`（0 解除、1–720 小时）写审计 `data_source_alert_acked` / `data_source_alert_silenced`；`sync-alerts` 默认排除静默并支持 `include_silenced`；前端告警条可确认、静默、取消静默 |
 | 历史样例脱敏 | 新增 `domains/assets/remask.py` 与 [scripts/remask_field_samples.py](../../scripts/remask_field_samples.py)：按当前规则重新掩码存量 `data_fields.sample`，已含 `*` 的片段保持不变、可重复执行；支持 `--dry-run` 与 `--tenant`，缺表退出码 2；只改样例，不重跑识别、不动分级与复核 |
 | 高风险复测与 17-001 | 2026-12-02 用 test-v7 全量复测：P=1.000 / R=0.986 / 高风险 0.947，唯一 FN 为 t7-06 · 17-001「获得更顺畅的体验」；按「先造样本后调参」新增 robust-7（4 违规 + 3 合规），基线 FN=4，补「更顺畅/更便捷/更好/更高效」等近义词后 P/R/高风险 1.000、FP=0；规则集升至 2026.12.14，test-v7 调参后复测 1.000（不作封存证据） |
-| 语义通道实测 | v3 修复条件规则误判后：dev 冲突 22.4%→1.3%，test-v7 31.9%→5.9%，semantic-1 冲突 7.0%，三者 P/R/高风险均 1.000；新建独立封存集 test-v8（10 份），规则基线 P=1.000 / R=0.571 / 高风险 0.286，语义 v3 复核 P=0.875 / R=1.000 / 高风险 1.000、冲突 9.0%、P95 8.5 秒；2 条误报均为 17-001（v8-06、v8-07）；每份约 810 prompt + 1,014 completion tokens，估算 ¥0.01–0.02 |
+| 语义通道实测 | v4 在 test-v9 复核：规则基线 P=0.929 / R=0.929 / 高风险 0.875 → 语义 P=0.875 / R=1.000 / 高风险 1.000 / 冲突 4.6%，17-001 TP=3 / FP=0；semantic-2 开发集 P/R 1.000、FP=0；test-v9 两遍 AI 标注 Kappa 0.954（70/71）；剩余 2 条 FP 为 45-001（规则）与 23-001（语义）；每份约 810 prompt + 1,014 completion tokens |
 | 前端控制台 | 登录 / 工作台（上传 + 审查记录 + 文档列表）/ 审查详情 / 审计日志四页，多视口无溢出 |
 | 视觉验收 | `apps/web/scripts/shoot.mjs` 截图 + 溢出与控制台错误检测；CI 的 `design` 任务上传 `.screenshots` 作为基线产物（暂无像素比对） |
 | 设计规则门禁 | CI 用 Impeccable 4.12.1 扫描登录页 1280/390 两档；`design` 任务用 CDP 挂载登录态，覆盖工作台与审查详情两档，命中 primary finding 即失败 |
@@ -186,8 +186,8 @@ docker compose up -d --build
 - 登录锁定是账号级：可被用来故意锁死他人账号，无验证码、无 IP 维度、无自动解锁入口（只能等 15 分钟或管理员改库）。
 - Cookie 依赖同站部署：默认 `SameSite=Lax`、`cookie_secure=False`；HTTPS 上线必须置 `IDCA_COOKIE_SECURE=True`，前后端跨站时需改 `SameSite=None` 并补 CSRF token。
 - `/auth/login` 响应体仍返回 access 令牌（供脚本与评测），浏览器不再读取。
-- 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。robust-1 实测全同义改写后精确率 0.000；robust-2~7 逐轮把误报与漏判降到 0，规则集 2026.12.14。否决仍是句内匹配为主，跨句只覆盖「附件/附表/《》」范围；「具体流程见官网」「详见用户协议」仍会漏。
-- 语义通道 `semantic-v3` 把冲突率降到 dev 1.3% / test-v7 5.9% / test-v8 9.0%，但 17-001 仍不稳定（test-v8 的 v8-06、v8-07 两条具体目的被判空泛）；语义只覆盖 8 条规则；合并策略只补召回、不消除规则误报；无重试、限流、缓存与用量入库，成本为独立脚本估算；Prompt 版本未写入审查记录，只能靠 commit 与 CR 追溯。
+- 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。robust-1 实测全同义改写后精确率 0.000；robust-2~7 逐轮把误报与漏判降到 0，规则集 2026.12.15。否决仍是句内匹配为主，跨句只覆盖「附件/附表/《》」范围；「具体流程见官网」「详见用户协议」仍会漏；45-001 仍把「如需转移，我们会提供协助」判为未提供可携带途径。
+- 语义通道 `semantic-v4` 已把 17-001 在 test-v9 收敛到 TP=3 / FP=0，冲突率 4.6%；但 23-001 在 t9-12 仍误报一次，语义只覆盖 8 条规则，合并策略只补召回、不消除规则误报；无重试、限流、缓存与用量入库，成本为独立脚本估算；Prompt 版本未写入审查记录，只能靠 commit 与 CR 追溯。
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核只保留最后一次结论，无变更历史；批量复核会覆盖所选风险项原有意见，无撤销，勾选与类别筛选不写入 URL。
 - 审计覆盖登录/锁定/登出/吊销、上传/审查/复核、报告设置与报告导出共十二类事件；读取、审计 CSV 导出与任务重跑仍不留痕；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索只支持事件/操作者/时间，不能按 IP 或 trace_id 查；`actor_email` 仅精确匹配，时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警。
@@ -224,8 +224,8 @@ docker compose up -d --build
 
 ## 8. 下一步（按优先级）
 
-1. 17-001 剩余误报收敛：区分「提供某服务」类具体目的与「提升业务水平」类空泛目的，需用新样本验证，不得改 test-v8。
-2. 扩大封存集并补双人标注 / Kappa，复核九项门槛的置信区间。
+1. 45-001 规则词表与 23-001 语义口径各自用新样本验证后修复，不在 test-v9 上调。
+2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 3. 分类分级后续：矩阵版本化与自定义规则。
 4. 导出趋势与告警、审查删除前归档。
 5. 队列硬化：多副本租约、`review_jobs` 清理策略、重启回收任务接入自动重试。
@@ -250,7 +250,7 @@ docker compose up -d --build
 | [rules/规则DSL语法.md](../rules/规则DSL语法.md) | 规则谓词、否定口径、句内/跨句窗口、改规则流程 |
 | [src/idca/knowledge/classification.py](../../src/idca/knowledge/classification.py) | 分级矩阵加载、模板注册与字段识别 |
 | [src/idca/knowledge/matrices](../../src/idca/knowledge/matrices) | 三套内置分级矩阵（个人信息 / GB/T 43697 / 金融 JR/T 0197） |
-| [src/idca/llm/prompts/semantic_review_v3.md](../../src/idca/llm/prompts/semantic_review_v3.md) | 语义判断 Prompt v3：条件规则适用性与具体性判据 |
+| [src/idca/llm/prompts/semantic_review_v4.md](../../src/idca/llm/prompts/semantic_review_v4.md) | 语义判断 Prompt v4：条件规则适用性 + 动作/业务对象具体性判据 |
 | [src/idca/domains/assets/scheduler.py](../../src/idca/domains/assets/scheduler.py) | 数据源定时同步巡检：到期判断、批量执行与自动同步审计 |
 | [src/idca/domains/assets/backoff.py](../../src/idca/domains/assets/backoff.py) | 失败退避：重试等待计算与下次尝试时间 |
 | [src/idca/domains/assets/alerts.py](../../src/idca/domains/assets/alerts.py) | 同步告警通知：跨阈值判定、payload 构造与 Webhook 推送 |

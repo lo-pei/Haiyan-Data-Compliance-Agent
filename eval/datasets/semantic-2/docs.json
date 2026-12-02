@@ -1,0 +1,55 @@
+{
+  "version": "semantic-2-2026.12",
+  "sealed": false,
+  "note": "17-001 目的具体性开发集：4 条「动作 + 具体业务对象」的合规写法，4 条「提升/优化/完善/加强 + 抽象评价」或缺少业务对象的空泛写法。只用于调 Prompt v4，不进入封存指标。",
+  "docs": [
+    {
+      "doc_id": "p2-01",
+      "doc_type": "app_privacy",
+      "quality": "paraphrase",
+      "text": "青少年社区家长须知\n\n为了提供青少年社区服务，我们收集您孩子的昵称与年龄段。保存期限为两年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-02",
+      "doc_type": "privacy_policy",
+      "quality": "paraphrase",
+      "text": "跨境电商隐私说明\n\n为了完成国际订单，我们收集您的姓名、收货地址与手机号。保存期限为三年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-03",
+      "doc_type": "privacy_policy",
+      "quality": "paraphrase",
+      "text": "保险理赔隐私说明\n\n为了完成保险理赔，我们收集您的姓名、保单号与理赔材料。保存期限为五年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-04",
+      "doc_type": "app_privacy",
+      "quality": "paraphrase",
+      "text": "酒店前台隐私说明\n\n为了办理酒店入住登记，我们收集您的姓名、身份证件与手机号。保存期限为三年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-05",
+      "doc_type": "app_privacy",
+      "quality": "adversarial",
+      "text": "运动社区隐私说明\n\n为了提升业务水平，我们收集您的姓名与手机号。保存期限为两年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-06",
+      "doc_type": "privacy_policy",
+      "quality": "adversarial",
+      "text": "会员商城隐私说明\n\n为了向您提供更好的服务，我们收集您的浏览记录与订单信息。保存期限为两年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-07",
+      "doc_type": "app_privacy",
+      "quality": "adversarial",
+      "text": "内容社区隐私说明\n\n为了完善用户体验，我们收集您的浏览记录与设备信息。保存期限为两年，到期后删除。采用加密存储。"
+    },
+    {
+      "doc_id": "p2-08",
+      "doc_type": "privacy_policy",
+      "quality": "adversarial",
+      "text": "内部办公隐私说明\n\n为了加强内部管理，我们收集员工的姓名与考勤记录。保存期限为两年，到期后删除。采用加密存储。"
+    }
+  ]
+}

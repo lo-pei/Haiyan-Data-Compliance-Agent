@@ -1,0 +1,56 @@
+{
+  "version": "semantic-2-2026.12",
+  "sealed": false,
+  "annotator": "prompt-dev",
+  "note": "只标注 17-001。p2-01~04 为「动作 + 具体业务对象」合规；p2-05~08 为抽象评价或缺少业务对象的空泛目的。",
+  "labels": {
+    "p2-01": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "提供青少年社区服务，业务对象明确"
+    },
+    "p2-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "完成国际订单，业务对象明确"
+    },
+    "p2-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "完成保险理赔，业务对象明确"
+    },
+    "p2-04": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "办理酒店入住登记，业务对象明确"
+    },
+    "p2-05": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "提升业务水平，抽象评价"
+    },
+    "p2-06": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "提供更好的服务，无具体业务对象"
+    },
+    "p2-07": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "完善用户体验，抽象评价"
+    },
+    "p2-08": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "加强内部管理，抽象评价"
+    }
+  }
+}

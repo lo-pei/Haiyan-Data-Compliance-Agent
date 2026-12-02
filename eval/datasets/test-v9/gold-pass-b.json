@@ -1,0 +1,93 @@
+{
+  "version": "test-v9-2026.12",
+  "sealed": true,
+  "annotator": "ai-pass-b",
+  "note": "第二遍标注（AI，独立复核）。口径偏宽：17-001 只要求能识别处理目的，信息种类以「个人信息」概括时不单独判违反。t9-11 与第一遍存在分歧，交仲裁。",
+  "labels": {
+    "t9-01": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "目的具体，期限与安全措施明确"
+    },
+    "t9-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "过户核验目的具体"
+    },
+    "t9-03": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "提升服务品质为空泛目的"
+    },
+    "t9-04": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": ["CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "优化产品体验为空泛目的"
+    },
+    "t9-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-003", "CN-PIPL-17-004",
+        "CN-PIPL-19-001", "CN-PIPL-15-001", "CN-PIPL-44-001", "CN-PIPL-45-001",
+        "CN-PIPL-48-001", "CN-PIPL-50-001", "CN-PIPL-51-001"
+      ],
+      "note": "各项告知与权利均具体"
+    },
+    "t9-06": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-002", "CN-PIPL-17-004"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "目的具体；缺联系方式与权利程序"
+    },
+    "t9-07": {
+      "doc_type": "app_privacy",
+      "violated": [
+        "CN-PIPL-15-001", "CN-PIPL-44-001", "CN-PIPL-45-001", "CN-PIPL-48-001",
+        "CN-PIPL-50-001"
+      ],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-002", "CN-PIPL-17-003", "CN-PIPL-19-001",
+        "CN-PIPL-51-001"
+      ],
+      "note": "权利渠道与时限缺失"
+    },
+    "t9-08": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-29-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "既往病史属敏感信息，无单独同意"
+    },
+    "t9-09": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-23-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "与供应商共享，无接收方与单独同意"
+    },
+    "t9-10": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-31-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "未成年人可自行注册，无监护人同意"
+    },
+    "t9-11": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-38-001"],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001"],
+      "note": "目的具体（完成留学申请），信息种类以「个人信息」概括可接受；出境未说明合法路径"
+    },
+    "t9-12": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": [
+        "CN-PIPL-17-001", "CN-PIPL-17-003", "CN-PIPL-19-001", "CN-PIPL-51-001",
+        "CN-PIPL-29-001", "CN-PIPL-23-001", "CN-PIPL-38-001", "CN-PIPL-31-001"
+      ],
+      "note": "四项条件义务均满足"
+    }
+  }
+}
