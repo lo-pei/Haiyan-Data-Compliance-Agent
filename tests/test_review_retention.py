@@ -1,7 +1,10 @@
-"""审查留存清理。"""
+"""审查留存清理：删除前归档、归档失败不删、dry-run 不落文件。"""
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+import pytest
 import pytest_asyncio
 from conftest import TENANT_A
 from sqlalchemy import select
@@ -65,7 +68,11 @@ async def _exists(session, model, row_id: str) -> bool:
     return await session.scalar(select(model.id).where(model.id == row_id)) is not None
 
 
-async def test_purge_removes_expired_terminal_reviews(db):
+def _archive_files(directory: Path) -> list[Path]:
+    return sorted(directory.glob("reviews-*.ndjson"))
+
+
+async def test_purge_removes_expired_terminal_reviews(db, tmp_path):
     old_review, old_finding, old_evidence, old_job = await _review_with_finding(
         db, status="completed", days_ago=90
     )
@@ -83,11 +90,16 @@ async def test_purge_removes_expired_terminal_reviews(db):
         "running": running.id,
     }
 
-    assert await purge_reviews(db, retention_days=30, dry_run=True) >= 2
+    dry = await purge_reviews(db, retention_days=30, archive_dir=tmp_path, dry_run=True)
+    assert dry.deleted >= 2
+    assert dry.archived == 0
+    assert _archive_files(tmp_path) == []
     assert await _exists(db, Review, ids["old_review"])
 
-    deleted = await purge_reviews(db, retention_days=30)
-    assert deleted >= 2
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert report.deleted >= 2
+    assert report.archived == report.deleted
+    assert report.archive_path is not None and report.archive_path.exists()
 
     assert not await _exists(db, Review, ids["old_review"])
     assert not await _exists(db, Finding, ids["old_finding"])
@@ -98,14 +110,66 @@ async def test_purge_removes_expired_terminal_reviews(db):
     assert await _exists(db, Review, ids["running"])
 
 
-async def test_dry_run_keeps_rows(db):
+async def test_archive_contains_findings_evidence_and_job(db, tmp_path):
+    review, finding, evidence, job = await _review_with_finding(
+        db, status="completed", days_ago=90
+    )
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert report.deleted == 1
+
+    lines = [
+        json.loads(line)
+        for line in report.archive_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert len(lines) == 1
+    record = lines[0]
+    assert record["review"]["id"] == review.id
+    assert record["review"]["document_filename"] == "retention.txt"
+    assert record["job"]["id"] == job.id
+    assert record["job"]["status"] == "done"
+    assert [item["rule_id"] for item in record["findings"]] == [finding.rule_id]
+    assert record["findings"][0]["evidences"][0]["quote"] == evidence.quote
+    assert record["findings"][0]["severity"] == "high"
+
+
+async def test_archive_failure_keeps_rows(db, tmp_path):
+    review, finding, _, _ = await _review_with_finding(db, status="completed", days_ago=90)
+    review_id, finding_id = review.id, finding.id
+    blocker = tmp_path / "blocked"
+    blocker.write_text("not a directory", encoding="utf-8")
+
+    with pytest.raises(OSError):
+        await purge_reviews(db, retention_days=30, archive_dir=blocker / "archives")
+
+    assert await _exists(db, Review, review_id)
+    assert await _exists(db, Finding, finding_id)
+
+
+async def test_explicit_no_archive_deletes_without_file(db, tmp_path):
     review, _, _, _ = await _review_with_finding(db, status="completed", days_ago=90)
-    matched = await purge_reviews(db, retention_days=30, dry_run=True)
-    assert matched >= 1
+    review_id = review.id
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=None)
+    assert report.deleted >= 1
+    assert report.archived == 0
+    assert report.archive_path is None
+    assert list(tmp_path.iterdir()) == []
+    assert not await _exists(db, Review, review_id)
+
+
+async def test_dry_run_keeps_rows_and_writes_nothing(db, tmp_path):
+    review, _, _, _ = await _review_with_finding(db, status="completed", days_ago=90)
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path, dry_run=True)
+    assert report.deleted >= 1
+    assert _archive_files(tmp_path) == []
     assert await _exists(db, Review, review.id)
 
 
-async def test_zero_retention_disables_purge(db):
+async def test_zero_retention_disables_purge(db, tmp_path):
     review, _, _, _ = await _review_with_finding(db, status="completed", days_ago=3650)
-    assert await purge_reviews(db, retention_days=0) == 0
+    report = await purge_reviews(db, retention_days=0, archive_dir=tmp_path)
+    assert report.deleted == 0
+    assert report.archived == 0
+    assert _archive_files(tmp_path) == []
     assert await _exists(db, Review, review.id)

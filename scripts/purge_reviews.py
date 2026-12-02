@@ -1,45 +1,73 @@
-"""按保留期清理已结束的审查记录。
+"""按保留期清理已结束的审查记录，删除前先归档。
 
 用法：
-    python scripts/purge_reviews.py            # 保留天数取 IDCA_REVIEW_RETENTION_DAYS
-    python scripts/purge_reviews.py --days 365 # 覆盖保留天数
-    python scripts/purge_reviews.py --dry-run  # 只统计命中条数，不删除
+    python scripts/purge_reviews.py                 # 保留天数取 IDCA_REVIEW_RETENTION_DAYS
+    python scripts/purge_reviews.py --days 365      # 覆盖保留天数
+    python scripts/purge_reviews.py --dry-run       # 只统计命中条数，不归档不删除
+    python scripts/purge_reviews.py --archive-dir var/archives/reviews
+    python scripts/purge_reviews.py --no-archive    # 显式跳过归档（不可恢复，慎用）
 
+默认归档到 IDCA_REVIEW_ARCHIVE_DIR（默认 var/review-archives），每个文件为 NDJSON，
+一行一条审查，含风险项、证据、复核结果与任务状态。归档写入失败则不删除任何记录。
 只删 completed/failed 的审查及其风险项、证据、任务行；原始文档与进行中审查不受影响。
 """
 
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
 from idca.domains.reviews.retention import purge_reviews
 from idca.platform.config import get_settings
 from idca.platform.db import SchemaNotReadyError, get_session_factory, require_schema
 
 
-async def main(days: int | None, dry_run: bool) -> None:
-    retention = get_settings().review_retention_days if days is None else days
+async def main(
+    days: int | None, dry_run: bool, archive_dir: Path | None, no_archive: bool
+) -> None:
+    settings = get_settings()
+    retention = settings.review_retention_days if days is None else days
     if retention <= 0:
         print("保留天数为 0，跳过清理。")
         return
+    target = None if no_archive else (archive_dir or Path(settings.review_archive_dir))
     await require_schema()
     async with get_session_factory()() as session:
-        affected = await purge_reviews(
-            session, retention_days=retention, dry_run=dry_run
+        report = await purge_reviews(
+            session, retention_days=retention, archive_dir=target, dry_run=dry_run
         )
-    action = "命中" if dry_run else "删除"
-    print(f"保留 {retention} 天：{action} {affected} 条审查记录。")
+    if dry_run:
+        print(f"保留 {retention} 天：命中 {report.deleted} 条审查记录（dry-run 不归档）。")
+        return
+    if report.archived:
+        print(f"已归档 {report.archived} 条至 {report.archive_path}")
+    elif no_archive and report.deleted:
+        print("已按 --no-archive 跳过归档，以下记录不可恢复。")
+    print(f"保留 {retention} 天：删除 {report.deleted} 条审查记录。")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="按保留期清理已结束的审查记录")
+    parser = argparse.ArgumentParser(description="按保留期清理已结束的审查记录（删除前归档）")
     parser.add_argument(
         "--days", type=int, default=None, help="保留天数，覆盖 IDCA_REVIEW_RETENTION_DAYS"
     )
     parser.add_argument("--dry-run", action="store_true", help="只统计不删除")
+    parser.add_argument(
+        "--archive-dir",
+        type=Path,
+        default=None,
+        help="归档目录，默认取 IDCA_REVIEW_ARCHIVE_DIR",
+    )
+    parser.add_argument(
+        "--no-archive", action="store_true", help="显式跳过归档，直接删除（不可恢复）"
+    )
     args = parser.parse_args()
     try:
-        asyncio.run(main(args.days, args.dry_run))
+        asyncio.run(main(args.days, args.dry_run, args.archive_dir, args.no_archive))
     except SchemaNotReadyError as exc:
         print(f"[错误] {exc}", file=sys.stderr)
+        sys.exit(2)
+    except OSError as exc:
+        # 归档失败时不删任何行：保留数据比完成清理更重要
+        print(f"[错误] 归档写入失败，未删除任何记录：{exc}", file=sys.stderr)
         sys.exit(2)

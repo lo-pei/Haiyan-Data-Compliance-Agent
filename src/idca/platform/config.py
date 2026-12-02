@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     audit_retention_days: int = 180
     # 审查留存：超过该天数的终态审查由 scripts/purge_reviews.py 清理，0 表示长期保留（默认）
     review_retention_days: int = 0
+    # 审查归档目录：清理前把审查与证据写成 NDJSON，归档失败则不删除
+    review_archive_dir: str = "var/review-archives"
     # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
     trusted_proxies: str = ""
 
