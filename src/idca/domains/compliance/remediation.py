@@ -10,6 +10,8 @@ approve 不再直接复验通过，而是逐个记录审批意见，达到阈值
 
 from __future__ import annotations
 
+import json
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -24,6 +26,8 @@ from idca.platform.models import (
     RemediationTask,
 )
 from idca.platform.storage import LocalStorage, sha256_of
+
+logger = logging.getLogger(__name__)
 
 STATUSES = ("open", "in_progress", "pending_review", "verified", "closed")
 # action -> (允许的起始状态, 目标状态)
@@ -93,6 +97,33 @@ def normalize_threshold(approvers: list[str], threshold: int | None) -> int:
     return value
 
 
+def default_approvers(severity: str, raw: str | None = None) -> list[str]:
+    """按严重程度从配置取会签人；未配置、非法 JSON 或类型不符均返回空列表。"""
+    text = (raw if raw is not None else get_settings().remediation_approvers_by_severity) or ""
+    text = text.strip()
+    if not text:
+        return []
+    try:
+        mapping = json.loads(text)
+    except json.JSONDecodeError:
+        logger.warning("remediation_approvers_by_severity 不是合法 JSON，已忽略")
+        return []
+    if not isinstance(mapping, dict):
+        logger.warning("remediation_approvers_by_severity 需为对象，已忽略")
+        return []
+    value = mapping.get((severity or "").strip().lower()) or []
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, list):
+        logger.warning("remediation_approvers_by_severity 的 %s 取值需为数组", severity)
+        return []
+    try:
+        return normalize_approvers([str(item) for item in value])
+    except ValueError as exc:
+        logger.warning("remediation_approvers_by_severity 的 %s 配置无效：%s", severity, exc)
+        return []
+
+
 def is_overdue(item: RemediationTask, now: datetime | None = None) -> bool:
     """已复验/关闭的任务不再算逾期。"""
     if item.due_at is None or item.status in {"verified", "closed"}:
@@ -142,6 +173,10 @@ async def create_task(
     approval_threshold: int | None = None,
 ) -> RemediationTask:
     emails = normalize_approvers(approvers)
+    auto_filled = False
+    if not emails:
+        emails = default_approvers(severity)
+        auto_filled = bool(emails)
     threshold = normalize_threshold(emails, approval_threshold)
     item = RemediationTask(
         tenant_id=tenant_id,
@@ -163,7 +198,8 @@ async def create_task(
         session.add_all(_build_approval_rows(item))
     event_note = ""
     if emails:
-        event_note = f"会签人 {len(emails)} 位，需 {threshold} 位通过"
+        suffix = "（按严重程度自动带出）" if auto_filled else ""
+        event_note = f"会签人 {len(emails)} 位{suffix}，需 {threshold} 位通过"
     session.add(
         RemediationEvent(
             tenant_id=tenant_id,

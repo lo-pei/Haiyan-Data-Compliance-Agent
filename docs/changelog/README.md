@@ -274,6 +274,7 @@ docs/changelog/
 | [CR-20261204-129](2026/CR-20261204-129-data-map-export.md) | 2026-12-04 | v0.91.0 → v0.92.0 | feat | 数据地图导出 CSV / Excel（含敏感占比与审计） | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-130](2026/CR-20261204-130-law-qa-feedback.md) | 2026-12-04 | v0.92.0 → v0.93.0 | feat | 法规问答记录有用/没用反馈（迁移 0040，接口与页面） | src/idca、apps/web、alembic、tests | A | 生效 |
 | [CR-20261204-131](2026/CR-20261204-131-law-qa-feedback-stats.md) | 2026-12-04 | v0.93.0 → v0.94.0 | feat | 法规问答反馈统计（整体与按法规好评率，接口与页面） | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-132](2026/CR-20261204-132-remediation-auto-approvers.md) | 2026-12-04 | v0.94.0 → v0.95.0 | feat | 整改按严重程度自动带出会签人（配置 + 创建回退） | src/idca、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

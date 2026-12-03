@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from conftest import TENANT_A, auth_header
 
 from idca.platform.audit import list_audit_logs
+from idca.platform.config import get_settings
 
 TASK_PATH = "/api/v1/remediation/tasks"
 
@@ -34,6 +35,45 @@ async def test_create_task_starts_open(client, tokens, session):
     )
     assert total >= 1
     assert rows[0].detail["source"] == "review"
+
+
+async def test_approvers_auto_filled_by_severity(client, tokens, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(
+        settings,
+        "remediation_approvers_by_severity",
+        '{"high": ["Reviewer@IDCA.local", "admin@idca.local", "admin@idca.local"],'
+        ' "low": "auditor@idca.local"}',
+    )
+    created = await client.post(
+        TASK_PATH, json=_payload(severity="high"), headers=auth_header(tokens["reviewer"])
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["approvers"] == ["reviewer@idca.local", "admin@idca.local"]
+    assert data["approval_threshold"] == 2
+    assert all(item["decision"] == "pending" for item in data["approvals"])
+    assert "自动带出" in data["events"][0]["note"]
+
+    explicit = await client.post(
+        TASK_PATH,
+        json=_payload(severity="high", approvers=["owner@idca.local"]),
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert explicit.json()["data"]["approvers"] == ["owner@idca.local"]
+
+    medium = await client.post(
+        TASK_PATH, json=_payload(severity="medium"), headers=auth_header(tokens["reviewer"])
+    )
+    assert medium.json()["data"]["approvers"] == []
+    assert medium.json()["data"]["approvals"] == []
+
+    monkeypatch.setattr(settings, "remediation_approvers_by_severity", "not-json")
+    invalid = await client.post(
+        TASK_PATH, json=_payload(severity="high"), headers=auth_header(tokens["reviewer"])
+    )
+    assert invalid.status_code == 201
+    assert invalid.json()["data"]["approvers"] == []
 
 
 async def test_full_transition_flow(client, tokens):

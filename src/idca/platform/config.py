@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     remediation_alert_webhook_timeout_seconds: float = 5.0
     # 通知接收人（逗号分隔），仅随载荷下发，由接收方决定路由
     remediation_alert_recipients: str = ""
+    # 按严重程度自动带出的会签人（JSON：{"high": ["a@x"], "medium": [...]}），
+    # 创建任务未填会签人时生效；留空或非法 JSON 均视为不启用
+    remediation_approvers_by_severity: str = ""
 
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180

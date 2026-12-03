@@ -429,7 +429,7 @@ export default function RemediationPage() {
                 />
               </label>
               <p className="self-end text-[11px] leading-5 text-ink-muted">
-                留空会签人时为单人复验；填写后需达到通过人数才置为已复验。
+                留空会签人时按严重程度自动带出（服务端未配置则单人复验）；填写后需达到通过人数才置为已复验。
               </p>
               <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
                 整改要求
