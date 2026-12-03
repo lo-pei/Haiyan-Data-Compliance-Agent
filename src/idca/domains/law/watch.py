@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law import alerts
+from idca.platform import alert_delivery
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -355,7 +356,11 @@ async def audit_check_result(
 
 
 async def notify_check_result(
-    item: LawSourceWatch, result: dict, *, now: datetime | None = None
+    item: LawSourceWatch,
+    result: dict,
+    *,
+    now: datetime | None = None,
+    session: AsyncSession | None = None,
 ) -> bool:
     """跨阈值失败与恢复各推一次 Webhook；未配置、未跨阈值或推送失败返回 False。"""
     threshold = max(1, get_settings().law_watch_alert_threshold)
@@ -372,7 +377,21 @@ async def notify_check_result(
         threshold=threshold,
         now=now,
     )
-    return await alerts.send_alert(payload)
+    delivered = await alerts.send_alert(payload)
+    if session is not None:
+        try:
+            await alert_delivery.record_delivery(
+                session,
+                tenant_id=get_settings().default_tenant_id,
+                event=event,
+                target=get_settings().law_watch_alert_webhook_url,
+                payload=payload,
+                delivered=delivered,
+                related_id=item.id,
+            )
+        except Exception:  # noqa: BLE001 投递记录失败不影响来源状态与告警
+            logger.warning("法规告警投递记录写入失败：source=%s", item.id, exc_info=True)
+    return delivered
 
 
 async def run_due_sources(
@@ -410,7 +429,7 @@ async def run_due_sources(
                 logger.warning("法规来源检查失败：source=%s error=%s", watch_id, exc)
                 continue
             await audit_check_result(session, item, result)
-            await notify_check_result(item, result, now=now)
+            await notify_check_result(item, result, now=now, session=session)
             summary["checked"] += 1
             if result["changed"]:
                 summary["changed"] += 1

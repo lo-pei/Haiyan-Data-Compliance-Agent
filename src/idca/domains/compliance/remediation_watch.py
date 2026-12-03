@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance import remediation_alerts
+from idca.platform import alert_delivery
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -87,6 +88,18 @@ async def _notify(
         overdue_hours=detail.get("overdue_hours"),
     )
     delivered = await remediation_alerts.send_alert(payload)
+    try:
+        await alert_delivery.record_delivery(
+            session,
+            tenant_id=item.tenant_id,
+            event=event,
+            target=settings.remediation_alert_webhook_url,
+            payload=payload,
+            delivered=delivered,
+            related_id=item.id,
+        )
+    except Exception:  # noqa: BLE001 投递记录失败不影响提醒/升级与审计
+        logger.warning("整改通知投递记录写入失败：task=%s", item.id, exc_info=True)
     await _audit(
         session,
         "remediation_task_notified" if delivered else "remediation_task_notify_failed",

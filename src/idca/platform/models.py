@@ -557,6 +557,42 @@ class ArchiveDelivery(Base):
     )
 
 
+class AlertDelivery(Base):
+    """通知投递记录：Webhook 每次发送一行，成功与失败都落库，失败按退避重试。"""
+
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (
+        Index("ix_alert_deliveries_status_next", "status", "next_attempt_at"),
+        Index("ix_alert_deliveries_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # 来源所属租户；法规来源为全局，写默认租户
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
+    # webhook
+    channel: Mapped[str] = mapped_column(String(20), default="webhook")
+    event: Mapped[str] = mapped_column(String(64), default="")
+    target: Mapped[str] = mapped_column(String(512), default="")
+    # 待重投的原始 JSON 载荷，重试时原样发送
+    payload: Mapped[str] = mapped_column(Text, default="")
+    payload_digest: Mapped[str] = mapped_column(String(64), default="")
+    # sent / failed
+    status: Mapped[str] = mapped_column(String(10), default="failed")
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    # 关联业务对象：整改任务 ID 或法规来源 ID
+    related_id: Mapped[str] = mapped_column(String(36), default="")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class LawArticle(Base):
     """法规条文：全租户共享的公共参考数据，按「法规代码 + 条文号」唯一。
 

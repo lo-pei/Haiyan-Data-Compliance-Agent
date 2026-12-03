@@ -1,0 +1,178 @@
+"""通知投递记录与失败重试
+
+Webhook 每次发送都把结果写成一行 `alert_deliveries`：成功置 `sent`，失败置 `failed`
+并按 `attempts` 指数退避写 `next_attempt_at`。重试由 `scripts/retry_alert_deliveries.py`
+按到期时间驱动，发送成功或达到上限后不再自动重试。
+
+这里是平台级能力，不依赖具体告警模块；载荷原样保存，重试时按记录里的目标地址重发。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.platform.models import AlertDelivery
+
+logger = logging.getLogger(__name__)
+
+CHANNEL_WEBHOOK = "webhook"
+STATUS_SENT = "sent"
+STATUS_FAILED = "failed"
+# 首次失败后最多再重试 4 次（总尝试 5 次）
+MAX_ATTEMPTS = 5
+RETRY_BASE_SECONDS = 300
+RETRY_MAX_SECONDS = 86400
+SEND_TIMEOUT_SECONDS = 5.0
+
+Sender = Callable[[str, dict], Awaitable[tuple[bool, str]]]
+
+
+def retry_delay_seconds(attempts: int) -> int:
+    """失败 attempts 次后的等待秒数：300 × 2^(n-1)，封顶 1 天。"""
+    if attempts <= 0:
+        return 0
+    return min(RETRY_BASE_SECONDS * 2 ** (attempts - 1), RETRY_MAX_SECONDS)
+
+
+def payload_digest(payload: dict) -> str:
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+async def record_delivery(
+    session: AsyncSession,
+    *,
+    tenant_id: str,
+    event: str,
+    target: str,
+    payload: dict,
+    delivered: bool,
+    related_id: str = "",
+    error: str = "",
+    channel: str = CHANNEL_WEBHOOK,
+    now: datetime | None = None,
+) -> AlertDelivery:
+    """发送后落一条投递记录：失败写首次退避时间，成功清空。"""
+    now = now or datetime.now(UTC)
+    item = AlertDelivery(
+        tenant_id=tenant_id or "",
+        channel=channel,
+        event=event,
+        target=target[:512],
+        payload=json.dumps(payload, ensure_ascii=False),
+        payload_digest=payload_digest(payload),
+        status=STATUS_SENT if delivered else STATUS_FAILED,
+        attempts=1,
+        last_error="" if delivered else (error or "推送失败")[:1000],
+        related_id=related_id,
+        next_attempt_at=(
+            None if delivered else now + timedelta(seconds=retry_delay_seconds(1))
+        ),
+        created_at=now,
+    )
+    session.add(item)
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def list_due(
+    session: AsyncSession,
+    *,
+    limit: int = 50,
+    now: datetime | None = None,
+    tenant_id: str | None = None,
+) -> list[AlertDelivery]:
+    """到期且未达重试上限的失败记录，按下次尝试时间正序。"""
+    now = now or datetime.now(UTC)
+    conditions = [
+        AlertDelivery.status == STATUS_FAILED,
+        AlertDelivery.attempts < MAX_ATTEMPTS,
+        AlertDelivery.next_attempt_at.is_not(None),
+        AlertDelivery.next_attempt_at <= now,
+    ]
+    if tenant_id is not None:
+        conditions.append(AlertDelivery.tenant_id == tenant_id)
+    rows = await session.scalars(
+        select(AlertDelivery)
+        .where(*conditions)
+        .order_by(
+            AlertDelivery.next_attempt_at.asc(), AlertDelivery.created_at.asc()
+        )
+        .limit(limit)
+    )
+    return list(rows)
+
+
+async def mark_attempt(
+    session: AsyncSession,
+    item: AlertDelivery,
+    *,
+    delivered: bool,
+    error: str = "",
+    now: datetime | None = None,
+) -> AlertDelivery:
+    """记录一次重试结果；达到上限后清空下次时间，停止自动重试。"""
+    now = now or datetime.now(UTC)
+    item.attempts = (item.attempts or 0) + 1
+    item.status = STATUS_SENT if delivered else STATUS_FAILED
+    item.last_error = "" if delivered else (error or "推送失败")[:1000]
+    if delivered or item.attempts >= MAX_ATTEMPTS:
+        item.next_attempt_at = None
+    else:
+        item.next_attempt_at = now + timedelta(
+            seconds=retry_delay_seconds(item.attempts)
+        )
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def post_payload(
+    target: str, payload: dict, *, timeout: float | None = None
+) -> tuple[bool, str]:
+    """按记录里的地址重发 JSON；网络与远端异常只返回错误，不抛出。"""
+    if not target.strip():
+        return False, "未配置投递地址"
+    try:
+        async with httpx.AsyncClient(timeout=timeout or SEND_TIMEOUT_SECONDS) as client:
+            response = await client.post(target, json=payload)
+            response.raise_for_status()
+    except Exception as exc:  # noqa: BLE001 重试失败不能中断脚本
+        logger.warning("通知重投失败：target=%s error=%s", target, exc)
+        return False, str(exc)[:500]
+    return True, ""
+
+
+async def retry_due(
+    session: AsyncSession,
+    *,
+    limit: int = 50,
+    dry_run: bool = False,
+    sender: Sender | None = None,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """重投到期失败记录；`dry_run` 只统计不发送。"""
+    rows = await list_due(session, limit=limit, now=now)
+    report = {"due": len(rows), "attempted": 0, "succeeded": 0, "failed": 0}
+    if dry_run:
+        return report
+    send = sender or post_payload
+    for item in rows:
+        try:
+            payload = json.loads(item.payload or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+        delivered, error = await send(item.target, payload)
+        await mark_attempt(session, item, delivered=delivered, error=error, now=now)
+        report["attempted"] += 1
+        report["succeeded" if delivered else "failed"] += 1
+    return report

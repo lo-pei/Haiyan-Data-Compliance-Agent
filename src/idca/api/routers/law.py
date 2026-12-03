@@ -560,7 +560,7 @@ async def check_law_source(
     await watch_service.audit_check_result(
         session, item, result, context=audit_context(request), actor_email=user.email
     )
-    await watch_service.notify_check_result(item, result)
+    await watch_service.notify_check_result(item, result, session=session)
     return ApiResponse(
         data=LawSourceCheckRead(
             source=LawSourceRead.model_validate(watch_service.source_read(item)),
