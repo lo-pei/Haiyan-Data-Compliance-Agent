@@ -6,11 +6,14 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   createRemediationTask,
+  deleteRemediationAttachment,
+  downloadRemediationAttachment,
   getRemediationStats,
   getRemediationTask,
   getUser,
   listRemediationTasks,
   transitionRemediationTask,
+  uploadRemediationAttachment,
 } from "@/lib/api";
 import type { RemediationStats, RemediationTask } from "@/lib/types";
 
@@ -73,6 +76,12 @@ function formatTime(value: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export default function RemediationPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<RemediationTask[]>([]);
@@ -97,6 +106,9 @@ export default function RemediationPage() {
   const [selected, setSelected] = useState<RemediationTask | null>(null);
   const [note, setNote] = useState("");
   const [working, setWorking] = useState(false);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [attachmentError, setAttachmentError] = useState("");
 
   useEffect(() => {
     const user = getUser();
@@ -167,6 +179,8 @@ export default function RemediationPage() {
         approval_threshold: threshold,
       });
       setSelected(created);
+      setAttachmentFile(null);
+      setAttachmentError("");
       setTitle("");
       setDescription("");
       setApproverInput("");
@@ -184,6 +198,8 @@ export default function RemediationPage() {
     try {
       setSelected(await getRemediationTask(taskId));
       setNote("");
+      setAttachmentFile(null);
+      setAttachmentError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载任务详情失败");
     }
@@ -202,6 +218,49 @@ export default function RemediationPage() {
       setError(err instanceof ApiError ? err.message : "流转失败");
     } finally {
       setWorking(false);
+    }
+  }
+
+  async function uploadAttachment() {
+    if (!selected || !attachmentFile) {
+      setAttachmentError("请先选择要上传的附件。");
+      return;
+    }
+    setWorking(true);
+    setAttachmentError("");
+    try {
+      await uploadRemediationAttachment(selected.id, attachmentFile);
+      setAttachmentFile(null);
+      setFileInputKey((key) => key + 1);
+      setSelected(await getRemediationTask(selected.id));
+    } catch (err) {
+      setAttachmentError(err instanceof ApiError ? err.message : "上传附件失败");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function removeAttachment(attachmentId: string) {
+    if (!selected) return;
+    setWorking(true);
+    setAttachmentError("");
+    try {
+      await deleteRemediationAttachment(selected.id, attachmentId);
+      setSelected(await getRemediationTask(selected.id));
+    } catch (err) {
+      setAttachmentError(err instanceof ApiError ? err.message : "删除附件失败");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function downloadAttachment(attachmentId: string, filename: string) {
+    if (!selected) return;
+    setAttachmentError("");
+    try {
+      await downloadRemediationAttachment(selected.id, attachmentId, filename);
+    } catch (err) {
+      setAttachmentError(err instanceof ApiError ? err.message : "下载附件失败");
     }
   }
 
@@ -428,6 +487,74 @@ export default function RemediationPage() {
                     {selected.description}
                   </p>
                 ) : null}
+
+                <div className="mt-4 border-t border-line pt-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-xs tracking-wider text-ink-muted">附件</h3>
+                    <span className="text-[11px] text-ink-muted">
+                      支持 pdf / doc / docx / txt / md / png / jpg / xlsx / zip
+                    </span>
+                  </div>
+                  <ul className="mt-2 flex flex-col gap-2">
+                    {selected.attachments.length === 0 ? (
+                      <li className="text-xs text-ink-muted">暂无附件</li>
+                    ) : (
+                      selected.attachments.map((attachment) => (
+                        <li
+                          key={attachment.id}
+                          className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                        >
+                          <span className="break-all text-ink">{attachment.filename}</span>
+                          <span className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
+                            <span>{formatSize(attachment.size_bytes)}</span>
+                            <span>{attachment.uploaded_by}</span>
+                            <span>{formatTime(attachment.created_at)}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadAttachment(attachment.id, attachment.filename)
+                              }
+                              className="text-ink underline underline-offset-4"
+                            >
+                              下载
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void removeAttachment(attachment.id)}
+                              disabled={working}
+                              className="text-danger underline underline-offset-4 disabled:opacity-40"
+                            >
+                              删除
+                            </button>
+                          </span>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <input
+                      key={fileInputKey}
+                      type="file"
+                      onChange={(event) =>
+                        setAttachmentFile(event.target.files?.[0] ?? null)
+                      }
+                      className="text-xs text-ink-muted file:mr-3 file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:text-xs file:text-ink"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void uploadAttachment()}
+                      disabled={!attachmentFile || working}
+                      className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                    >
+                      {working ? "处理中…" : "上传附件"}
+                    </button>
+                  </div>
+                  {attachmentError ? (
+                    <p role="alert" className="mt-2 text-xs text-danger">
+                      {attachmentError}
+                    </p>
+                  ) : null}
+                </div>
 
                 <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
                   {["open", "in_progress", "pending_review", "verified"].includes(

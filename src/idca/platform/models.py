@@ -842,6 +842,30 @@ class RemediationEvent(Base):
     )
 
 
+class RemediationAttachment(Base):
+    """整改附件：整改过程留证（截图、补充材料），文件落本地存储，元信息入库。"""
+
+    __tablename__ = "remediation_attachments"
+    __table_args__ = (
+        Index("ix_remediation_attachments_tenant_task", "tenant_id", "task_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("remediation_tasks.id", ondelete="CASCADE"), index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(120), default="")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    storage_path: Mapped[str] = mapped_column(Text, default="")
+    uploaded_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class RemediationApproval(Base):
     """整改会签：每位审批人一行，记录当前结论与意见，不覆盖历史（历史见事件表）。"""
 

@@ -1,11 +1,14 @@
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi.responses import FileResponse
 
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
     ApiResponse,
     RemediationApprovalRead,
+    RemediationAttachmentRead,
     RemediationCreate,
     RemediationEventRead,
     RemediationPage,
@@ -15,20 +18,33 @@ from idca.api.schemas import (
 )
 from idca.domains.compliance import remediation as service
 from idca.platform.audit import record_audit
-from idca.platform.errors import ForbiddenError, InvalidPayloadError, NotFoundError
+from idca.platform.config import get_settings
+from idca.platform.errors import (
+    ForbiddenError,
+    InvalidPayloadError,
+    NotFoundError,
+    PayloadTooLargeError,
+)
 from idca.platform.models import RemediationTask
 
 router = APIRouter(prefix="/remediation", tags=["remediation"])
 
 
 def _read(
-    item: RemediationTask, events: list | None = None, approvals: list | None = None
+    item: RemediationTask,
+    events: list | None = None,
+    approvals: list | None = None,
+    attachments: list | None = None,
 ) -> RemediationRead:
     payload = RemediationRead.model_validate(item)
     payload.overdue = service.is_overdue(item)
     payload.events = [RemediationEventRead.model_validate(event) for event in events or []]
     payload.approvals = [
         RemediationApprovalRead.model_validate(approval) for approval in approvals or []
+    ]
+    payload.attachments = [
+        RemediationAttachmentRead.model_validate(attachment)
+        for attachment in attachments or []
     ]
     return payload
 
@@ -74,8 +90,9 @@ async def create_task(
     )
     events = await service.list_events(session, user.tenant_id, item.id)
     approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    attachments = await service.list_attachments(session, user.tenant_id, item.id)
     return ApiResponse(
-        data=_read(item, events, approvals),
+        data=_read(item, events, approvals, attachments),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -131,8 +148,146 @@ async def get_task(
         raise NotFoundError("整改任务不存在")
     events = await service.list_events(session, user.tenant_id, item.id)
     approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    attachments = await service.list_attachments(session, user.tenant_id, item.id)
     return ApiResponse(
-        data=_read(item, events, approvals),
+        data=_read(item, events, approvals, attachments),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/tasks/{task_id}/attachments",
+    response_model=ApiResponse[RemediationAttachmentRead],
+    status_code=201,
+)
+async def upload_attachment(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    task_id: str,
+    file: Annotated[UploadFile, File()],
+) -> ApiResponse[RemediationAttachmentRead]:
+    """上传整改留证材料：校验格式与大小，落盘后把元信息写入附件表。"""
+    item = await service.get_task(session, user.tenant_id, task_id)
+    if item is None:
+        raise NotFoundError("整改任务不存在")
+
+    data = await file.read()
+    if len(data) > get_settings().max_upload_mb * 1024 * 1024:
+        raise PayloadTooLargeError()
+    try:
+        attachment = await service.add_attachment(
+            session,
+            item,
+            filename=file.filename or "unnamed",
+            content_type=file.content_type or "",
+            data=data,
+            uploaded_by=user.email,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+
+    await record_audit(
+        session,
+        event="remediation_attachment_uploaded",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "task_id": item.id,
+            "attachment_id": attachment.id,
+            "filename": attachment.filename,
+            "size_bytes": attachment.size_bytes,
+            "sha256": attachment.sha256,
+        },
+    )
+    return ApiResponse(
+        data=RemediationAttachmentRead.model_validate(attachment),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/tasks/{task_id}/attachments",
+    response_model=ApiResponse[list[RemediationAttachmentRead]],
+)
+async def list_attachments(
+    request: Request, session: SessionDep, user: WorkflowReadUser, task_id: str
+) -> ApiResponse[list[RemediationAttachmentRead]]:
+    item = await service.get_task(session, user.tenant_id, task_id)
+    if item is None:
+        raise NotFoundError("整改任务不存在")
+    rows = await service.list_attachments(session, user.tenant_id, item.id)
+    return ApiResponse(
+        data=[RemediationAttachmentRead.model_validate(row) for row in rows],
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/tasks/{task_id}/attachments/{attachment_id}")
+async def download_attachment(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    task_id: str,
+    attachment_id: str,
+) -> FileResponse:
+    item = await service.get_task(session, user.tenant_id, task_id)
+    if item is None:
+        raise NotFoundError("整改任务不存在")
+    attachment = await service.get_attachment(
+        session, user.tenant_id, item.id, attachment_id
+    )
+    if attachment is None:
+        raise NotFoundError("附件不存在")
+    path = Path(attachment.storage_path)
+    if not attachment.storage_path or not path.is_file():
+        raise NotFoundError("附件文件不存在")
+    return FileResponse(
+        path,
+        filename=attachment.filename,
+        media_type=attachment.content_type or "application/octet-stream",
+    )
+
+
+@router.delete(
+    "/tasks/{task_id}/attachments/{attachment_id}",
+    response_model=ApiResponse[dict],
+)
+async def delete_attachment(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    task_id: str,
+    attachment_id: str,
+) -> ApiResponse[dict]:
+    item = await service.get_task(session, user.tenant_id, task_id)
+    if item is None:
+        raise NotFoundError("整改任务不存在")
+    attachment = await service.get_attachment(
+        session, user.tenant_id, item.id, attachment_id
+    )
+    if attachment is None:
+        raise NotFoundError("附件不存在")
+    detail = {
+        "task_id": item.id,
+        "attachment_id": attachment.id,
+        "filename": attachment.filename,
+        "size_bytes": attachment.size_bytes,
+    }
+    await service.delete_attachment(session, attachment)
+    await record_audit(
+        session,
+        event="remediation_attachment_deleted",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail=detail,
+    )
+    return ApiResponse(
+        data={"deleted": True, "attachment_id": detail["attachment_id"]},
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -181,7 +336,8 @@ async def transition_task(
     )
     events = await service.list_events(session, user.tenant_id, item.id)
     approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    attachments = await service.list_attachments(session, user.tenant_id, item.id)
     return ApiResponse(
-        data=_read(item, events, approvals),
+        data=_read(item, events, approvals, attachments),
         trace_id=getattr(request.state, "trace_id", ""),
     )

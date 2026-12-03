@@ -11,11 +11,18 @@ approve 不再直接复验通过，而是逐个记录审批意见，达到阈值
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.platform.models import RemediationApproval, RemediationEvent, RemediationTask
+from idca.platform.models import (
+    RemediationApproval,
+    RemediationAttachment,
+    RemediationEvent,
+    RemediationTask,
+)
+from idca.platform.storage import LocalStorage, sha256_of
 
 STATUSES = ("open", "in_progress", "pending_review", "verified", "closed")
 # action -> (允许的起始状态, 目标状态)
@@ -41,6 +48,10 @@ DECISION_LABEL = {
     "rejected": "已驳回",
 }
 MAX_APPROVERS = 10
+# 整改附件只接受常见材料格式，避免把可执行文件当证据收进来
+ALLOWED_ATTACHMENT_EXTENSIONS = frozenset(
+    {".pdf", ".doc", ".docx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".xlsx", ".xls", ".zip"}
+)
 
 
 class NotApproverError(ValueError):
@@ -404,3 +415,98 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
         "due_soon": int(due_soon or 0),
         "escalated": int(escalated or 0),
     }
+
+
+def _attachment_name(filename: str) -> str:
+    name = Path(filename or "").name.strip()
+    if not name:
+        raise ValueError("附件文件名不能为空")
+    return name[:255]
+
+
+async def add_attachment(
+    session: AsyncSession,
+    item: RemediationTask,
+    *,
+    filename: str,
+    content_type: str,
+    data: bytes,
+    uploaded_by: str,
+    storage: LocalStorage | None = None,
+) -> RemediationAttachment:
+    """保存附件：先校验格式与内容，再落盘并写入元信息。"""
+    name = _attachment_name(filename)
+    extension = Path(name).suffix.lower()
+    if extension not in ALLOWED_ATTACHMENT_EXTENSIONS:
+        allowed = "、".join(sorted(ALLOWED_ATTACHMENT_EXTENSIONS))
+        raise ValueError(f"不支持的附件格式：{extension or '未知'}，允许 {allowed}")
+    if not data:
+        raise ValueError("附件内容为空")
+
+    attachment = RemediationAttachment(
+        tenant_id=item.tenant_id,
+        task_id=item.id,
+        filename=name,
+        content_type=content_type or "",
+        size_bytes=len(data),
+        sha256=sha256_of(data),
+        uploaded_by=uploaded_by,
+    )
+    session.add(attachment)
+    await session.flush()
+    store = storage or LocalStorage()
+    # 每个附件独立目录，避免同名文件互相覆盖
+    attachment.storage_path = str(
+        store.save(
+            item.tenant_id,
+            f"remediation-{item.id}/{attachment.id}",
+            name,
+            data,
+        )
+    )
+    await session.commit()
+    await session.refresh(attachment)
+    return attachment
+
+
+async def list_attachments(
+    session: AsyncSession, tenant_id: str, task_id: str
+) -> list[RemediationAttachment]:
+    rows = await session.scalars(
+        select(RemediationAttachment)
+        .where(
+            RemediationAttachment.tenant_id == tenant_id,
+            RemediationAttachment.task_id == task_id,
+        )
+        .order_by(
+            RemediationAttachment.created_at.asc(), RemediationAttachment.id.asc()
+        )
+    )
+    return list(rows)
+
+
+async def get_attachment(
+    session: AsyncSession, tenant_id: str, task_id: str, attachment_id: str
+) -> RemediationAttachment | None:
+    item = await session.get(RemediationAttachment, attachment_id)
+    if (
+        item is None
+        or item.tenant_id != tenant_id
+        or item.task_id != task_id
+    ):
+        return None
+    return item
+
+
+async def delete_attachment(
+    session: AsyncSession, attachment: RemediationAttachment
+) -> None:
+    """删除附件记录；文件已不在磁盘时不阻断删除。"""
+    path = attachment.storage_path
+    await session.delete(attachment)
+    await session.commit()
+    if path:
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError:
+            pass

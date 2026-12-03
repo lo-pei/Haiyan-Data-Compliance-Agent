@@ -683,6 +683,16 @@ export type RemediationApproval = {
   decided_at: string | null;
 };
 
+export type RemediationAttachment = {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_by: string;
+  created_at: string;
+};
+
 export type RemediationTask = {
   id: string;
   title: string;
@@ -706,6 +716,7 @@ export type RemediationTask = {
   overdue: boolean;
   events: RemediationEvent[];
   approvals: RemediationApproval[];
+  attachments: RemediationAttachment[];
 };
 
 export type RemediationPage = {

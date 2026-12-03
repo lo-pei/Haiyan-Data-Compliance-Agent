@@ -1045,6 +1045,18 @@ class RemediationEventRead(BaseModel):
     created_at: datetime
 
 
+class RemediationAttachmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    filename: str
+    content_type: str = ""
+    size_bytes: int
+    sha256: str
+    uploaded_by: str = ""
+    created_at: datetime
+
+
 class RemediationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -1070,6 +1082,7 @@ class RemediationRead(BaseModel):
     overdue: bool = False
     events: list[RemediationEventRead] = Field(default_factory=list)
     approvals: list[RemediationApprovalRead] = Field(default_factory=list)
+    attachments: list[RemediationAttachmentRead] = Field(default_factory=list)
 
 
 class RemediationPage(BaseModel):

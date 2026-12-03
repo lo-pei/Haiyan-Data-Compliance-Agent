@@ -37,6 +37,7 @@ import type {
   ReviewPage,
   ReviewStats,
   ReportSettings,
+  RemediationAttachment,
   RemediationPage,
   RemediationStats,
   RemediationTask,
@@ -718,14 +719,18 @@ export function acknowledgeLawSource(sourceId: string): Promise<LawSource> {
   });
 }
 
-async function downloadMarkdown(path: string, filename: string): Promise<void> {
+async function downloadFile(
+  path: string,
+  filename: string,
+  errorMessage = "下载文件失败",
+): Promise<void> {
   const url = `${baseUrl()}${path}`;
   let response = await fetch(url, { credentials: "include" });
   if (response.status === 401 && (await refreshSession())) {
     response = await fetch(url, { credentials: "include" });
   }
   if (!response.ok) {
-    throw new ApiError(response.status, "导出报告失败", response.status);
+    throw new ApiError(response.status, errorMessage, response.status);
   }
   const blob = await response.blob();
   const objectUrl = URL.createObjectURL(blob);
@@ -736,6 +741,10 @@ async function downloadMarkdown(path: string, filename: string): Promise<void> {
   link.click();
   link.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+async function downloadMarkdown(path: string, filename: string): Promise<void> {
+  return downloadFile(path, filename, "导出报告失败");
 }
 
 export function getDpiaTemplate(): Promise<DpiaTemplate> {
@@ -867,4 +876,38 @@ export function transitionRemediationTask(
     method: "POST",
     body: JSON.stringify({ action, note }),
   });
+}
+
+export function uploadRemediationAttachment(
+  taskId: string,
+  file: File,
+): Promise<RemediationAttachment> {
+  const body = new FormData();
+  body.append("file", file);
+  return request<RemediationAttachment>(
+    `/api/v1/remediation/tasks/${taskId}/attachments`,
+    { method: "POST", body },
+  );
+}
+
+export function deleteRemediationAttachment(
+  taskId: string,
+  attachmentId: string,
+): Promise<{ deleted: boolean; attachment_id: string }> {
+  return request<{ deleted: boolean; attachment_id: string }>(
+    `/api/v1/remediation/tasks/${taskId}/attachments/${attachmentId}`,
+    { method: "DELETE" },
+  );
+}
+
+export function downloadRemediationAttachment(
+  taskId: string,
+  attachmentId: string,
+  filename: string,
+): Promise<void> {
+  return downloadFile(
+    `/api/v1/remediation/tasks/${taskId}/attachments/${attachmentId}`,
+    filename,
+    "下载附件失败",
+  );
 }
