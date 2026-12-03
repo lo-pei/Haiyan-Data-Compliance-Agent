@@ -315,6 +315,28 @@ export type ClassificationSettings = {
   updated_at: string | null;
 };
 
+export type ClassificationRuleChange = {
+  action: "added" | "changed" | "removed";
+  id: string;
+  name: string;
+};
+
+export type ClassificationRuleVersion = {
+  version: number;
+  matrix_id: string;
+  rule_count: number;
+  changes: ClassificationRuleChange[];
+  actor_email: string;
+  created_at: string;
+};
+
+export type ClassificationRuleVersionPage = {
+  items: ClassificationRuleVersion[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type DataMapField = {
   id: string;
   name: string;

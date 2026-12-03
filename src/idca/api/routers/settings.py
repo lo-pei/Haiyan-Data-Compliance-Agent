@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
 from idca.api.deps import (
     SessionDep,
@@ -9,6 +9,9 @@ from idca.api.deps import (
 from idca.api.schemas import (
     ApiResponse,
     ClassificationMatrixRead,
+    ClassificationRuleChange,
+    ClassificationRuleVersionPage,
+    ClassificationRuleVersionRead,
     ClassificationSettingsRead,
     ClassificationSettingsUpdate,
     ReportSettingsRead,
@@ -87,6 +90,7 @@ async def update_classification_settings(
         [rule.model_dump() for rule in payload.custom_rules]
         if payload.custom_rules is not None
         else None,
+        actor_id=user.id,
     )
     row = await service.get_report(user.tenant_id)
     await record_audit(
@@ -106,6 +110,40 @@ async def update_classification_settings(
     return ApiResponse(
         data=_classification_read(matrix_id, row, custom_rules), trace_id=_trace(request)
     )
+
+
+@router.get(
+    "/classification/history",
+    response_model=ApiResponse[ClassificationRuleVersionPage],
+)
+async def list_classification_rule_history(
+    request: Request,
+    session: SessionDep,
+    user: SettingsReadUser,
+    limit: int = Query(default=10, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+) -> ApiResponse[ClassificationRuleVersionPage]:
+    """自定义规则的保存历史：每次内容变化一版，时间倒序；不含完整规则快照。"""
+    rows, total = await SettingsService(session).classification_rule_versions(
+        user.tenant_id, limit=limit, offset=offset
+    )
+    page = ClassificationRuleVersionPage(
+        items=[
+            ClassificationRuleVersionRead(
+                version=row.version,
+                matrix_id=row.matrix_id or "",
+                rule_count=len(row.rules or []),
+                changes=[ClassificationRuleChange(**item) for item in row.changes or []],
+                actor_email=row.actor_email or "",
+                created_at=row.created_at,
+            )
+            for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+    return ApiResponse(data=page, trace_id=_trace(request))
 
 
 @router.get("/report", response_model=ApiResponse[ReportSettingsRead])

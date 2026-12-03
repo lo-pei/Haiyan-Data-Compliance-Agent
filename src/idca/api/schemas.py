@@ -409,6 +409,32 @@ class ClassificationSettingsUpdate(BaseModel):
         return self
 
 
+class ClassificationRuleChange(BaseModel):
+    """一次保存中某条规则的变更：新增 / 修改 / 删除。"""
+
+    action: Literal["added", "changed", "removed"]
+    id: str
+    name: str = ""
+
+
+class ClassificationRuleVersionRead(BaseModel):
+    """自定义规则的一次保存快照；只列变更摘要，不返回整份规则。"""
+
+    version: int
+    matrix_id: str
+    rule_count: int
+    changes: list[ClassificationRuleChange] = Field(default_factory=list)
+    actor_email: str = ""
+    created_at: datetime
+
+
+class ClassificationRuleVersionPage(BaseModel):
+    items: list[ClassificationRuleVersionRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int
+
+
 DataLevel = Literal["public", "internal", "personal", "sensitive", "unknown"]
 
 

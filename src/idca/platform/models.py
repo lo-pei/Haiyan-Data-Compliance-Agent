@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -371,6 +372,33 @@ class TenantSettings(Base):
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ClassificationRuleVersion(Base):
+    """自定义分级规则的保存快照：规则内容每变一次追加一版，供追溯与对账。"""
+
+    __tablename__ = "classification_rule_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "version", name="uq_classification_rule_versions_tenant_version"
+        ),
+        Index("ix_classification_rule_versions_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    # 租户内自增版本号，从 1 开始
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    # 保存时生效的分级矩阵，便于判断规则是在哪套模板下写的
+    matrix_id: Mapped[str] = mapped_column(String(40), default="")
+    # 保存后的规则快照与相对上一版的变更摘要
+    rules: Mapped[list] = mapped_column(JSON, default=list)
+    changes: Mapped[list] = mapped_column(JSON, default=list)
+    actor_id: Mapped[str] = mapped_column(String(36), default="")
+    actor_email: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

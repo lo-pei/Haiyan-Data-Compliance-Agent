@@ -5,13 +5,39 @@
 分模板覆盖只作用于对应模板，空值仍回落到租户通用配置。
 """
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
 from idca.platform.errors import AppError
-from idca.platform.models import TenantSettings
+from idca.platform.models import ClassificationRuleVersion, TenantSettings
+
+
+def _rule_index(rules: list[dict]) -> dict[str, dict]:
+    """按规则 id 建索引：自定义规则 id 唯一，由接口层校验。"""
+    return {str(item.get("id", "")): item for item in rules}
+
+
+def diff_rules(previous: list[dict], current: list[dict]) -> list[dict]:
+    """比较两版规则，输出「新增 / 修改 / 删除」摘要；无变化返回空列表。"""
+    old, new = _rule_index(previous), _rule_index(current)
+    changes: list[dict] = []
+    for rule_id, rule in new.items():
+        if rule_id not in old:
+            changes.append(
+                {"action": "added", "id": rule_id, "name": str(rule.get("name", ""))}
+            )
+        elif old[rule_id] != rule:
+            changes.append(
+                {"action": "changed", "id": rule_id, "name": str(rule.get("name", ""))}
+            )
+    for rule_id, rule in old.items():
+        if rule_id not in new:
+            changes.append(
+                {"action": "removed", "id": rule_id, "name": str(rule.get("name", ""))}
+            )
+    return changes
 
 
 class SettingsService:
@@ -107,8 +133,13 @@ class SettingsService:
         actor_email: str,
         matrix_id: str,
         custom_rules: list[dict] | None = None,
+        *,
+        actor_id: str = "",
     ) -> tuple[str, list[dict]]:
-        """保存矩阵与自定义规则；`custom_rules=None` 表示保留原规则不动。"""
+        """保存矩阵与自定义规则；`custom_rules=None` 表示保留原规则不动。
+
+        规则内容实际发生变化时追加一版快照（含变更摘要），矩阵切换不单独记版本。
+        """
         matrix_id = matrix_id.strip()
         if matrix_id not in MATRIX_IDS:
             raise AppError(f"不支持的分级矩阵：{matrix_id}")
@@ -116,12 +147,51 @@ class SettingsService:
         if row is None:
             row = TenantSettings(tenant_id=tenant_id)
             self.session.add(row)
+        previous_rules = list(row.classification_custom_rules or [])
         row.classification_matrix = matrix_id
         if custom_rules is not None:
             row.classification_custom_rules = custom_rules
+            changes = diff_rules(previous_rules, custom_rules)
+            if changes:
+                latest = await self.session.scalar(
+                    select(func.max(ClassificationRuleVersion.version)).where(
+                        ClassificationRuleVersion.tenant_id == tenant_id
+                    )
+                )
+                self.session.add(
+                    ClassificationRuleVersion(
+                        tenant_id=tenant_id,
+                        version=int(latest or 0) + 1,
+                        matrix_id=matrix_id,
+                        rules=list(custom_rules),
+                        changes=changes,
+                        actor_id=actor_id,
+                        actor_email=actor_email,
+                    )
+                )
         row.updated_by = actor_email
         await self.session.commit()
         return matrix_id, list(row.classification_custom_rules or [])
+
+    async def classification_rule_versions(
+        self, tenant_id: str, *, limit: int = 10, offset: int = 0
+    ) -> tuple[list[ClassificationRuleVersion], int]:
+        """按时间倒序返回规则变更快照与总数；只含本租户。"""
+        conditions = (ClassificationRuleVersion.tenant_id == tenant_id,)
+        total = await self.session.scalar(
+            select(func.count()).select_from(ClassificationRuleVersion).where(*conditions)
+        )
+        rows = await self.session.scalars(
+            select(ClassificationRuleVersion)
+            .where(*conditions)
+            .order_by(
+                ClassificationRuleVersion.created_at.desc(),
+                ClassificationRuleVersion.version.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), int(total or 0)
 
     async def update_classification_matrix(
         self, tenant_id: str, actor_email: str, matrix_id: str

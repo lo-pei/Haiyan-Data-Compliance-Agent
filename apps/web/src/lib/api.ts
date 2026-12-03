@@ -7,6 +7,7 @@ import type {
   BatchReviewResult,
   ClassificationLevel,
   ClassificationCustomRule,
+  ClassificationRuleVersionPage,
   ClassificationSettings,
   DataMap,
   DataSourceDetail,
@@ -413,6 +414,15 @@ export function silenceSyncAlert(
 
 export function getClassificationSettings(): Promise<ClassificationSettings> {
   return request<ClassificationSettings>("/api/v1/settings/classification");
+}
+
+export function listClassificationRuleVersions(
+  limit = 10,
+  offset = 0,
+): Promise<ClassificationRuleVersionPage> {
+  return request<ClassificationRuleVersionPage>(
+    `/api/v1/settings/classification/history?limit=${limit}&offset=${offset}`,
+  );
 }
 
 export function updateClassificationSettings(

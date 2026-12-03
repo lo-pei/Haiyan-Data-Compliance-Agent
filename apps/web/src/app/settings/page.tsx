@@ -7,11 +7,14 @@ import {
   ApiError,
   getClassificationSettings,
   getReportSettings,
+  listClassificationRuleVersions,
   updateClassificationSettings,
   updateReportSettings,
 } from "@/lib/api";
 import type {
   ClassificationCustomRule,
+  ClassificationLevel,
+  ClassificationRuleVersion,
   ClassificationSettings,
   ReportSettings,
 } from "@/lib/types";
@@ -42,6 +45,110 @@ const GLOBAL_DEFAULTS: Form = {
   default_template: "standard",
   template_branding: {},
 };
+
+const RULE_LEVELS: { value: ClassificationLevel; label: string }[] = [
+  { value: "public", label: "公开" },
+  { value: "internal", label: "内部" },
+  { value: "personal", label: "个人信息" },
+  { value: "sensitive", label: "敏感个人信息" },
+  { value: "unknown", label: "待确认" },
+];
+
+const RULE_ACTION_LABEL: Record<string, string> = {
+  added: "新增",
+  changed: "修改",
+  removed: "删除",
+};
+
+const RULE_ACTION_STYLE: Record<string, string> = {
+  added: "text-ok",
+  changed: "text-ink",
+  removed: "text-danger",
+};
+
+const HISTORY_PAGE_SIZE = 10;
+
+const RULE_INPUT =
+  "mt-1 h-9 w-full border border-line bg-paper px-2 text-[13px] text-ink outline-none focus:border-ink";
+
+type RuleForm = {
+  id: string;
+  name: string;
+  category: string;
+  level: ClassificationLevel;
+  confidence: string;
+  regex: string;
+  keywordsText: string;
+};
+
+function ruleToForm(rule: ClassificationCustomRule): RuleForm {
+  return {
+    id: rule.id,
+    name: rule.name,
+    category: rule.category,
+    level: rule.level,
+    confidence: String(rule.confidence ?? 0.9),
+    regex: rule.regex ?? "",
+    keywordsText: (rule.keywords ?? []).join("、"),
+  };
+}
+
+function formToRule(form: RuleForm): ClassificationCustomRule {
+  return {
+    id: form.id.trim(),
+    name: form.name.trim(),
+    category: form.category.trim(),
+    level: form.level,
+    confidence: Number(form.confidence),
+    regex: form.regex.trim(),
+    keywords: form.keywordsText
+      .split(/[,，、\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean),
+  };
+}
+
+function blankRule(): RuleForm {
+  return {
+    id: "",
+    name: "",
+    category: "",
+    level: "internal",
+    confidence: "0.9",
+    regex: "",
+    keywordsText: "",
+  };
+}
+
+function validateRules(forms: RuleForm[]): string {
+  const ids = new Set<string>();
+  for (const [index, form] of forms.entries()) {
+    const label = `第 ${index + 1} 条规则`;
+    const id = form.id.trim();
+    if (!id) return `${label}：规则 ID 必填`;
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+      return `${label}：规则 ID 只能包含字母、数字、下划线与短横线`;
+    }
+    if (ids.has(id)) return `${label}：规则 ID「${id}」重复`;
+    ids.add(id);
+    if (!form.category.trim()) return `${label}：类别必填`;
+    if (!form.regex.trim() && !form.keywordsText.trim()) {
+      return `${label}：正则与关键词至少填写一项`;
+    }
+    if (form.regex.trim()) {
+      try {
+        new RegExp(form.regex);
+      } catch {
+        return `${label}：正则无法编译，请检查括号与转义`;
+      }
+    }
+    const confidence = Number(form.confidence);
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+      return `${label}：置信度需在 0 到 1 之间`;
+    }
+  }
+  return "";
+}
 
 function brandingForm(data: ReportSettings): Form {
   const templateBranding: Record<string, TemplateBrandingForm> = {};
@@ -80,22 +187,30 @@ export default function ReportSettingsPage() {
   const [notice, setNotice] = useState("");
   const [matrixNotice, setMatrixNotice] = useState("");
   const [matrixError, setMatrixError] = useState("");
-  const [rulesText, setRulesText] = useState("[]");
+  const [rules, setRules] = useState<RuleForm[]>([]);
+  const [ruleHistory, setRuleHistory] = useState<ClassificationRuleVersion[]>([]);
+  const [ruleHistoryTotal, setRuleHistoryTotal] = useState(0);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [rulesBusy, setRulesBusy] = useState(false);
   const [rulesNotice, setRulesNotice] = useState("");
   const [rulesError, setRulesError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [report, classification] = await Promise.all([
+      const [report, classification, history] = await Promise.all([
         getReportSettings(),
         getClassificationSettings(),
+        listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
       ]);
       setSaved(report);
       setForm(brandingForm(report));
       setMatrixData(classification);
       setMatrix(classification.matrix);
-      setRulesText(JSON.stringify(classification.custom_rules ?? [], null, 2));
+      setRules((classification.custom_rules ?? []).map(ruleToForm));
+      if (history) {
+        setRuleHistory(history.items);
+        setRuleHistoryTotal(history.total);
+      }
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "读取设置失败");
@@ -143,34 +258,56 @@ export default function ReportSettingsPage() {
     }
   }
 
+  async function loadHistory(offset = 0, append = false) {
+    setHistoryBusy(true);
+    try {
+      const page = await listClassificationRuleVersions(HISTORY_PAGE_SIZE, offset);
+      setRuleHistory((current) => (append ? [...current, ...page.items] : page.items));
+      setRuleHistoryTotal(page.total);
+    } catch {
+      // 历史只是辅助信息，读取失败不打断规则编辑，保留已展示的内容
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  function updateRule(index: number, patch: Partial<RuleForm>) {
+    setRules((current) =>
+      current.map((item, position) =>
+        position === index ? { ...item, ...patch } : item,
+      ),
+    );
+  }
+
+  function removeRule(index: number) {
+    setRules((current) => current.filter((_, position) => position !== index));
+  }
+
+  function addRule() {
+    setRules((current) => (current.length >= 20 ? current : [...current, blankRule()]));
+  }
+
   async function submitRules() {
     if (!matrixData) return;
-    setRulesBusy(true);
     setRulesNotice("");
     setRulesError("");
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rulesText);
-    } catch {
-      setRulesError("规则不是合法 JSON，请检查括号与引号");
-      setRulesBusy(false);
+    const message = validateRules(rules);
+    if (message) {
+      setRulesError(message);
       return;
     }
-    if (!Array.isArray(parsed)) {
-      setRulesError("规则必须是 JSON 数组");
-      setRulesBusy(false);
-      return;
-    }
+    setRulesBusy(true);
     try {
       const data = await updateClassificationSettings(
         matrixData.matrix,
-        parsed as ClassificationCustomRule[],
+        rules.map(formToRule),
       );
       setMatrixData(data);
-      setRulesText(JSON.stringify(data.custom_rules ?? [], null, 2));
+      setRules((data.custom_rules ?? []).map(ruleToForm));
       setRulesNotice(
         `已保存 ${data.custom_rules.length} 条自定义规则，之后导入或同步的字段优先按这些规则识别`,
       );
+      await loadHistory(0);
     } catch (err) {
       setRulesError(err instanceof ApiError ? err.message : "保存自定义规则失败");
     } finally {
@@ -442,26 +579,133 @@ export default function ReportSettingsPage() {
             </div>
 
             <div className="border-t border-line pt-4">
-              <label htmlFor="custom-rules" className="block text-xs text-ink-muted">
-                自定义识别规则（JSON 数组，最多 20 条）
-              </label>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-xs text-ink-muted">自定义识别规则（最多 20 条）</span>
+                <button
+                  type="button"
+                  disabled={rules.length >= 20}
+                  onClick={addRule}
+                  className="h-8 border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                >
+                  新增规则
+                </button>
+              </div>
               <p className="mt-1 text-[11px] leading-5 text-ink-muted">
-                每条按 <span className="font-mono">regex</span>（样例值）与{" "}
-                <span className="font-mono">keywords</span>（字段名/注释）匹配，命中优先于内置规则；
-                <span className="font-mono">level</span> 取 public / internal / personal /
-                sensitive / unknown。
+                每条按 <span className="font-mono">regex</span> 匹配样例值、
+                <span className="font-mono">keywords</span>（逗号或顿号分隔）匹配字段名与注释；
+                命中优先于内置规则，之后的导入与同步都会生效。
               </p>
-              <p className="mt-1 break-all font-mono text-[11px] leading-5 text-ink-muted">
-                {'示例：[{"id":"emp-no","name":"内部工号","category":"员工信息","level":"internal","regex":"","keywords":["工号"]}]'}
-              </p>
-              <textarea
-                id="custom-rules"
-                rows={8}
-                value={rulesText}
-                onChange={(event) => setRulesText(event.target.value)}
-                spellCheck={false}
-                className="mt-2 w-full border border-line bg-paper p-2 font-mono text-[12px] leading-5 text-ink outline-none focus:border-ink"
-              />
+              {rules.length === 0 ? (
+                <p className="mt-3 border border-dashed border-line px-3 py-4 text-xs text-ink-muted">
+                  尚未配置自定义规则；新增一条即可补充内置矩阵覆盖不到的字段。
+                </p>
+              ) : (
+                <ol className="mt-3 space-y-3">
+                  {rules.map((rule, index) => (
+                    <li key={index} className="border border-line p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-mono text-[11px] text-ink-muted">
+                          规则 {index + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeRule(index)}
+                          className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-danger"
+                        >
+                          删除
+                        </button>
+                      </div>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="block text-[11px] text-ink-muted">
+                          规则 ID
+                          <input
+                            value={rule.id}
+                            maxLength={40}
+                            spellCheck={false}
+                            onChange={(event) =>
+                              updateRule(index, { id: event.target.value })
+                            }
+                            className={RULE_INPUT}
+                          />
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          名称（可选）
+                          <input
+                            value={rule.name}
+                            maxLength={120}
+                            onChange={(event) =>
+                              updateRule(index, { name: event.target.value })
+                            }
+                            className={RULE_INPUT}
+                          />
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          类别
+                          <input
+                            value={rule.category}
+                            maxLength={50}
+                            onChange={(event) =>
+                              updateRule(index, { category: event.target.value })
+                            }
+                            className={RULE_INPUT}
+                          />
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          级别
+                          <select
+                            value={rule.level}
+                            onChange={(event) =>
+                              updateRule(index, {
+                                level: event.target.value as ClassificationLevel,
+                              })
+                            }
+                            className={RULE_INPUT}
+                          >
+                            {RULE_LEVELS.map((item) => (
+                              <option key={item.value} value={item.value}>
+                                {item.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          正则（匹配样例值，可留空）
+                          <input
+                            value={rule.regex}
+                            maxLength={300}
+                            spellCheck={false}
+                            onChange={(event) =>
+                              updateRule(index, { regex: event.target.value })
+                            }
+                            className={`${RULE_INPUT} font-mono text-[12px]`}
+                          />
+                        </label>
+                        <label className="block text-[11px] text-ink-muted">
+                          置信度（0–1）
+                          <input
+                            value={rule.confidence}
+                            inputMode="decimal"
+                            onChange={(event) =>
+                              updateRule(index, { confidence: event.target.value })
+                            }
+                            className={`${RULE_INPUT} font-mono text-[12px]`}
+                          />
+                        </label>
+                      </div>
+                      <label className="mt-2 block text-[11px] text-ink-muted">
+                        关键词（逗号或顿号分隔，可留空）
+                        <input
+                          value={rule.keywordsText}
+                          onChange={(event) =>
+                            updateRule(index, { keywordsText: event.target.value })
+                          }
+                          className={RULE_INPUT}
+                        />
+                      </label>
+                    </li>
+                  ))}
+                </ol>
+              )}
               {rulesError ? (
                 <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
                   {rulesError}
@@ -482,8 +726,66 @@ export default function ReportSettingsPage() {
                   {rulesBusy ? "保存中…" : "保存规则"}
                 </button>
                 <span className="text-[11px] text-ink-muted">
-                  已保存 {matrixData?.custom_rules.length ?? 0} 条
+                  共 {rules.length} 条，已保存 {matrixData?.custom_rules.length ?? 0} 条
                 </span>
+              </div>
+
+              <div className="mt-6 border-t border-line pt-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-xs text-ink-muted">规则变更历史</span>
+                  <span className="font-mono text-[11px] text-ink-muted">
+                    共 {ruleHistoryTotal} 版 · 最近在前
+                  </span>
+                </div>
+                {ruleHistory.length === 0 ? (
+                  <p className="mt-2 text-[11px] text-ink-muted">
+                    保存规则后在此留档，每次内容变化记一版。
+                  </p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-line border-t border-line">
+                    {ruleHistory.map((item) => (
+                      <li key={`${item.version}-${item.created_at}`} className="py-2">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-[13px] text-ink">
+                            第 {item.version} 版 · {item.rule_count} 条规则
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            {formatTime(item.created_at)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-ink-muted">
+                          {item.actor_email || "—"} · 矩阵 {item.matrix_id || "—"}
+                        </p>
+                        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                          {(["added", "changed", "removed"] as const).map((action) => {
+                            const changed = item.changes.filter(
+                              (change) => change.action === action,
+                            );
+                            if (changed.length === 0) return null;
+                            return (
+                              <span key={action} className={RULE_ACTION_STYLE[action]}>
+                                {RULE_ACTION_LABEL[action]}：
+                                {changed
+                                  .map((change) => change.name || change.id)
+                                  .join("、")}
+                              </span>
+                            );
+                          })}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {ruleHistory.length < ruleHistoryTotal ? (
+                  <button
+                    type="button"
+                    disabled={historyBusy}
+                    onClick={() => void loadHistory(ruleHistory.length, true)}
+                    className="mt-2 h-8 border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  >
+                    {historyBusy ? "加载中…" : "加载更早的变更"}
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>
