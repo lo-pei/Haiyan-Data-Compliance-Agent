@@ -32,6 +32,7 @@ import type {
   LawCorpusRollbackResult,
   LawCorpusUpdate,
   LawCorpusUpdatePage,
+  LawQaFeedbackStats,
   LawQaRecord,
   LawQaRecordPage,
   LawSource,
@@ -675,6 +676,10 @@ export function listLawQaRecords(
   const keyword = params.keyword?.trim();
   if (keyword) search.set("keyword", keyword);
   return request<LawQaRecordPage>(`/api/v1/law/qa-records?${search}`);
+}
+
+export function getLawQaFeedbackStats(): Promise<LawQaFeedbackStats> {
+  return request<LawQaFeedbackStats>("/api/v1/law/qa-records/feedback-stats");
 }
 
 export function submitLawQaFeedback(

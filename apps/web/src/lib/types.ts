@@ -504,6 +504,23 @@ export type LawQaRecordPage = {
   offset: number;
 };
 
+export type LawQaFeedbackLawStat = {
+  law_code: string;
+  total: number;
+  helpful: number;
+  unhelpful: number;
+  helpful_ratio: number;
+};
+
+export type LawQaFeedbackStats = {
+  total: number;
+  helpful: number;
+  unhelpful: number;
+  unrated: number;
+  helpful_ratio: number;
+  by_law: LawQaFeedbackLawStat[];
+};
+
 export type LawCorpusDiffItem = {
   article_no: string;
   topic: string;

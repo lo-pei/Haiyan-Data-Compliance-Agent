@@ -14,6 +14,7 @@ import {
   createLawSource,
   discardLawCorpusUpdate,
   downloadLawQaReport,
+  getLawQaFeedbackStats,
   getUser,
   listLawArticles,
   listLawCorpusUpdates,
@@ -30,6 +31,7 @@ import type {
   LawCatalogItem,
   LawCorpusUpdate,
   LawCorpusUpdateApproval,
+  LawQaFeedbackStats,
   LawQaRecord,
   LawSource,
 } from "@/lib/types";
@@ -96,6 +98,7 @@ export default function LawPage() {
   const [askError, setAskError] = useState("");
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
+  const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
   const [qaHistoryError, setQaHistoryError] = useState("");
   const [qaDraft, setQaDraft] = useState<QaFilters>(EMPTY_QA_FILTERS);
   const [qaFilters, setQaFilters] = useState<QaFilters>(EMPTY_QA_FILTERS);
@@ -186,14 +189,18 @@ export default function LawPage() {
   const loadQaRecords = useCallback(async () => {
     setQaHistoryError("");
     try {
-      const page = await listLawQaRecords({
-        limit: 5,
-        status: qaFilters.status || undefined,
-        lawCode: qaFilters.lawCode.trim() || undefined,
-        keyword: qaFilters.keyword.trim() || undefined,
-      });
+      const [page, stats] = await Promise.all([
+        listLawQaRecords({
+          limit: 5,
+          status: qaFilters.status || undefined,
+          lawCode: qaFilters.lawCode.trim() || undefined,
+          keyword: qaFilters.keyword.trim() || undefined,
+        }),
+        getLawQaFeedbackStats(),
+      ]);
       setQaRecords(page.items);
       setQaRecordTotal(page.total);
+      setQaFeedbackStats(stats);
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "加载问答记录失败");
     }
@@ -257,6 +264,7 @@ export default function LawPage() {
             : row,
         ),
       );
+      void loadQaRecords();
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "提交反馈失败");
     }
@@ -722,9 +730,20 @@ export default function LawPage() {
           <section className="mt-8">
             <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">问答记录</h2>
-              <span className="font-mono text-xs text-ink-muted">
-                最近 {qaRecords.length} / 共 {qaRecordTotal} 条
-              </span>
+              <div className="flex flex-wrap items-baseline gap-3 font-mono text-xs text-ink-muted">
+                {qaFeedbackStats &&
+                qaFeedbackStats.helpful + qaFeedbackStats.unhelpful > 0 ? (
+                  <span>
+                    反馈：好评 {qaFeedbackStats.helpful} /{" "}
+                    {qaFeedbackStats.helpful + qaFeedbackStats.unhelpful}（
+                    {Math.round(qaFeedbackStats.helpful_ratio * 100)}%）· 未评价{" "}
+                    {qaFeedbackStats.unrated}
+                  </span>
+                ) : null}
+                <span>
+                  最近 {qaRecords.length} / 共 {qaRecordTotal} 条
+                </span>
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">

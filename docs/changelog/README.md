@@ -273,6 +273,7 @@ docs/changelog/
 | [CR-20261204-128](2026/CR-20261204-128-remediation-attachment-limit.md) | 2026-12-04 | v0.90.0 → v0.91.0 | feat | 单任务整改附件数量上限（默认 20，可配置） | src/idca、tests | A | 生效 |
 | [CR-20261204-129](2026/CR-20261204-129-data-map-export.md) | 2026-12-04 | v0.91.0 → v0.92.0 | feat | 数据地图导出 CSV / Excel（含敏感占比与审计） | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-130](2026/CR-20261204-130-law-qa-feedback.md) | 2026-12-04 | v0.92.0 → v0.93.0 | feat | 法规问答记录有用/没用反馈（迁移 0040，接口与页面） | src/idca、apps/web、alembic、tests | A | 生效 |
+| [CR-20261204-131](2026/CR-20261204-131-law-qa-feedback-stats.md) | 2026-12-04 | v0.93.0 → v0.94.0 | feat | 法规问答反馈统计（整体与按法规好评率，接口与页面） | src/idca、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

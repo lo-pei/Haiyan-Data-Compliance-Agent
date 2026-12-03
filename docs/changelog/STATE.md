@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.93.0` · 对应 CR [CR-20261204-130](2026/CR-20261204-130-law-qa-feedback.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.94.0` · 对应 CR [CR-20261204-131](2026/CR-20261204-131-law-qa-feedback-stats.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.93.0` |
+| 当前版本 | `v0.94.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -54,11 +54,11 @@
 | 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步语义通道评测与全文/片段声明 |
 | 质量结论 | test-v9 复核九项门槛全部通过（P=0.875 / R=1.000 / 高风险 1.000 / 冲突 4.6%），17-001 误报已收敛到 0；CR-081 用 dev-3 新样本修掉 45-001 规则误报（含 test-v9 离线复算 P 0.929→1.000）与 23-001 规则侧「单独取得您的同意」漏配；23-001 语义判据已在 dev-3 真机复测通过（TP=2 / FP=0 / FN=0，d3-06 不再误报）；CR-097 复核 dev-3 的 4 条冲突，17-001 认服务级目的、29-001 补体检，dev-4 / dev-3 / semantic-1 复跑 P/R 1.000；CR-098 补 dev-5 证明 44-001 旧语义过严（4 条 FP），放宽为「任一可执行途径即达标」后 dev-5 P/R 1.000、dev-3 冲突 2 → 1（剩 d3-02「只给可携带路径」）；sample 规模仍小、标注非人工，整体质量不得对外宣称达标 |
 | 法规库与检索 | 迁移 0028 新建 `law_articles`（全租户共享、无 `tenant_id`，按法规代码 + 条文号唯一）；内置《个人信息保护法》30 条摘录语料（`corpus_version=2026.12.1`，附施行日期与官方链接），启动时空表自动导入、已有数据不覆盖；`GET /law/articles`（关键词 + 条文号检索，内存加权排序）、`/law/articles/{id}`、`/law/laws`；新增权限码 `law:read`；`scripts/import_law_articles.py`（`--file` / `--dry-run`，写审计 `law_articles_imported`）；语料为人工摘录，对外引用以官方文本为准 |
-| 法规问答 | `POST /law/ask` 单轮问答：中文问题按二元组召回条文（要点权重 3、正文封顶 3），`law-qa-v1` Prompt 要求只用给定条文并输出五段式；引用条号必须在召回集内、`quote` 必须在原文连续出现，核验不过即丢弃，全丢则拒答；模型未配置或调用失败返回 503（`code=1006`）；每次问答写审计 `law_question_answered`（不记原文）；真机冒烟：第四十五条引用可在原文定位、未编造时限；记录可标记有用/没用并附原因（迁移 0040 四列，审计只记原因字数）；问答记录按 180 天留存，`scripts/purge_law_qa_records.py`（`--days` / `--dry-run`）清理过期记录并写审计 `law_qa_records_purged` |
+| 法规问答 | `POST /law/ask` 单轮问答：中文问题按二元组召回条文（要点权重 3、正文封顶 3），`law-qa-v1` Prompt 要求只用给定条文并输出五段式；引用条号必须在召回集内、`quote` 必须在原文连续出现，核验不过即丢弃，全丢则拒答；模型未配置或调用失败返回 503（`code=1006`）；每次问答写审计 `law_question_answered`（不记原文）；真机冒烟：第四十五条引用可在原文定位、未编造时限；记录可标记有用/没用并附原因（迁移 0040 四列，审计只记原因字数）；问答记录按 180 天留存，`scripts/purge_law_qa_records.py`（`--days` / `--dry-run`）清理过期记录并写审计 `law_qa_records_purged`；`GET /law/qa-records/feedback-stats` 汇总好评/差评/未评价与按法规好评率（只统计有反馈记录，租户内聚合） |
 | 归档远端治理 | SigV4 支持桶子资源（`query` + 额外头签名）：`scripts/set_s3_lifecycle.py` 写生命周期（到期删除 / 非当前版本 / 分片清理），`scripts/set_s3_replication.py` 先开版本控制再写跨区复制；`IDCA_REVIEW_ARCHIVE_S3_OBJECT_LOCK_DAYS`（默认 0）开启对象级 COMPLIANCE 保留期，清理与失败重投都透传；对象锁需建桶时开启，脚本只覆盖不删除 |
 | DPIA 评估 | 迁移 0029 新建 `dpia_assessments`；内置 5 场景 11 题问卷（`knowledge/dpia/questions.yaml`），确定性评分（场景基础分 + 选项分，≥60 高 / ≥30 中），必答缺失存 `draft` 并列出缺口；`GET /dpia/template`、`POST /dpia`、列表/详情、Markdown 与 Word 报告（Word 页眉写租户机构名与保密声明）；`reviewer` 增 `workflow:read/write`，审计 `dpia_created` / `dpia_report_exported`（含导出格式） |
 | 事件响应 | 迁移 0030 新建 `data_incidents`；登记时按「高危 / 敏感类别 / 人数阈值（监管 100、个人 1000）」判定通知义务并给出理由；`sla` 按「发现时间 + 72 小时」计算剩余与逾期，标记已上报即记录首次时间；`POST/GET/PATCH /incidents`、`GET /incidents/{id}/report`（Markdown 报送草稿）；审计 `incident_created` / `incident_updated` / `incident_report_exported`；无通知通道与前端 |
-| 法规问答页面 | `/law`：提问（问题 / 法规 / 召回条数）→ 结论、适用条件、例外、建议、引用原文与召回条号；检索（关键词 / 条文号 / 法规）+ 条文详情（施行日期、语料版本、官方链接）+ 分页；问答记录区支持按状态 / 法规代号 / 问题关键词筛选与「重置」，每条可标记「有用 / 没用」（没用可填原因，审计只留字数）；按 `law:read` 过滤；审计页补「法规问答」筛选；问句召回改为按词稀有度加权（修复高频词挤出第四十五条的缺陷） |
+| 法规问答页面 | `/law`：提问（问题 / 法规 / 召回条数）→ 结论、适用条件、例外、建议、引用原文与召回条号；检索（关键词 / 条文号 / 法规）+ 条文详情（施行日期、语料版本、官方链接）+ 分页；问答记录区支持按状态 / 法规代号 / 问题关键词筛选与「重置」，每条可标记「有用 / 没用」（没用可填原因，审计只留字数）；标题栏展示整体好评率、好评数与未评价数；按 `law:read` 过滤；审计页补「法规问答」筛选；问句召回改为按词稀有度加权（修复高频词挤出第四十五条的缺陷） |
 | C4 页面 | `/dpia`：场景问卷 → 风险等级、得分与结论，评估记录与 Markdown/Word 报告；`/incidents`：登记 → 通知义务与 72h 时限、标记上报/通知、报送草稿；导航按 `workflow:*` 过滤，审计补 DPIA 与事件 5 个筛选项；问卷「第三方」题选项键去重（`not_applicable` / `none`） |
 | 整改闭环 | 迁移 0031 新建 `remediation_tasks` / `remediation_events`；五状态机 open→in_progress→pending_review→verified→closed（驳回退回 in_progress 且必填理由，复验记录复验人/时间/意见）；逾期排除已复验与已关闭；`/remediation/tasks` 创建/列表/统计/详情/流转 5 个接口，审计 `remediation_task_created` / `remediation_task_transitioned`；页面 `/remediation` 含指标、新建、详情动作与流转时间线 |
 | 法规更新流水线 | 迁移 0032 新建 `law_corpus_updates`（全租户共享，无 `tenant_id`）；`domains/law/updates.py` 提供 `diff_corpus`（新增/变化/删除/未变，版本号不计入内容字段）、`referenced_numbers`（中文数字与「第X条至第Y条」区间）、`affected_rules`（与规则 `article` 求交集，仅 PIPL）、`preview/create/apply/discard`；应用时按最新库状态重算差异、增改删条文并递增语料版本；`POST/GET /law/updates`、详情、`/apply`、`/discard`，新增 `law:write`（仅两个管理员角色），审计 `law_corpus_update_created/applied/discarded`；`scripts/diff_law_corpus.py` 支持预演/提交/应用/弃用；`/law` 页新增「语料更新」区块（YAML 提交、最近 5 条与影响规则、应用/弃用） |
@@ -176,6 +176,7 @@
 | POST | `/api/v1/law/ask` | `law:read`，单轮问答 `{question(2..500), law, top_k(1..8)}`；返回 `status=answered|refused`、五段式答案、已校验引用 `basis[]`、`confidence`、`prompt_version`、召回条文 `retrieved[]` 与 `record_id`；作答/拒答均落问答记录，未配置模型 503 |
 | GET | `/api/v1/law/qa-records` | `law:read`，租户内问答记录分页（`limit` / `offset`），时间倒序；可按 `status`（`answered` / `refused`，其它值 422）/ `law_code`（去空格转大写精确匹配）/ `keyword`（问题原文包含匹配）过滤，计数与查询同条件；摘要不含完整快照 |
 | GET | `/api/v1/law/qa-records/{id}` | `law:read`，问答详情（含 `result` 快照），跨租户 404 |
+| GET | `/api/v1/law/qa-records/feedback-stats` | `law:read`，问答反馈汇总：`total` / `helpful` / `unhelpful` / `unrated` / `helpful_ratio`（3 位小数，只算有反馈记录）与 `by_law[]`（法规代号、总数、好评、差评、好评率，总数降序）；租户内聚合，不含原文 |
 | POST | `/api/v1/law/qa-records/{id}/feedback` | `law:read`，提交有用 / 没用评价 `{useful, note(≤500)}`，同一记录以最后一次为准，返回记录详情；跨租户 404；审计 `law_qa_feedback_recorded`（不记原因原文） |
 | GET | `/api/v1/law/qa-records/{id}/report` | `law:read`，导出 Markdown（提问、结论、依据、条件/例外/建议与元信息）；审计 `law_qa_report_exported` |
 | POST | `/api/v1/law/updates` | `law:write`，提交新语料（`payload` 对象或整份 `yaml` 二选一，另可带 `note` 与可选 `approvers`/`approval_threshold`），返回待审更新单（差异三态、字段新旧值、正文 diff、影响规则、版本对比）；无差异或缺 `corpus_version` 422 |
@@ -219,7 +220,7 @@
 ## 4. 未开始
 
 - DPIA PDF（需确定中文字体渲染方案）；法规问答记录无归档式清理
-- 问答反馈统计（按法规 / Prompt 版本的好评率）与原因分类
+- 问答反馈按 Prompt 版本 / 时间范围统计与差评原因分类
 - 按严重程度自动选会签人；邮件/短信通道（Webhook 已可用）
 - 法规来源变化自动生成待审更新单
 
@@ -250,7 +251,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 412 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 413 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -320,6 +321,7 @@ docker compose up -d --build
 - 预置角色权限在启动时对齐代码预设：自建角色不受影响，但若未来开放角色自定义，这套覆盖式同步需改为增量补权限。设置页对非管理员不显示入口，直接访问 URL 会看到 403 文案。
 - 批量审查上限 50 份、逐条事务提交，单条失败只跳过不重试；只写一条 `reviews_batch_created` 审计，不为每条审查补 `review_created`；进度看板只有当前快照，无历史趋势与预计完成时间。
 - 严重度/状态筛选只在前端生效、不入 URL；勾选与筛选刷新后重置。
+- 问答反馈统计只按法规分组，未按 Prompt 版本与时间范围拆分；无差评原因分类；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
 
 ## 8. 下一步（按优先级）
 
@@ -328,7 +330,7 @@ docker compose up -d --build
 3. 来源监听补充：变化自动生成待审更新单（需先确认自动建单策略）、段落级 diff 与历史、退避抖动。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、按严重程度自动选会签人、投递详情与批量重投。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
-6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；法规问答记录用户反馈。
+6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；问答反馈按 Prompt 版本 / 时间范围统计与差评分类。
 
 ## 9. 关键文件索引
 
@@ -353,7 +355,7 @@ docker compose up -d --build
 | [src/idca/domains/law/service.py](../../src/idca/domains/law/service.py) | 法规语料导入（幂等 / dry-run）、条文检索打分、法规汇总 |
 | [src/idca/domains/law/updates.py](../../src/idca/domains/law/updates.py) | 法规更新单：差异比对、会签、快照回滚、条文引用解析与影响规则、应用/弃用 |
 | [src/idca/domains/law/watch.py](../../src/idca/domains/law/watch.py) | 法规来源监听：抓取、整页与逐段指纹比对、受影响条号、状态与失败累计、失败退避、进程内巡检 |
-| [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询与 Markdown 报告 |
+| [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计与 Markdown 报告 |
 | [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、payload 构造与 Webhook 推送 |
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |

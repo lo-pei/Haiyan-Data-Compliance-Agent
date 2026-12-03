@@ -789,6 +789,27 @@ class LawQaRecordPage(BaseModel):
     offset: int
 
 
+class LawQaFeedbackLawStat(BaseModel):
+    """按法规分组的反馈计数，法规代号为空表示未限定法规的提问。"""
+
+    law_code: str = ""
+    total: int = 0
+    helpful: int = 0
+    unhelpful: int = 0
+    helpful_ratio: float = 0.0
+
+
+class LawQaFeedbackStatsRead(BaseModel):
+    """问答反馈汇总：未评价记录只计入 unrated，不参与好评率。"""
+
+    total: int = 0
+    helpful: int = 0
+    unhelpful: int = 0
+    unrated: int = 0
+    helpful_ratio: float = 0.0
+    by_law: list[LawQaFeedbackLawStat] = Field(default_factory=list)
+
+
 class LawCorpusUpdateCreate(BaseModel):
     """语料更新单：直接传结构化 payload，或传整份 YAML 文本，二选一。"""
 

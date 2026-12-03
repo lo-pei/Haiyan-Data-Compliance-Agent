@@ -123,6 +123,55 @@ async def record_feedback(
     return item
 
 
+async def feedback_stats(session: AsyncSession, tenant_id: str) -> dict:
+    """租户内问答反馈汇总：整体计数、好评率与按法规分组。
+
+    好评率只在有反馈的记录上计算，未评价记录只计入 `unrated`。
+    """
+    rows = await session.execute(
+        select(LawQaRecord.law_code, LawQaRecord.feedback, func.count())
+        .where(LawQaRecord.tenant_id == tenant_id)
+        .group_by(LawQaRecord.law_code, LawQaRecord.feedback)
+    )
+    total = helpful = unhelpful = unrated = 0
+    buckets: dict[str, dict] = {}
+    for law_code, feedback, count in rows:
+        n = int(count or 0)
+        key = (law_code or "").upper()
+        bucket = buckets.setdefault(
+            key, {"law_code": key, "total": 0, "helpful": 0, "unhelpful": 0}
+        )
+        bucket["total"] += n
+        total += n
+        if feedback == "helpful":
+            helpful += n
+            bucket["helpful"] += n
+        elif feedback == "unhelpful":
+            unhelpful += n
+            bucket["unhelpful"] += n
+        else:
+            unrated += n
+
+    by_law = []
+    for bucket in buckets.values():
+        rated = bucket["helpful"] + bucket["unhelpful"]
+        bucket["helpful_ratio"] = (
+            round(bucket["helpful"] / rated, 3) if rated else 0.0
+        )
+        by_law.append(bucket)
+    by_law.sort(key=lambda item: (-item["total"], item["law_code"]))
+
+    rated = helpful + unhelpful
+    return {
+        "total": total,
+        "helpful": helpful,
+        "unhelpful": unhelpful,
+        "unrated": unrated,
+        "helpful_ratio": round(helpful / rated, 3) if rated else 0.0,
+        "by_law": by_law,
+    }
+
+
 async def get_record(
     session: AsyncSession, tenant_id: str, record_id: str
 ) -> LawQaRecord | None:

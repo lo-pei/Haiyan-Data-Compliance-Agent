@@ -21,6 +21,7 @@ from idca.api.schemas import (
     LawCorpusUpdatePage,
     LawCorpusUpdateRead,
     LawQaFeedbackRequest,
+    LawQaFeedbackStatsRead,
     LawQaRecordDetail,
     LawQaRecordPage,
     LawQaRecordRead,
@@ -241,6 +242,21 @@ async def list_qa_records(
             limit=limit,
             offset=offset,
         ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/qa-records/feedback-stats",
+    response_model=ApiResponse[LawQaFeedbackStatsRead],
+)
+async def get_qa_feedback_stats(
+    request: Request, session: SessionDep, user: LawReadUser
+) -> ApiResponse[LawQaFeedbackStatsRead]:
+    """问答反馈汇总：整体计数、好评率与按法规分组，须声明在路径参数之前。"""
+    stats = await qa_history.feedback_stats(session, user.tenant_id)
+    return ApiResponse(
+        data=LawQaFeedbackStatsRead(**stats),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

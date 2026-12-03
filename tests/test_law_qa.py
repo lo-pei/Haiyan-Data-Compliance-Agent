@@ -446,6 +446,71 @@ async def test_qa_feedback_overwrites_and_audits(client, tokens, session, monkey
     assert denied.status_code == 404
 
 
+async def test_qa_feedback_stats_groups_by_law(client, tokens, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    before = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+        )
+    ).json()["data"]
+    before_group = next(
+        (item for item in before["by_law"] if item["law_code"] == "TESTQA"),
+        {"total": 0, "helpful": 0, "unhelpful": 0},
+    )
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    helpful_id = answered.json()["data"]["record_id"]
+    second = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息能否转移到其他处理者", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    unhelpful_id = second.json()["data"]["record_id"]
+    refused = await client.post(
+        ASK_PATH,
+        json={"question": "火星基地的氧气供应如何安排", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert refused.json()["data"]["status"] == "refused"
+
+    for record_id, useful in ((helpful_id, True), (unhelpful_id, False)):
+        response = await client.post(
+            f"{HISTORY_PATH}/{record_id}/feedback",
+            json={"useful": useful},
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert response.status_code == 200, response.text
+
+    stats = await client.get(
+        f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+    )
+    assert stats.status_code == 200, stats.text
+    data = stats.json()["data"]
+    assert data["total"] == before["total"] + 3
+    assert data["helpful"] == before["helpful"] + 1
+    assert data["unhelpful"] == before["unhelpful"] + 1
+    assert data["unrated"] == before["unrated"] + 1
+    rated = data["helpful"] + data["unhelpful"]
+    assert data["helpful_ratio"] == round(data["helpful"] / rated, 3)
+
+    group = next(item for item in data["by_law"] if item["law_code"] == "TESTQA")
+    assert group["total"] == before_group["total"] + 3
+    assert group["helpful"] == before_group["helpful"] + 1
+    assert group["unhelpful"] == before_group["unhelpful"] + 1
+    group_rated = group["helpful"] + group["unhelpful"]
+    assert group["helpful_ratio"] == round(group["helpful"] / group_rated, 3)
+
+    empty = await client.get(
+        f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["outsider"])
+    )
+    assert empty.status_code == 200
+    assert empty.json()["data"]["total"] == 0
+    assert empty.json()["data"]["by_law"] == []
+
+
 async def test_qa_history_is_tenant_scoped(client, tokens, monkeypatch):
     _use_client(monkeypatch, _payload())
     answered = await client.post(
