@@ -32,6 +32,7 @@ TRANSITIONS: dict[str, tuple[str, str]] = {
     "approve": ("pending_review", "verified"),
     "reject": ("pending_review", "in_progress"),
     "close": ("verified", "closed"),
+    "reopen": ("closed", "open"),
 }
 ACTION_LABEL = {
     "create": "创建任务",
@@ -41,6 +42,7 @@ ACTION_LABEL = {
     "countersign": "会签通过",
     "reject": "驳回整改",
     "close": "关闭任务",
+    "reopen": "重开任务",
 }
 DECISION_LABEL = {
     "pending": "待审批",
@@ -332,6 +334,8 @@ async def transition(
     expected, target = rule
     if action == "reject" and not note.strip():
         raise ValueError("驳回必须填写理由")
+    if action == "reopen" and not note.strip():
+        raise ValueError("重开必须填写理由")
 
     event_action = action
     if action in {"approve", "reject"} and _ensure_approvers(item):
@@ -347,6 +351,10 @@ async def transition(
     item.status = target
     if action == "submit":
         await _reset_approvals(session, item)
+    if action == "reopen":
+        # 重开后重新纳入提醒/升级巡检，避免沿用关闭前的提醒标记
+        item.reminder_sent_at = None
+        item.escalated_at = None
     if event_action == "approve":
         item.verification_note = event_note.strip()
         item.verified_by = actor_email

@@ -1048,7 +1048,7 @@ class RemediationCreate(BaseModel):
 
 
 class RemediationTransition(BaseModel):
-    action: Literal["start", "submit", "approve", "reject", "close"]
+    action: Literal["start", "submit", "approve", "reject", "close", "reopen"]
     note: str = Field(default="", max_length=2000)
 
 

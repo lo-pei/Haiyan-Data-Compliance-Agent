@@ -895,7 +895,7 @@ export function createRemediationTask(payload: {
 
 export function transitionRemediationTask(
   taskId: string,
-  action: "start" | "submit" | "approve" | "reject" | "close",
+  action: "start" | "submit" | "approve" | "reject" | "close" | "reopen",
   note = "",
 ): Promise<RemediationTask> {
   return request<RemediationTask>(`/api/v1/remediation/tasks/${taskId}/transition`, {

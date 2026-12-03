@@ -49,6 +49,7 @@ const ACTION_LABEL: Record<string, string> = {
   countersign: "会签通过",
   reject: "驳回整改",
   close: "关闭任务",
+  reopen: "重开任务",
 };
 const DECISION_LABEL: Record<string, string> = {
   pending: "待审批",
@@ -223,8 +224,14 @@ export default function RemediationPage() {
     }
   }
 
-  async function act(action: "start" | "submit" | "approve" | "reject" | "close") {
+  async function act(
+    action: "start" | "submit" | "approve" | "reject" | "close" | "reopen",
+  ) {
     if (!selected) return;
+    if (action === "reopen" && !note.trim()) {
+      setError("重开必须填写理由。");
+      return;
+    }
     setWorking(true);
     setError("");
     try {
@@ -688,7 +695,14 @@ export default function RemediationPage() {
                       </button>
                     ) : null}
                     {selected.status === "closed" ? (
-                      <span className="text-xs text-ink-muted">任务已关闭，流程结束。</span>
+                      <button
+                        type="button"
+                        onClick={() => void act("reopen")}
+                        disabled={working}
+                        className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                      >
+                        重开任务
+                      </button>
                     ) : null}
                   </div>
                 </div>
