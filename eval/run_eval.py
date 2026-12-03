@@ -17,6 +17,7 @@ from pathlib import Path
 
 import httpx
 
+from idca import __version__
 from idca.knowledge.profile import CATEGORY_SECTIONS
 
 ROOT = Path(__file__).resolve().parent
@@ -176,6 +177,7 @@ def ratio(numerator: int, denominator: int) -> float:
 
 
 def code_version() -> str:
+    """优先记录 git 短哈希；无 git 时可执行环境回落到包版本，避免报告出现 unknown。"""
     try:
         return subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
@@ -184,7 +186,7 @@ def code_version() -> str:
             check=True,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        return "unknown"
+        return f"v{__version__}"
 
 
 def build_report(
