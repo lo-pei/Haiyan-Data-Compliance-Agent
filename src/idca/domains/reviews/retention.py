@@ -60,7 +60,7 @@ class PurgeReport:
     tenants: dict[str, int] = field(default_factory=dict)
 
 
-def _tenant_of(relative: str) -> str:
+def tenant_of(relative: str) -> str:
     """归档文件的租户取相对路径第一段；根目录清单/签名为空串。"""
     head, _, rest = relative.partition("/")
     return head if rest and head != relative else ""
@@ -73,7 +73,7 @@ def _record_deliveries(
     for item in results:
         session.add(
             ArchiveDelivery(
-                tenant_id=_tenant_of(item.relative),
+                tenant_id=tenant_of(item.relative),
                 archive_file=item.relative,
                 target_url=item.url,
                 backend=item.backend,
@@ -101,7 +101,7 @@ async def _resolve_key_ring(settings: Settings):
     )
 
 
-def _s3_target(settings: Settings) -> S3Target | None:
+def s3_target(settings: Settings) -> S3Target | None:
     if not settings.review_archive_s3_bucket.strip():
         return None
     return S3Target(
@@ -217,12 +217,12 @@ async def purge_reviews(
         files = list(archive_paths) + [manifest_path]
         if signature_path is not None:
             files.append(signature_path)
-        s3_target = _s3_target(settings)
+        target = s3_target(settings)
         delivery_results: list[DeliveryResult] = []
         try:
-            if s3_target is not None:
+            if target is not None:
                 delivery_results = await deliver_s3(
-                    s3_target,
+                    target,
                     archive_root=archive_dir,
                     paths=files,
                     timeout=settings.review_archive_upload_timeout_seconds,

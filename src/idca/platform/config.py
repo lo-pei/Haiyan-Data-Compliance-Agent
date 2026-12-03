@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     review_archive_s3_prefix: str = ""
     # 审查清理自动调度间隔（小时），0 关闭；需同时配置 review_retention_days
     review_purge_interval_hours: float = 0.0
+    # 归档文件留存天数：超过该天数的本地归档由 scripts/purge_archives.py 清理，0 长期保留
+    review_archive_retention_days: int = 0
+    # 投递记录留存天数：超过该天数的 archive_deliveries 行由脚本清理，0 长期保留
+    archive_delivery_retention_days: int = 90
     # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
     trusted_proxies: str = ""
 
