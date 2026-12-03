@@ -267,6 +267,7 @@ docs/changelog/
 | [CR-20261204-122](2026/CR-20261204-122-alert-delivery-purge.md) | 2026-12-04 | v0.84.0 → v0.85.0 | feat | 投递记录留存清理脚本（只清已送达，含预演与审计） | src/idca、scripts、tests | A | 生效 |
 | [CR-20261204-123](2026/CR-20261204-123-delivery-time-filter.md) | 2026-12-04 | v0.85.0 → v0.86.0 | feat | 投递记录按时间范围过滤（接口与页面日期筛选） | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-124](2026/CR-20261204-124-remediation-attachment-quota.md) | 2026-12-04 | v0.86.0 → v0.87.0 | feat | 整改附件租户总空间配额（默认 500 MB，可配置） | src/idca、tests | A | 生效 |
+| [CR-20261204-125](2026/CR-20261204-125-dpia-docx-branding.md) | 2026-12-04 | v0.87.0 → v0.88.0 | feat | DPIA Word 报告接入租户抬头与保密声明页眉 | src/idca、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

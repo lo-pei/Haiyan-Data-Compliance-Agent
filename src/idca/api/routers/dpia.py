@@ -12,6 +12,7 @@ from idca.api.schemas import (
     DpiaTemplateRead,
 )
 from idca.domains.compliance import dpia as service
+from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
 from idca.platform.errors import InvalidPayloadError, NotFoundError
 
@@ -118,7 +119,8 @@ async def export_report(
     if item is None:
         raise NotFoundError("评估不存在")
     if format == "docx":
-        content = service.report_docx(item)
+        branding = await SettingsService(session).branding(user.tenant_id)
+        content = service.report_docx(item, branding=branding)
         media_type = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )

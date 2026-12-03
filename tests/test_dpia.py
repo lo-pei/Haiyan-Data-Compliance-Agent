@@ -68,6 +68,15 @@ def test_evaluate_rejects_invalid_input(scenario, answers, message):
         evaluate(load_template(), scenario, answers)
 
 
+async def _set_branding(client, tokens, org_name: str, confidential: str):
+    response = await client.put(
+        "/api/v1/settings/report",
+        json={"report_org_name": org_name, "report_confidential": confidential},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+
+
 async def test_dpia_create_list_and_report(client, tokens, session):
     response = await client.post(
         DPIA_PATH,
@@ -113,6 +122,8 @@ async def test_dpia_create_list_and_report(client, tokens, session):
     assert "体检数据评估" in report.text
     assert "## 结论" in report.text
 
+    await _set_branding(client, tokens, "示例医疗集团", "内部资料 · 仅供试点")
+
     word = await client.get(
         f"{DPIA_PATH}/{assessment_id}/report?format=docx",
         headers=auth_header(tokens["reviewer"]),
@@ -120,6 +131,16 @@ async def test_dpia_create_list_and_report(client, tokens, session):
     assert word.status_code == 200
     assert word.content[:2] == b"PK"
     assert "wordprocessingml" in word.headers["content-type"]
+
+    from io import BytesIO
+
+    from docx import Document as DocxDocument
+
+    header_text = DocxDocument(BytesIO(word.content)).sections[0].header.paragraphs[0].text
+    assert "示例医疗集团" in header_text
+    assert "仅供试点" in header_text
+    # 还原抬头，避免影响同租户其它用例
+    await _set_branding(client, tokens, "", "")
 
     exports, export_total = await list_audit_logs(
         session, TENANT_A, event="dpia_report_exported", limit=5

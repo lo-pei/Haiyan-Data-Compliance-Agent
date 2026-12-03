@@ -15,6 +15,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.reviews.report import ReportBranding
 from idca.platform.models import DpiaAssessment
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[2] / "knowledge" / "dpia" / "questions.yaml"
@@ -217,8 +218,11 @@ def report_markdown(item: DpiaAssessment) -> str:
     return "\n".join(lines)
 
 
-def report_docx(item: DpiaAssessment) -> bytes:
-    """Word 版评估报告：概览、答案明细、待补充项与结论，便于直接归档。"""
+def report_docx(item: DpiaAssessment, *, branding: ReportBranding | None = None) -> bytes:
+    """Word 版评估报告：概览、答案明细、待补充项与结论，便于直接归档。
+
+    传入租户抬头时写入页眉（机构名 + 保密声明），不改变报告正文结构。
+    """
     from io import BytesIO
 
     from docx import Document as DocxDocument
@@ -226,6 +230,8 @@ def report_docx(item: DpiaAssessment) -> bytes:
     template = load_template()
     questions = {entry["id"]: entry for entry in template.get("questions", [])}
     document = DocxDocument()
+    if branding is not None:
+        document.sections[0].header.paragraphs[0].text = branding.footer
     document.add_heading(f"个人信息保护影响评估报告 · {item.title}", level=0)
 
     document.add_heading("概览", level=1)
