@@ -66,6 +66,16 @@ class Settings(BaseSettings):
     review_retention_days: int = 0
     # 审查归档目录：清理前把审查与证据写成 NDJSON，归档失败则不删除
     review_archive_dir: str = "var/review-archives"
+    # 归档加密：base64 编码的 32 字节 AES-256-GCM 密钥，留空不加密
+    review_archive_key: str = ""
+    # 清单签名：HMAC-SHA256 密钥，留空不签名
+    review_archive_signing_key: str = ""
+    # 归档投递：HTTP PUT 基础地址（对象存储网关）与可选 Bearer 令牌，留空只留本地
+    review_archive_upload_url: str = ""
+    review_archive_upload_token: str = ""
+    review_archive_upload_timeout_seconds: float = 10.0
+    # 审查清理自动调度间隔（小时），0 关闭；需同时配置 review_retention_days
+    review_purge_interval_hours: float = 0.0
     # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
     trusted_proxies: str = ""
 

@@ -18,6 +18,7 @@ from idca.api.routers import (
 from idca.api.routers import settings as settings_router
 from idca.domains.assets.scheduler import AssetSyncWorker
 from idca.domains.auth.service import AuthService
+from idca.domains.reviews.retention_worker import ReviewRetentionWorker
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
 from idca.platform.db import get_session_factory, require_schema
@@ -44,9 +45,12 @@ async def lifespan(app: FastAPI):
     await worker.start()
     asset_worker = AssetSyncWorker()
     await asset_worker.start()
+    retention_worker = ReviewRetentionWorker()
+    await retention_worker.start()
     try:
         yield
     finally:
+        await retention_worker.stop()
         await asset_worker.stop()
         await worker.stop()
 

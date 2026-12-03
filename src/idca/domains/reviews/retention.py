@@ -16,12 +16,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.reviews.archive import (
+    ArchiveDeliveryError,
+    deliver_files,
+    encrypt_file,
+    load_archive_key,
     review_record,
     sha256_file,
+    sign_manifest,
     write_archive,
     write_manifest,
 )
 from idca.platform.audit import record_audit
+from idca.platform.config import get_settings
 from idca.platform.models import Evidence, Finding, FindingDecision, Review, ReviewJob
 
 # 清理是运维动作，没有登录态；用固定操作者标识写审计，便于与真实用户区分
@@ -30,12 +36,14 @@ PURGE_ACTOR = "ops-script"
 
 @dataclass(frozen=True)
 class PurgeReport:
-    """一次清理的结果：删除条数、归档条数、归档文件、清单与按租户删除数。"""
+    """一次清理的结果：删除条数、归档条数、文件、清单、签名与投递数量。"""
 
     deleted: int = 0
     archived: int = 0
     archive_paths: tuple[Path, ...] = ()
     manifest_path: Path | None = None
+    signature_path: Path | None = None
+    delivered: int = 0
     tenants: dict[str, int] = field(default_factory=dict)
 
 
@@ -92,7 +100,24 @@ async def purge_reviews(
 
     archive_paths: list[Path] = []
     manifest_path: Path | None = None
+    signature_path: Path | None = None
+    delivered = 0
     if archive_dir is not None:
+        settings = get_settings()
+        try:
+            archive_key = (
+                load_archive_key(settings.review_archive_key)
+                if settings.review_archive_key.strip()
+                else None
+            )
+            signing_key = (
+                load_archive_key(settings.review_archive_signing_key)
+                if settings.review_archive_signing_key.strip()
+                else None
+            )
+        except ValueError as exc:
+            # 密钥不合法时按投递失败处理：宁可报错退出也不写明文归档
+            raise ArchiveDeliveryError(str(exc)) from exc
         groups: dict[str, list[Review]] = {}
         for review in reviews:
             groups.setdefault(review.tenant_id, []).append(review)
@@ -102,6 +127,8 @@ async def purge_reviews(
             write_archive(
                 target, [review_record(review, review.job, now) for review in items]
             )
+            if archive_key is not None:
+                target = encrypt_file(target, archive_key)
             entries.append(
                 {
                     "tenant_id": tenant_id,
@@ -109,12 +136,26 @@ async def purge_reviews(
                     "records": len(items),
                     "bytes": target.stat().st_size,
                     "sha256": sha256_file(target),
+                    "encrypted": archive_key is not None,
                 }
             )
             archive_paths.append(target)
         manifest_path = write_manifest(
             archive_dir / f"manifest-{_stamp(now)}.json", entries
         )
+        if signing_key is not None:
+            signature_path = sign_manifest(manifest_path, signing_key)
+        if settings.review_archive_upload_url.strip():
+            files = list(archive_paths) + [manifest_path]
+            if signature_path is not None:
+                files.append(signature_path)
+            delivered = await deliver_files(
+                settings.review_archive_upload_url,
+                archive_root=archive_dir,
+                paths=files,
+                token=settings.review_archive_upload_token,
+                timeout=settings.review_archive_upload_timeout_seconds,
+            )
 
     review_ids = [review.id for review in reviews]
     finding_ids = select(Finding.id).where(Finding.review_id.in_(review_ids))
@@ -159,7 +200,11 @@ async def purge_reviews(
                 "count": count,
                 "retention_days": retention_days,
                 "archived": count if archive_dir is not None else 0,
+                "delivered": delivered,
+                "encrypted": archive_dir is not None
+                and bool(get_settings().review_archive_key.strip()),
                 "manifest": manifest_path.name if manifest_path is not None else "",
+                "signature": signature_path.name if signature_path is not None else "",
             },
         )
 
@@ -168,5 +213,7 @@ async def purge_reviews(
         archived=len(reviews) if archive_dir is not None else 0,
         archive_paths=tuple(archive_paths),
         manifest_path=manifest_path,
+        signature_path=signature_path,
+        delivered=delivered,
         tenants=tenants,
     )

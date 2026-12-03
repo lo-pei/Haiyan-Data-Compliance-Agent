@@ -1,5 +1,6 @@
 """审查留存清理：按租户 gzip 归档、清单校验、归档失败不删、审计与 dry-run。"""
 
+import base64
 import gzip
 import hashlib
 import json
@@ -11,7 +12,16 @@ import pytest_asyncio
 from conftest import TENANT_A, TENANT_B
 from sqlalchemy import select
 
+import idca.domains.reviews.retention as retention_module
+from idca.domains.reviews.archive import (
+    ArchiveDeliveryError,
+    decrypt_file,
+    load_archive_key,
+    verify_manifest,
+)
 from idca.domains.reviews.retention import purge_reviews
+from idca.domains.reviews.retention_worker import ReviewRetentionWorker
+from idca.platform.config import get_settings
 from idca.platform.models import (
     AuditLog,
     Evidence,
@@ -20,6 +30,8 @@ from idca.platform.models import (
     Review,
     ReviewJob,
 )
+
+KEY_B64 = base64.b64encode(bytes(range(32))).decode()
 
 
 @pytest_asyncio.fixture
@@ -249,3 +261,101 @@ async def test_zero_retention_disables_purge(db, tmp_path):
     assert report.archived == 0
     assert _archive_files(tmp_path) == []
     assert await _exists(db, Review, review.id)
+
+
+async def test_archive_encrypts_when_key_configured(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "review_archive_key", KEY_B64)
+    review, _, _, _ = await _review_with_finding(db, status="completed", days_ago=90)
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    path = report.archive_paths[0]
+    assert path.suffix == ".enc"
+    assert not path.with_suffix("").exists(), "明文 gzip 不应保留"
+
+    plain = decrypt_file(path, load_archive_key(KEY_B64))
+    records = [
+        json.loads(line)
+        for line in gzip.decompress(plain).decode("utf-8").splitlines()
+        if line.strip()
+    ]
+    assert review.id in {record["review"]["id"] for record in records}
+
+    entry = json.loads(report.manifest_path.read_text(encoding="utf-8"))["files"][0]
+    assert entry["encrypted"] is True
+    assert entry["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+async def test_archive_signs_manifest(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "review_archive_signing_key", KEY_B64)
+    await _review_with_finding(db, status="completed", days_ago=90)
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert report.signature_path is not None
+    assert verify_manifest(
+        report.manifest_path, report.signature_path, load_archive_key(KEY_B64)
+    )
+
+
+async def test_invalid_archive_key_aborts_before_delete(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "review_archive_key", "not-base64")
+    review, _, _, _ = await _review_with_finding(db, status="completed", days_ago=90)
+
+    with pytest.raises(ArchiveDeliveryError):
+        await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert await _exists(db, Review, review.id)
+
+
+async def test_delivery_failure_keeps_rows(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        get_settings(), "review_archive_upload_url", "https://oss.example.com"
+    )
+
+    async def fail(*args, **kwargs):
+        raise ArchiveDeliveryError("投递失败")
+
+    monkeypatch.setattr(retention_module, "deliver_files", fail)
+    review, finding, _, _ = await _review_with_finding(
+        db, status="completed", days_ago=90
+    )
+    review_id, finding_id = review.id, finding.id
+
+    with pytest.raises(ArchiveDeliveryError):
+        await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+
+    assert await _exists(db, Review, review_id)
+    assert await _exists(db, Finding, finding_id)
+
+
+async def test_delivery_counts_files(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        get_settings(), "review_archive_upload_url", "https://oss.example.com"
+    )
+    delivered: list[int] = []
+
+    async def fake(url, *, paths, **kwargs):
+        delivered.append(len(paths))
+        return len(paths)
+
+    monkeypatch.setattr(retention_module, "deliver_files", fake)
+    await _review_with_finding(db, status="completed", days_ago=90)
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert report.delivered == 2  # 归档文件 + 清单
+    assert delivered == [2]
+
+
+async def test_retention_worker_runs_once(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "review_retention_days", 30)
+    monkeypatch.setattr(get_settings(), "review_archive_dir", str(tmp_path))
+    await _review_with_finding(db, status="completed", days_ago=90)
+
+    report = await ReviewRetentionWorker().run_once()
+    assert report.deleted >= 1
+    assert report.archive_paths
+
+
+async def test_retention_worker_disabled_by_default():
+    worker = ReviewRetentionWorker()
+    await worker.start()
+    assert not worker.running
+    await worker.stop()

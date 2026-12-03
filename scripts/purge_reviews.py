@@ -45,6 +45,10 @@ async def main(
             f"已归档 {report.archived} 条至 {len(report.archive_paths)} 个租户文件，"
             f"清单 {report.manifest_path}"
         )
+        if report.signature_path is not None:
+            print(f"清单签名 {report.signature_path}")
+        if report.delivered:
+            print(f"已投递 {report.delivered} 个文件到对象存储网关")
     elif no_archive and report.deleted:
         print("已按 --no-archive 跳过归档，以下记录不可恢复。")
     print(f"保留 {retention} 天：删除 {report.deleted} 条审查记录。")
