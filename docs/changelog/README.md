@@ -239,6 +239,7 @@ docs/changelog/
 | [CR-20261203-094](2026/CR-20261203-094-classification-rule-toggle-test-restore.md) | 2026-12-03 | v0.58.3 → v0.59.0 | feat | 自定义规则单条启停、命中测试与恢复到某一版；恢复写审计并追加新版本 | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261203-095](2026/CR-20261203-095-archive-kms-delivery-s3.md) | 2026-12-03 | v0.59.0 → v0.60.0 | feat | 归档密钥环/KMS 托管、逐文件投递记录表与 S3 SigV4；迁移 0027 | src/idca、alembic、scripts、tests | A | 生效 |
 | [CR-20261203-096](2026/CR-20261203-096-archive-retention-retry.md) | 2026-12-03 | v0.60.0 → v0.61.0 | feat | 归档文件与投递记录留存清理、失败投递重试三个运维脚本 | src/idca/domains/reviews、scripts、tests | A | 生效 |
+| [CR-20261203-097](2026/CR-20261203-097-dev3-conflict-review.md) | 2026-12-03 | v0.61.0 → v0.61.1 | fix | dev-3 冲突复核：17-001 认服务级目的、29-001 补体检；dev-4 验证 P/R 1.000 | src/idca/rules、eval | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

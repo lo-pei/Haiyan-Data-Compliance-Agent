@@ -1,4 +1,4 @@
-version: "2026.12.16"
+version: "2026.12.17"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-28-001
@@ -28,7 +28,7 @@ rules:
     detect:
       all_of:
         - any_match:
-            [生物识别, 人脸, 面部特征, 面部识别, 刷脸, 指纹, 医疗健康, 金融账户, 行踪轨迹]
+            [生物识别, 人脸, 面部特征, 面部识别, 刷脸, 指纹, 医疗健康, 体检, 金融账户, 行踪轨迹]
         - none_match: [单独同意, 单独取得同意]
 
   - id: CN-PIPL-30-001

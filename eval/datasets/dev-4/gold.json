@@ -1,0 +1,56 @@
+{
+  "version": "dev-4-2026.12",
+  "sealed": false,
+  "annotator": "single",
+  "note": "dev-4 标注：只标注 17-001 与 29-001；未列出的规则视为不适用，不进入混淆矩阵。17-001 覆盖「服务级目的算具体」「空泛提升体验/优化服务算违反」两类；29-001 覆盖「体检数据/报告未单独同意」「已单独同意」与「体检预约场景」。",
+  "labels": {
+    "d4-01": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-29-001"],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "体检报告属敏感个人信息，共享未取得单独同意；目的「安排入职体检」具体"
+    },
+    "d4-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-29-001"],
+      "note": "共享前单独取得同意并告知接收方；目的具体"
+    },
+    "d4-03": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「提升您的使用体验」为空泛目的"
+    },
+    "d4-04": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "「提供健康管理服务」属具体服务级目的，不要求拆到字段级"
+    },
+    "d4-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "「完成订单配送」目的具体"
+    },
+    "d4-06": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-17-001"],
+      "compliant": [],
+      "note": "「持续优化服务」未说明具体处理目的"
+    },
+    "d4-07": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-17-001", "CN-PIPL-29-001"],
+      "note": "体检报告已单独取得同意；目的具体"
+    },
+    "d4-08": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-29-001"],
+      "compliant": ["CN-PIPL-17-001"],
+      "note": "体检预约场景收集既往病史，未取得单独同意；目的具体"
+    }
+  }
+}
