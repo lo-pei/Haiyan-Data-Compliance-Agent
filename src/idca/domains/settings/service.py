@@ -10,13 +10,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
-from idca.platform.errors import AppError
+from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import ClassificationRuleVersion, TenantSettings
+
+
+def _normalize_rule(rule: dict) -> dict:
+    """补齐可选字段的默认值：历史规则没有 `enabled` 时按启用处理，避免误判为变更。"""
+    return {
+        "id": str(rule.get("id", "")),
+        "name": str(rule.get("name", "")),
+        "category": str(rule.get("category", "")),
+        "level": str(rule.get("level", "")),
+        "confidence": float(rule.get("confidence", 0.9)),
+        "regex": str(rule.get("regex", "")),
+        "keywords": [str(item) for item in rule.get("keywords") or []],
+        "enabled": bool(rule.get("enabled", True)),
+    }
 
 
 def _rule_index(rules: list[dict]) -> dict[str, dict]:
     """按规则 id 建索引：自定义规则 id 唯一，由接口层校验。"""
-    return {str(item.get("id", "")): item for item in rules}
+    index: dict[str, dict] = {}
+    for item in rules:
+        normalized = _normalize_rule(item)
+        index[normalized["id"]] = normalized
+    return index
 
 
 def diff_rules(previous: list[dict], current: list[dict]) -> list[dict]:
@@ -192,6 +210,33 @@ class SettingsService:
             .offset(offset)
         )
         return list(rows), int(total or 0)
+
+    async def restore_classification_rules(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        version: int,
+        *,
+        actor_id: str = "",
+    ) -> tuple[str, list[dict]]:
+        """把某一版规则快照恢复为当前配置；恢复本身也按变更追加一版。"""
+        snapshot = await self.session.scalar(
+            select(ClassificationRuleVersion).where(
+                ClassificationRuleVersion.tenant_id == tenant_id,
+                ClassificationRuleVersion.version == version,
+            )
+        )
+        if snapshot is None:
+            raise NotFoundError("规则版本不存在")
+        row = await self._row(tenant_id)
+        matrix_id = normalize_matrix_id(row.classification_matrix if row else "")
+        return await self.update_classification(
+            tenant_id,
+            actor_email,
+            matrix_id,
+            list(snapshot.rules or []),
+            actor_id=actor_id,
+        )
 
     async def update_classification_matrix(
         self, tenant_id: str, actor_email: str, matrix_id: str

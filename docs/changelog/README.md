@@ -236,6 +236,7 @@ docs/changelog/
 | [CR-20261203-091](2026/CR-20261203-091-audit-same-second-order.md) | 2026-12-03 | v0.58.0 → v0.58.1 | fix | 审计流水写入补微秒时间戳，修复同一秒内排序不稳定 | src/idca/platform、tests | A | 生效 |
 | [CR-20261203-092](2026/CR-20261203-092-23-001-semantic-recheck.md) | 2026-12-03 | v0.58.1 → v0.58.2 | test | 23-001 语义判据真机复测（dev-3，deepseek-v4.1-flash）：d3-06 不再误报、d3-08/09 仍判违反 | eval、docs | A | 生效 |
 | [CR-20261203-093](2026/CR-20261203-093-version-sync-eval-fallback.md) | 2026-12-03 | v0.58.2 → v0.58.3 | fix | 同步 `__version__` 到 0.58.3，评测报告代码版本在无 git 时回落到包版本 | src/idca、eval | A | 生效 |
+| [CR-20261203-094](2026/CR-20261203-094-classification-rule-toggle-test-restore.md) | 2026-12-03 | v0.58.3 → v0.59.0 | feat | 自定义规则单条启停、命中测试与恢复到某一版；恢复写审计并追加新版本 | src/idca、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

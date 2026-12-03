@@ -301,6 +301,7 @@ export type ClassificationCustomRule = {
   confidence: number;
   regex: string;
   keywords: string[];
+  enabled: boolean;
 };
 
 export type ClassificationSettings = {
@@ -335,6 +336,16 @@ export type ClassificationRuleVersionPage = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type ClassificationRuleTestResult = {
+  matrix: string;
+  level: ClassificationLevel;
+  category: string;
+  rule_id: string;
+  rule_name: string;
+  confidence: number;
+  source: "custom" | "builtin" | "default";
 };
 
 export type DataMapField = {

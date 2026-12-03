@@ -357,6 +357,8 @@ class ClassificationCustomRule(BaseModel):
     confidence: float = Field(default=0.9, ge=0.0, le=1.0)
     regex: str = Field(default="", max_length=300)
     keywords: list[str] = Field(default_factory=list, max_length=20)
+    # 停用的规则保留配置但不参与识别
+    enabled: bool = True
 
     @model_validator(mode="after")
     def check_rule(self) -> "ClassificationCustomRule":
@@ -433,6 +435,25 @@ class ClassificationRuleVersionPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class ClassificationRuleTestRequest(BaseModel):
+    """按当前租户已保存的自定义规则试跑一次识别，不写库。"""
+
+    name: str = Field(min_length=1, max_length=120)
+    comment: str = Field(default="", max_length=200)
+    sample: str = Field(default="", max_length=200)
+
+
+class ClassificationRuleTestRead(BaseModel):
+    matrix: str
+    level: str
+    category: str
+    rule_id: str
+    rule_name: str
+    confidence: float
+    # custom=自定义规则命中，builtin=内置矩阵命中，default=都没命中
+    source: Literal["custom", "builtin", "default"]
 
 
 DataLevel = Literal["public", "internal", "personal", "sensitive", "unknown"]

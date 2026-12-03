@@ -7,6 +7,7 @@ import type {
   BatchReviewResult,
   ClassificationLevel,
   ClassificationCustomRule,
+  ClassificationRuleTestResult,
   ClassificationRuleVersionPage,
   ClassificationSettings,
   DataMap,
@@ -423,6 +424,26 @@ export function listClassificationRuleVersions(
   return request<ClassificationRuleVersionPage>(
     `/api/v1/settings/classification/history?limit=${limit}&offset=${offset}`,
   );
+}
+
+export function restoreClassificationRuleVersion(
+  version: number,
+): Promise<ClassificationSettings> {
+  return request<ClassificationSettings>(
+    `/api/v1/settings/classification/history/${version}/restore`,
+    { method: "POST" },
+  );
+}
+
+export function testClassificationRule(payload: {
+  name: string;
+  comment?: string;
+  sample?: string;
+}): Promise<ClassificationRuleTestResult> {
+  return request<ClassificationRuleTestResult>("/api/v1/settings/classification/test", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function updateClassificationSettings(

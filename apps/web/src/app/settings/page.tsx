@@ -8,12 +8,15 @@ import {
   getClassificationSettings,
   getReportSettings,
   listClassificationRuleVersions,
+  restoreClassificationRuleVersion,
+  testClassificationRule,
   updateClassificationSettings,
   updateReportSettings,
 } from "@/lib/api";
 import type {
   ClassificationCustomRule,
   ClassificationLevel,
+  ClassificationRuleTestResult,
   ClassificationRuleVersion,
   ClassificationSettings,
   ReportSettings,
@@ -66,6 +69,12 @@ const RULE_ACTION_STYLE: Record<string, string> = {
   removed: "text-danger",
 };
 
+const RULE_SOURCE_LABEL: Record<string, string> = {
+  custom: "自定义规则",
+  builtin: "内置矩阵",
+  default: "未命中",
+};
+
 const HISTORY_PAGE_SIZE = 10;
 
 const RULE_INPUT =
@@ -79,6 +88,7 @@ type RuleForm = {
   confidence: string;
   regex: string;
   keywordsText: string;
+  enabled: boolean;
 };
 
 function ruleToForm(rule: ClassificationCustomRule): RuleForm {
@@ -90,6 +100,7 @@ function ruleToForm(rule: ClassificationCustomRule): RuleForm {
     confidence: String(rule.confidence ?? 0.9),
     regex: rule.regex ?? "",
     keywordsText: (rule.keywords ?? []).join("、"),
+    enabled: rule.enabled ?? true,
   };
 }
 
@@ -105,6 +116,7 @@ function formToRule(form: RuleForm): ClassificationCustomRule {
       .split(/[,，、\s]+/)
       .map((item) => item.trim())
       .filter(Boolean),
+    enabled: form.enabled,
   };
 }
 
@@ -117,6 +129,7 @@ function blankRule(): RuleForm {
     confidence: "0.9",
     regex: "",
     keywordsText: "",
+    enabled: true,
   };
 }
 
@@ -194,6 +207,13 @@ export default function ReportSettingsPage() {
   const [rulesBusy, setRulesBusy] = useState(false);
   const [rulesNotice, setRulesNotice] = useState("");
   const [rulesError, setRulesError] = useState("");
+  const [restoringVersion, setRestoringVersion] = useState(0);
+  const [testName, setTestName] = useState("");
+  const [testComment, setTestComment] = useState("");
+  const [testSample, setTestSample] = useState("");
+  const [testResult, setTestResult] = useState<ClassificationRuleTestResult | null>(null);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testError, setTestError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -312,6 +332,45 @@ export default function ReportSettingsPage() {
       setRulesError(err instanceof ApiError ? err.message : "保存自定义规则失败");
     } finally {
       setRulesBusy(false);
+    }
+  }
+
+  async function restoreRuleVersion(version: number) {
+    setRestoringVersion(version);
+    setRulesNotice("");
+    setRulesError("");
+    try {
+      const data = await restoreClassificationRuleVersion(version);
+      setMatrixData(data);
+      setRules((data.custom_rules ?? []).map(ruleToForm));
+      setRulesNotice(`已恢复到第 ${version} 版；本次恢复会作为新的一版记入历史`);
+      await loadHistory(0);
+    } catch (err) {
+      setRulesError(err instanceof ApiError ? err.message : "恢复规则版本失败");
+    } finally {
+      setRestoringVersion(0);
+    }
+  }
+
+  async function runRuleTest() {
+    if (!testName.trim()) {
+      setTestError("请填写字段名");
+      return;
+    }
+    setTestBusy(true);
+    setTestError("");
+    try {
+      const data = await testClassificationRule({
+        name: testName.trim(),
+        comment: testComment.trim(),
+        sample: testSample.trim(),
+      });
+      setTestResult(data);
+    } catch (err) {
+      setTestResult(null);
+      setTestError(err instanceof ApiError ? err.message : "试跑失败");
+    } finally {
+      setTestBusy(false);
     }
   }
 
@@ -602,18 +661,35 @@ export default function ReportSettingsPage() {
               ) : (
                 <ol className="mt-3 space-y-3">
                   {rules.map((rule, index) => (
-                    <li key={index} className="border border-line p-3">
+                    <li
+                      key={index}
+                      className={`border border-line p-3 ${rule.enabled ? "" : "opacity-60"}`}
+                    >
                       <div className="flex items-center justify-between gap-3">
                         <span className="font-mono text-[11px] text-ink-muted">
                           规则 {index + 1}
+                          {rule.enabled ? "" : "（已停用）"}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => removeRule(index)}
-                          className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-danger"
-                        >
-                          删除
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+                            <input
+                              type="checkbox"
+                              checked={rule.enabled}
+                              onChange={(event) =>
+                                updateRule(index, { enabled: event.target.checked })
+                              }
+                              className="h-3 w-3 accent-ink"
+                            />
+                            启用
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => removeRule(index)}
+                            className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-danger"
+                          >
+                            删除
+                          </button>
+                        </div>
                       </div>
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         <label className="block text-[11px] text-ink-muted">
@@ -732,6 +808,74 @@ export default function ReportSettingsPage() {
 
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-xs text-ink-muted">命中测试</span>
+                  <span className="text-[11px] text-ink-muted">按已保存的规则试跑，不写库</span>
+                </div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  <label className="block text-[11px] text-ink-muted">
+                    字段名
+                    <input
+                      value={testName}
+                      aria-label="命中测试字段名"
+                      maxLength={120}
+                      onChange={(event) => setTestName(event.target.value)}
+                      className={RULE_INPUT}
+                    />
+                  </label>
+                  <label className="block text-[11px] text-ink-muted">
+                    注释（可选）
+                    <input
+                      value={testComment}
+                      aria-label="命中测试注释"
+                      maxLength={200}
+                      onChange={(event) => setTestComment(event.target.value)}
+                      className={RULE_INPUT}
+                    />
+                  </label>
+                  <label className="block text-[11px] text-ink-muted">
+                    样例值（可选）
+                    <input
+                      value={testSample}
+                      aria-label="命中测试样例值"
+                      maxLength={200}
+                      onChange={(event) => setTestSample(event.target.value)}
+                      className={`${RULE_INPUT} font-mono text-[12px]`}
+                    />
+                  </label>
+                </div>
+                {testError ? (
+                  <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
+                    {testError}
+                  </p>
+                ) : null}
+                {testResult ? (
+                  <p
+                    aria-label="命中测试结果"
+                    className="mt-2 border-l-2 border-line pl-3 text-[11px] leading-5 text-ink-muted"
+                  >
+                    来源 {RULE_SOURCE_LABEL[testResult.source] ?? testResult.source} · 级别{" "}
+                    {RULE_LEVELS.find((item) => item.value === testResult.level)?.label ??
+                      testResult.level}{" "}
+                    · 类别 {testResult.category || "—"} · 规则{" "}
+                    <span className="font-mono">{testResult.rule_id || "—"}</span>
+                    {testResult.rule_name ? `（${testResult.rule_name}）` : ""} · 置信度{" "}
+                    {testResult.confidence.toFixed(2)}
+                  </p>
+                ) : null}
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    disabled={testBusy || !matrixData}
+                    onClick={() => void runRuleTest()}
+                    className="h-8 border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  >
+                    {testBusy ? "试跑中…" : "试跑"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 border-t border-line pt-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-xs text-ink-muted">规则变更历史</span>
                   <span className="font-mono text-[11px] text-ink-muted">
                     共 {ruleHistoryTotal} 版 · 最近在前
@@ -772,6 +916,14 @@ export default function ReportSettingsPage() {
                             );
                           })}
                         </p>
+                        <button
+                          type="button"
+                          disabled={restoringVersion > 0}
+                          onClick={() => void restoreRuleVersion(item.version)}
+                          className="mt-1 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                        >
+                          {restoringVersion === item.version ? "恢复中…" : "恢复此版"}
+                        </button>
                       </li>
                     ))}
                   </ul>

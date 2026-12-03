@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.58.3` · 对应 CR [CR-20261203-093](2026/CR-20261203-093-version-sync-eval-fallback.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.59.0` · 对应 CR [CR-20261203-094](2026/CR-20261203-094-classification-rule-toggle-test-restore.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.58.3` |
+| 当前版本 | `v0.59.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -75,6 +75,7 @@
 | 分级矩阵模板切换 | 三套内置矩阵（GB/T 35273-2020 默认、GB/T 43697-2024、金融 JR/T 0197-2020）外置在 `knowledge/matrices/*.yaml`；迁移 0020 给 `tenant_settings` 加 `classification_matrix`，`GET/PUT /settings/classification` 切换并写审计 `classification_matrix_updated`；导入/同步按租户模板识别，统计返回当前模板；数据库源 `sync?full=true` 忽略指纹重新采样，供切换后刷新已有字段；设置页改「平台设置」并新增矩阵区块 |
 | 矩阵版本与自定义规则 | 迁移 0024 给 `classifications` 加 `matrix_id` / `matrix_version`、给 `tenant_settings` 加 `classification_custom_rules`（JSON）；导入/同步写入矩阵快照，台账 CSV/Excel 增「分级矩阵」「矩阵版本」两列；租户可维护最多 20 条自定义规则（regex + keywords，命中优先于内置、`rule_id` 带 `custom:` 前缀），`GET/PUT /settings/classification` 读写，非法规则 422，审计记录条数与规则 ID；设置页提供 JSON 编辑器 |
 | 规则表单与变更历史 | 设置页自定义规则改结构化表单（ID/名称/类别/级别/正则/置信度/关键词，新增/删除，前端定位到第几条的校验）；迁移 0026 新建 `classification_rule_versions`，规则内容实际变化时按租户追加一版快照（规则全量 + added/changed/removed 摘要 + 矩阵 + 操作者），重复保存与只切矩阵不记；`GET /settings/classification/history`（`settings:read`）时间倒序分页，设置页展示版本、规则数、操作者、矩阵与变更名称，可加载更早 |
+| 规则启停、试跑与恢复 | 自定义规则新增 `enabled`（停用不参与识别、快照仍保留）；`POST /settings/classification/test` 按已保存规则试跑，返回命中来源 custom/builtin/default、规则、级别与置信度；`POST /settings/classification/history/{version}/restore` 恢复某一版规则并追加新版本，写审计 `classification_rules_restored`；设置页补启用勾选、命中测试区块与每条历史的「恢复此版」，审计页补事件筛选；无迁移 |
 | 全量同步脚本 | `scripts/full_sync_after_matrix.py` 复用 `full_sync_sources` 批量执行全量同步：支持 `--tenant` / `--source` / `--dry-run`，CSV 源跳过并提示重新导入，逐源写审计 `data_source_synced`（`trigger=script`、`full=true`、`actor_email=ops-script`），有失败退出码 1 |
 | 库结构前置校验 | `platform/db.py` 新增 `missing_tables` / `require_schema` / `SchemaNotReadyError`：对比 `Base.metadata` 与库内表，缺表时给出缺失张数、前 6 张表名、当前连接（隐藏密码）与「`alembic upgrade head` 或改指已迁移库」两条出路；API lifespan 首步校验，4 个运维脚本缺表时输出 `[错误]` 并以退出码 2 结束；`get_engine()` 为 SQLite 文件库自动补建父目录；默认 `var/idca.db` 已迁移至 0020 |
 | 同步历史与失败告警 | 迁移 0021 新建 `data_source_syncs`、给 `datasources` 加 `consecutive_failures`；每次手动/定时/脚本同步都落一条历史（触发方式、是否全量、成败、耗时、错误、计数快照），成功清零计数、失败自增；`GET /assets/sources/{id}/syncs` 分页查询、`GET /assets/sync-alerts` 列连续失败源；失败补审计 `data_source_sync_failed`（manual/auto/script）；资产页新增告警条、「连续失败 N 次」徽标与「同步记录」最近 5 次明细 |
@@ -120,6 +121,8 @@
 | GET | `/api/v1/settings/classification` | `settings:read`，当前租户分级矩阵、三套内置模板元数据与自定义规则 |
 | PUT | `/api/v1/settings/classification` | `settings:write`，切换矩阵并保存自定义规则（不传 `custom_rules` 保留原值），非法模板 400、非法规则 422，写审计 `classification_matrix_updated` |
 | GET | `/api/v1/settings/classification/history` | `settings:read`，自定义规则变更历史分页 `{items,total,limit,offset}`，时间倒序；每版含版本号、规则条数、added/changed/removed 摘要、矩阵、操作者与时间 |
+| POST | `/api/v1/settings/classification/history/{version}/restore` | `settings:write`，恢复某一版规则快照（不改矩阵），恢复动作追加新版本并写审计 `classification_rules_restored`；版本不存在 404 |
+| POST | `/api/v1/settings/classification/test` | `settings:read`，按已保存规则试跑一次识别，返回来源（custom/builtin/default）、级别、类别、规则与置信度；只读不写库 |
 | GET | `/api/v1/assets/stats` | `asset:read`，数据源/资产/字段数量、各级别分布与矩阵版本 |
 | GET | `/api/v1/assets/sources` | `asset:read`，数据源列表（含资产/字段计数） |
 | POST | `/api/v1/assets/sources` | `asset:write`，新建数据源（csv/manual），写审计 `data_source_created` |
@@ -174,7 +177,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 256 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 259 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -214,7 +217,7 @@ docker compose up -d --build
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
-- 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则已改结构化表单并记录变更历史（只读，无恢复到某版），但最多 20 条、无单条启停、命中测试与排序优先级，变更摘要只到「哪条规则被改」不展示字段级差异；历史无留存清理与筛选，并发保存会撞 `(tenant_id, version)` 唯一约束（未做重试）；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
+- 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则已支持表单化、单条启停、命中测试、变更历史与版本恢复，但最多 20 条、无排序优先级、无批量启停；命中测试只按已保存配置跑且一次一个样例；恢复无预览/差异对比，也不重算历史字段；变更摘要只到「哪条规则被改」不展示字段级差异；历史无留存清理与筛选，并发保存会撞 `(tenant_id, version)` 唯一约束（未做重试）；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据可用 `scripts/remask_field_samples.py` 一次性重掩码，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
 - 台账分页固定每页 20 条，无页大小切换与页码跳转，只有上一页/下一页；分页与筛选不写入 URL，刷新回第一页；地图内嵌字段只含级别、无字段名搜索。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
@@ -239,8 +242,7 @@ docker compose up -d --build
 
 1. 人工复核 dev-3 语义运行的 4 条冲突项（44-001 / 17-001 / 29-001），如需收敛另建 dev-4 新样本验证；换用其它模型后重跑 23-001 语义复测。
 2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
-3. 自定义规则补「单条启停 / 命中测试 / 恢复到某一版」（表单化与变更历史已完成）。
-4. 归档密钥托管与投递历史：KMS/密钥轮换、投递记录表、S3 原生签名（加密、签名、HTTP 投递与进程内调度已完成）。
+3. 归档密钥托管与投递历史：KMS/密钥轮换、投递记录表、S3 原生签名（加密、签名、HTTP 投递与进程内调度已完成）。
 
 ## 9. 关键文件索引
 

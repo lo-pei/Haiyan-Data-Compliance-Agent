@@ -99,3 +99,95 @@ async def test_rule_history_is_tenant_scoped(client, tokens):
     assert foreign["items"] == []
 
     await _save(client, tokens["admin"], [])
+
+
+async def test_disabled_rule_is_skipped_by_classification(client, tokens):
+    disabled = {
+        "id": "ui-disabled",
+        "name": "手机号按内部处理",
+        "category": "联系方式",
+        "level": "internal",
+        "regex": "^138",
+        "enabled": False,
+    }
+    await _save(client, tokens["admin"], [disabled])
+
+    payload = {"name": "手机号", "comment": "", "sample": "13800138000"}
+    first = await client.post(
+        "/api/v1/settings/classification/test",
+        json=payload,
+        headers=auth_header(tokens["admin"]),
+    )
+    assert first.status_code == 200, first.text
+    # 停用规则不参与识别，回落到内置矩阵
+    assert first.json()["data"]["source"] == "builtin"
+
+    await _save(client, tokens["admin"], [{**disabled, "enabled": True}])
+    second = await client.post(
+        "/api/v1/settings/classification/test",
+        json=payload,
+        headers=auth_header(tokens["admin"]),
+    )
+    assert second.status_code == 200, second.text
+    data = second.json()["data"]
+    assert data["source"] == "custom"
+    assert data["rule_id"] == "custom:ui-disabled"
+    assert data["level"] == "internal"
+    assert data["rule_name"] == "手机号按内部处理"
+
+    await _save(client, tokens["admin"], [])
+
+
+async def test_restore_rule_version_applies_snapshot_and_audits(client, tokens):
+    await _save(client, tokens["admin"], [RULE_A])
+    first = await _history(client, tokens["admin"], limit=1)
+    target_version = first["items"][0]["version"]
+
+    await _save(
+        client,
+        tokens["admin"],
+        [{**RULE_A, "name": "规则 A2", "level": "sensitive"}],
+    )
+
+    restored = await client.post(
+        f"/api/v1/settings/classification/history/{target_version}/restore",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert restored.status_code == 200, restored.text
+    rules = restored.json()["data"]["custom_rules"]
+    assert rules[0]["id"] == "rule-a"
+    assert rules[0]["name"] == "规则 A"
+    assert rules[0]["level"] == "internal"
+    assert rules[0]["enabled"] is True
+
+    latest = (await _history(client, tokens["admin"], limit=1))["items"][0]
+    assert latest["changes"] == [
+        {"action": "changed", "id": "rule-a", "name": "规则 A"}
+    ]
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "classification_rules_restored"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert audit.status_code == 200, audit.text
+    items = audit.json()["data"]["items"]
+    assert items
+    assert items[0]["detail"]["restored_version"] == target_version
+
+    missing = await client.post(
+        "/api/v1/settings/classification/history/9999/restore",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert missing.status_code == 404
+
+    await _save(client, tokens["admin"], [])
+
+
+async def test_rule_test_rejects_empty_name(client, tokens):
+    response = await client.post(
+        "/api/v1/settings/classification/test",
+        json={"name": ""},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 422

@@ -10,6 +10,8 @@ from idca.api.schemas import (
     ApiResponse,
     ClassificationMatrixRead,
     ClassificationRuleChange,
+    ClassificationRuleTestRead,
+    ClassificationRuleTestRequest,
     ClassificationRuleVersionPage,
     ClassificationRuleVersionRead,
     ClassificationSettingsRead,
@@ -18,7 +20,11 @@ from idca.api.schemas import (
     ReportSettingsUpdate,
 )
 from idca.domains.settings.service import SettingsService
-from idca.knowledge.classification import available_matrices, matrix_info
+from idca.knowledge.classification import (
+    available_matrices,
+    classify_preview,
+    matrix_info,
+)
 from idca.platform.audit import record_audit
 from idca.platform.models import TenantSettings
 
@@ -144,6 +150,67 @@ async def list_classification_rule_history(
         offset=offset,
     )
     return ApiResponse(data=page, trace_id=_trace(request))
+
+
+@router.post(
+    "/classification/history/{version}/restore",
+    response_model=ApiResponse[ClassificationSettingsRead],
+)
+async def restore_classification_rules(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    version: int,
+) -> ApiResponse[ClassificationSettingsRead]:
+    """恢复到某一版自定义规则；恢复动作按一次新变更留档并写审计。"""
+    service = SettingsService(session)
+    matrix_id, custom_rules = await service.restore_classification_rules(
+        user.tenant_id, user.email, version, actor_id=user.id
+    )
+    row = await service.get_report(user.tenant_id)
+    await record_audit(
+        session,
+        event="classification_rules_restored",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "restored_version": version,
+            "matrix": matrix_id,
+            "custom_rule_count": len(custom_rules),
+            "custom_rule_ids": [rule.get("id", "") for rule in custom_rules][:20],
+        },
+    )
+    return ApiResponse(
+        data=_classification_read(matrix_id, row, custom_rules), trace_id=_trace(request)
+    )
+
+
+@router.post(
+    "/classification/test",
+    response_model=ApiResponse[ClassificationRuleTestRead],
+)
+async def test_classification_rule(
+    request: Request,
+    session: SessionDep,
+    user: SettingsReadUser,
+    payload: ClassificationRuleTestRequest,
+) -> ApiResponse[ClassificationRuleTestRead]:
+    """按当前租户已保存的规则试跑一次识别，只读不写库。"""
+    service = SettingsService(session)
+    matrix_id = await service.classification_matrix(user.tenant_id)
+    custom_rules = await service.classification_custom_rules(user.tenant_id)
+    data = ClassificationRuleTestRead(
+        **classify_preview(
+            payload.name,
+            payload.comment,
+            payload.sample,
+            matrix_id=matrix_id,
+            custom_rule_items=custom_rules,
+        )
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
 
 
 @router.get("/report", response_model=ApiResponse[ReportSettingsRead])

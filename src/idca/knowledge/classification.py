@@ -80,14 +80,58 @@ def _parse_rule(item: dict, prefix: str = "") -> _Rule:
 
 
 def build_custom_rules(items: list[dict] | None) -> tuple[_Rule, ...]:
-    """把租户自定义规则转成可匹配结构；坏规则跳过并记日志，不影响导入。"""
+    """把租户自定义规则转成可匹配结构；停用与坏规则跳过，不影响导入。"""
     rules: list[_Rule] = []
     for item in (items or [])[:CUSTOM_RULES_MAX]:
+        if not item.get("enabled", True):
+            continue
         try:
             rules.append(_parse_rule(item, prefix=CUSTOM_RULE_PREFIX))
         except (KeyError, ValueError, re.error) as exc:
             logger.warning("忽略无效的自定义分级规则：%s（%s）", item, exc)
     return tuple(rules)
+
+
+def classify_preview(
+    name: str,
+    comment: str = "",
+    sample: str = "",
+    *,
+    matrix_id: str | None = None,
+    custom_rule_items: list[dict] | None = None,
+) -> dict:
+    """按当前规则试跑一次识别，返回命中来源与规则名，供设置页「命中测试」使用。"""
+    items = list(custom_rule_items or [])
+    result = classify_field(
+        name,
+        comment,
+        [sample] if sample else [],
+        matrix_id=matrix_id,
+        custom_rules=build_custom_rules(items),
+    )
+    matrix = load_matrix(normalize_matrix_id(matrix_id))
+    if result.rule_id.startswith(CUSTOM_RULE_PREFIX):
+        source = "custom"
+        rule_id = result.rule_id[len(CUSTOM_RULE_PREFIX) :]
+        rule_name = next(
+            (str(item.get("name", "")) for item in items if str(item.get("id", "")) == rule_id),
+            "",
+        )
+    elif result.rule_id:
+        source = "builtin"
+        rule_name = next((rule.name for rule in matrix.rules if rule.id == result.rule_id), "")
+    else:
+        source = "default"
+        rule_name = ""
+    return {
+        "matrix": matrix.id,
+        "level": result.level,
+        "category": result.category,
+        "rule_id": result.rule_id,
+        "rule_name": rule_name,
+        "confidence": result.confidence,
+        "source": source,
+    }
 
 
 @lru_cache
