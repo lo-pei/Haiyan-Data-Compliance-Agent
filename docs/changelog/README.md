@@ -226,6 +226,7 @@ docs/changelog/
 | [CR-20261203-081](2026/CR-20261203-081-45-001-23-001-dev-3.md) | 2026-12-03 | v0.49.5 → v0.49.6 | fix | 45-001 可携带权词表与 23-001 单独同意判据修复；新增 dev-3 开发集，规则通道 P/R 1.000 | src/idca/rules、eval、docs | A | 生效 |
 | [CR-20261203-082](2026/CR-20261203-082-report-export-trend-alert.md) | 2026-12-03 | v0.49.6 → v0.50.0 | feat | 审查统计新增近 7 天导出趋势与导出量告警，工作台补趋势条与告警条 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
 | [CR-20261203-083](2026/CR-20261203-083-review-archive-before-purge.md) | 2026-12-03 | v0.50.0 → v0.51.0 | feat | 审查留存清理改为先归档 NDJSON 再删除，归档失败不删任何记录 | src/idca/domains/reviews、platform、scripts、tests | A | 生效 |
+| [CR-20261203-084](2026/CR-20261203-084-audit-read-export-trace.md) | 2026-12-03 | v0.51.0 → v0.52.0 | feat | 审计流水查询与 CSV 导出各新增一条留痕事件，前端补事件筛选 | src/idca/api、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

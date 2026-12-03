@@ -7,9 +7,9 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response
 
-from idca.api.deps import AuditReadUser, SessionDep
+from idca.api.deps import AuditReadUser, SessionDep, audit_context
 from idca.api.schemas import ApiResponse, AuditLogPage, AuditLogRead
-from idca.platform.audit import list_audit_logs
+from idca.platform.audit import list_audit_logs, record_audit
 from idca.platform.models import AuditLog
 
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
@@ -62,15 +62,31 @@ async def list_audit_logs_endpoint(
         limit=limit,
         offset=offset,
     )
-    return ApiResponse(
-        data=AuditLogPage(
-            items=[AuditLogRead.model_validate(item) for item in items],
-            total=total,
-            limit=limit,
-            offset=offset,
-        ),
-        trace_id=getattr(request.state, "trace_id", ""),
+    data = AuditLogPage(
+        items=[AuditLogRead.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
+    # 审计流水本身也是敏感数据：谁在什么时候按什么条件查过，必须留痕
+    await record_audit(
+        session,
+        event="audit_logs_read",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "event": event or "",
+            "actor_email": actor_email or "",
+            "since": since.isoformat() if since else "",
+            "until": until.isoformat() if until else "",
+            "limit": limit,
+            "offset": offset,
+            "total": total,
+        },
+    )
+    return ApiResponse(data=data, trace_id=getattr(request.state, "trace_id", ""))
 
 
 @router.get("/export")
@@ -93,6 +109,21 @@ async def export_audit_logs(
         until=until,
         limit=EXPORT_LIMIT,
         offset=0,
+    )
+    await record_audit(
+        session,
+        event="audit_logs_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "event": event or "",
+            "actor_email": actor_email or "",
+            "since": since.isoformat() if since else "",
+            "until": until.isoformat() if until else "",
+            "count": len(items),
+        },
     )
     filename = quote("审计日志.csv")
     return Response(

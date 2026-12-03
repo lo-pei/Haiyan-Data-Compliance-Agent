@@ -32,6 +32,8 @@ const EVENT_OPTIONS = [
   { value: "classification_matrix_updated", label: "分级矩阵切换" },
   { value: "data_source_alert_acked", label: "告警确认" },
   { value: "data_source_alert_silenced", label: "告警静默" },
+  { value: "audit_logs_read", label: "审计查询" },
+  { value: "audit_logs_exported", label: "审计导出" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -61,6 +63,8 @@ const EVENT_COLOR: Record<string, string> = {
   classification_matrix_updated: "text-accent",
   data_source_alert_acked: "text-warn",
   data_source_alert_silenced: "text-ink-muted",
+  audit_logs_read: "text-ink-muted",
+  audit_logs_exported: "text-warn",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

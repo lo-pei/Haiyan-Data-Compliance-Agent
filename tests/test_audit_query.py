@@ -103,8 +103,48 @@ async def test_pagination(client, tokens):
     page = await client.get(AUDIT_PATH, headers=headers, params={"limit": 1, "offset": 1})
     assert page.status_code == 200, page.text
     data = page.json()["data"]
-    assert data["total"] == total
-    assert len(data["items"]) == min(1, max(total - 1, 0))
+    # 每次查询本身会写入一条 audit_logs_read，两次请求之间总数会 +1
+    assert data["total"] >= total
+    assert len(data["items"]) == min(1, max(data["total"] - 1, 0))
+
+
+async def test_audit_read_writes_event(client, tokens):
+    headers = auth_header(tokens["admin"])
+    await client.get(AUDIT_PATH, headers=headers, params={"event": "login_success"})
+
+    response = await client.get(
+        AUDIT_PATH,
+        headers=headers,
+        params={"event": "audit_logs_read", "limit": 10},
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["data"]["items"]
+    assert items, "审计查询未写入流水"
+    assert items[0]["actor_email"] == "admin@idca.local"
+    assert items[0]["detail"]["event"] == "login_success"
+    assert items[0]["detail"]["limit"] == 20
+    assert items[0]["detail"]["total"] >= 1
+
+
+async def test_audit_export_writes_event(client, tokens):
+    headers = auth_header(tokens["admin"])
+    exported = await client.get(
+        "/api/v1/audit-logs/export",
+        headers=headers,
+        params={"event": "login_success"},
+    )
+    assert exported.status_code == 200, exported.text
+
+    response = await client.get(
+        AUDIT_PATH,
+        headers=headers,
+        params={"event": "audit_logs_exported", "limit": 10},
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["data"]["items"]
+    assert items, "审计导出未写入流水"
+    assert items[0]["detail"]["event"] == "login_success"
+    assert items[0]["detail"]["count"] >= 1
 
 
 async def test_rejects_invalid_pagination(client, tokens):
