@@ -1,6 +1,8 @@
 """模型接入层：统一客户端抽象与工厂。"""
 
 from idca.llm.base import LLMClient
+from idca.llm.law_qa import PROMPT_VERSION as LAW_QA_PROMPT_VERSION
+from idca.llm.law_qa import LawAnswer, LawCitation, LawQaChannel
 from idca.llm.openai_compat import LLMError, OpenAICompatClient
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 
@@ -36,6 +38,10 @@ def build_semantic_channel() -> SemanticChannel | None:
 
 
 __all__ = [
+    "LAW_QA_PROMPT_VERSION",
+    "LawAnswer",
+    "LawCitation",
+    "LawQaChannel",
     "LLMClient",
     "LLMError",
     "OpenAICompatClient",

@@ -723,3 +723,30 @@ class LawCatalogRead(BaseModel):
     corpus_version: str = ""
     effective_date: str = ""
     source_url: str = ""
+
+
+class LawAskRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    law: str = Field(default="PIPL", max_length=32)
+    top_k: int = Field(default=5, ge=1, le=8)
+
+
+class LawCitationRead(BaseModel):
+    article_no: str
+    law_name: str
+    article_id: str = ""
+    quote: str = ""
+    reason: str = ""
+
+
+class LawAskRead(BaseModel):
+    status: Literal["answered", "refused"]
+    refusal_reason: str = ""
+    conclusion: str = ""
+    basis: list[LawCitationRead] = Field(default_factory=list)
+    conditions: str = ""
+    exceptions: str = ""
+    advice: str = ""
+    confidence: float = 0.0
+    prompt_version: str = ""
+    retrieved: list[LawArticleRead] = Field(default_factory=list)

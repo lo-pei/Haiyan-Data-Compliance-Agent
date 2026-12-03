@@ -197,6 +197,45 @@ async def get_article(session: AsyncSession, article_id: str) -> LawArticle | No
     return await session.get(LawArticle, article_id)
 
 
+_NON_WORD = re.compile(r"[^\w\u4e00-\u9fff]+")
+
+
+def _bigrams(text: str) -> set[str]:
+    """中文没有空格，问题检索用二元组近似分词，避免整句当一个关键词。"""
+    cleaned = _NON_WORD.sub("", text)
+    if len(cleaned) < 2:
+        return {cleaned} if cleaned else set()
+    return {cleaned[i : i + 2] for i in range(len(cleaned) - 1)}
+
+
+async def retrieve_for_question(
+    session: AsyncSession, *, question: str, law_code: str = "", limit: int = 5
+) -> tuple[list[LawArticle], int]:
+    """为问答召回条文：按问题二元组在要点与正文中的命中次数排序。
+
+    语料是百条量级，直接全量打分；命不中任何二元组时返回空，让调用方走拒答。
+    """
+    condition = [LawArticle.law_code == law_code.strip().upper()] if law_code else []
+    rows = list(
+        await session.scalars(
+            select(LawArticle).where(*condition) if condition else select(LawArticle)
+        )
+    )
+    grams = _bigrams(question)
+    scored: list[tuple[int, LawArticle]] = []
+    for item in rows:
+        headline = f"{item.topic}{item.law_name}"
+        score = 0
+        for gram in grams:
+            score += headline.count(gram) * 3
+            score += min(item.content.count(gram), 3)
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda pair: (-pair[0], pair[1].article_no))
+    total = len(scored)
+    return [item for _, item in scored[:limit]], total
+
+
 async def list_laws(session: AsyncSession) -> list[dict]:
     """按法规汇总条数、语料版本与官方链接，供检索页展示与校验语料是否已导入。"""
     rows = await session.execute(

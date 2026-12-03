@@ -53,6 +53,12 @@ class ForbiddenError(AppError):
     message = "无权执行该操作"
 
 
+class ModelUnavailableError(AppError):
+    code = 1006
+    status_code = 503
+    message = "语义模型未配置或调用失败"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return UTF8JSONResponse(
         status_code=exc.status_code,

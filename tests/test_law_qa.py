@@ -1,0 +1,226 @@
+import pytest
+import pytest_asyncio
+from conftest import TENANT_A, auth_header
+
+from idca.domains.auth.service import AuthService
+from idca.domains.law.service import import_corpus
+from idca.platform.audit import list_audit_logs
+
+ASK_PATH = "/api/v1/law/ask"
+
+CORPUS = {
+    "law_code": "TESTQA",
+    "law_name": "测试个人信息保护法",
+    "effective_date": "2026-01-01",
+    "source_url": "https://example.gov.cn/law",
+    "corpus_version": "2026.12.1",
+    "articles": [
+        {
+            "article_no": "第四十五条",
+            "topic": "查阅、复制与可携带权",
+            "text": "个人有权向个人信息处理者查阅、复制其个人信息。"
+            "个人请求将个人信息转移至其指定的个人信息处理者，符合条件的，应当提供转移的途径。",
+        },
+        {
+            "article_no": "第三十九条",
+            "topic": "出境场景的告知与单独同意",
+            "text": "向境外提供个人信息的，应当告知境外接收方的名称、联系方式与处理目的，"
+            "并取得个人的单独同意。",
+        },
+    ],
+}
+
+
+class _FakeClient:
+    """替身模型：记录调用次数，按预设 payload 返回。"""
+
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+        self.calls = 0
+
+    async def complete_json(self, system: str, user: str) -> dict:
+        self.calls += 1
+        assert "第四十五条" in user or "第三十九条" in user
+        return self.payload
+
+
+def _payload(**overrides) -> dict:
+    base = {
+        "refused": False,
+        "refuse_reason": "",
+        "conclusion": "应在设置页提供查阅与复制入口。",
+        "basis": [
+            {
+                "article_no": "第四十五条",
+                "quote": "个人有权向个人信息处理者查阅、复制其个人信息。",
+                "reason": "该条直接赋予查阅、复制权。",
+            }
+        ],
+        "conditions": "适用于已收集个人信息的处理者。",
+        "exceptions": "第十八条第一款、第十九条情形除外。",
+        "advice": "在隐私中心增加查阅与复制入口，并保留十五个工作日答复时限。",
+        "confidence": 0.9,
+    }
+    base.update(overrides)
+    return base
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _seed_corpus():
+    from idca.platform.db import get_session_factory, init_db
+
+    await init_db()
+    async with get_session_factory()() as db:
+        await import_corpus(db, CORPUS)
+
+
+def _use_client(monkeypatch, payload: dict) -> _FakeClient:
+    fake = _FakeClient(payload)
+    monkeypatch.setattr("idca.api.routers.law.build_llm_client", lambda: fake)
+    return fake
+
+
+async def test_ask_answered_with_valid_citation(client, tokens, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["status"] == "answered"
+    assert data["conclusion"]
+    assert data["basis"][0]["article_no"] == "第四十五条"
+    assert data["basis"][0]["quote"]
+    assert data["prompt_version"] == "law-qa-v1"
+    assert data["retrieved"]
+    assert data["confidence"] == pytest.approx(0.9)
+
+
+async def test_ask_refuses_when_no_article_retrieved(client, tokens, monkeypatch):
+    def _explode():  # 未检索到条文时不应调用模型
+        raise AssertionError("模型不应被调用")
+
+    monkeypatch.setattr("idca.api.routers.law.build_llm_client", _explode)
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "火星基地的氧气供应如何安排", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["status"] == "refused"
+    assert "未检索到" in data["refusal_reason"]
+    assert data["retrieved"] == []
+
+
+async def test_ask_drops_citation_outside_retrieval(client, tokens, monkeypatch):
+    _use_client(
+        monkeypatch,
+        _payload(
+            basis=[{"article_no": "第九十九条", "quote": "虚构条文", "reason": "编造"}],
+        ),
+    )
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息可以随便提供给第三方吗", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    # 引用了检索结果以外的条号，全部过滤后按拒答处理
+    assert data["status"] == "refused"
+    assert "可核验的条文引用" in data["refusal_reason"]
+
+
+async def test_ask_clears_quote_not_in_article_text(client, tokens, monkeypatch):
+    _use_client(
+        monkeypatch,
+        _payload(
+            basis=[
+                {
+                    "article_no": "第四十五条",
+                    "quote": "这段原文并不存在于条文中",
+                    "reason": "支撑查阅权",
+                }
+            ],
+        ),
+    )
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "查阅个人信息需要多久答复", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    data = response.json()["data"]
+    assert data["status"] == "answered"
+    assert data["basis"][0]["article_no"] == "第四十五条"
+    assert data["basis"][0]["quote"] == ""
+
+
+async def test_ask_respects_model_refusal(client, tokens, monkeypatch):
+    _use_client(
+        monkeypatch,
+        _payload(
+            refused=True,
+            refuse_reason="问题涉及境外司法辖区，现有条文不足",
+            basis=[],
+        ),
+    )
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "向境外提供个人信息需要哪些手续", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    data = response.json()["data"]
+    assert data["status"] == "refused"
+    assert data["refusal_reason"] == "问题涉及境外司法辖区，现有条文不足"
+
+
+async def test_ask_requires_model(client, tokens, monkeypatch):
+    monkeypatch.setattr("idca.api.routers.law.build_llm_client", lambda: None)
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "查阅个人信息需要多久答复", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == 1006
+
+
+async def test_ask_requires_law_read(client, session):
+    email = "submitter-ask@idca.local"
+    password = "Submitter#12345"
+    await AuthService(session).create_user(
+        tenant_id=TENANT_A,
+        email=email,
+        password=password,
+        role_codes=("submitter",),
+    )
+    login = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    token = login.json()["data"]["access_token"]
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "查阅个人信息需要多久答复", "law": "TESTQA"},
+        headers=auth_header(token),
+    )
+    assert response.status_code == 403
+
+
+async def test_ask_writes_audit(client, tokens, session, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    response = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_question_answered", limit=5
+    )
+    assert total >= 1
+    detail = rows[0].detail
+    assert detail["status"] == "answered"
+    assert detail["citations"] == ["第四十五条"]
+    assert detail["question_chars"] == len("个人信息的查阅权如何行使")
