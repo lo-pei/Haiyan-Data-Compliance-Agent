@@ -5,7 +5,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from conftest import TENANT_B, auth_header
+from conftest import TENANT_A, TENANT_B, auth_header
 from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -13,6 +13,7 @@ from idca.domains.assets.connectors import ConnectorError, resolve_dsn
 from idca.domains.assets.masking import mask_value
 from idca.domains.assets.scheduler import run_due_sources
 from idca.knowledge.classification import classify_field
+from idca.platform.audit import list_audit_logs
 from idca.platform.models import DataAsset, DataField, DataSource
 
 CSV = """asset,field,type,comment,sample
@@ -672,6 +673,48 @@ async def test_scheduled_sync_due_and_audit(client, tokens, session, tmp_path, m
         and item["detail"].get("trigger") == "auto"
         for item in items
     )
+
+
+async def test_export_data_map(client, tokens, session):
+    source_id = await _source(client, tokens["admin"], "地图导出库")
+    assert (await _import(client, tokens["admin"], source_id)).status_code == 200
+
+    exported = await client.get(
+        "/api/v1/assets/map/export", headers=auth_header(tokens["admin"])
+    )
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["content-type"].startswith("text/csv")
+    lines = exported.text.lstrip("\ufeff").splitlines()
+    assert lines[0].startswith("数据源,数据源类型,资产,字段数")
+    assert any("地图导出库" in line for line in lines[1:])
+
+    excel = await client.get(
+        "/api/v1/assets/map/export",
+        params={"format": "xlsx"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert excel.status_code == 200
+    assert excel.content[:2] == b"PK"
+    sheet = load_workbook(io.BytesIO(excel.content))["数据地图"]
+    header = [cell.value for cell in sheet[1]]
+    assert header == [
+        "数据源",
+        "数据源类型",
+        "资产",
+        "字段数",
+        "公开",
+        "内部",
+        "个人",
+        "敏感",
+        "未知",
+        "敏感占比",
+    ]
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="data_map_exported", limit=10
+    )
+    assert total >= 2
+    assert {row.detail["format"] for row in rows} >= {"csv", "xlsx"}
 
 
 async def test_export_fields_excel(client, tokens):

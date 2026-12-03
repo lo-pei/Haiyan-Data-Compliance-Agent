@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.91.0` · 对应 CR [CR-20261204-128](2026/CR-20261204-128-remediation-attachment-limit.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.92.0` · 对应 CR [CR-20261204-129](2026/CR-20261204-129-data-map-export.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.91.0` |
+| 当前版本 | `v0.92.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -86,7 +86,7 @@
 | 数据源连接器与地图 | 迁移 0018 给 `datasources` 加 `config/status/last_synced_at/last_error`；PostgreSQL / MySQL / SQLite 连接器从环境变量取 DSN（凭据不落库），Inspector 内省表/字段/注释并限量采样，只读且禁读系统 schema；`POST /assets/sources/{id}/test·sync` 与 `GET /assets/map`，同步写审计 `data_source_synced`；前端数据地图按级别占比着色、点资产下钻台账；MySQL 由 CI `mysql:8.0` 任务验证 |
 | 台账导出与批量确认 | `GET /assets/fields/export` 按数据源/级别/状态导出 CSV（14 列、BOM、上限 1 万条，写审计 `data_fields_exported`）；`POST /assets/fields/decisions` 批量确认 1–100 个字段（同一级别/类别、整批事务、任一条越权整批拒绝，写审计 `data_fields_reclassified_batch`）；前端台账支持勾选/全选、批量改级与导出 |
 | 采样脱敏与 Excel 台账 | 样例值在识别后、入库前统一掩码（证件/手机保留首尾、邮箱保留域名、文本保留少量首尾），页面与导出不再出现明文；历史样例可用 [scripts/remask_field_samples.py](../../scripts/remask_field_samples.py) 一次性重掩码；导出支持 `format=xlsx`（冻结首行、自动筛选、列宽），审计记录格式 |
-| 台账分页与字段热力 | 字段台账改服务端分页（每页 20 条）并支持按资产过滤，导出沿用同一筛选；数据地图每个资产内嵌字段级热力方块（级别着色，单租户上限 2000 字段，超出提示截断），点资产下钻台账 |
+| 台账分页与字段热力 | 字段台账改服务端分页（每页 20 条）并支持按资产过滤，导出沿用同一筛选；数据地图每个资产内嵌字段级热力方块（级别着色，单租户上限 2000 字段，超出提示截断），点资产下钻台账；地图标题栏可导出 CSV / Excel（按资产一行，含级别计数与敏感占比，写审计 `data_map_exported`） |
 | 定时与增量同步 | 迁移 0019 给 `data_assets` 加 `meta_hash`、`datasources` 加 `last_attempt_at`；同步按表结构指纹跳过未变表（不采样、不写字段），变化表删远端已删列，表清单完整时删远端已删表（含分级）；源配置 `sync_interval_minutes`（0 关闭）+ 进程内 `AssetSyncWorker` 巡检，自动同步写审计 `trigger=auto`；前端创建表单可设间隔并展示跳过/清理条数 |
 | 分级矩阵模板切换 | 三套内置矩阵（GB/T 35273-2020 默认、GB/T 43697-2024、金融 JR/T 0197-2020）外置在 `knowledge/matrices/*.yaml`；迁移 0020 给 `tenant_settings` 加 `classification_matrix`，`GET/PUT /settings/classification` 切换并写审计 `classification_matrix_updated`；导入/同步按租户模板识别，统计返回当前模板；数据库源 `sync?full=true` 忽略指纹重新采样，供切换后刷新已有字段；设置页改「平台设置」并新增矩阵区块 |
 | 矩阵版本与自定义规则 | 迁移 0024 给 `classifications` 加 `matrix_id` / `matrix_version`、给 `tenant_settings` 加 `classification_custom_rules`（JSON）；导入/同步写入矩阵快照，台账 CSV/Excel 增「分级矩阵」「矩阵版本」两列；租户可维护最多 20 条自定义规则（regex + keywords，命中优先于内置、`rule_id` 带 `custom:` 前缀），`GET/PUT /settings/classification` 读写，非法规则 422，审计记录条数与规则 ID；设置页提供 JSON 编辑器 |
@@ -166,6 +166,7 @@
 | POST | `/api/v1/assets/sources/{id}/test` | `asset:write`，测试数据库连接 |
 | POST | `/api/v1/assets/sources/{id}/sync` | `asset:write`，按表结构指纹增量内省并同步分级（返回跳过表数、清理资产/字段数），`full=true` 忽略指纹重新采样；写审计 `data_source_synced`（`trigger=manual`） |
 | GET | `/api/v1/assets/map` | `asset:read`，数据地图（数据源 → 资产，级别计数与敏感占比） |
+| GET | `/api/v1/assets/map/export` | `asset:read`，按资产一行导出数据地图 CSV / Excel（字段数、各级别计数、敏感占比三位小数，Excel 冻结表头，写审计 `data_map_exported`） |
 | POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
 | POST | `/api/v1/reviews/{id}/decisions` | `review:decide`，批量复核 `{finding_ids(1..100),decision,note}`，返回刷新后的审查详情；任一条不属于该审查即 404 |
 | GET | `/api/v1/rules` | `rules:read` |
@@ -217,7 +218,7 @@
 ## 4. 未开始
 
 - DPIA PDF（需确定中文字体渲染方案）；法规问答记录无归档式清理
-- 整改任务转派、按严重程度自动选会签人；邮件/短信通道（Webhook 已可用）
+- 按严重程度自动选会签人；邮件/短信通道（Webhook 已可用）
 - 法规来源变化自动生成待审更新单
 
 ## 5. 阻塞项 / 待确认
@@ -247,7 +248,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 410 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 411 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -296,7 +297,7 @@ docker compose up -d --build
 - 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人按更新单手填（≤10 位），无租户级审批组或按法规自动选人；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文，回滚也需 `law:write` 且不再走会签；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文不做引用检查（问答历史中的条号不会标注失效）；更新单与语料全租户共享、无留存清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天，无抖动），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化不自动生成更新单、不做正文 diff 与多来源交叉校验；来源只能停用不能删除，无租户隔离与留存清理；进程内巡检（默认关闭）多副本会各跑一次，需单副本或改用 cron 脚本。
-- 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
+- 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），字段热力无独立页面；地图可导出 CSV / Excel，但只到资产粒度；资产/字段无改名接口。
 - 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则已支持表单化、单条启停、命中测试、变更历史与版本恢复，但最多 20 条、无排序优先级、无批量启停；命中测试只按已保存配置跑且一次一个样例；恢复无预览/差异对比，也不重算历史字段；变更摘要只到「哪条规则被改」不展示字段级差异；历史无留存清理与筛选，并发保存会撞 `(tenant_id, version)` 唯一约束（未做重试）；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据可用 `scripts/remask_field_samples.py` 一次性重掩码，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
 - 台账分页固定每页 20 条，无页大小切换与页码跳转，只有上一页/下一页；分页与筛选不写入 URL，刷新回第一页；地图内嵌字段只含级别、无字段名搜索。

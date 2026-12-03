@@ -9,6 +9,7 @@ import {
   batchReclassifyAssetFields,
   createAssetSource,
   exportAssetFields,
+  exportAssetMap,
   getAssetMap,
   getAssetStats,
   getSourceSyncs,
@@ -138,6 +139,7 @@ export default function AssetsPage() {
   const [batchLevel, setBatchLevel] = useState<ClassificationLevel>("internal");
   const [batchBusy, setBatchBusy] = useState(false);
   const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
+  const [mapExporting, setMapExporting] = useState<"" | "csv" | "xlsx">("");
   const [alerts, setAlerts] = useState<SyncAlert[]>([]);
   const [alertBusy, setAlertBusy] = useState("");
   const [syncs, setSyncs] = useState<SourceSyncItem[]>([]);
@@ -293,6 +295,19 @@ export default function AssetsPage() {
       setError(err instanceof ApiError ? err.message : "导出台账失败");
     } finally {
       setExporting("");
+    }
+  }
+
+  async function submitMapExport(format: "csv" | "xlsx") {
+    setMapExporting(format);
+    setNotice("");
+    try {
+      await exportAssetMap(format);
+      setNotice(`数据地图已导出（${format.toUpperCase()}）`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出数据地图失败");
+    } finally {
+      setMapExporting("");
     }
   }
 
@@ -556,10 +571,26 @@ export default function AssetsPage() {
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-2">
           <h2 className="text-sm text-ink">数据地图</h2>
-          <p className="text-[11px] text-ink-muted">
-            颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
-            {dataMap?.fields_truncated ? " · 字段过多，热力仅展示前 2000 个" : ""}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-[11px] text-ink-muted">
+              颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
+              {dataMap?.fields_truncated ? " · 字段过多，热力仅展示前 2000 个" : ""}
+            </p>
+            <button
+              type="button"
+              onClick={() => void submitMapExport("csv")}
+              className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+            >
+              {mapExporting === "csv" ? "导出中…" : "导出 CSV"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitMapExport("xlsx")}
+              className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+            >
+              {mapExporting === "xlsx" ? "导出中…" : "导出 Excel"}
+            </button>
+          </div>
         </div>
         <div className="mt-4 space-y-5">
           {(dataMap?.sources ?? []).map((source) => (

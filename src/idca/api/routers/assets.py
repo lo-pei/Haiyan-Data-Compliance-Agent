@@ -48,6 +48,25 @@ EXPORT_HEADER = [
     "复核人",
     "复核时间",
 ]
+MAP_EXPORT_HEADER = [
+    "数据源",
+    "数据源类型",
+    "资产",
+    "字段数",
+    "公开",
+    "内部",
+    "个人",
+    "敏感",
+    "未知",
+    "敏感占比",
+]
+KIND_LABELS = {
+    "csv": "CSV 导入",
+    "manual": "手工",
+    "postgresql": "PostgreSQL",
+    "mysql": "MySQL",
+    "sqlite": "SQLite",
+}
 
 
 def _trace(request: Request) -> str:
@@ -133,6 +152,83 @@ async def data_map(
     """数据地图：数据源 → 资产两级，带各级别计数与敏感占比。"""
     data = await AssetService(session).data_map(user.tenant_id)
     return ApiResponse(data=DataMapRead(**data), trace_id=_trace(request))
+
+
+@router.get("/map/export")
+async def export_map(
+    request: Request,
+    session: SessionDep,
+    user: AssetReadUser,
+    format: Annotated[str, Query(pattern="^(csv|xlsx)$")] = "csv",
+) -> Response:
+    """导出数据地图：按资产一行，含各级别字段数与敏感占比。"""
+    data = await AssetService(session).data_map(user.tenant_id)
+    sources = data["sources"]
+    values: list[list[str]] = []
+    for source in sources:
+        for asset in source["assets"]:
+            levels = asset["by_level"]
+            values.append(
+                [
+                    source["name"],
+                    KIND_LABELS.get(source["kind"], source["kind"]),
+                    asset["name"],
+                    str(asset["field_count"]),
+                    str(levels.get("public", 0)),
+                    str(levels.get("internal", 0)),
+                    str(levels.get("personal", 0)),
+                    str(levels.get("sensitive", 0)),
+                    str(levels.get("unknown", 0)),
+                    f"{asset['sensitive_ratio']:.3f}",
+                ]
+            )
+
+    if format == "xlsx":
+        from openpyxl import Workbook
+        from openpyxl.utils import get_column_letter
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "数据地图"
+        sheet.append(MAP_EXPORT_HEADER)
+        for line in values:
+            sheet.append(line)
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        widths = [22, 12, 24, 10, 8, 8, 8, 8, 8, 10]
+        for index, width in enumerate(widths, start=1):
+            sheet.column_dimensions[get_column_letter(index)].width = width
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        content: bytes = buffer.getvalue()
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        suffix = "xlsx"
+    else:
+        text_buffer = io.StringIO()
+        writer = csv.writer(text_buffer)
+        writer.writerow(MAP_EXPORT_HEADER)
+        writer.writerows(values)
+        content = ("\ufeff" + text_buffer.getvalue()).encode("utf-8")
+        media_type = "text/csv; charset=utf-8"
+        suffix = "csv"
+
+    await record_audit(
+        session,
+        event="data_map_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"format": format, "sources": len(sources), "assets": len(values)},
+    )
+    filename = quote(f"数据地图.{suffix}")
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
 
 
 @router.post("/sources/{source_id}/test", response_model=ApiResponse[dict])

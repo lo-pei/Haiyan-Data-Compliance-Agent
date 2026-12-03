@@ -572,6 +572,27 @@ export async function exportAssetFields(params: {
   URL.revokeObjectURL(objectUrl);
 }
 
+export async function exportAssetMap(format: "csv" | "xlsx" = "csv"): Promise<void> {
+  const url = `${baseUrl()}/api/v1/assets/map/export?format=${format}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "导出数据地图失败", response.status);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = `数据地图.${format}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export function listLaws(): Promise<LawCatalogItem[]> {
   return request<LawCatalogItem[]>("/api/v1/law/laws");
 }
