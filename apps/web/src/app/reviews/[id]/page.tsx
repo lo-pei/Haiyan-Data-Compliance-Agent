@@ -14,15 +14,34 @@ import {
   getReview,
   getReportSettings,
   getSegments,
+  listFindingDecisions,
   retryReview,
 } from "@/lib/api";
-import type { DocumentItem, Finding, Review, Segment } from "@/lib/types";
+import type {
+  DocumentItem,
+  Finding,
+  FindingDecision,
+  Review,
+  Segment,
+} from "@/lib/types";
 
 const SEVERITY = {
   high: { label: "高", color: "var(--danger)" },
   medium: { label: "中", color: "var(--warn)" },
   low: { label: "低", color: "var(--ink-muted)" },
 } as const;
+
+const DECISION_LABEL: Record<string, string> = {
+  accepted: "采纳",
+  rejected: "驳回",
+  pending: "待复核",
+};
+
+function formatHistoryTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
 
 const STATUS = {
   pending: { label: "待复核", color: "var(--ink-muted)" },
@@ -49,6 +68,7 @@ export default function ReviewPage() {
   const [review, setReview] = useState<Review | null>(null);
   const [document, setDocument] = useState<DocumentItem | null>(null);
   const [segments, setSegments] = useState<Segment[]>([]);
+  const [decisions, setDecisions] = useState<FindingDecision[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [note, setNote] = useState("");
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
@@ -61,6 +81,15 @@ export default function ReviewPage() {
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+
+  async function loadHistory() {
+    try {
+      const page = await listFindingDecisions(reviewId);
+      setDecisions(page.items);
+    } catch {
+      // 历史读取失败不阻塞复核主流程
+    }
+  }
 
   useEffect(() => {
     // 导出默认模板取租户配置；读取失败不阻塞页面，回落到标准模板
@@ -82,11 +111,11 @@ export default function ReviewPage() {
         if (cancelled) return;
         setReview(current);
         setDocument(doc);
-        setSegments(segs);
-        const preferred =
+        setSegments(segs);        const preferred =
           current.findings.find((item) => !item.is_gap) ?? current.findings[0];
         setSelectedId(preferred?.id ?? "");
         setNote(preferred?.decision_note ?? "");
+        void loadHistory();
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiError ? err.message : "加载审查结果失败");
@@ -201,6 +230,7 @@ export default function ReviewPage() {
       setNote(
         refreshed.findings.find((item) => item.id === selected.id)?.decision_note ?? note,
       );
+      void loadHistory();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "复核失败");
     } finally {
@@ -234,6 +264,7 @@ export default function ReviewPage() {
       setReview(updated);
       setCheckedIds([]);
       setBatchNote("");
+      void loadHistory();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "批量复核失败");
     } finally {
@@ -443,6 +474,7 @@ export default function ReviewPage() {
           )}
         </section>
       ) : (
+        <>
         <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
           <section aria-label="原文条款">
             <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">原文</h2>
@@ -752,6 +784,92 @@ export default function ReviewPage() {
             )}
           </section>
         </div>
+        <section aria-label="复核记录" className="mt-10">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
+            <h2 className="text-xs uppercase tracking-wider text-ink-muted">复核记录</h2>
+            <span className="font-mono text-[11px] text-ink-muted">
+              共 {decisions.length} 条 · 最近在前
+            </span>
+          </div>
+          {decisions.length === 0 ? (
+            <p className="mt-3 text-xs text-ink-muted">
+              尚无复核记录；采纳或驳回后在此留档，重跑审查也不覆盖。
+            </p>
+          ) : (
+            <>
+            <ul className="mt-3 divide-y divide-line border-t border-line sm:hidden">
+              {decisions.slice(0, 20).map((item) => (
+                <li key={item.id} className="py-3 text-[13px]">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      {formatHistoryTime(item.created_at)}
+                    </span>
+                    <span
+                      className={
+                        item.decision === "accepted"
+                          ? "text-ok"
+                          : item.decision === "rejected"
+                            ? "text-danger"
+                            : "text-ink-muted"
+                      }
+                    >
+                      {DECISION_LABEL[item.decision] ?? item.decision}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-ink">
+                    <span className="font-mono text-[11px] text-ink-muted">{item.rule_id}</span>{" "}
+                    {item.rule_name}
+                  </p>
+                  <p className="mt-1 text-ink-muted">{item.note || "—"}</p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {item.actor_email || item.actor_id || "—"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <table className="mt-3 hidden w-full border-collapse text-[13px] sm:table">
+              <thead>
+                <tr className="text-left text-xs text-ink-muted">
+                  <th className="w-40 py-2 font-normal">时间</th>
+                  <th className="py-2 font-normal">规则</th>
+                  <th className="w-16 py-2 font-normal">结论</th>
+                  <th className="py-2 font-normal">意见</th>
+                  <th className="w-44 py-2 font-normal">操作者</th>
+                </tr>
+              </thead>
+              <tbody>
+                {decisions.slice(0, 20).map((item) => (
+                  <tr key={item.id} className="border-t border-line align-top">
+                    <td className="py-2 font-mono text-[11px] text-ink-muted">
+                      {formatHistoryTime(item.created_at)}
+                    </td>
+                    <td className="py-2 text-ink">
+                      <span className="font-mono text-[11px] text-ink-muted">{item.rule_id}</span>{" "}
+                      {item.rule_name}
+                    </td>
+                    <td
+                      className={`py-2 ${
+                        item.decision === "accepted"
+                          ? "text-ok"
+                          : item.decision === "rejected"
+                            ? "text-danger"
+                            : "text-ink-muted"
+                      }`}
+                    >
+                      {DECISION_LABEL[item.decision] ?? item.decision}
+                    </td>
+                    <td className="py-2 text-ink-muted">{item.note || "—"}</td>
+                    <td className="py-2 text-xs text-ink-muted">
+                      {item.actor_email || item.actor_id || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </>
+          )}
+        </section>
+        </>
       )}
     </AppShell>
   );

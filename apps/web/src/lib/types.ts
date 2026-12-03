@@ -160,6 +160,26 @@ export type BatchReviewResult = {
   skipped: { document_id: string; reason: string }[];
 };
 
+export type FindingDecision = {
+  id: string;
+  review_id: string;
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  decision: string;
+  note: string;
+  actor_id: string;
+  actor_email: string;
+  created_at: string;
+};
+
+export type FindingDecisionPage = {
+  items: FindingDecision[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type TemplateBranding = {
   title: string;
   confidential: string;

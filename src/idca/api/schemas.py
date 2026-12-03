@@ -121,6 +121,28 @@ class FindingRead(BaseModel):
     evidences: list[EvidenceRead]
 
 
+class FindingDecisionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    review_id: str
+    finding_id: str
+    rule_id: str
+    rule_name: str
+    decision: str
+    note: str
+    actor_id: str
+    actor_email: str
+    created_at: datetime
+
+
+class FindingDecisionPage(BaseModel):
+    items: list[FindingDecisionRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class ReviewJobRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

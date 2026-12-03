@@ -22,6 +22,7 @@ async def decide_finding(
         decision=payload.decision,
         note=payload.note,
         user_id=user.id,
+        user_email=user.email,
     )
     response_data = FindingRead.model_validate(finding)
     await record_audit(

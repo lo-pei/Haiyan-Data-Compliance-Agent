@@ -13,6 +13,7 @@ import type {
   DataSourceSyncResult,
   DocumentItem,
   Finding,
+  FindingDecisionPage,
   Review,
   ReviewPage,
   ReviewStats,
@@ -149,6 +150,15 @@ export function listReviews(limit = 10, offset = 0): Promise<ReviewPage> {
 
 export function getReviewStats(): Promise<ReviewStats> {
   return request<ReviewStats>("/api/v1/reviews/stats");
+}
+
+export function listFindingDecisions(
+  reviewId: string,
+  limit = 50,
+): Promise<FindingDecisionPage> {
+  return request<FindingDecisionPage>(
+    `/api/v1/reviews/${reviewId}/decisions?limit=${limit}`,
+  );
 }
 
 export function batchCreateReviews(documentIds: string[]): Promise<BatchReviewResult> {

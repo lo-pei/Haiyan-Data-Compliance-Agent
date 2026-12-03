@@ -227,6 +227,7 @@ docs/changelog/
 | [CR-20261203-082](2026/CR-20261203-082-report-export-trend-alert.md) | 2026-12-03 | v0.49.6 → v0.50.0 | feat | 审查统计新增近 7 天导出趋势与导出量告警，工作台补趋势条与告警条 | src/idca/domains/reviews、api、platform、apps/web、tests | A | 生效 |
 | [CR-20261203-083](2026/CR-20261203-083-review-archive-before-purge.md) | 2026-12-03 | v0.50.0 → v0.51.0 | feat | 审查留存清理改为先归档 NDJSON 再删除，归档失败不删任何记录 | src/idca/domains/reviews、platform、scripts、tests | A | 生效 |
 | [CR-20261203-084](2026/CR-20261203-084-audit-read-export-trace.md) | 2026-12-03 | v0.51.0 → v0.52.0 | feat | 审计流水查询与 CSV 导出各新增一条留痕事件，前端补事件筛选 | src/idca/api、apps/web、tests | A | 生效 |
+| [CR-20261203-085](2026/CR-20261203-085-finding-decision-history.md) | 2026-12-03 | v0.52.0 → v0.53.0 | feat | 新增复核决策历史表与审查页时间线，重跑不覆盖历史；迁移 0023 | src/idca、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

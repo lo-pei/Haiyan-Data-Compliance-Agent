@@ -13,7 +13,15 @@ from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_t
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
-from idca.platform.models import AuditLog, Document, Evidence, Finding, Review, ReviewJob
+from idca.platform.models import (
+    AuditLog,
+    Document,
+    Evidence,
+    Finding,
+    FindingDecision,
+    Review,
+    ReviewJob,
+)
 from idca.rules.dsl import Rule
 from idca.rules.engine import SEVERITY_ORDER, RuleEngine, RuleHit, load_rules
 
@@ -469,6 +477,7 @@ class ReviewService:
         decision: str,
         note: str,
         user_id: str,
+        user_email: str = "",
     ) -> Finding:
         if decision not in DECISIONS:
             raise AppError(f"复核结论无效：{decision}")
@@ -483,7 +492,24 @@ class ReviewService:
         finding.status = decision
         finding.decision_note = note
         finding.decided_by = user_id
-        finding.decided_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        finding.decided_at = now
+        # 历史只追加不覆盖：同一风险项被反复复核时保留完整轨迹
+        # 显式写入微秒级时间，避免 SQLite 服务端默认值只到秒、同秒两条无法稳定排序
+        self.session.add(
+            FindingDecision(
+                tenant_id=tenant_id,
+                review_id=finding.review_id,
+                finding_id=finding.id,
+                rule_id=finding.rule_id,
+                rule_name=finding.rule_name,
+                decision=decision,
+                note=note,
+                actor_id=user_id,
+                actor_email=user_email,
+                created_at=now,
+            )
+        )
         await self.session.commit()
         await self.session.refresh(finding)
         return finding
@@ -496,10 +522,12 @@ class ReviewService:
         decision: str,
         note: str,
         user_id: str,
+        user_email: str = "",
     ) -> Review:
         """一次复核同一审查下的多条风险项，返回刷新后的审查详情。
 
         任一条不属于该租户或该审查即整体拒绝，避免「部分成功」让前端状态难以判断。
+        每条风险项各写一行历史，批量操作也能按条追溯。
         """
         if decision not in DECISIONS:
             raise AppError(f"复核结论无效：{decision}")
@@ -526,8 +554,49 @@ class ReviewService:
             finding.decision_note = note
             finding.decided_by = user_id
             finding.decided_at = now
+            self.session.add(
+                FindingDecision(
+                    tenant_id=tenant_id,
+                    review_id=review.id,
+                    finding_id=finding.id,
+                    rule_id=finding.rule_id,
+                    rule_name=finding.rule_name,
+                    decision=decision,
+                    note=note,
+                    actor_id=user_id,
+                    actor_email=user_email,
+                    created_at=now,
+                )
+            )
         await self.session.commit()
         return await self._load(tenant_id, review.id)
+
+    async def list_decisions(
+        self, tenant_id: str, review_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[FindingDecision], int]:
+        """按审查查复核历史，时间倒序；审查不存在或跨租户直接 404。"""
+        owned = await self.session.scalar(
+            select(Review.id).where(
+                Review.id == review_id, Review.tenant_id == tenant_id
+            )
+        )
+        if owned is None:
+            raise NotFoundError("审查任务不存在")
+        conditions = (
+            FindingDecision.tenant_id == tenant_id,
+            FindingDecision.review_id == review_id,
+        )
+        total = await self.session.scalar(
+            select(func.count()).select_from(FindingDecision).where(*conditions)
+        )
+        rows = await self.session.scalars(
+            select(FindingDecision)
+            .where(*conditions)
+            .order_by(FindingDecision.created_at.desc(), FindingDecision.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), int(total or 0)
 
     async def retry(self, tenant_id: str, review_id: str) -> Review:
         """重试失败的审查：清空错误、任务重新入队，由 worker 再次领取。"""

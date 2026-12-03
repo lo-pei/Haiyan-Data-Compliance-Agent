@@ -199,6 +199,13 @@ class Review(Base):
         back_populates="review", uselist=False, lazy="selectin", passive_deletes=True
     )
 
+    # 复核历史：每次采纳/驳回追加一行，不随风险项状态覆盖
+    decisions: Mapped[list["FindingDecision"]] = relationship(
+        back_populates="review",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
     @property
     def pending_count(self) -> int:
         return sum(1 for finding in self.findings if finding.status == "pending")
@@ -306,6 +313,35 @@ class Evidence(Base):
     char_end: Mapped[int] = mapped_column(Integer, default=0)
 
     finding: Mapped[Finding] = relationship(back_populates="evidences")
+
+
+class FindingDecision(Base):
+    """复核决策历史：每次采纳/驳回都追加一行，保留操作者、意见与时间。
+
+    `finding_id` 不设外键：重跑审查会重建风险项，历史仍需可读，
+    因此同时存 `rule_id` / `rule_name` 快照；审查删除时随 `review_id` 级联清理。
+    """
+
+    __tablename__ = "finding_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    finding_id: Mapped[str] = mapped_column(String(36), index=True)
+    rule_id: Mapped[str] = mapped_column(String(64), default="")
+    rule_name: Mapped[str] = mapped_column(String(255), default="")
+    # accepted / rejected / pending
+    decision: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    actor_id: Mapped[str] = mapped_column(String(36), default="")
+    actor_email: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    review: Mapped[Review] = relationship(back_populates="decisions")
 
 
 class TenantSettings(Base):

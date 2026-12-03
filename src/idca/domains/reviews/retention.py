@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.reviews.archive import review_record, write_archive
-from idca.platform.models import Evidence, Finding, Review, ReviewJob
+from idca.platform.models import Evidence, Finding, FindingDecision, Review, ReviewJob
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,11 @@ async def purge_reviews(
     await session.execute(
         delete(Finding)
         .where(Finding.review_id.in_(review_ids))
+        .execution_options(synchronize_session=False)
+    )
+    await session.execute(
+        delete(FindingDecision)
+        .where(FindingDecision.review_id.in_(review_ids))
         .execution_options(synchronize_session=False)
     )
     await session.execute(

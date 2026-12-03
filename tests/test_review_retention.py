@@ -10,7 +10,7 @@ from conftest import TENANT_A
 from sqlalchemy import select
 
 from idca.domains.reviews.retention import purge_reviews
-from idca.platform.models import Evidence, Finding, Review, ReviewJob
+from idca.platform.models import Evidence, Finding, FindingDecision, Review, ReviewJob
 
 
 @pytest_asyncio.fixture
@@ -131,6 +131,32 @@ async def test_archive_contains_findings_evidence_and_job(db, tmp_path):
     assert [item["rule_id"] for item in record["findings"]] == [finding.rule_id]
     assert record["findings"][0]["evidences"][0]["quote"] == evidence.quote
     assert record["findings"][0]["severity"] == "high"
+
+
+async def test_archive_contains_decision_history(db, tmp_path):
+    """复核历史要随审查一起归档，并在删除时一并清理。"""
+    review, finding, _, _ = await _review_with_finding(db, status="completed", days_ago=90)
+    decision = FindingDecision(
+        tenant_id=TENANT_A,
+        review_id=review.id,
+        finding_id=finding.id,
+        rule_id=finding.rule_id,
+        rule_name=finding.rule_name,
+        decision="accepted",
+        note="归档前确认",
+        actor_id="user-1",
+        actor_email="reviewer@idca.local",
+    )
+    db.add(decision)
+    await db.commit()
+    decision_id = decision.id
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    record = json.loads(report.archive_path.read_text(encoding="utf-8"))
+    assert record["decisions"][0]["decision"] == "accepted"
+    assert record["decisions"][0]["note"] == "归档前确认"
+    assert record["decisions"][0]["actor_email"] == "reviewer@idca.local"
+    assert not await _exists(db, FindingDecision, decision_id)
 
 
 async def test_archive_failure_keeps_rows(db, tmp_path):

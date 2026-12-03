@@ -18,6 +18,8 @@ from idca.api.schemas import (
     BatchReviewItem,
     BatchReviewResult,
     BatchReviewSkip,
+    FindingDecisionPage,
+    FindingDecisionRead,
     FindingRead,
     ReviewCreate,
     ReviewPage,
@@ -191,6 +193,7 @@ async def decide_findings(
         decision=payload.decision,
         note=payload.note,
         user_id=user.id,
+        user_email=user.email,
     )
     response_data = _review_read(review)
     await record_audit(
@@ -224,6 +227,30 @@ async def list_findings(
 ) -> ApiResponse[list[FindingRead]]:
     review = await ReviewService(session).get(user.tenant_id, review_id)
     return ApiResponse(data=_findings_read(review), trace_id=_trace(request))
+
+
+@router.get("/{review_id}/decisions", response_model=ApiResponse[FindingDecisionPage])
+async def list_review_decisions(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    review_id: str,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[FindingDecisionPage]:
+    """复核历史：每次采纳/驳回一行，时间倒序，用于追溯谁在什么时候改了什么。"""
+    items, total = await ReviewService(session).list_decisions(
+        user.tenant_id, review_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=FindingDecisionPage(
+            items=[FindingDecisionRead.model_validate(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/{review_id}/report")

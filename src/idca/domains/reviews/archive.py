@@ -82,6 +82,20 @@ def review_record(review: Review, job: ReviewJob | None, archived_at: datetime) 
             }
             for finding in review.findings
         ],
+        "decisions": [
+            {
+                "id": item.id,
+                "finding_id": item.finding_id,
+                "rule_id": item.rule_id,
+                "rule_name": item.rule_name,
+                "decision": item.decision,
+                "note": item.note,
+                "actor_id": item.actor_id,
+                "actor_email": item.actor_email,
+                "created_at": _iso(item.created_at),
+            }
+            for item in review.decisions
+        ],
     }
 
 
