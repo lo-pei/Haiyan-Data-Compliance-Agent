@@ -16,6 +16,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.platform.config import get_settings
 from idca.platform.models import (
     RemediationApproval,
     RemediationAttachment,
@@ -502,6 +503,20 @@ async def add_attachment(
         raise ValueError(f"不支持的附件格式：{extension or '未知'}，允许 {allowed}")
     if not data:
         raise ValueError("附件内容为空")
+
+    quota_mb = get_settings().remediation_attachment_quota_mb
+    if quota_mb > 0:
+        used = await session.scalar(
+            select(func.coalesce(func.sum(RemediationAttachment.size_bytes), 0)).where(
+                RemediationAttachment.tenant_id == item.tenant_id
+            )
+        )
+        limit = quota_mb * 1024 * 1024
+        if int(used or 0) + len(data) > limit:
+            used_mb = int(used or 0) / (1024 * 1024)
+            raise ValueError(
+                f"租户附件配额不足：上限 {quota_mb} MB，已用 {used_mb:.1f} MB"
+            )
 
     attachment = RemediationAttachment(
         tenant_id=item.tenant_id,

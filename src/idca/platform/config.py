@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./var/idca.db"
     storage_root: Path = Path("./var/storage")
     max_upload_mb: int = 200
+    # 单租户整改附件总空间上限（MB），0 表示不限制
+    remediation_attachment_quota_mb: int = 500
     default_tenant_id: str = "00000000-0000-0000-0000-000000000001"
 
     # 认证

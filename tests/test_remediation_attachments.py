@@ -131,6 +131,26 @@ async def test_rejects_oversized_attachment(client, tokens, monkeypatch):
     assert response.json()["code"] == 2003
 
 
+async def test_enforces_tenant_attachment_quota(client, tokens, monkeypatch):
+    task_id = await _create_task(client, tokens)
+    monkeypatch.setattr(
+        "idca.domains.compliance.remediation.get_settings",
+        lambda: types.SimpleNamespace(remediation_attachment_quota_mb=1),
+    )
+    chunk = b"x" * (700 * 1024)
+    first = await _upload(client, tokens, task_id, content=chunk)
+    assert first.status_code == 201, first.text
+
+    second = await _upload(client, tokens, task_id, content=chunk)
+    assert second.status_code == 422
+    assert "租户附件配额不足" in second.json()["message"]
+
+    listing = await client.get(
+        f"{TASK_PATH}/{task_id}/attachments", headers=auth_header(tokens["reviewer"])
+    )
+    assert len(listing.json()["data"]) == 1
+
+
 async def test_attachment_is_tenant_scoped(client, tokens):
     task_id = await _create_task(client, tokens)
     uploaded = await _upload(client, tokens, task_id)
