@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.56.0` · 对应 CR [CR-20261203-088](2026/CR-20261203-088-archive-crypto-sign-deliver.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.57.0` · 对应 CR [CR-20261203-089](2026/CR-20261203-089-decision-history-restore.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.56.0` |
+| 当前版本 | `v0.57.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -36,12 +36,12 @@
 | 审计读取留痕 | 查询审计流水写 `audit_logs_read`（筛选条件、分页、命中总数），导出 CSV 写 `audit_logs_exported`（同组筛选 + 实际条数）；写入在查询之后，不改变返回结果；前端「审计日志」页新增两个事件筛选项 |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0024，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0025，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.16（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
 | 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持类别/严重度/状态组合筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
-| 复核历史 | 迁移 0023 新建 `finding_decisions`：每次采纳/驳回追加一行（规则与名称快照、结论、意见、操作者邮箱、时间），重跑审查重建风险项也不覆盖；`GET /reviews/{id}/decisions`（`review:read`）时间倒序分页；审查页底部「复核记录」时间线，宽屏表格、窄屏卡片；归档一并写入 `decisions`，清理时随审查删除 |
+| 复核历史 | 迁移 0023 新建 `finding_decisions`：每次采纳/驳回追加一行（规则与名称快照、结论、意见、操作者邮箱、时间），重跑审查重建风险项也不覆盖；`GET /reviews/{id}/decisions`（`review:read`）时间倒序分页，迁移 0025 加 `restored_from`；审查页「复核记录」服务端分页（每页 10 条），`POST /reviews/{id}/decisions/{decision_id}/restore` 按历史结论重写当前风险项并追加恢复记录（风险项已被重跑重建时 400），写审计 `finding_decision_restored`；归档一并写入 `decisions`（含 `restored_from`），清理时随审查删除 |
 | 报告导出 | Markdown 与 Word 两种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明按租户配置并可按模板覆盖，默认值开箱可用 |
 | 批量审查与看板 | `POST /reviews/batch`（1–50 份、去重、单条失败跳过）+ `GET /reviews/stats`；工作台四格进度看板、文档多选与批量发起，进行中自动刷新 |
 | 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级；`semantic-v4` 按「动作 + 业务对象」判定目的具体性，23-001 判据补充「承诺告知接收方即算满足」；test-v9 复核 P=0.875 / R=1.000 / 高风险 1.000、17-001 TP=3 / FP=0；23-001 判据改动尚未真机复测 |
@@ -109,7 +109,8 @@
 | GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`、`job`，每条 finding 带 `is_gap`；`status` 为 `running/completed/failed` |
 | POST | `/api/v1/reviews/{id}/retry` | `review:write`，仅 `failed` 可重试；清空错误、任务重新入队 |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
-| GET | `/api/v1/reviews/{id}/decisions` | `review:read`，复核历史分页 `{items,total,limit,offset}`，时间倒序；每条含规则快照、结论、意见、操作者与时间 |
+| GET | `/api/v1/reviews/{id}/decisions` | `review:read`，复核历史分页 `{items,total,limit,offset}`，时间倒序；每条含规则快照、结论、意见、操作者、时间与 `restored_from` |
+| POST | `/api/v1/reviews/{id}/decisions/{decision_id}/restore` | `review:decide`，按历史结论重写风险项并追加恢复记录（`restored_from` 指向原历史行），返回刷新后的审查详情；风险项已被重跑重建时 400，写审计 `finding_decision_restored` |
 | GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported` |
 | GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值与分模板覆盖原始值（空值回落全局） |
 | PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板/分模板覆盖，写审计 `settings_updated` |
@@ -169,7 +170,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 222 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 253 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -196,7 +197,7 @@ docker compose up -d --build
 - 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。robust-1 实测全同义改写后精确率 0.000；robust-2~7 逐轮把误报与漏判降到 0，规则集 2026.12.16。否决仍是句内匹配为主，跨句只覆盖「附件/附表/《》」范围；「具体流程见官网」「详见用户协议」仍会漏；45-001 已能识别「如需转移，我们会提供协助」「协助迁移至指定平台」并否决「不得转移」，但对「转移流程见官网」仍会误报。
 - 语义通道 `semantic-v4` 已把 17-001 在 test-v9 收敛到 TP=3 / FP=0，冲突率 4.6%；23-001 的判据已在规则 YAML 补充「承诺告知接收方即算满足」，但本轮无模型密钥，未真机复测，d3-06 类表述是否仍误报待验证。语义只覆盖 8 条规则，合并策略只补召回、不消除规则误报；无重试、限流、缓存与用量入库，成本为独立脚本估算；Prompt 版本未写入审查记录，只能靠 commit 与 CR 追溯。
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
-- 复核历史已按次追加（`finding_decisions`），但页面只展示最近 20 条且无分页/筛选、无撤销与「回滚到某次结论」；`Finding` 上的 `status/decision_note/decided_by` 仍是最后一次状态，历史与当前状态需要对照查看；批量复核对选中项各写一行，意见相同；历史随审查留存清理删除（仅归档文件保留）。
+- 复核历史已按次追加（`finding_decisions`）并支持服务端分页与「恢复到某条历史结论」，但只能逐条恢复：无批量恢复、无恢复预览（差异对比）；风险项被重跑重建后旧历史不可恢复（`finding_id` 不重映射）；历史无按结论/操作者/时间筛选，页大小固定 10 条、无页码跳转；恢复不校验规则集版本变化；`Finding` 上只有最后一次状态，无「当前结论来自哪条历史」的反向指针；批量复核对选中项各写一行，意见相同；历史随审查留存清理删除（仅归档文件保留）。
 - 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文查看、单条审查读取与报告正文查看不留痕；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索只支持事件/操作者/时间，不能按 IP 或 trace_id 查；`actor_email` 仅精确匹配，时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警。
 - 报告正文结构固定，无客户模板编辑、签章与页码；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖，但仍无历史版本、无预览对比；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；导出次数与模板分布无统计。
 - 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
@@ -283,7 +284,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0024 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0025 |
 
 ## 10. 协作约定摘要
 

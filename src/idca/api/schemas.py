@@ -134,6 +134,7 @@ class FindingDecisionRead(BaseModel):
     note: str
     actor_id: str
     actor_email: str
+    restored_from: str = ""
     created_at: datetime
 
 

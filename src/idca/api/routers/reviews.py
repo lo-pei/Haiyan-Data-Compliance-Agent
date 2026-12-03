@@ -253,6 +253,37 @@ async def list_review_decisions(
     )
 
 
+@router.post(
+    "/{review_id}/decisions/{decision_id}/restore",
+    response_model=ApiResponse[ReviewRead],
+)
+async def restore_review_decision(
+    request: Request,
+    session: SessionDep,
+    user: ReviewDecideUser,
+    review_id: str,
+    decision_id: str,
+) -> ApiResponse[ReviewRead]:
+    """恢复到某条历史结论：按原结论重写风险项状态，并追加一行恢复记录。"""
+    review = await ReviewService(session).restore_decision(
+        user.tenant_id, review_id, decision_id, user.id, user.email
+    )
+    response_data = _review_read(review)
+    await record_audit(
+        session,
+        event="finding_decision_restored",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "review_id": review.id,
+            "decision_id": decision_id,
+        },
+    )
+    return ApiResponse(data=response_data, trace_id=_trace(request))
+
+
 @router.get("/{review_id}/report")
 async def download_report(
     request: Request,

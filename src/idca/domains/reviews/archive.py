@@ -109,6 +109,7 @@ def review_record(review: Review, job: ReviewJob | None, archived_at: datetime) 
                 "note": item.note,
                 "actor_id": item.actor_id,
                 "actor_email": item.actor_email,
+                "restored_from": item.restored_from,
                 "created_at": _iso(item.created_at),
             }
             for item in review.decisions

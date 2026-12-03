@@ -15,6 +15,7 @@ import {
   getReportSettings,
   getSegments,
   listFindingDecisions,
+  restoreFindingDecision,
   retryReview,
 } from "@/lib/api";
 import type {
@@ -36,6 +37,8 @@ const DECISION_LABEL: Record<string, string> = {
   rejected: "驳回",
   pending: "待复核",
 };
+
+const HISTORY_PAGE_SIZE = 10;
 
 function formatHistoryTime(value: string): string {
   const date = new Date(value);
@@ -69,6 +72,10 @@ export default function ReviewPage() {
   const [document, setDocument] = useState<DocumentItem | null>(null);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [decisions, setDecisions] = useState<FindingDecision[]>([]);
+  const [decisionTotal, setDecisionTotal] = useState(0);
+  const [decisionPage, setDecisionPage] = useState(0);
+  const [decisionError, setDecisionError] = useState("");
+  const [restoringId, setRestoringId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [note, setNote] = useState("");
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
@@ -82,12 +89,31 @@ export default function ReviewPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  async function loadHistory() {
+  async function loadHistory(page = 0) {
     try {
-      const page = await listFindingDecisions(reviewId);
-      setDecisions(page.items);
-    } catch {
-      // 历史读取失败不阻塞复核主流程
+      const data = await listFindingDecisions(reviewId, HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE);
+      setDecisions(data.items);
+      setDecisionTotal(data.total);
+      setDecisionPage(page);
+      setDecisionError("");
+    } catch (err) {
+      setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
+    }
+  }
+
+  async function restoreDecision(decision: FindingDecision) {
+    setRestoringId(decision.id);
+    setDecisionError("");
+    try {
+      const updated = await restoreFindingDecision(reviewId, decision.id);
+      setReview(updated);
+      setSelectedId(decision.finding_id);
+      setNote(decision.note);
+      await loadHistory(decisionPage);
+    } catch (err) {
+      setDecisionError(err instanceof ApiError ? err.message : "恢复历史结论失败");
+    } finally {
+      setRestoringId("");
     }
   }
 
@@ -230,7 +256,7 @@ export default function ReviewPage() {
       setNote(
         refreshed.findings.find((item) => item.id === selected.id)?.decision_note ?? note,
       );
-      void loadHistory();
+      void loadHistory(0);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "复核失败");
     } finally {
@@ -264,7 +290,7 @@ export default function ReviewPage() {
       setReview(updated);
       setCheckedIds([]);
       setBatchNote("");
-      void loadHistory();
+      void loadHistory(0);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "批量复核失败");
     } finally {
@@ -788,9 +814,14 @@ export default function ReviewPage() {
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
             <h2 className="text-xs uppercase tracking-wider text-ink-muted">复核记录</h2>
             <span className="font-mono text-[11px] text-ink-muted">
-              共 {decisions.length} 条 · 最近在前
+              共 {decisionTotal} 条 · 每页 {HISTORY_PAGE_SIZE} 条 · 最近在前
             </span>
           </div>
+          {decisionError ? (
+            <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
+              {decisionError}
+            </p>
+          ) : null}
           {decisions.length === 0 ? (
             <p className="mt-3 text-xs text-ink-muted">
               尚无复核记录；采纳或驳回后在此留档，重跑审查也不覆盖。
@@ -798,7 +829,7 @@ export default function ReviewPage() {
           ) : (
             <>
             <ul className="mt-3 divide-y divide-line border-t border-line sm:hidden">
-              {decisions.slice(0, 20).map((item) => (
+              {decisions.map((item) => (
                 <li key={item.id} className="py-3 text-[13px]">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-mono text-[11px] text-ink-muted">
@@ -823,7 +854,18 @@ export default function ReviewPage() {
                   <p className="mt-1 text-ink-muted">{item.note || "—"}</p>
                   <p className="mt-1 text-xs text-ink-muted">
                     {item.actor_email || item.actor_id || "—"}
+                    {item.restored_from ? " · 恢复记录" : ""}
                   </p>
+                  {findings.some((finding) => finding.id === item.finding_id) ? (
+                    <button
+                      type="button"
+                      disabled={Boolean(restoringId)}
+                      onClick={() => void restoreDecision(item)}
+                      className="mt-2 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                    >
+                      {restoringId === item.id ? "恢复中…" : "恢复此结论"}
+                    </button>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -835,10 +877,11 @@ export default function ReviewPage() {
                   <th className="w-16 py-2 font-normal">结论</th>
                   <th className="py-2 font-normal">意见</th>
                   <th className="w-44 py-2 font-normal">操作者</th>
+                  <th className="w-24 py-2 font-normal">操作</th>
                 </tr>
               </thead>
               <tbody>
-                {decisions.slice(0, 20).map((item) => (
+                {decisions.map((item) => (
                   <tr key={item.id} className="border-t border-line align-top">
                     <td className="py-2 font-mono text-[11px] text-ink-muted">
                       {formatHistoryTime(item.created_at)}
@@ -861,6 +904,21 @@ export default function ReviewPage() {
                     <td className="py-2 text-ink-muted">{item.note || "—"}</td>
                     <td className="py-2 text-xs text-ink-muted">
                       {item.actor_email || item.actor_id || "—"}
+                      {item.restored_from ? " · 恢复记录" : ""}
+                    </td>
+                    <td className="py-2 text-xs">
+                      {findings.some((finding) => finding.id === item.finding_id) ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(restoringId)}
+                          onClick={() => void restoreDecision(item)}
+                          className="text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                        >
+                          {restoringId === item.id ? "恢复中…" : "恢复"}
+                        </button>
+                      ) : (
+                        <span className="text-ink-muted">已重建</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -868,6 +926,29 @@ export default function ReviewPage() {
             </table>
             </>
           )}
+          {decisionTotal > HISTORY_PAGE_SIZE ? (
+            <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-ink-muted">
+              <button
+                type="button"
+                disabled={decisionPage === 0}
+                onClick={() => void loadHistory(decisionPage - 1)}
+                className="h-8 border border-line px-3 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <span>
+                第 {decisionPage + 1} / {Math.ceil(decisionTotal / HISTORY_PAGE_SIZE)} 页
+              </span>
+              <button
+                type="button"
+                disabled={(decisionPage + 1) * HISTORY_PAGE_SIZE >= decisionTotal}
+                onClick={() => void loadHistory(decisionPage + 1)}
+                className="h-8 border border-line px-3 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          ) : null}
         </section>
         </>
       )}

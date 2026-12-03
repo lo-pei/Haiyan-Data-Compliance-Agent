@@ -170,6 +170,7 @@ export type FindingDecision = {
   note: string;
   actor_id: string;
   actor_email: string;
+  restored_from: string;
   created_at: string;
 };
 

@@ -337,6 +337,8 @@ class FindingDecision(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(120), default="")
+    # 从哪条历史恢复而来；空表示本次是正常复核动作
+    restored_from: Mapped[str] = mapped_column(String(36), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

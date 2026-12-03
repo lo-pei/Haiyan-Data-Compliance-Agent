@@ -598,6 +598,54 @@ class ReviewService:
         )
         return list(rows), int(total or 0)
 
+    async def restore_decision(
+        self,
+        tenant_id: str,
+        review_id: str,
+        decision_id: str,
+        user_id: str,
+        user_email: str = "",
+    ) -> Review:
+        """把某条历史结论恢复为当前状态：按原结论再写一行历史，不删除既有记录。"""
+        review = await self._load(tenant_id, review_id)
+        decision = await self.session.scalar(
+            select(FindingDecision).where(
+                FindingDecision.id == decision_id,
+                FindingDecision.review_id == review.id,
+                FindingDecision.tenant_id == tenant_id,
+            )
+        )
+        if decision is None:
+            raise NotFoundError("复核记录不存在")
+        finding = next(
+            (item for item in review.findings if item.id == decision.finding_id), None
+        )
+        if finding is None:
+            raise AppError("该风险项已因重跑被重建，无法恢复历史结论")
+
+        now = datetime.now(UTC)
+        finding.status = decision.decision
+        finding.decision_note = decision.note
+        finding.decided_by = user_id
+        finding.decided_at = now
+        self.session.add(
+            FindingDecision(
+                tenant_id=tenant_id,
+                review_id=review.id,
+                finding_id=finding.id,
+                rule_id=finding.rule_id,
+                rule_name=finding.rule_name,
+                decision=decision.decision,
+                note=decision.note,
+                actor_id=user_id,
+                actor_email=user_email,
+                restored_from=decision.id,
+                created_at=now,
+            )
+        )
+        await self.session.commit()
+        return await self._load(tenant_id, review.id)
+
     async def retry(self, tenant_id: str, review_id: str) -> Review:
         """重试失败的审查：清空错误、任务重新入队，由 worker 再次领取。"""
         review = await self._load(tenant_id, review_id)

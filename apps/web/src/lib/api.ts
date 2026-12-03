@@ -155,10 +155,21 @@ export function getReviewStats(): Promise<ReviewStats> {
 
 export function listFindingDecisions(
   reviewId: string,
-  limit = 50,
+  limit = 10,
+  offset = 0,
 ): Promise<FindingDecisionPage> {
   return request<FindingDecisionPage>(
-    `/api/v1/reviews/${reviewId}/decisions?limit=${limit}`,
+    `/api/v1/reviews/${reviewId}/decisions?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function restoreFindingDecision(
+  reviewId: string,
+  decisionId: string,
+): Promise<Review> {
+  return request<Review>(
+    `/api/v1/reviews/${reviewId}/decisions/${decisionId}/restore`,
+    { method: "POST" },
   );
 }
 
