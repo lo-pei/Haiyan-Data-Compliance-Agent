@@ -107,13 +107,26 @@ async def get_assessment(
 
 @router.get("/{assessment_id}/report")
 async def export_report(
-    request: Request, session: SessionDep, user: WorkflowReadUser, assessment_id: str
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    assessment_id: str,
+    format: Annotated[str, Query(pattern="^(md|docx)$")] = "md",
 ) -> Response:
-    """导出 Markdown 评估报告，并写审计。"""
+    """导出评估报告：Markdown 或 Word，并写审计。"""
     item = await service.get_assessment(session, user.tenant_id, assessment_id)
     if item is None:
         raise NotFoundError("评估不存在")
-    content = service.report_markdown(item)
+    if format == "docx":
+        content = service.report_docx(item)
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        suffix = "docx"
+    else:
+        content = service.report_markdown(item)
+        media_type = "text/markdown; charset=utf-8"
+        suffix = "md"
     await record_audit(
         session,
         event="dpia_report_exported",
@@ -121,11 +134,15 @@ async def export_report(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={"assessment_id": item.id, "risk_level": item.risk_level},
+        detail={
+            "assessment_id": item.id,
+            "risk_level": item.risk_level,
+            "format": suffix,
+        },
     )
-    filename = quote(f"DPIA-{item.title}.md")
+    filename = quote(f"DPIA-{item.title}.{suffix}")
     return Response(
         content=content,
-        media_type="text/markdown; charset=utf-8",
+        media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )

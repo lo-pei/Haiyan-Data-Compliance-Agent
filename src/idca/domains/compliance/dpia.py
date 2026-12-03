@@ -215,3 +215,62 @@ def report_markdown(item: DpiaAssessment) -> str:
         lines += [f"- {entry.get('text', entry.get('id'))}" for entry in item.mandatory_missing]
     lines += ["", "## 结论", "", item.conclusion or "（无）", ""]
     return "\n".join(lines)
+
+
+def report_docx(item: DpiaAssessment) -> bytes:
+    """Word 版评估报告：概览、答案明细、待补充项与结论，便于直接归档。"""
+    from io import BytesIO
+
+    from docx import Document as DocxDocument
+
+    template = load_template()
+    questions = {entry["id"]: entry for entry in template.get("questions", [])}
+    document = DocxDocument()
+    document.add_heading(f"个人信息保护影响评估报告 · {item.title}", level=0)
+
+    document.add_heading("概览", level=1)
+    overview = document.add_table(rows=0, cols=2)
+    overview.style = "Table Grid"
+    rows = [
+        ("评估编号", item.id),
+        ("场景", f"{item.scenario_name}（{item.scenario}）"),
+        ("风险等级", RISK_LABELS.get(item.risk_level, item.risk_level)),
+        ("得分", str(item.score)),
+        ("状态", "已完成" if item.status == "completed" else "草稿（必答项未填完）"),
+        ("评估人", item.created_by or "—"),
+        ("生成时间", datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")),
+    ]
+    for label, value in rows:
+        cells = overview.add_row().cells
+        cells[0].text = label
+        cells[1].text = value
+
+    document.add_heading("答案明细", level=1)
+    answers_table = document.add_table(rows=1, cols=2)
+    answers_table.style = "Table Grid"
+    header = answers_table.rows[0].cells
+    header[0].text = "问题"
+    header[1].text = "选择"
+    answers = item.answers or {}
+    for qid, key in answers.items():
+        question = questions.get(qid, {})
+        option = next(
+            (opt for opt in question.get("options", []) if opt.get("key") == key), None
+        )
+        cells = answers_table.add_row().cells
+        cells[0].text = question.get("text", qid)
+        cells[1].text = option.get("label", key) if option else key
+
+    if item.mandatory_missing:
+        document.add_heading("待补充必答项", level=1)
+        for entry in item.mandatory_missing:
+            document.add_paragraph(
+                entry.get("text", entry.get("id")), style="List Bullet"
+            )
+
+    document.add_heading("结论", level=1)
+    document.add_paragraph(item.conclusion or "（无）")
+
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()

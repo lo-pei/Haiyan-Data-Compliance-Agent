@@ -258,6 +258,7 @@ docs/changelog/
 | [CR-20261204-113](2026/CR-20261204-113-remediation-attachments.md) | 2026-12-04 | v0.75.0 → v0.76.0 | feat | 整改任务附件上传/下载/删除，详情回显与审计，迁移 0036 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261204-114](2026/CR-20261204-114-alert-deliveries.md) | 2026-12-04 | v0.76.0 → v0.77.0 | feat | 通知投递记录、指数退避重试与重投脚本，迁移 0037 | src/idca、alembic、scripts、apps/web、tests | A | 生效 |
 | [CR-20261204-115](2026/CR-20261204-115-law-source-segments.md) | 2026-12-04 | v0.77.0 → v0.78.0 | feat | 法规来源段落级指纹与受影响条号展示，迁移 0038 | src/idca、alembic、apps/web、tests | A | 生效 |
+| [CR-20261204-116](2026/CR-20261204-116-dpia-docx-report.md) | 2026-12-04 | v0.78.0 → v0.79.0 | feat | DPIA 评估报告 Word 导出，接口补 format 与审计格式 | src/idca、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

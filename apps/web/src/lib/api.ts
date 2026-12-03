@@ -770,8 +770,16 @@ export function createDpia(payload: {
   });
 }
 
-export function downloadDpiaReport(assessmentId: string, title: string): Promise<void> {
-  return downloadMarkdown(`/api/v1/dpia/${assessmentId}/report`, `DPIA-${title}.md`);
+export function downloadDpiaReport(
+  assessmentId: string,
+  title: string,
+  format: "md" | "docx" = "md",
+): Promise<void> {
+  return downloadFile(
+    `/api/v1/dpia/${assessmentId}/report?format=${format}`,
+    `DPIA-${title}.${format}`,
+    "导出报告失败",
+  );
 }
 
 export function listIncidents(params: {

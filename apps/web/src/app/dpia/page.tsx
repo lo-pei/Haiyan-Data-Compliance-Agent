@@ -129,10 +129,10 @@ export default function DpiaPage() {
     }
   }
 
-  async function exportReport(item: DpiaAssessment) {
+  async function exportReport(item: DpiaAssessment, format: "md" | "docx") {
     setReporting(true);
     try {
-      await downloadDpiaReport(item.id, item.title);
+      await downloadDpiaReport(item.id, item.title, format);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导出报告失败");
     } finally {
@@ -302,14 +302,22 @@ export default function DpiaPage() {
                 <p className="mt-4 whitespace-pre-line border-t border-line pt-4 text-sm leading-7 text-ink">
                   {selected.conclusion}
                 </p>
-                <div className="mt-4">
+                <div className="mt-4 flex flex-wrap items-center gap-4">
                   <button
                     type="button"
-                    onClick={() => void exportReport(selected)}
+                    onClick={() => void exportReport(selected, "md")}
                     disabled={reporting}
                     className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
                   >
-                    {reporting ? "正在导出…" : "导出评估报告"}
+                    {reporting ? "正在导出…" : "导出评估报告（Markdown）"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void exportReport(selected, "docx")}
+                    disabled={reporting}
+                    className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                  >
+                    导出 Word
                   </button>
                 </div>
               </article>

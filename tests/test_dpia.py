@@ -113,6 +113,26 @@ async def test_dpia_create_list_and_report(client, tokens, session):
     assert "体检数据评估" in report.text
     assert "## 结论" in report.text
 
+    word = await client.get(
+        f"{DPIA_PATH}/{assessment_id}/report?format=docx",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert word.status_code == 200
+    assert word.content[:2] == b"PK"
+    assert "wordprocessingml" in word.headers["content-type"]
+
+    exports, export_total = await list_audit_logs(
+        session, TENANT_A, event="dpia_report_exported", limit=5
+    )
+    assert export_total >= 2
+    assert exports[0].detail["format"] == "docx"
+
+    bad_format = await client.get(
+        f"{DPIA_PATH}/{assessment_id}/report?format=pdf",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert bad_format.status_code == 422
+
     rows, total = await list_audit_logs(session, TENANT_A, event="dpia_created", limit=5)
     assert total >= 1
     assert rows[0].detail["scenario"] == "sensitive"
