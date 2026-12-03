@@ -1,0 +1,56 @@
+{
+  "version": "dev-5-2026.12",
+  "sealed": false,
+  "annotator": "single",
+  "note": "dev-5 标注：只标注 44-001。口径与历史 gold 一致——写明任一明确权利途径（查阅/复制/更正/删除/导出等）即合规；完全未提、只在留存条款写「到期后删除」、只给外链「详见用户协议」算违规。先标注后运行。",
+  "labels": {
+    "d5-01": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-44-001"],
+      "note": "提供导出与转移申请途径，按历史 gold 口径算合规"
+    },
+    "d5-02": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-44-001"],
+      "note": "提供查阅与更正途径（同类写法 r3-02 在 gold 中为合规）"
+    },
+    "d5-03": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-44-001"],
+      "note": "提供获取副本途径"
+    },
+    "d5-04": {
+      "doc_type": "app_privacy",
+      "violated": [],
+      "compliant": ["CN-PIPL-44-001"],
+      "note": "提供更正与删除途径"
+    },
+    "d5-05": {
+      "doc_type": "privacy_policy",
+      "violated": [],
+      "compliant": ["CN-PIPL-44-001"],
+      "note": "四项权利齐全"
+    },
+    "d5-06": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-44-001"],
+      "compliant": [],
+      "note": "全文未提任何权利行使途径"
+    },
+    "d5-07": {
+      "doc_type": "privacy_policy",
+      "violated": ["CN-PIPL-44-001"],
+      "compliant": [],
+      "note": "只有留存条款「到期后删除」，不构成权利途径"
+    },
+    "d5-08": {
+      "doc_type": "app_privacy",
+      "violated": ["CN-PIPL-44-001"],
+      "compliant": [],
+      "note": "只给「详见用户协议」外链，未写明具体途径"
+    }
+  }
+}

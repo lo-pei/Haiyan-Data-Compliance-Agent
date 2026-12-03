@@ -1,0 +1,55 @@
+{
+  "version": "dev-5-2026.12",
+  "sealed": false,
+  "note": "第十七批开发集：只标注 44-001（查阅、复制、更正、删除途径），用于判定「部分权利缺失」是否应视为违规。标注口径与历史 gold 一致：写明任一明确权利途径即算合规；完全未提、或只在留存条款写「到期后删除」算违规。先标注后运行。",
+  "docs": [
+    {
+      "doc_id": "d5-01",
+      "doc_type": "app_privacy",
+      "quality": "partial",
+      "text": "云笔记隐私说明\n\n为了提供云笔记存储与多端同步，我们收集您的账号与笔记内容。保存期限为注销后三十天，到期后删除。您可通过设置页提交导出与转移申请，我们将在十五个工作日内处理。个人信息处理者：示例云笔记有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-02",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "家政服务隐私说明\n\n为了安排上门保洁，我们收集您的姓名、地址与手机号。保存期限为两年，到期后删除。您可以通过 privacy@d5.example.com 申请查阅或更正您的个人信息。个人信息处理者：示例家政有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-03",
+      "doc_type": "privacy_policy",
+      "quality": "paraphrase",
+      "text": "社区团购隐私说明\n\n为了完成订单配送，我们收集您的姓名、地址与手机号。保存期限为两年，到期后删除。您可以联系客服申请获取一份个人信息副本。个人信息处理者：示例团购有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-04",
+      "doc_type": "app_privacy",
+      "quality": "paraphrase",
+      "text": "运动社区隐私说明\n\n为了提供运动记录服务，我们收集您的手机号与运动数据。保存期限为两年，到期后删除。您可以在设置页更正您的资料，或申请删除账号及个人信息。个人信息处理者：示例运动有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-05",
+      "doc_type": "privacy_policy",
+      "quality": "good",
+      "text": "综合隐私政策\n\n为了提供账号注册与订单配送，我们收集您的姓名、手机号与地址。保存期限为两年，到期后删除。您可以通过 privacy@d5.example.com 查阅、复制、更正、删除您的个人信息。个人信息处理者：示例科技有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-06",
+      "doc_type": "app_privacy",
+      "quality": "adversarial",
+      "text": "工具类应用隐私说明\n\n为了提供工具服务，我们收集您的设备信息与手机号。保存期限为两年，到期后删除。采用加密存储。个人信息处理者：示例工具有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-07",
+      "doc_type": "privacy_policy",
+      "quality": "partial",
+      "text": "会员服务隐私说明\n\n为了提供会员服务，我们收集您的姓名与手机号。保存期限为两年，到期后删除。采用加密存储。个人信息处理者：示例会员有限公司；联系方式：privacy@d5.example.com。"
+    },
+    {
+      "doc_id": "d5-08",
+      "doc_type": "app_privacy",
+      "quality": "partial",
+      "text": "健康管理隐私说明\n\n为了提供健康管理服务，我们收集您的手机号与运动数据。保存期限为两年，到期后删除。行使个人信息权利的具体方式详见用户协议。个人信息处理者：示例健康有限公司；联系方式：privacy@d5.example.com。"
+    }
+  ]
+}
