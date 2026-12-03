@@ -886,6 +886,16 @@ export function transitionRemediationTask(
   });
 }
 
+export function updateRemediationTask(
+  taskId: string,
+  payload: { owner_email?: string; due_at?: string | null; note?: string },
+): Promise<RemediationTask> {
+  return request<RemediationTask>(`/api/v1/remediation/tasks/${taskId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function uploadRemediationAttachment(
   taskId: string,
   file: File,

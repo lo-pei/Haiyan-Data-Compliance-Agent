@@ -13,6 +13,7 @@ import {
   getUser,
   listRemediationTasks,
   transitionRemediationTask,
+  updateRemediationTask,
   uploadRemediationAttachment,
 } from "@/lib/api";
 import type { RemediationStats, RemediationTask } from "@/lib/types";
@@ -41,6 +42,7 @@ const SEVERITY_COLOR: Record<string, string> = {
 };
 const ACTION_LABEL: Record<string, string> = {
   create: "创建任务",
+  update: "转派/调整",
   start: "开始处理",
   submit: "提交复验",
   approve: "复验通过",
@@ -82,6 +84,15 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+function isoToLocalInput(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
 export default function RemediationPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<RemediationTask[]>([]);
@@ -109,6 +120,8 @@ export default function RemediationPage() {
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [attachmentError, setAttachmentError] = useState("");
+  const [ownerDraft, setOwnerDraft] = useState("");
+  const [dueDraft, setDueDraft] = useState("");
 
   useEffect(() => {
     const user = getUser();
@@ -179,6 +192,8 @@ export default function RemediationPage() {
         approval_threshold: threshold,
       });
       setSelected(created);
+      setOwnerDraft(created.owner_email ?? "");
+      setDueDraft(isoToLocalInput(created.due_at));
       setAttachmentFile(null);
       setAttachmentError("");
       setTitle("");
@@ -196,10 +211,13 @@ export default function RemediationPage() {
 
   async function openDetail(taskId: string) {
     try {
-      setSelected(await getRemediationTask(taskId));
+      const item = await getRemediationTask(taskId);
+      setSelected(item);
       setNote("");
       setAttachmentFile(null);
       setAttachmentError("");
+      setOwnerDraft(item.owner_email ?? "");
+      setDueDraft(isoToLocalInput(item.due_at));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载任务详情失败");
     }
@@ -216,6 +234,26 @@ export default function RemediationPage() {
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "流转失败");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function saveAdjustment() {
+    if (!selected) return;
+    setWorking(true);
+    setError("");
+    try {
+      const updated = await updateRemediationTask(selected.id, {
+        owner_email: ownerDraft.trim(),
+        due_at: dueDraft ? new Date(dueDraft).toISOString() : null,
+      });
+      setSelected(updated);
+      setOwnerDraft(updated.owner_email ?? "");
+      setDueDraft(isoToLocalInput(updated.due_at));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "调整失败");
     } finally {
       setWorking(false);
     }
@@ -487,6 +525,35 @@ export default function RemediationPage() {
                     {selected.description}
                   </p>
                 ) : null}
+
+                <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-end">
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    责任人邮箱
+                    <input
+                      value={ownerDraft}
+                      onChange={(event) => setOwnerDraft(event.target.value)}
+                      placeholder="owner@example.com，留空表示未指定"
+                      className="h-9 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    期限
+                    <input
+                      type="datetime-local"
+                      value={dueDraft}
+                      onChange={(event) => setDueDraft(event.target.value)}
+                      className="h-9 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void saveAdjustment()}
+                    disabled={working}
+                    className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  >
+                    保存调整
+                  </button>
+                </div>
 
                 <div className="mt-4 border-t border-line pt-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">

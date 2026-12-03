@@ -1026,6 +1026,13 @@ class RemediationTransition(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class RemediationUpdate(BaseModel):
+    # 仅更新显式传入的字段；owner_email 传空串表示清空，due_at 传 null 表示移除期限
+    owner_email: str | None = Field(default=None, max_length=255)
+    due_at: datetime | None = None
+    note: str = Field(default="", max_length=2000)
+
+
 class RemediationApprovalRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

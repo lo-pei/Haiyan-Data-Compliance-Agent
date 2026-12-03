@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.79.0` · 对应 CR [CR-20261204-116](2026/CR-20261204-116-dpia-docx-report.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.80.0` · 对应 CR [CR-20261204-117](2026/CR-20261204-117-remediation-transfer.md)
 
 ---
 
@@ -11,8 +11,8 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.79.0` |
-| 当前里程碑 | M1 内测（进行中） |
+| 当前版本 | `v0.80.0` |
+| 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
 | 前端 | Next.js 15.5 + React 19 + Tailwind v4（`apps/web`） |
@@ -109,6 +109,7 @@
 | RLS 真库验证 | `tests/test_rls_postgres.py` 建非超级用户角色，验证 documents/segments 本租户可读、无上下文零可见、跨租户写入被拒；迁移 0003 的 `varchar = uuid` 运算符错误已修正，临时 PostgreSQL 实例跑通 0001–0012 与 4 项用例；CI `rls` 任务首次运行待推送确认 |
 | 审查测试竞态 | `ReviewService.create(enqueue=False)` 支持同步执行，消除 worker 与测试同时执行同一审查导致的偶发结论覆盖 |
 | 整改附件 | 迁移 0036 新建 `remediation_attachments`（任务、租户、文件名、类型、大小、SHA-256、存储路径、上传人、时间）；`POST/GET /remediation/tasks/{id}/attachments` 与 `GET/DELETE .../{attachment_id}`，沿用 `workflow:read/write`；扩展名白名单（pdf/doc/docx/txt/md/png/jpg/jpeg/xlsx/xls/zip），单文件上限取 `IDCA_MAX_UPLOAD_MB`；文件按 `租户/remediation-任务/附件` 独立目录落盘，任务详情返回 `attachments`；审计 `remediation_attachment_uploaded/deleted`；`/remediation` 详情可上传、下载、删除 |
+| 整改转派与期限 | `PATCH /remediation/tasks/{id}`（`workflow:write`）可改责任人/期限，`due_at=null` 移除期限；`verified`/`closed` 拒绝调整，空更新 422；每次调整追加一条 `update` 事件（自动生成「责任人 A → B；期限 X → Y」备注）并写审计 `remediation_task_updated`；`/remediation` 详情新增调整表单，时间线补「转派/调整」标签 |
 | 通知投递记录与重试 | 迁移 0037 新建 `alert_deliveries`（租户、通道、事件、目标地址、原始载荷与 SHA-256、状态、尝试次数、错误、关联对象、下次尝试时间）；`platform/alert_delivery.py` 提供落库、到期查询、指数退避（300 秒起、封顶 1 天、最多 5 次）与重投；整改提醒/升级与法规来源失败/恢复告警发送后各落一条；`scripts/retry_alert_deliveries.py`（`--limit` / `--dry-run`）重投到期记录并写审计 `alert_delivery_retried`，审计页新增筛选项 |
 | 法规来源段落指纹 | 迁移 0038 给 `law_source_watches` 加 `segment_fingerprints`（条号 → 段哈希）与 `changed_sections`（最近变化条号）；`domains/law/watch.py` 新增 `split_articles`（只认行首/空白后的「第X条」，排除正文引用）、`segment_fingerprints`、`article_number`（中文条号解析排序）、`changed_articles`（新增/修改/删除）；整页指纹变化时给出受影响条号，首次只建基线、抓取失败保留旧值、确认后清空；`LawSourceRead` 增 `segment_count` / `changed_sections`，`/law` 来源行展示受影响条号或「整页变化」提示 |
 
@@ -194,6 +195,7 @@
 | GET | `/api/v1/remediation/tasks/stats` | `workflow:read`，各状态数量、逾期数、24 小时内到期数（`due_soon`）与已升级数（`escalated`） |
 | GET | `/api/v1/remediation/tasks/{id}` | `workflow:read`，详情 + 流转记录 + 会签行（`approvals`）与提醒/升级时间，跨租户 404 |
 | POST | `/api/v1/remediation/tasks/{id}/transition` | `workflow:write`，按状态机流转（start/submit/approve/reject/close）；有会签人时通过/驳回仅限名单内用户（否则 403），未达阈值写 `countersign`；非法流转 422；审计 `remediation_task_transitioned` |
+| PATCH | `/api/v1/remediation/tasks/{id}` | `workflow:write`，转派责任人或调整期限（`due_at=null` 移除）；`verified`/`closed` 或空更新 422；追加 `update` 事件；审计 `remediation_task_updated` |
 | POST | `/api/v1/remediation/tasks/{id}/attachments` | `workflow:write`，上传整改留证材料（表单 `file`），201；扩展名不在白名单 422，超 `IDCA_MAX_UPLOAD_MB` 413；审计 `remediation_attachment_uploaded` |
 | GET | `/api/v1/remediation/tasks/{id}/attachments` | `workflow:read`，附件列表（按上传时间正序） |
 | GET | `/api/v1/remediation/tasks/{id}/attachments/{attachment_id}` | `workflow:read`，下载附件（保留原文件名），跨租户或文件缺失 404 |
@@ -234,7 +236,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 386 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 390 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -276,7 +278,7 @@ docker compose up -d --build
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
-- 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook（默认关闭、单 URL 全局配置、无签名/自定义 Header/投递记录，接收人只是载荷字段不按租户分流），推送失败不重试也不补发，只留 `remediation_task_notify_failed` 审计；任务不能改期限/责任人，多副本部署巡检会各跑一次（并发时同一任务可能重复推送）；仍无批量操作、导出与重开（reopen），也不与审查风险项/事件自动建单。
+- 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook（默认关闭、单 URL 全局配置、无签名/自定义 Header/投递记录，接收人只是载荷字段不按租户分流），推送失败不重试也不补发，只留 `remediation_task_notify_failed` 审计；任务在未复验/未关闭前可转派与调整期限，但无转派通知/审批、批量转派与按组织选人，期限可改到过去且不自动重算逾期显示；多副本部署巡检会各跑一次（并发时同一任务可能重复推送）；仍无批量操作、导出与重开（reopen），也不与审查风险项/事件自动建单。
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；未限制单任务附件数量与累计容量，无配额与病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录无独立查询页面与接口，只能查库或看脚本输出；载荷明文保存标题、责任人邮箱等内部信息，无加密与留存清理；现网 `send_alert` 只返回布尔，首次失败错误摘要为通用的「推送失败」，重投失败才记录具体异常；重试无抖动与并发锁，多副本同时跑脚本可能重复投递；数据源同步告警尚未接入该记录表。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown 与 Word，无 PDF；Word 无租户抬头、保密声明、页眉页脚与模板切换；页面已提供（`/dpia`）。
@@ -310,7 +312,7 @@ docker compose up -d --build
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 3. 来源监听补充：变化自动生成待审更新单、段落级 diff 与历史、退避抖动、投递记录查询页与留存清理。
-4. 整改补充：按严重度/租户配置接收人、任务转派与附件配额、按严重程度自动选会签人、通知投递记录页面。
+4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、附件配额、按严重程度自动选会签人、通知投递记录页面。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
 6. 报告补充：法规问答历史持久化与报告导出、DPIA PDF（中文字体方案）、Word 抬头与模板化。
 
@@ -343,8 +345,9 @@ docker compose up -d --build
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
 | [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word 报告 |
 | [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
-| [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、逾期统计与附件上传/下载/删除 |
-| [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、会签与附件接口及审计落点 |
+| [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、逾期统计、转派/期限调整与附件上传/下载/删除 |
+| [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派、会签与附件接口及审计落点 |
+| [tests/test_remediation_transfer.py](../../tests/test_remediation_transfer.py) | 整改转派与期限调整、状态锁定、权限与审计用例 |
 | [tests/test_remediation_attachments.py](../../tests/test_remediation_attachments.py) | 整改附件上传/下载/删除、格式与大小限制、租户隔离用例 |
 | [src/idca/domains/compliance/remediation_watch.py](../../src/idca/domains/compliance/remediation_watch.py) | 整改到期提醒与超期升级巡检 |
 | [src/idca/domains/compliance/remediation_alerts.py](../../src/idca/domains/compliance/remediation_alerts.py) | 整改提醒/升级通知：接收人解析、载荷构造与 Webhook 推送 |

@@ -15,6 +15,7 @@ from idca.api.schemas import (
     RemediationRead,
     RemediationStatsRead,
     RemediationTransition,
+    RemediationUpdate,
 )
 from idca.domains.compliance import remediation as service
 from idca.platform.audit import record_audit
@@ -146,6 +147,55 @@ async def get_task(
     item = await service.get_task(session, user.tenant_id, task_id)
     if item is None:
         raise NotFoundError("整改任务不存在")
+    events = await service.list_events(session, user.tenant_id, item.id)
+    approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    attachments = await service.list_attachments(session, user.tenant_id, item.id)
+    return ApiResponse(
+        data=_read(item, events, approvals, attachments),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.patch("/tasks/{task_id}", response_model=ApiResponse[RemediationRead])
+async def update_task(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    task_id: str,
+    payload: RemediationUpdate,
+) -> ApiResponse[RemediationRead]:
+    """转派责任人或调整期限；只处理显式传入的字段。"""
+    item = await service.get_task(session, user.tenant_id, task_id)
+    if item is None:
+        raise NotFoundError("整改任务不存在")
+    fields = payload.model_fields_set
+    try:
+        item = await service.update_task(
+            session,
+            item,
+            actor_email=user.email,
+            owner_email=payload.owner_email if "owner_email" in fields else None,
+            due_at=payload.due_at,
+            change_due="due_at" in fields,
+            note=payload.note,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+
+    await record_audit(
+        session,
+        event="remediation_task_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "task_id": item.id,
+            "owner_email": item.owner_email,
+            "due_at": item.due_at.isoformat() if item.due_at else None,
+            "note": payload.note[:200],
+        },
+    )
     events = await service.list_events(session, user.tenant_id, item.id)
     approvals = await service.list_approvals(session, user.tenant_id, item.id)
     attachments = await service.list_attachments(session, user.tenant_id, item.id)

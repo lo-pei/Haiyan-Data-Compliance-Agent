@@ -368,6 +368,58 @@ async def transition(
     return item
 
 
+def _due_label(value: datetime | None) -> str:
+    aware = _aware(value)
+    return aware.strftime("%Y-%m-%d %H:%M") if aware else "未设置"
+
+
+async def update_task(
+    session: AsyncSession,
+    item: RemediationTask,
+    *,
+    actor_email: str,
+    owner_email: str | None = None,
+    due_at: datetime | None = None,
+    change_due: bool = False,
+    note: str = "",
+) -> RemediationTask:
+    """转派责任人或调整期限；已复验/已关闭的任务不允许再改。"""
+    if item.status in {"verified", "closed"}:
+        raise ValueError("已完成或已关闭的任务不能转派或调整期限")
+
+    changes: list[str] = []
+    if owner_email is not None:
+        new_owner = owner_email.strip()
+        if new_owner != (item.owner_email or ""):
+            changes.append(
+                f"责任人 {(item.owner_email or '未指定')} → {new_owner or '未指定'}"
+            )
+            item.owner_email = new_owner
+    if change_due:
+        new_due = _aware(due_at)
+        if new_due != _aware(item.due_at):
+            changes.append(f"期限 {_due_label(item.due_at)} → {_due_label(new_due)}")
+            item.due_at = new_due
+    if not changes:
+        raise ValueError("没有需要更新的人或期限")
+
+    session.add(
+        RemediationEvent(
+            tenant_id=item.tenant_id,
+            task_id=item.id,
+            action="update",
+            from_status=item.status,
+            to_status=item.status,
+            actor_email=actor_email,
+            note=note.strip() or "；".join(changes),
+            created_at=datetime.now(UTC),
+        )
+    )
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
 async def stats(session: AsyncSession, tenant_id: str) -> dict:
     rows = await session.execute(
         select(RemediationTask.status, func.count(RemediationTask.id))
