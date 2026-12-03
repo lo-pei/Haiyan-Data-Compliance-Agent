@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.84.0` · 对应 CR [CR-20261204-121](2026/CR-20261204-121-asset-alert-delivery.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.85.0` · 对应 CR [CR-20261204-122](2026/CR-20261204-122-alert-delivery-purge.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.84.0` |
+| 当前版本 | `v0.85.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -113,6 +113,7 @@
 | 整改重开 | 状态机新增 `closed → open`：重开必须填写理由（空理由 422），清空 `reminder_sent_at` / `escalated_at` 重新纳入巡检，追加 `action=reopen` 事件并写审计 `remediation_task_transitioned`（`detail.action=reopen`）；`/remediation` 已关闭任务新增「重开任务」按钮，复用备注框填理由 |
 | 通知投递控制台 | `GET /api/v1/alert-deliveries`（`workflow:read`）按租户分页查询，支持 `status`（sent/failed）与 `event` 过滤，列表不含原始载荷；`POST /{id}/retry`（`workflow:write`）仅失败记录可手动重投，结果写回次数/状态/错误并审计 `alert_delivery_retried`；新增 `/deliveries` 页面与导航项，展示目标、尝试次数、错误与下次尝试时间 |
 | 同步告警投递 | 数据源同步跨阈值失败/恢复时，除推送 Webhook 外再落一条 `alert_deliveries`（租户取数据源所属租户、`related_id` 为数据源 ID、事件 `sync_failed` / `sync_recovered`）；发送失败进入统一退避重试，可在 `/deliveries` 查看与手动重投；记录失败不影响同步结果 |
+| 投递留存清理 | `purge_sent(days=90)` 只删保留期外的已送达记录，失败记录保留给重试与排障；`scripts/purge_alert_deliveries.py` 提供 `--days` 与 `--dry-run`，实际删除写审计 `alert_delivery_purged`；`days<=0` 拒绝执行 |
 | 通知投递记录与重试 | 迁移 0037 新建 `alert_deliveries`（租户、通道、事件、目标地址、原始载荷与 SHA-256、状态、尝试次数、错误、关联对象、下次尝试时间）；`platform/alert_delivery.py` 提供落库、到期查询、指数退避（300 秒起、封顶 1 天、最多 5 次）与重投；整改提醒/升级与法规来源失败/恢复告警发送后各落一条；`scripts/retry_alert_deliveries.py`（`--limit` / `--dry-run`）重投到期记录并写审计 `alert_delivery_retried`，审计页新增筛选项 |
 | 法规来源段落指纹 | 迁移 0038 给 `law_source_watches` 加 `segment_fingerprints`（条号 → 段哈希）与 `changed_sections`（最近变化条号）；`domains/law/watch.py` 新增 `split_articles`（只认行首/空白后的「第X条」，排除正文引用）、`segment_fingerprints`、`article_number`（中文条号解析排序）、`changed_articles`（新增/修改/删除）；整页指纹变化时给出受影响条号，首次只建基线、抓取失败保留旧值、确认后清空；`LawSourceRead` 增 `segment_count` / `changed_sections`，`/law` 来源行展示受影响条号或「整页变化」提示 |
 | 法规问答历史 | 迁移 0039 新建 `law_qa_records`：问答时把提问与完整结果快照（依据/条件/例外/建议/召回/置信度）按租户落库，正常作答、模型拒答与未检索到条文三条路径都保存，返回体补 `record_id`；`domains/law/qa_history.py` 提供保存、分页、详情与 Markdown 报告；`GET /law/qa-records`（摘要列表）、`/{id}`（含快照）、`/{id}/report`（导出，审计 `law_qa_report_exported`）；`/law` 页新增「问答记录」区块（最近 5 条、拒答理由与导出） |
@@ -245,7 +246,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 401 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 404 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -289,7 +290,7 @@ docker compose up -d --build
 - 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
 - 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook（默认关闭、单 URL 全局配置、无签名/自定义 Header/投递记录，接收人只是载荷字段不按租户分流），推送失败不重试也不补发，只留 `remediation_task_notify_failed` 审计；任务在未复验/未关闭前可转派与调整期限，但无转派通知/审批、批量转派与按组织选人，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照、不要求审批、无次数限制）；多副本部署巡检会各跑一次（并发时同一任务可能重复推送）；仍无批量操作、导出，也不与审查风险项/事件自动建单。
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；未限制单任务附件数量与累计容量，无配额与病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
-- 通知投递记录已提供租户内列表与单条手动重投（`/deliveries`），但列表不含原始载荷、无详情页与批量重投、无时间范围过滤与成功率统计；载荷明文保存标题、责任人邮箱等内部信息，无加密与留存清理；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
+- 通知投递记录已提供租户内列表与单条手动重投（`/deliveries`），但列表不含原始载荷、无详情页与批量重投、无时间范围过滤与成功率统计；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown 与 Word，无 PDF；Word 无租户抬头、保密声明、页眉页脚与模板切换；页面已提供（`/dpia`）。
 - 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人按更新单手填（≤10 位），无租户级审批组或按法规自动选人；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文，回滚也需 `law:write` 且不再走会签；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文不做引用检查（问答历史中的条号不会标注失效）；更新单与语料全租户共享、无留存清理。
@@ -320,7 +321,7 @@ docker compose up -d --build
 
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
-3. 来源监听补充：变化自动生成待审更新单、段落级 diff 与历史、退避抖动、投递留存清理。
+3. 来源监听补充：变化自动生成待审更新单（需先确认自动建单策略）、段落级 diff 与历史、退避抖动。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、附件配额、重开审批与次数统计、按严重程度自动选会签人、投递详情与批量重投。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
 6. 报告补充：DPIA PDF（中文字体方案）、Word 抬头与模板化；法规问答记录留存清理、筛选与用户反馈。
@@ -362,10 +363,12 @@ docker compose up -d --build
 | [tests/test_remediation_attachments.py](../../tests/test_remediation_attachments.py) | 整改附件上传/下载/删除、格式与大小限制、租户隔离用例 |
 | [src/idca/domains/compliance/remediation_watch.py](../../src/idca/domains/compliance/remediation_watch.py) | 整改到期提醒与超期升级巡检 |
 | [src/idca/domains/compliance/remediation_alerts.py](../../src/idca/domains/compliance/remediation_alerts.py) | 整改提醒/升级通知：接收人解析、载荷构造与 Webhook 推送 |
-| [src/idca/platform/alert_delivery.py](../../src/idca/platform/alert_delivery.py) | 通知投递记录：落库、指数退避、到期查询、批量与单条重投、租户分页 |
+| [src/idca/platform/alert_delivery.py](../../src/idca/platform/alert_delivery.py) | 通知投递记录：落库、指数退避、到期查询、批量与单条重投、租户分页、留存清理 |
 | [src/idca/api/routers/alert_deliveries.py](../../src/idca/api/routers/alert_deliveries.py) | 投递记录查询与手动重投接口及审计 |
 | [tests/test_alert_deliveries_api.py](../../tests/test_alert_deliveries_api.py) | 投递记录列表过滤、租户隔离、手动重投与权限用例 |
+| [tests/test_alert_delivery_purge.py](../../tests/test_alert_delivery_purge.py) | 留存清理范围、预演与非法天数用例 |
 | [scripts/retry_alert_deliveries.py](../../scripts/retry_alert_deliveries.py) | 通知投递重投脚本（`--limit` / `--dry-run`） |
+| [scripts/purge_alert_deliveries.py](../../scripts/purge_alert_deliveries.py) | 投递留存清理脚本（`--days` / `--dry-run`，写审计） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws/pipl.yaml](../../src/idca/knowledge/laws/pipl.yaml) | 内置个保法 30 条语料（要点 + 原文 + 施行日期 + 官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本（`--file` / `--dry-run`，写审计） |

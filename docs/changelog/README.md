@@ -264,6 +264,7 @@ docs/changelog/
 | [CR-20261204-119](2026/CR-20261204-119-remediation-reopen.md) | 2026-12-04 | v0.81.0 → v0.82.0 | feat | 整改任务重开（closed → open），理由必填并重置提醒标记 | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-120](2026/CR-20261204-120-alert-delivery-console.md) | 2026-12-04 | v0.82.0 → v0.83.0 | feat | 通知投递记录查询接口与页面、单条手动重投 | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-121](2026/CR-20261204-121-asset-alert-delivery.md) | 2026-12-04 | v0.83.0 → v0.84.0 | feat | 数据源同步告警接入统一投递记录与自动重试 | src/idca、tests | A | 生效 |
+| [CR-20261204-122](2026/CR-20261204-122-alert-delivery-purge.md) | 2026-12-04 | v0.84.0 → v0.85.0 | feat | 投递记录留存清理脚本（只清已送达，含预演与审计） | src/idca、scripts、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

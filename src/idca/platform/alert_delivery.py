@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import AlertDelivery
@@ -31,6 +31,7 @@ MAX_ATTEMPTS = 5
 RETRY_BASE_SECONDS = 300
 RETRY_MAX_SECONDS = 86400
 SEND_TIMEOUT_SECONDS = 5.0
+PURGE_DEFAULT_DAYS = 90
 
 Sender = Callable[[str, dict], Awaitable[tuple[bool, str]]]
 
@@ -220,3 +221,35 @@ async def list_records(
         .offset(offset)
     )
     return list(rows), int(total or 0)
+
+
+async def purge_sent(
+    session: AsyncSession,
+    *,
+    days: int = PURGE_DEFAULT_DAYS,
+    dry_run: bool = False,
+    now: datetime | None = None,
+) -> int:
+    """删除超过保留期的已送达记录并返回条数；失败记录保留待处理。
+
+    `dry_run` 只统计不删除；保留天数必须为正，避免误清空全部历史。
+    """
+    if days <= 0:
+        raise ValueError("保留天数必须大于 0")
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    condition = (
+        AlertDelivery.status == STATUS_SENT,
+        AlertDelivery.created_at < cutoff,
+    )
+    if dry_run:
+        total = await session.scalar(
+            select(func.count()).select_from(AlertDelivery).where(*condition)
+        )
+        return int(total or 0)
+    result = await session.execute(
+        delete(AlertDelivery)
+        .where(*condition)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return int(result.rowcount or 0)
