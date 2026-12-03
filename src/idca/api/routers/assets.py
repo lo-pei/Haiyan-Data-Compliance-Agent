@@ -40,6 +40,8 @@ EXPORT_HEADER = [
     "级别",
     "类别",
     "规则",
+    "分级矩阵",
+    "矩阵版本",
     "置信度",
     "来源",
     "状态",
@@ -377,6 +379,8 @@ def _export_values(rows: list[dict]) -> list[list[str]]:
                 classification["level_label"],
                 classification["category"],
                 classification["rule_id"],
+                classification["matrix_id"],
+                classification["matrix_version"],
                 f"{classification['confidence']:.2f}",
                 "人工确认" if classification["source"] == "manual" else "自动识别",
                 "已确认" if classification["status"] == "confirmed" else "自动",
@@ -423,7 +427,7 @@ async def export_fields(
             sheet.append(line)
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
-        widths = [18, 18, 20, 12, 24, 28, 16, 14, 16, 10, 12, 10, 22, 18]
+        widths = [18, 18, 20, 12, 24, 28, 16, 14, 16, 14, 12, 10, 12, 10, 22, 18]
         for index, width in enumerate(widths, start=1):
             sheet.column_dimensions[get_column_letter(index)].width = width
         buffer = io.BytesIO()

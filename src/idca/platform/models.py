@@ -364,6 +364,8 @@ class TenantSettings(Base):
     default_template: Mapped[str] = mapped_column(String(20), default="standard")
     # 分级矩阵模板 ID（knowledge/matrices），空值使用默认模板
     classification_matrix: Mapped[str] = mapped_column(String(40), default="")
+    # 租户自定义识别规则（JSON 数组），优先级高于内置矩阵规则
+    classification_custom_rules: Mapped[list] = mapped_column(JSON, default=list)
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -485,6 +487,9 @@ class Classification(Base):
     category: Mapped[str] = mapped_column(String(50), default="未识别")
     rule_id: Mapped[str] = mapped_column(String(64), default="")
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    # 识别时使用的矩阵与版本快照：切换模板后仍能解释历史结论
+    matrix_id: Mapped[str] = mapped_column(String(40), default="")
+    matrix_version: Mapped[str] = mapped_column(String(40), default="")
     # rule / manual
     source: Mapped[str] = mapped_column(String(10), default="rule")
     # auto / confirmed

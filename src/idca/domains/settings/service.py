@@ -96,9 +96,19 @@ class SettingsService:
         row = await self._row(tenant_id)
         return normalize_matrix_id(row.classification_matrix if row else "")
 
-    async def update_classification_matrix(
-        self, tenant_id: str, actor_email: str, matrix_id: str
-    ) -> str:
+    async def classification_custom_rules(self, tenant_id: str) -> list[dict]:
+        """租户自定义识别规则；未配置返回空列表。"""
+        row = await self._row(tenant_id)
+        return list(row.classification_custom_rules or []) if row else []
+
+    async def update_classification(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        matrix_id: str,
+        custom_rules: list[dict] | None = None,
+    ) -> tuple[str, list[dict]]:
+        """保存矩阵与自定义规则；`custom_rules=None` 表示保留原规则不动。"""
         matrix_id = matrix_id.strip()
         if matrix_id not in MATRIX_IDS:
             raise AppError(f"不支持的分级矩阵：{matrix_id}")
@@ -107,6 +117,14 @@ class SettingsService:
             row = TenantSettings(tenant_id=tenant_id)
             self.session.add(row)
         row.classification_matrix = matrix_id
+        if custom_rules is not None:
+            row.classification_custom_rules = custom_rules
         row.updated_by = actor_email
         await self.session.commit()
-        return matrix_id
+        return matrix_id, list(row.classification_custom_rules or [])
+
+    async def update_classification_matrix(
+        self, tenant_id: str, actor_email: str, matrix_id: str
+    ) -> str:
+        matrix, _ = await self.update_classification(tenant_id, actor_email, matrix_id)
+        return matrix

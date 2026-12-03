@@ -229,6 +229,7 @@ docs/changelog/
 | [CR-20261203-084](2026/CR-20261203-084-audit-read-export-trace.md) | 2026-12-03 | v0.51.0 → v0.52.0 | feat | 审计流水查询与 CSV 导出各新增一条留痕事件，前端补事件筛选 | src/idca/api、apps/web、tests | A | 生效 |
 | [CR-20261203-085](2026/CR-20261203-085-finding-decision-history.md) | 2026-12-03 | v0.52.0 → v0.53.0 | feat | 新增复核决策历史表与审查页时间线，重跑不覆盖历史；迁移 0023 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261203-086](2026/CR-20261203-086-review-archive-gzip-manifest-audit.md) | 2026-12-03 | v0.53.0 → v0.54.0 | feat | 审查归档按租户拆 gzip、附 SHA-256 清单，清理写 `reviews_purged` 审计 | src/idca/domains/reviews、scripts、apps/web、tests | A | 生效 |
+| [CR-20261203-087](2026/CR-20261203-087-classification-rules-version.md) | 2026-12-03 | v0.54.0 → v0.55.0 | feat | 分级结果记录矩阵与版本快照，租户可维护 20 条自定义识别规则；迁移 0024 | src/idca、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

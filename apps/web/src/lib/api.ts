@@ -6,6 +6,7 @@ import type {
   AuditLogPage,
   BatchReviewResult,
   ClassificationLevel,
+  ClassificationCustomRule,
   ClassificationSettings,
   DataMap,
   DataSourceDetail,
@@ -405,10 +406,14 @@ export function getClassificationSettings(): Promise<ClassificationSettings> {
 
 export function updateClassificationSettings(
   matrix: string,
+  customRules?: ClassificationCustomRule[],
 ): Promise<ClassificationSettings> {
+  const body: Record<string, unknown> = { matrix };
+  // 不传表示保留现有自定义规则；传数组（可为空）表示覆盖
+  if (customRules) body.custom_rules = customRules;
   return request<ClassificationSettings>("/api/v1/settings/classification", {
     method: "PUT",
-    body: JSON.stringify({ matrix }),
+    body: JSON.stringify(body),
   });
 }
 

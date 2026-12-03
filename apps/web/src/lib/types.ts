@@ -292,6 +292,16 @@ export type ClassificationMatrixItem = {
   rule_count: number;
 };
 
+export type ClassificationCustomRule = {
+  id: string;
+  name: string;
+  category: string;
+  level: ClassificationLevel;
+  confidence: number;
+  regex: string;
+  keywords: string[];
+};
+
 export type ClassificationSettings = {
   matrix: string;
   name: string;
@@ -299,6 +309,7 @@ export type ClassificationSettings = {
   description: string;
   version: string;
   templates: ClassificationMatrixItem[];
+  custom_rules: ClassificationCustomRule[];
   updated_by: string;
   updated_at: string | null;
 };

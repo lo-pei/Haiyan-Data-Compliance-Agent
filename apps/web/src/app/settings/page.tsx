@@ -10,7 +10,11 @@ import {
   updateClassificationSettings,
   updateReportSettings,
 } from "@/lib/api";
-import type { ClassificationSettings, ReportSettings } from "@/lib/types";
+import type {
+  ClassificationCustomRule,
+  ClassificationSettings,
+  ReportSettings,
+} from "@/lib/types";
 
 const TEMPLATES = [
   { value: "standard", label: "标准报告" },
@@ -76,6 +80,10 @@ export default function ReportSettingsPage() {
   const [notice, setNotice] = useState("");
   const [matrixNotice, setMatrixNotice] = useState("");
   const [matrixError, setMatrixError] = useState("");
+  const [rulesText, setRulesText] = useState("[]");
+  const [rulesBusy, setRulesBusy] = useState(false);
+  const [rulesNotice, setRulesNotice] = useState("");
+  const [rulesError, setRulesError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -87,6 +95,7 @@ export default function ReportSettingsPage() {
       setForm(brandingForm(report));
       setMatrixData(classification);
       setMatrix(classification.matrix);
+      setRulesText(JSON.stringify(classification.custom_rules ?? [], null, 2));
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "读取设置失败");
@@ -131,6 +140,41 @@ export default function ReportSettingsPage() {
       setMatrixError(err instanceof ApiError ? err.message : "切换分级矩阵失败");
     } finally {
       setMatrixBusy(false);
+    }
+  }
+
+  async function submitRules() {
+    if (!matrixData) return;
+    setRulesBusy(true);
+    setRulesNotice("");
+    setRulesError("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rulesText);
+    } catch {
+      setRulesError("规则不是合法 JSON，请检查括号与引号");
+      setRulesBusy(false);
+      return;
+    }
+    if (!Array.isArray(parsed)) {
+      setRulesError("规则必须是 JSON 数组");
+      setRulesBusy(false);
+      return;
+    }
+    try {
+      const data = await updateClassificationSettings(
+        matrixData.matrix,
+        parsed as ClassificationCustomRule[],
+      );
+      setMatrixData(data);
+      setRulesText(JSON.stringify(data.custom_rules ?? [], null, 2));
+      setRulesNotice(
+        `已保存 ${data.custom_rules.length} 条自定义规则，之后导入或同步的字段优先按这些规则识别`,
+      );
+    } catch (err) {
+      setRulesError(err instanceof ApiError ? err.message : "保存自定义规则失败");
+    } finally {
+      setRulesBusy(false);
     }
   }
 
@@ -395,6 +439,52 @@ export default function ReportSettingsPage() {
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {matrixData?.updated_by || "—"}
               </span>
+            </div>
+
+            <div className="border-t border-line pt-4">
+              <label htmlFor="custom-rules" className="block text-xs text-ink-muted">
+                自定义识别规则（JSON 数组，最多 20 条）
+              </label>
+              <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                每条按 <span className="font-mono">regex</span>（样例值）与{" "}
+                <span className="font-mono">keywords</span>（字段名/注释）匹配，命中优先于内置规则；
+                <span className="font-mono">level</span> 取 public / internal / personal /
+                sensitive / unknown。
+              </p>
+              <p className="mt-1 break-all font-mono text-[11px] leading-5 text-ink-muted">
+                {'示例：[{"id":"emp-no","name":"内部工号","category":"员工信息","level":"internal","regex":"","keywords":["工号"]}]'}
+              </p>
+              <textarea
+                id="custom-rules"
+                rows={8}
+                value={rulesText}
+                onChange={(event) => setRulesText(event.target.value)}
+                spellCheck={false}
+                className="mt-2 w-full border border-line bg-paper p-2 font-mono text-[12px] leading-5 text-ink outline-none focus:border-ink"
+              />
+              {rulesError ? (
+                <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
+                  {rulesError}
+                </p>
+              ) : null}
+              {rulesNotice ? (
+                <p role="status" className="mt-2 border-l-2 border-ok pl-3 text-xs text-ok">
+                  {rulesNotice}
+                </p>
+              ) : null}
+              <div className="mt-3 flex flex-wrap items-center gap-4">
+                <button
+                  type="button"
+                  disabled={rulesBusy || !matrixData}
+                  onClick={() => void submitRules()}
+                  className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                >
+                  {rulesBusy ? "保存中…" : "保存规则"}
+                </button>
+                <span className="text-[11px] text-ink-muted">
+                  已保存 {matrixData?.custom_rules.length ?? 0} 条
+                </span>
+              </div>
             </div>
           </div>
         )}

@@ -1,7 +1,8 @@
+import re
 from datetime import datetime
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from idca.platform.models import User
 
@@ -345,6 +346,29 @@ class ReportSettingsUpdate(BaseModel):
     ] = Field(default_factory=dict)
 
 
+class ClassificationCustomRule(BaseModel):
+    """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
+
+    id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(default="", max_length=120)
+    category: str = Field(min_length=1, max_length=50)
+    level: Literal["public", "internal", "personal", "sensitive", "unknown"]
+    confidence: float = Field(default=0.9, ge=0.0, le=1.0)
+    regex: str = Field(default="", max_length=300)
+    keywords: list[str] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def check_rule(self) -> "ClassificationCustomRule":
+        if not self.regex.strip() and not self.keywords:
+            raise ValueError("自定义规则至少提供 regex 或 keywords")
+        if self.regex.strip():
+            try:
+                re.compile(self.regex)
+            except re.error as exc:
+                raise ValueError(f"正则无法编译：{exc}") from exc
+        return self
+
+
 class ClassificationMatrixRead(BaseModel):
     """一套内置分级矩阵模板的元数据。"""
 
@@ -363,12 +387,25 @@ class ClassificationSettingsRead(BaseModel):
     description: str
     version: str
     templates: list[ClassificationMatrixRead] = Field(default_factory=list)
+    custom_rules: list[ClassificationCustomRule] = Field(default_factory=list)
     updated_by: str = ""
     updated_at: datetime | None = None
 
 
 class ClassificationSettingsUpdate(BaseModel):
     matrix: str = Field(min_length=1, max_length=40)
+    # 不传表示保留现有自定义规则；传空数组表示清空
+    custom_rules: list[ClassificationCustomRule] | None = Field(
+        default=None, max_length=20
+    )
+
+    @model_validator(mode="after")
+    def check_unique_ids(self) -> "ClassificationSettingsUpdate":
+        if self.custom_rules:
+            ids = [rule.id for rule in self.custom_rules]
+            if len(set(ids)) != len(ids):
+                raise ValueError("自定义规则 id 不能重复")
+        return self
 
 
 DataLevel = Literal["public", "internal", "personal", "sensitive", "unknown"]
@@ -459,6 +496,8 @@ class ClassificationRead(BaseModel):
     category: str
     rule_id: str
     confidence: float
+    matrix_id: str = ""
+    matrix_version: str = ""
     source: str
     status: str
     reviewed_by: str = ""

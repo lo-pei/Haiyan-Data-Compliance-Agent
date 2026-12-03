@@ -24,9 +24,11 @@ from idca.domains.assets.connectors import (
 from idca.domains.assets.masking import mask_samples
 from idca.knowledge.classification import (
     LEVELS,
+    build_custom_rules,
     classify_field,
     level_labels,
     load_matrix,
+    matrix_info,
     normalize_matrix_id,
 )
 from idca.platform.config import get_settings
@@ -75,6 +77,8 @@ def _classification_read(classification: Classification | None) -> dict:
             "category": "未识别",
             "rule_id": "",
             "confidence": 0.0,
+            "matrix_id": "",
+            "matrix_version": "",
             "source": "rule",
             "status": "auto",
             "reviewed_by": "",
@@ -86,6 +90,8 @@ def _classification_read(classification: Classification | None) -> dict:
         "category": classification.category,
         "rule_id": classification.rule_id,
         "confidence": classification.confidence,
+        "matrix_id": classification.matrix_id,
+        "matrix_version": classification.matrix_version,
         "source": classification.source,
         "status": classification.status,
         "reviewed_by": classification.reviewed_by,
@@ -184,6 +190,20 @@ class AssetService:
             )
         )
         return normalize_matrix_id(value or "")
+
+    async def _classification_config(self, tenant_id: str) -> tuple[str, list[dict]]:
+        """矩阵与自定义规则一次读出：两者必须同源，避免规则挂在另一套模板上。"""
+        row = (
+            await self.session.execute(
+                select(
+                    TenantSettings.classification_matrix,
+                    TenantSettings.classification_custom_rules,
+                ).where(TenantSettings.tenant_id == tenant_id)
+            )
+        ).first()
+        if row is None:
+            return normalize_matrix_id(""), []
+        return normalize_matrix_id(row[0] or ""), list(row[1] or [])
 
     async def create_source(
         self,
@@ -376,7 +396,9 @@ class AssetService:
             )
         }
 
-        matrix_id = await self._matrix_id(tenant_id)
+        matrix_id, custom_rule_items = await self._classification_config(tenant_id)
+        custom_rules = build_custom_rules(custom_rule_items)
+        matrix_version = matrix_info(matrix_id)["version"]
         assets_created = 0
         fields_created = 0
         fields_updated = 0
@@ -427,7 +449,11 @@ class AssetService:
                 continue
 
             result = classify_field(
-                field.name, field.comment, samples, matrix_id=matrix_id
+                field.name,
+                field.comment,
+                samples,
+                matrix_id=matrix_id,
+                custom_rules=custom_rules,
             )
             if classification is None:
                 classification = Classification(
@@ -440,6 +466,8 @@ class AssetService:
             classification.category = result.category
             classification.rule_id = result.rule_id
             classification.confidence = result.confidence
+            classification.matrix_id = matrix_id
+            classification.matrix_version = matrix_version
             classification.source = "rule"
             classification.status = "auto"
             if result.level == "sensitive":

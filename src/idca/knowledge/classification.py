@@ -5,6 +5,7 @@
 即返回；未命中落到 `unknown` 交人工确认。租户选择哪套模板由设置决定。
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -17,6 +18,11 @@ DEFAULT_MATRIX_ID = "pii-35273"
 # 内置模板顺序即页面展示顺序，第一套为默认模板
 MATRIX_IDS = ("pii-35273", "gb43697", "finance-jrt0197")
 LEVELS = ("public", "internal", "personal", "sensitive", "unknown")
+# 自定义规则前缀：命中后可一眼看出不是内置规则
+CUSTOM_RULE_PREFIX = "custom:"
+CUSTOM_RULES_MAX = 20
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,7 @@ class _Rule:
     confidence: float
     pattern: re.Pattern[str] | None
     keywords: tuple[str, ...]
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,28 +62,41 @@ def normalize_matrix_id(matrix_id: str | None) -> str:
     return value if value in MATRIX_IDS else DEFAULT_MATRIX_ID
 
 
+def _parse_rule(item: dict, prefix: str = "") -> _Rule:
+    """把 YAML/JSON 里的一条规则解析成内部结构；非法级别直接报错。"""
+    level = str(item.get("level", "unknown"))
+    if level not in LEVELS:
+        raise ValueError(f"分级矩阵含未知级别：{level}")
+    regex = item.get("regex")
+    return _Rule(
+        id=f"{prefix}{item['id']}",
+        name=str(item.get("name", "")),
+        category=str(item.get("category", "未识别")),
+        level=level,
+        confidence=float(item.get("confidence", 0.7)),
+        pattern=re.compile(str(regex)) if regex else None,
+        keywords=tuple(str(word).lower() for word in item.get("keywords") or []),
+    )
+
+
+def build_custom_rules(items: list[dict] | None) -> tuple[_Rule, ...]:
+    """把租户自定义规则转成可匹配结构；坏规则跳过并记日志，不影响导入。"""
+    rules: list[_Rule] = []
+    for item in (items or [])[:CUSTOM_RULES_MAX]:
+        try:
+            rules.append(_parse_rule(item, prefix=CUSTOM_RULE_PREFIX))
+        except (KeyError, ValueError, re.error) as exc:
+            logger.warning("忽略无效的自定义分级规则：%s（%s）", item, exc)
+    return tuple(rules)
+
+
 @lru_cache
 def load_matrix(matrix_id: str = DEFAULT_MATRIX_ID) -> _Matrix:
     resolved = normalize_matrix_id(matrix_id)
     path = MATRIX_DIR / f"{resolved}.yaml"
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     labels = {str(key): str(value) for key, value in (raw.get("labels") or {}).items()}
-    rules: list[_Rule] = []
-    for item in raw.get("rules") or []:
-        level = str(item.get("level", "unknown"))
-        if level not in LEVELS:
-            raise ValueError(f"分级矩阵含未知级别：{level}")
-        regex = item.get("regex")
-        rules.append(
-            _Rule(
-                id=str(item["id"]),
-                category=str(item.get("category", "未识别")),
-                level=level,
-                confidence=float(item.get("confidence", 0.7)),
-                pattern=re.compile(str(regex)) if regex else None,
-                keywords=tuple(str(word).lower() for word in item.get("keywords") or []),
-            )
-        )
+    rules = tuple(_parse_rule(item) for item in raw.get("rules") or [])
     fallback = raw.get("default") or {}
     return _Matrix(
         id=str(raw.get("id") or resolved),
@@ -121,12 +141,14 @@ def classify_field(
     samples: list[str] | None = None,
     *,
     matrix_id: str | None = None,
+    custom_rules: tuple[_Rule, ...] | None = None,
 ) -> ClassificationResult:
-    """按样例值优先、字段名/注释其次的顺序匹配指定模板。"""
+    """按样例值优先、字段名/注释其次的顺序匹配：租户自定义规则先于内置规则。"""
     matrix = load_matrix(normalize_matrix_id(matrix_id))
     text = f"{name} {comment}".lower()
     sample_text = " | ".join(item for item in (samples or []) if item)
-    for rule in matrix.rules:
+    rules = (*custom_rules, *matrix.rules) if custom_rules else matrix.rules
+    for rule in rules:
         if rule.pattern is not None and sample_text and rule.pattern.search(sample_text):
             return ClassificationResult(
                 level=rule.level,

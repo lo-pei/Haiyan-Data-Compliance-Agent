@@ -241,3 +241,138 @@ async def test_full_sync_reclassifies_with_new_matrix(
         assert finance["credit_score"]["rule_id"] == "JR-CREDIT"
     finally:
         await _write(client, tokens["admin"], DEFAULT_MATRIX_ID)
+
+
+CUSTOM_CSV = """asset,field,type,comment,sample
+customers,phone,string,,13800138000
+customers,emp_no,string,员工工号,
+""".encode()
+
+CUSTOM_RULES = [
+    {
+        "id": "phone-internal",
+        "name": "手机号按内部处理",
+        "category": "联系方式",
+        "level": "internal",
+        "regex": "^138",
+        "keywords": ["手机"],
+    },
+    {
+        "id": "emp-no",
+        "name": "内部工号",
+        "category": "员工信息",
+        "level": "internal",
+        "keywords": ["工号"],
+    },
+]
+
+
+async def test_custom_rules_override_builtin_and_record_matrix(client, tokens):
+    created = await client.post(
+        "/api/v1/assets/sources",
+        json={"name": "自定义规则库", "kind": "csv"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    async def read_fields() -> dict[str, dict]:
+        detail = await client.get(
+            f"/api/v1/assets/sources/{source_id}",
+            headers=auth_header(tokens["admin"]),
+        )
+        assert detail.status_code == 200, detail.text
+        return {
+            field["name"]: field["classification"]
+            for asset in detail.json()["data"]["assets"]
+            for field in asset["fields"]
+        }
+
+    try:
+        saved = await client.put(
+            "/api/v1/settings/classification",
+            json={"matrix": DEFAULT_MATRIX_ID, "custom_rules": CUSTOM_RULES},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert saved.status_code == 200, saved.text
+        data = saved.json()["data"]
+        assert [rule["id"] for rule in data["custom_rules"]] == [
+            "phone-internal",
+            "emp-no",
+        ]
+
+        imported = await client.post(
+            f"/api/v1/assets/sources/{source_id}/import",
+            files={"file": ("fields.csv", CUSTOM_CSV, "text/csv")},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert imported.status_code == 200, imported.text
+
+        fields = await read_fields()
+        # 样例命中自定义正则：内置矩阵会判敏感，自定义规则优先判内部
+        assert fields["phone"]["level"] == "internal"
+        assert fields["phone"]["rule_id"] == "custom:phone-internal"
+        assert fields["phone"]["category"] == "联系方式"
+        assert fields["phone"]["matrix_id"] == DEFAULT_MATRIX_ID
+        assert fields["phone"]["matrix_version"] == "2026.12.01"
+        # 字段名命中自定义关键词
+        assert fields["emp_no"]["level"] == "internal"
+        assert fields["emp_no"]["rule_id"] == "custom:emp-no"
+
+        # 不传 custom_rules 只切矩阵时，原规则保留
+        switched = await client.put(
+            "/api/v1/settings/classification",
+            json={"matrix": "gb43697"},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert switched.status_code == 200, switched.text
+        assert len(switched.json()["data"]["custom_rules"]) == 2
+
+        # 清空数组表示删除全部自定义规则
+        cleared = await client.put(
+            "/api/v1/settings/classification",
+            json={"matrix": DEFAULT_MATRIX_ID, "custom_rules": []},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["data"]["custom_rules"] == []
+
+        export = await client.get(
+            "/api/v1/assets/fields/export",
+            params={"format": "csv", "source_id": source_id},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert export.status_code == 200, export.text
+        assert "分级矩阵" in export.text.splitlines()[0]
+        assert "矩阵版本" in export.text.splitlines()[0]
+    finally:
+        await client.put(
+            "/api/v1/settings/classification",
+            json={"matrix": DEFAULT_MATRIX_ID, "custom_rules": []},
+            headers=auth_header(tokens["admin"]),
+        )
+
+
+async def test_custom_rule_validation(client, tokens):
+    base_rule = {
+        "id": "rule-ok",
+        "category": "自定义",
+        "level": "internal",
+        "keywords": ["工号"],
+    }
+    invalid_payloads = [
+        {"custom_rules": [{**base_rule, "level": "secret"}]},
+        {"custom_rules": [{**base_rule, "regex": "", "keywords": []}]},
+        {"custom_rules": [{**base_rule, "id": "bad id"}]},
+        {"custom_rules": [{**base_rule, "regex": "(["}]},
+        {"custom_rules": [base_rule, base_rule]},
+        {"custom_rules": [base_rule] * 21},
+    ]
+    for payload in invalid_payloads:
+        response = await client.put(
+            "/api/v1/settings/classification",
+            json={"matrix": DEFAULT_MATRIX_ID, **payload},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert response.status_code == 422, f"{payload}: {response.text}"
+

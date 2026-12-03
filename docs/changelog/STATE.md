@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.54.0` · 对应 CR [CR-20261203-086](2026/CR-20261203-086-review-archive-gzip-manifest-audit.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.55.0` · 对应 CR [CR-20261203-087](2026/CR-20261203-087-classification-rules-version.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.54.0` |
+| 当前版本 | `v0.55.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -36,7 +36,7 @@
 | 审计读取留痕 | 查询审计流水写 `audit_logs_read`（筛选条件、分页、命中总数），导出 CSV 写 `audit_logs_exported`（同组筛选 + 实际条数）；写入在查询之后，不改变返回结果；前端「审计日志」页新增两个事件筛选项 |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0023，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0024，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.16（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -71,6 +71,7 @@
 | 台账分页与字段热力 | 字段台账改服务端分页（每页 20 条）并支持按资产过滤，导出沿用同一筛选；数据地图每个资产内嵌字段级热力方块（级别着色，单租户上限 2000 字段，超出提示截断），点资产下钻台账 |
 | 定时与增量同步 | 迁移 0019 给 `data_assets` 加 `meta_hash`、`datasources` 加 `last_attempt_at`；同步按表结构指纹跳过未变表（不采样、不写字段），变化表删远端已删列，表清单完整时删远端已删表（含分级）；源配置 `sync_interval_minutes`（0 关闭）+ 进程内 `AssetSyncWorker` 巡检，自动同步写审计 `trigger=auto`；前端创建表单可设间隔并展示跳过/清理条数 |
 | 分级矩阵模板切换 | 三套内置矩阵（GB/T 35273-2020 默认、GB/T 43697-2024、金融 JR/T 0197-2020）外置在 `knowledge/matrices/*.yaml`；迁移 0020 给 `tenant_settings` 加 `classification_matrix`，`GET/PUT /settings/classification` 切换并写审计 `classification_matrix_updated`；导入/同步按租户模板识别，统计返回当前模板；数据库源 `sync?full=true` 忽略指纹重新采样，供切换后刷新已有字段；设置页改「平台设置」并新增矩阵区块 |
+| 矩阵版本与自定义规则 | 迁移 0024 给 `classifications` 加 `matrix_id` / `matrix_version`、给 `tenant_settings` 加 `classification_custom_rules`（JSON）；导入/同步写入矩阵快照，台账 CSV/Excel 增「分级矩阵」「矩阵版本」两列；租户可维护最多 20 条自定义规则（regex + keywords，命中优先于内置、`rule_id` 带 `custom:` 前缀），`GET/PUT /settings/classification` 读写，非法规则 422，审计记录条数与规则 ID；设置页提供 JSON 编辑器 |
 | 全量同步脚本 | `scripts/full_sync_after_matrix.py` 复用 `full_sync_sources` 批量执行全量同步：支持 `--tenant` / `--source` / `--dry-run`，CSV 源跳过并提示重新导入，逐源写审计 `data_source_synced`（`trigger=script`、`full=true`、`actor_email=ops-script`），有失败退出码 1 |
 | 库结构前置校验 | `platform/db.py` 新增 `missing_tables` / `require_schema` / `SchemaNotReadyError`：对比 `Base.metadata` 与库内表，缺表时给出缺失张数、前 6 张表名、当前连接（隐藏密码）与「`alembic upgrade head` 或改指已迁移库」两条出路；API lifespan 首步校验，4 个运维脚本缺表时输出 `[错误]` 并以退出码 2 结束；`get_engine()` 为 SQLite 文件库自动补建父目录；默认 `var/idca.db` 已迁移至 0020 |
 | 同步历史与失败告警 | 迁移 0021 新建 `data_source_syncs`、给 `datasources` 加 `consecutive_failures`；每次手动/定时/脚本同步都落一条历史（触发方式、是否全量、成败、耗时、错误、计数快照），成功清零计数、失败自增；`GET /assets/sources/{id}/syncs` 分页查询、`GET /assets/sync-alerts` 列连续失败源；失败补审计 `data_source_sync_failed`（manual/auto/script）；资产页新增告警条、「连续失败 N 次」徽标与「同步记录」最近 5 次明细 |
@@ -112,8 +113,8 @@
 | GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported` |
 | GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值与分模板覆盖原始值（空值回落全局） |
 | PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板/分模板覆盖，写审计 `settings_updated` |
-| GET | `/api/v1/settings/classification` | `settings:read`，当前租户分级矩阵与三套内置模板元数据 |
-| PUT | `/api/v1/settings/classification` | `settings:write`，切换分级矩阵，非法模板 400，写审计 `classification_matrix_updated` |
+| GET | `/api/v1/settings/classification` | `settings:read`，当前租户分级矩阵、三套内置模板元数据与自定义规则 |
+| PUT | `/api/v1/settings/classification` | `settings:write`，切换矩阵并保存自定义规则（不传 `custom_rules` 保留原值），非法模板 400、非法规则 422，写审计 `classification_matrix_updated` |
 | GET | `/api/v1/assets/stats` | `asset:read`，数据源/资产/字段数量、各级别分布与矩阵版本 |
 | GET | `/api/v1/assets/sources` | `asset:read`，数据源列表（含资产/字段计数） |
 | POST | `/api/v1/assets/sources` | `asset:write`，新建数据源（csv/manual），写审计 `data_source_created` |
@@ -207,7 +208,7 @@ docker compose up -d --build
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
-- 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换但不支持在线编辑、自定义规则与版本历史；切换不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
+- 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则最多 20 条、以 JSON 文本域维护，没有表单化编辑、单条启停、命中测试与变更历史；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据可用 `scripts/remask_field_samples.py` 一次性重掩码，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
 - 台账分页固定每页 20 条，无页大小切换与页码跳转，只有上一页/下一页；分页与筛选不写入 URL，刷新回第一页；地图内嵌字段只含级别、无字段名搜索。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
@@ -232,7 +233,7 @@ docker compose up -d --build
 
 1. 注入模型密钥并开启语义通道，对 dev-3 跑一次语义评测，确认 23-001 在 d3-06 不再误报、d3-08/d3-09 仍判违反；若仍不收敛则新建 Prompt v5。
 2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
-3. 分类分级后续：矩阵版本化与自定义规则。
+3. 分级规则表单化与变更历史：单条启停、命中测试、变更前后内容留档（JSON 编辑、版本快照与自定义规则已完成）。
 4. 归档加固：对象存储投递、服务端加密与清单签名（压缩、按租户拆分、SHA-256 清单与清理审计已完成）。
 
 ## 9. 关键文件索引
@@ -282,7 +283,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0023 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0024 |
 
 ## 10. 协作约定摘要
 

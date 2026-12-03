@@ -40,7 +40,7 @@ def _read(row: TenantSettings) -> ReportSettingsRead:
 
 
 def _classification_read(
-    matrix_id: str, row: TenantSettings
+    matrix_id: str, row: TenantSettings, custom_rules: list[dict] | None = None
 ) -> ClassificationSettingsRead:
     info = matrix_info(matrix_id)
     return ClassificationSettingsRead(
@@ -50,6 +50,7 @@ def _classification_read(
         description=info["description"],
         version=info["version"],
         templates=[ClassificationMatrixRead(**item) for item in available_matrices()],
+        custom_rules=custom_rules or [],
         updated_by=row.updated_by or "",
         updated_at=row.updated_at,
     )
@@ -62,9 +63,10 @@ async def read_classification_settings(
     """读取当前租户使用的分级矩阵与全部内置模板。"""
     service = SettingsService(session)
     matrix_id = await service.classification_matrix(user.tenant_id)
+    custom_rules = await service.classification_custom_rules(user.tenant_id)
     row = await service.get_report(user.tenant_id)
     return ApiResponse(
-        data=_classification_read(matrix_id, row), trace_id=_trace(request)
+        data=_classification_read(matrix_id, row, custom_rules), trace_id=_trace(request)
     )
 
 
@@ -75,11 +77,16 @@ async def update_classification_settings(
     user: SettingsWriteUser,
     payload: ClassificationSettingsUpdate,
 ) -> ApiResponse[ClassificationSettingsRead]:
-    """切换分级矩阵；只影响之后的导入/同步，已有数据需重新识别。"""
+    """切换分级矩阵、保存自定义规则；只影响之后的导入/同步，已有数据需重新识别。"""
     service = SettingsService(session)
     previous = await service.classification_matrix(user.tenant_id)
-    matrix_id = await service.update_classification_matrix(
-        user.tenant_id, user.email, payload.matrix
+    matrix_id, custom_rules = await service.update_classification(
+        user.tenant_id,
+        user.email,
+        payload.matrix,
+        [rule.model_dump() for rule in payload.custom_rules]
+        if payload.custom_rules is not None
+        else None,
     )
     row = await service.get_report(user.tenant_id)
     await record_audit(
@@ -89,10 +96,15 @@ async def update_classification_settings(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={"matrix": matrix_id, "previous": previous},
+        detail={
+            "matrix": matrix_id,
+            "previous": previous,
+            "custom_rule_count": len(custom_rules),
+            "custom_rule_ids": [rule.get("id", "") for rule in custom_rules][:20],
+        },
     )
     return ApiResponse(
-        data=_classification_read(matrix_id, row), trace_id=_trace(request)
+        data=_classification_read(matrix_id, row, custom_rules), trace_id=_trace(request)
     )
 
 
