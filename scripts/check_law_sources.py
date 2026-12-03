@@ -29,9 +29,14 @@ async def _list_due(source_id: str, force: bool) -> None:
     ]
     print(f"来源共 {total} 个，本次到期 {len(due)} 个：")
     for item in due:
+        failures = f"，失败 {item.consecutive_failures} 次" if item.consecutive_failures else ""
+        next_at = watch_service.next_attempt_at(item)
+        upcoming = (
+            f"，下次 {next_at.isoformat(timespec='minutes')}" if next_at is not None else ""
+        )
         print(
             f"  - {item.id} {item.law_code} {item.url}"
-            f"（状态 {item.status}，间隔 {item.check_interval_minutes} 分钟）"
+            f"（状态 {item.status}，间隔 {item.check_interval_minutes} 分钟{failures}{upcoming}）"
         )
 
 

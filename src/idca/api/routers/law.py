@@ -451,7 +451,7 @@ async def list_law_sources(
     )
     return ApiResponse(
         data=LawSourcePage(
-            items=[LawSourceRead.model_validate(item) for item in items],
+            items=[LawSourceRead.model_validate(watch_service.source_read(item)) for item in items],
             total=total,
             limit=limit,
             offset=offset,
@@ -493,7 +493,7 @@ async def create_law_source(
         },
     )
     return ApiResponse(
-        data=LawSourceRead.model_validate(item),
+        data=LawSourceRead.model_validate(watch_service.source_read(item)),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -506,7 +506,7 @@ async def get_law_source(
     if item is None:
         raise NotFoundError("法规来源不存在")
     return ApiResponse(
-        data=LawSourceRead.model_validate(item),
+        data=LawSourceRead.model_validate(watch_service.source_read(item)),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -543,7 +543,7 @@ async def update_law_source(
         },
     )
     return ApiResponse(
-        data=LawSourceRead.model_validate(item),
+        data=LawSourceRead.model_validate(watch_service.source_read(item)),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -560,9 +560,10 @@ async def check_law_source(
     await watch_service.audit_check_result(
         session, item, result, context=audit_context(request), actor_email=user.email
     )
+    await watch_service.notify_check_result(item, result)
     return ApiResponse(
         data=LawSourceCheckRead(
-            source=LawSourceRead.model_validate(item),
+            source=LawSourceRead.model_validate(watch_service.source_read(item)),
             changed=result["changed"],
             first_baseline=result["first_baseline"],
             previous_status=result["previous_status"],
@@ -593,6 +594,6 @@ async def acknowledge_law_source(
         detail={"source_id": item.id, "law_code": item.law_code},
     )
     return ApiResponse(
-        data=LawSourceRead.model_validate(item),
+        data=LawSourceRead.model_validate(watch_service.source_read(item)),
         trace_id=getattr(request.state, "trace_id", ""),
     )

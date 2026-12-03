@@ -254,6 +254,7 @@ docs/changelog/
 | [CR-20261203-109](2026/CR-20261203-109-remediation-approvals.md) | 2026-12-03 | v0.71.0 → v0.72.0 | feat | 整改审批会签：逐人结论与通过阈值、非会签人 403、到期提醒与超期升级巡检；迁移 0034 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261204-110](2026/CR-20261204-110-law-update-approvals.md) | 2026-12-04 | v0.72.0 → v0.73.0 | feat | 法规更新单会签、正文差异预览、应用前快照与一键回滚；迁移 0035 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261204-111](2026/CR-20261204-111-remediation-alert-webhook.md) | 2026-12-04 | v0.73.0 → v0.74.0 | feat | 整改提醒/升级接入 Webhook 通知，可配超时与接收人，成功/失败写审计 | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-112](2026/CR-20261204-112-law-watch-backoff-alerts.md) | 2026-12-04 | v0.74.0 → v0.75.0 | feat | 法规来源监听失败退避与 Webhook 告警，来源响应补下次检查时间 | src/idca、apps/web、scripts、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

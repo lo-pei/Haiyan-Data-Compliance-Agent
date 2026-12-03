@@ -1174,6 +1174,11 @@ export default function LawPage() {
                           <span className="font-mono text-[11px] text-ink-muted">
                             最近检查 {formatTime(item.last_checked_at)}
                           </span>
+                          {item.next_attempt_at ? (
+                            <span className="font-mono text-[11px] text-ink-muted">
+                              下次检查 {formatTime(item.next_attempt_at)}
+                            </span>
+                          ) : null}
                           {item.consecutive_failures > 0 ? (
                             <span className="text-[11px] text-danger">
                               连续失败 {item.consecutive_failures} 次

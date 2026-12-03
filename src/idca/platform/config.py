@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     law_watch_interval_minutes: int = 0
     # 单次抓取超时（秒）
     law_watch_timeout_seconds: float = 10.0
+    # 抓取失败退避上限（分钟）：连续失败按 2 的幂倍增，不低于来源自身间隔
+    law_watch_backoff_max_minutes: int = 10080
+    # 连续失败达到该次数才推 Webhook 告警；恢复时再推一条
+    law_watch_alert_threshold: int = 2
+    # 告警 Webhook：留空关闭；POST JSON，失败只记日志不阻塞巡检
+    law_watch_alert_webhook_url: str = ""
+    law_watch_alert_webhook_timeout_seconds: float = 5.0
 
     # 整改提醒与超期升级：进程内巡检间隔（分钟），0 关闭
     remediation_watch_interval_minutes: int = 60

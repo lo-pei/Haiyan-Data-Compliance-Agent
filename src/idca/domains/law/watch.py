@@ -5,7 +5,8 @@
 走 `domains/law/updates.py` 的「提交 → 比对 → 确认 → 应用」流程。
 
 指纹只覆盖折叠空白后的文本，页面排版与多余换行不会误判为内容变化；抓取失败
-保留上一次的指纹，恢复后仍能与基线继续比对。
+保留上一次的指纹，恢复后仍能与基线继续比对。连续失败按 2 的幂退避检查间隔，
+跨过 `IDCA_LAW_WATCH_ALERT_THRESHOLD` 与恢复时各推一次 Webhook 告警。
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.law import alerts
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -34,6 +36,7 @@ _WHITESPACE = re.compile(r"\s+")
 DEFAULT_INTERVAL_MINUTES = 1440
 MIN_INTERVAL_MINUTES = 15
 MAX_INTERVAL_MINUTES = 10080  # 7 天
+MAX_BACKOFF_EXPONENT = 10
 ERROR_LIMIT = 300
 USER_AGENT = "IDCA-Law-Watch/1.0 (+compliance corpus monitor)"
 STOP_GRACE_SECONDS = 5.0
@@ -68,15 +71,59 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def is_due(watch: LawSourceWatch, now: datetime | None = None) -> bool:
-    """停用或间隔非法时不到期；从未检查过的来源立即到期。"""
+def retry_delay_minutes(interval: int, failures: int, *, max_minutes: int) -> int:
+    """失败重试等待分钟数：连续失败 n 次按 2^(n-1) 倍增，封顶且不低于原间隔。"""
+    if interval <= 0:
+        return 0
+    if failures <= 0:
+        return interval
+    cap = max(interval, max_minutes if max_minutes > 0 else MAX_INTERVAL_MINUTES)
+    delay = interval * (2 ** min(failures - 1, MAX_BACKOFF_EXPONENT))
+    return min(delay, cap)
+
+
+def next_attempt_at(watch: LawSourceWatch) -> datetime | None:
+    """下次检查时间：停用或从未检查过返回 None（从未检查视为立即到期）。"""
     if not watch.enabled or watch.check_interval_minutes <= 0:
-        return False
+        return None
     last = _aware(watch.last_checked_at)
     if last is None:
+        return None
+    delay = retry_delay_minutes(
+        watch.check_interval_minutes,
+        watch.consecutive_failures or 0,
+        max_minutes=get_settings().law_watch_backoff_max_minutes,
+    )
+    return last + timedelta(minutes=delay)
+
+
+def is_due(watch: LawSourceWatch, now: datetime | None = None) -> bool:
+    """停用或间隔非法时不到期；从未检查过的来源立即到期；失败按退避延后。"""
+    if not watch.enabled or watch.check_interval_minutes <= 0:
+        return False
+    next_at = next_attempt_at(watch)
+    if next_at is None:
         return True
-    now = now or datetime.now(UTC)
-    return last + timedelta(minutes=watch.check_interval_minutes) <= now
+    return next_at <= (now or datetime.now(UTC))
+
+
+def source_read(item: LawSourceWatch) -> dict:
+    """API 响应字段：附带服务端计算的下次检查时间（失败按次数退避）。"""
+    return {
+        "id": item.id,
+        "law_code": item.law_code,
+        "law_name": item.law_name,
+        "url": item.url,
+        "status": item.status,
+        "error": item.error,
+        "check_interval_minutes": item.check_interval_minutes,
+        "consecutive_failures": item.consecutive_failures or 0,
+        "enabled": item.enabled,
+        "last_checked_at": item.last_checked_at,
+        "last_changed_at": item.last_changed_at,
+        "next_attempt_at": next_attempt_at(item),
+        "created_at": item.created_at,
+    }
 
 
 def validate_url(url: str) -> str:
@@ -213,19 +260,21 @@ async def check_source(
     fetch = fetcher or fetch_source
     now = now or datetime.now(UTC)
     previous = item.status
+    previous_failures = item.consecutive_failures or 0
     item.last_checked_at = now
     try:
         text = await fetch(item.url)
     except Exception as exc:  # noqa: BLE001 抓取失败要落状态，不能让巡检中断
         item.status = "error"
         item.error = str(exc)[:ERROR_LIMIT]
-        item.consecutive_failures = (item.consecutive_failures or 0) + 1
+        item.consecutive_failures = previous_failures + 1
         await session.commit()
         await session.refresh(item)
         return {
             "changed": False,
             "first_baseline": False,
             "previous_status": previous,
+            "previous_failures": previous_failures,
             "status": item.status,
             "error": item.error,
         }
@@ -248,6 +297,7 @@ async def check_source(
         "changed": changed,
         "first_baseline": first,
         "previous_status": previous,
+        "previous_failures": previous_failures,
         "status": item.status,
         "error": "",
     }
@@ -304,6 +354,27 @@ async def audit_check_result(
         )
 
 
+async def notify_check_result(
+    item: LawSourceWatch, result: dict, *, now: datetime | None = None
+) -> bool:
+    """跨阈值失败与恢复各推一次 Webhook；未配置、未跨阈值或推送失败返回 False。"""
+    threshold = max(1, get_settings().law_watch_alert_threshold)
+    previous_failures = int(result.get("previous_failures") or 0)
+    event = alerts.should_notify(
+        previous_failures, item.consecutive_failures or 0, threshold
+    )
+    if not event:
+        return False
+    payload = alerts.build_payload(
+        event=event,
+        source=item,
+        previous_failures=previous_failures,
+        threshold=threshold,
+        now=now,
+    )
+    return await alerts.send_alert(payload)
+
+
 async def run_due_sources(
     *,
     force: bool = False,
@@ -339,6 +410,7 @@ async def run_due_sources(
                 logger.warning("法规来源检查失败：source=%s error=%s", watch_id, exc)
                 continue
             await audit_check_result(session, item, result)
+            await notify_check_result(item, result, now=now)
             summary["checked"] += 1
             if result["changed"]:
                 summary["changed"] += 1

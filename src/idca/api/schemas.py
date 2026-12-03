@@ -879,6 +879,8 @@ class LawSourceRead(BaseModel):
     enabled: bool = True
     last_checked_at: datetime | None = None
     last_changed_at: datetime | None = None
+    # 下次检查时间：失败后按连续次数倍增退避；停用或从未检查为 null
+    next_attempt_at: datetime | None = None
     created_at: datetime
 
 
