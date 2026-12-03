@@ -1,0 +1,475 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import { ApiError, askLaw, getUser, listLawArticles, listLaws } from "@/lib/api";
+import type { LawArticle, LawAskResult, LawCatalogItem } from "@/lib/types";
+
+const PAGE_SIZE = 10;
+const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+const TOP_K_OPTIONS = [3, 5, 8];
+
+const EMPTY_FILTERS = { q: "", law: "", article: "" };
+
+type Filters = typeof EMPTY_FILTERS;
+
+export default function LawPage() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [laws, setLaws] = useState<LawCatalogItem[]>([]);
+
+  // 问答区
+  const [question, setQuestion] = useState("");
+  const [askLawCode, setAskLawCode] = useState("PIPL");
+  const [topK, setTopK] = useState(5);
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState<LawAskResult | null>(null);
+  const [askError, setAskError] = useState("");
+
+  // 检索区
+  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [items, setItems] = useState<LawArticle[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [searchError, setSearchError] = useState("");
+  const [selected, setSelected] = useState<LawArticle | null>(null);
+
+  useEffect(() => {
+    const user = getUser();
+    setAllowed(
+      Boolean(
+        user && (user.is_superuser || user.roles.some((role) => LAW_ROLES.includes(role))),
+      ),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    void listLaws()
+      .then((data) => {
+        setLaws(data);
+        if (data.length > 0 && !data.some((item) => item.law_code === askLawCode)) {
+          setAskLawCode(data[0].law_code);
+        }
+      })
+      .catch(() => setLaws([]));
+    // 法规清单只在进入页面时拉一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const page = await listLawArticles({
+        q: filters.q.trim() || undefined,
+        law: filters.law || undefined,
+        article: filters.article.trim() || undefined,
+        limit: PAGE_SIZE,
+        offset: pageIndex * PAGE_SIZE,
+      });
+      setItems(page.items);
+      setTotal(page.total);
+      setSearchError("");
+    } catch (err) {
+      setSearchError(err instanceof ApiError ? err.message : "加载法规条文失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [filters, pageIndex]);
+
+  useEffect(() => {
+    if (allowed) void refresh();
+  }, [allowed, refresh]);
+
+  async function submitQuestion() {
+    const text = question.trim();
+    if (text.length < 2) {
+      setAskError("请先输入完整问题（至少 2 个字），再提交。");
+      return;
+    }
+    setAsking(true);
+    setAskError("");
+    setAnswer(null);
+    try {
+      const result = await askLaw({ question: text, law: askLawCode, topK });
+      setAnswer(result);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 503) {
+        setAskError("后端尚未配置语义模型，问答暂不可用；可先用下方条文检索核对依据。");
+      } else {
+        setAskError(err instanceof ApiError ? err.message : "提问失败，请稍后重试");
+      }
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  function applyFilters() {
+    setPageIndex(0);
+    setFilters(draft);
+  }
+
+  function resetFilters() {
+    setDraft(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
+    setPageIndex(0);
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <AppShell active="law">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">法规检索与问答</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            条文来自内置语料，问答只依据检索到的条文作答并校验引用；引用不可核验时会明确拒答。
+          </p>
+        </div>
+        <div className="font-mono text-xs text-ink-muted">
+          {laws.reduce((sum, item) => sum + item.article_count, 0)} 条入库存文
+        </div>
+      </div>
+
+      {allowed === false ? (
+        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+          <p className="text-sm text-ink">当前角色无权使用法规检索</p>
+          <p className="mt-2 text-xs text-ink-muted">
+            法规检索与问答对合规专员、审计员与管理员开放，请联系管理员调整角色。
+          </p>
+        </div>
+      ) : (
+        <>
+          <section className="mt-8 border border-line bg-surface px-5 py-5">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <h2 className="font-serif text-lg text-ink">提问</h2>
+              <span className="text-xs text-ink-muted">单轮问答 · 结论可追溯到条文</span>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-4">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                问题（必填）
+                <textarea
+                  value={question}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  placeholder="例如：用户要求查阅并复制自己的个人信息，企业应当提供哪些途径？"
+                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <div className="flex flex-wrap items-end gap-4">
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  法规
+                  <select
+                    value={askLawCode}
+                    onChange={(event) => setAskLawCode(event.target.value)}
+                    className="h-11 min-w-[220px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  >
+                    {laws.length === 0 ? (
+                      <option value="PIPL">个人信息保护法</option>
+                    ) : (
+                      laws.map((item) => (
+                        <option key={item.law_code} value={item.law_code}>
+                          {item.law_name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  召回条文数
+                  <select
+                    value={topK}
+                    onChange={(event) => setTopK(Number(event.target.value))}
+                    className="h-11 min-w-[120px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  >
+                    {TOP_K_OPTIONS.map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void submitQuestion()}
+                  disabled={asking}
+                  className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  {asking ? "正在生成…" : "提交问题"}
+                </button>
+              </div>
+            </div>
+
+            {askError ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {askError}
+              </p>
+            ) : null}
+
+            {answer ? (
+              <div className="mt-6 border-t border-line pt-5">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      answer.status === "answered" ? "text-ok" : "text-warn"
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`inline-block h-1.5 w-1.5 ${
+                        answer.status === "answered" ? "bg-ok" : "bg-warn"
+                      }`}
+                    />
+                    {answer.status === "answered" ? "已给出结论" : "拒答"}
+                  </span>
+                  <span className="font-mono">
+                    置信度 {answer.confidence.toFixed(2)}
+                  </span>
+                  <span className="font-mono">{answer.prompt_version}</span>
+                  <span className="font-mono">召回 {answer.retrieved.length} 条</span>
+                </div>
+
+                {answer.status === "refused" ? (
+                  <p className="mt-3 border-l-2 border-warn pl-3 text-sm leading-6 text-ink">
+                    {answer.refusal_reason || "现有条文不足以回答该问题。"}
+                  </p>
+                ) : (
+                  <div className="mt-4 flex flex-col gap-5">
+                    <p className="font-serif text-lg leading-7 text-ink">
+                      {answer.conclusion}
+                    </p>
+                    <div className="grid gap-5 md:grid-cols-3">
+                      <div>
+                        <h3 className="text-xs tracking-wider text-ink-muted">适用条件</h3>
+                        <p className="mt-1 text-sm leading-6 text-ink">{answer.conditions || "—"}</p>
+                      </div>
+                      <div>
+                        <h3 className="text-xs tracking-wider text-ink-muted">例外情形</h3>
+                        <p className="mt-1 text-sm leading-6 text-ink">{answer.exceptions || "—"}</p>
+                      </div>
+                      <div>
+                        <h3 className="text-xs tracking-wider text-ink-muted">操作建议</h3>
+                        <p className="mt-1 text-sm leading-6 text-ink">{answer.advice || "—"}</p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xs tracking-wider text-ink-muted">引用条文</h3>
+                      <ul className="mt-2 flex flex-col gap-3">
+                        {answer.basis.map((citation) => (
+                          <li key={citation.article_no} className="border-l-2 border-accent pl-3">
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="font-mono text-xs text-ink">
+                                {citation.law_name} · {citation.article_no}
+                              </span>
+                              {citation.quote ? null : (
+                                <span className="text-[11px] text-warn">原文片段未能核验</span>
+                              )}
+                            </div>
+                            {citation.quote ? (
+                              <blockquote className="mt-1 whitespace-pre-line text-sm leading-6 text-ink">
+                                「{citation.quote}」
+                              </blockquote>
+                            ) : null}
+                            <p className="mt-1 text-xs leading-5 text-ink-muted">
+                              {citation.reason || "该条支撑上述结论。"}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {answer.retrieved.length > 0 ? (
+                      <p className="font-mono text-[11px] text-ink-muted">
+                        本次召回：{answer.retrieved.map((item) => item.article_no).join("、")}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="mt-8">
+            <div className="flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                关键词
+                <input
+                  value={draft.q}
+                  onChange={(event) => setDraft({ ...draft, q: event.target.value })}
+                  placeholder="空格或顿号分隔多个词"
+                  className="h-11 w-[260px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                条文号
+                <input
+                  value={draft.article}
+                  onChange={(event) => setDraft({ ...draft, article: event.target.value })}
+                  placeholder="如 第四十五条"
+                  className="h-11 w-[160px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                法规
+                <select
+                  value={draft.law}
+                  onChange={(event) => setDraft({ ...draft, law: event.target.value })}
+                  className="h-11 min-w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="">全部法规</option>
+                  {laws.map((item) => (
+                    <option key={item.law_code} value={item.law_code}>
+                      {item.law_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-center gap-3 pb-0.5">
+                <button
+                  type="button"
+                  onClick={applyFilters}
+                  className="h-11 border border-ink px-5 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                >
+                  检索
+                </button>
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+
+            {searchError ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {searchError}
+              </p>
+            ) : null}
+
+            {selected ? (
+              <article className="mt-6 border border-line bg-surface px-5 py-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-xs text-ink-muted">
+                      {selected.law_name} · {selected.corpus_version || "未标注语料版本"}
+                    </p>
+                    <h2 className="mt-1 font-serif text-xl text-ink">{selected.article_no}</h2>
+                    <p className="mt-1 text-xs text-ink-muted">{selected.topic || "未标注要点"}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                  >
+                    关闭
+                  </button>
+                </div>
+                <p className="mt-4 whitespace-pre-line text-sm leading-7 text-ink">
+                  {selected.content}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3 font-mono text-[11px] text-ink-muted">
+                  <span>施行日期 {selected.effective_date || "—"}</span>
+                  {selected.source_url ? (
+                    <a
+                      href={selected.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline underline-offset-4 hover:text-ink"
+                    >
+                      官方发布文本
+                    </a>
+                  ) : null}
+                </div>
+              </article>
+            ) : null}
+
+            <div className="mt-6 flex items-center justify-between border-b border-line pb-2">
+              <h2 className="font-serif text-lg text-ink">条文</h2>
+              <span className="font-mono text-xs text-ink-muted">共 {total} 条</span>
+            </div>
+
+            {loading ? (
+              <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+            ) : items.length === 0 ? (
+              <div className="py-14 text-center">
+                <p className="text-sm text-ink">没有匹配的条文</p>
+                <p className="mt-2 text-xs text-ink-muted">
+                  尝试拆分关键词、只填条文号，或清空法规过滤后重试。
+                </p>
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                    <th className="py-2 pr-4 font-normal">法规</th>
+                    <th className="py-2 pr-4 font-normal">条文号</th>
+                    <th className="hidden py-2 pr-4 font-normal md:table-cell">要点</th>
+                    <th className="py-2 font-normal">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <tr key={item.id} className="border-b border-line align-top">
+                      <td className="py-3 pr-4 font-mono text-xs text-ink-muted">
+                        {item.law_code}
+                      </td>
+                      <td className="py-3 pr-4 font-mono text-xs text-ink">{item.article_no}</td>
+                      <td className="hidden py-3 pr-4 text-xs text-ink-muted md:table-cell">
+                        {item.topic || "—"}
+                      </td>
+                      <td className="py-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelected(item)}
+                          className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+                        >
+                          查看
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {items.length > 0 ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+                <span className="font-mono">
+                  共 {total} 条 · 每页 {PAGE_SIZE} 条
+                </span>
+                <div className="flex items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                    disabled={pageIndex === 0}
+                    className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                  >
+                    上一页
+                  </button>
+                  <span className="font-mono">
+                    第 {pageIndex + 1} / {pageCount} 页
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPageIndex((index) => index + 1)}
+                    disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                    className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        </>
+      )}
+    </AppShell>
+  );
+}

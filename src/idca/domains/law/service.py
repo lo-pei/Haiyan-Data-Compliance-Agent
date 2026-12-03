@@ -211,9 +211,11 @@ def _bigrams(text: str) -> set[str]:
 async def retrieve_for_question(
     session: AsyncSession, *, question: str, law_code: str = "", limit: int = 5
 ) -> tuple[list[LawArticle], int]:
-    """为问答召回条文：按问题二元组在要点与正文中的命中次数排序。
+    """为问答召回条文：按问题二元组的稀有度加权命中次数排序。
 
-    语料是百条量级，直接全量打分；命不中任何二元组时返回空，让调用方走拒答。
+    直接按命中次数排序会被「个人信息」这类高频词主导（几乎每条都命中），
+    把真正相关的条文挤出去；这里用「语料条数 / 命中该词的条数」做权重，
+    越稀有的词权重越高，高频词保底为 1。
     """
     condition = [LawArticle.law_code == law_code.strip().upper()] if law_code else []
     rows = list(
@@ -222,13 +224,23 @@ async def retrieve_for_question(
         )
     )
     grams = _bigrams(question)
+    if not rows or not grams:
+        return [], 0
+
+    total_docs = len(rows)
+    haystacks = [f"{item.topic}{item.law_name}{item.content}" for item in rows]
+    weights = {
+        gram: max(1, total_docs // max(1, sum(1 for text in haystacks if gram in text)))
+        for gram in grams
+    }
+
     scored: list[tuple[int, LawArticle]] = []
     for item in rows:
         headline = f"{item.topic}{item.law_name}"
         score = 0
         for gram in grams:
-            score += headline.count(gram) * 3
-            score += min(item.content.count(gram), 3)
+            hits = headline.count(gram) * 3 + min(item.content.count(gram), 3)
+            score += hits * weights[gram]
         if score:
             scored.append((score, item))
     scored.sort(key=lambda pair: (-pair[0], pair[1].article_no))

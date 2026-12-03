@@ -17,6 +17,10 @@ import type {
   DocumentItem,
   Finding,
   FindingDecisionPage,
+  LawArticle,
+  LawArticlePage,
+  LawAskResult,
+  LawCatalogItem,
   Review,
   ReviewPage,
   ReviewStats,
@@ -547,4 +551,43 @@ export async function exportAssetFields(params: {
   link.click();
   link.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+export function listLaws(): Promise<LawCatalogItem[]> {
+  return request<LawCatalogItem[]>("/api/v1/law/laws");
+}
+
+export function listLawArticles(params: {
+  q?: string;
+  law?: string;
+  article?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<LawArticlePage> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.law) query.set("law", params.law);
+  if (params.article) query.set("article", params.article);
+  query.set("limit", String(params.limit ?? 10));
+  query.set("offset", String(params.offset ?? 0));
+  return request<LawArticlePage>(`/api/v1/law/articles?${query.toString()}`);
+}
+
+export function getLawArticle(articleId: string): Promise<LawArticle> {
+  return request<LawArticle>(`/api/v1/law/articles/${articleId}`);
+}
+
+export function askLaw(payload: {
+  question: string;
+  law: string;
+  topK: number;
+}): Promise<LawAskResult> {
+  return request<LawAskResult>("/api/v1/law/ask", {
+    method: "POST",
+    body: JSON.stringify({
+      question: payload.question,
+      law: payload.law,
+      top_k: payload.topK,
+    }),
+  });
 }

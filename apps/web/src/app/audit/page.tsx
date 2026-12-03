@@ -36,6 +36,7 @@ const EVENT_OPTIONS = [
   { value: "audit_logs_read", label: "审计查询" },
   { value: "audit_logs_exported", label: "审计导出" },
   { value: "reviews_purged", label: "审查留存清理" },
+  { value: "law_question_answered", label: "法规问答" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -69,6 +70,7 @@ const EVENT_COLOR: Record<string, string> = {
   audit_logs_read: "text-ink-muted",
   audit_logs_exported: "text-warn",
   reviews_purged: "text-danger",
+  law_question_answered: "text-accent",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

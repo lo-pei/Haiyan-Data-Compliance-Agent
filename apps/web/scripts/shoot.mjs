@@ -69,6 +69,19 @@ try {
       await page.screenshot({ path: path.join(OUT, `05-review-${width}.png`) });
     }
   }
+
+  // 法规检索与问答：条文表格必须真实渲染，四档无横向滚动
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/law`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("table", { timeout: 20000 });
+  await page.screenshot({ path: path.join(OUT, "06-law-1440.png") });
+
+  for (const width of [1280, 1024, 768, 390]) {
+    await page.setViewport({ width, height: 900 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await measure(page, "law", width);
+    await page.screenshot({ path: path.join(OUT, `07-law-${width}.png`) });
+  }
 } finally {
   await browser.close();
 }

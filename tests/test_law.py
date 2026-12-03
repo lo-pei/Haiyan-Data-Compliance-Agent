@@ -8,6 +8,7 @@ from idca.domains.law.service import (
     ensure_builtin_corpus,
     import_corpus,
     list_laws,
+    retrieve_for_question,
     search_articles,
 )
 from idca.platform.models import LawArticle
@@ -122,6 +123,27 @@ async def test_search_returns_all_sorted_without_query(session):
     rows, total = await search_articles(session, law_code="TESTSORT")
     assert total == 2
     assert [item.article_no for item in rows] == ["第一条", "第二条"]
+
+
+async def test_retrieve_weights_rare_terms_over_generic(session):
+    """问句召回：高频词「个人信息」不能压过稀有的「查阅」，否则会召不回权利条款。"""
+    await import_corpus(
+        session,
+        _corpus(
+            "TESTRET",
+            [
+                ("第一条", "处理原则", "处理个人信息应当遵循合法、正当、必要原则。"),
+                ("第二条", "告知义务", "处理个人信息应当告知处理目的与处理方式。"),
+                ("第三条", "共享规则", "向第三方提供个人信息应当取得单独同意。"),
+                ("第四条", "查阅与复制", "个人有权查阅、复制其个人信息。"),
+            ],
+        ),
+    )
+    rows, total = await retrieve_for_question(
+        session, question="个人信息的查阅权如何行使", law_code="TESTRET"
+    )
+    assert total == 4
+    assert rows[0].article_no == "第四条"
 
 
 async def test_list_laws_counts_articles(session):

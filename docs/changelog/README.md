@@ -246,6 +246,7 @@ docs/changelog/
 | [CR-20261203-101](2026/CR-20261203-101-s3-lifecycle-object-lock-replication.md) | 2026-12-03 | v0.63.0 → v0.65.0 | feat | S3 桶生命周期、对象锁保留期与跨区复制脚本；SigV4 支持桶子资源签名 | src/idca、scripts、tests | A | 生效 |
 | [CR-20261203-102](2026/CR-20261203-102-c4-dpia.md) | 2026-12-03 | v0.64.0 → v0.65.0 | feat | C4 DPIA：场景问卷、确定性评分、风险结论与 Markdown 报告；迁移 0029 | src/idca、alembic、knowledge、tests | A | 生效 |
 | [CR-20261203-103](2026/CR-20261203-103-c4-incident-response.md) | 2026-12-03 | v0.65.0 → v0.66.0 | feat | C4 事件响应：登记、通知义务判定、72h 时限与报送草稿；迁移 0030 | src/idca、alembic、tests | A | 生效 |
+| [CR-20261203-104](2026/CR-20261203-104-c2-law-ui.md) | 2026-12-03 | v0.66.0 → v0.67.0 | feat | C2 法规检索与问答页面；修复问句召回被高频词主导的排序缺陷 | apps/web、src/idca/domains/law、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

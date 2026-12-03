@@ -9,6 +9,9 @@ import type { User } from "@/lib/types";
 
 const NAV = [
   { key: "workbench", label: "工作台", href: "/" },
+  { key: "law", label: "法规检索", href: "/law" },
+  { key: "dpia", label: "影响评估", href: "/dpia" },
+  { key: "incidents", label: "安全事件", href: "/incidents" },
   { key: "rules", label: "规则库", href: null },
   { key: "assets", label: "数据资产", href: "/assets" },
   { key: "audit", label: "审计日志", href: "/audit" },
@@ -16,6 +19,8 @@ const NAV = [
 ] as const;
 
 const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
+const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
+const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
 
 export default function AppShell({
   active,
@@ -47,9 +52,15 @@ export default function AppShell({
   const canReadAssets =
     Boolean(user?.is_superuser) ||
     (user?.roles ?? []).some((role) => ASSET_ROLES.includes(role));
+  const roles = user?.roles ?? [];
+  const canAskLaw = Boolean(user?.is_superuser) || roles.some((role) => LAW_ROLES.includes(role));
+  const canUseWorkflow =
+    Boolean(user?.is_superuser) || roles.some((role) => WORKFLOW_ROLES.includes(role));
   const nav = NAV.filter((item) => {
     if (item.key === "settings") return canManage;
     if (item.key === "assets") return canReadAssets;
+    if (item.key === "law") return canAskLaw;
+    if (item.key === "dpia" || item.key === "incidents") return canUseWorkflow;
     return true;
   });
 

@@ -431,3 +431,52 @@ export type SyncAlert = {
   silenced_until: string | null;
   silenced: boolean;
 };
+
+export type LawArticle = {
+  id: string;
+  law_code: string;
+  law_name: string;
+  article_no: string;
+  topic: string;
+  content: string;
+  effective_date: string;
+  source_url: string;
+  corpus_version: string;
+};
+
+export type LawArticlePage = {
+  items: LawArticle[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type LawCatalogItem = {
+  law_code: string;
+  law_name: string;
+  article_count: number;
+  corpus_version: string;
+  effective_date: string;
+  source_url: string;
+};
+
+export type LawCitation = {
+  article_no: string;
+  law_name: string;
+  article_id: string;
+  quote: string;
+  reason: string;
+};
+
+export type LawAskResult = {
+  status: "answered" | "refused";
+  refusal_reason: string;
+  conclusion: string;
+  basis: LawCitation[];
+  conditions: string;
+  exceptions: string;
+  advice: string;
+  confidence: number;
+  prompt_version: string;
+  retrieved: LawArticle[];
+};
