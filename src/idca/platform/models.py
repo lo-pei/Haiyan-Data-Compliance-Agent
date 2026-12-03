@@ -618,3 +618,45 @@ class DpiaAssessment(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class DataIncident(Base):
+    """个人信息安全事件：登记、通知义务判定与 72 小时上报时限。"""
+
+    __tablename__ = "data_incidents"
+    __table_args__ = (
+        Index("ix_data_incidents_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    # 发现时间：72 小时时限的起算点
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    occurred_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # 事件类别与影响规模，用于通知义务判定
+    categories: Mapped[list] = mapped_column(JSON, default=list)
+    affected_count: Mapped[int] = mapped_column(Integer, default=0)
+    severity: Mapped[str] = mapped_column(String(10), default="medium")
+    description: Mapped[str] = mapped_column(Text, default="")
+    measures: Mapped[str] = mapped_column(Text, default="")
+    # reported / assessing / notifying / closed
+    status: Mapped[str] = mapped_column(String(20), default="reported")
+    # 判定结果：是否应当通知监管与个人
+    notify_regulator: Mapped[bool] = mapped_column(Boolean, default=False)
+    notify_individuals: Mapped[bool] = mapped_column(Boolean, default=False)
+    notified_regulator_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notified_individuals_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

@@ -808,3 +808,52 @@ class DpiaPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class IncidentCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    discovered_at: datetime
+    occurred_at: datetime | None = None
+    categories: list[str] = Field(default_factory=list, max_length=10)
+    affected_count: int = Field(default=0, ge=0)
+    severity: Literal["high", "medium", "low"] = "medium"
+    description: str = Field(default="", max_length=4000)
+    measures: str = Field(default="", max_length=4000)
+
+
+class IncidentUpdate(BaseModel):
+    status: Literal["reported", "assessing", "notifying", "closed"] | None = None
+    measures: str | None = Field(default=None, max_length=4000)
+    description: str | None = Field(default=None, max_length=4000)
+    notified_regulator: bool | None = None
+    notified_individuals: bool | None = None
+
+
+class IncidentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    discovered_at: datetime
+    occurred_at: datetime | None = None
+    categories: list[str] = Field(default_factory=list)
+    affected_count: int
+    severity: str
+    description: str = ""
+    measures: str = ""
+    status: str
+    notify_regulator: bool = False
+    notify_individuals: bool = False
+    notified_regulator_at: datetime | None = None
+    notified_individuals_at: datetime | None = None
+    created_by: str = ""
+    created_at: datetime
+    # 72 小时时限状态，由服务层按 UTC 计算
+    sla: dict = Field(default_factory=dict)
+
+
+class IncidentPage(BaseModel):
+    items: list[IncidentRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int

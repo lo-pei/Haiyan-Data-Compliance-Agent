@@ -1,0 +1,139 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from conftest import auth_header
+
+from idca.domains.compliance.incidents import assess
+
+INCIDENT_PATH = "/api/v1/incidents"
+
+
+@pytest.mark.parametrize(
+    "severity, categories, count, regulator, individuals",
+    [
+        ("low", ["账号信息"], 10, False, False),
+        ("medium", ["账号信息"], 150, True, False),
+        ("medium", ["账号信息"], 1200, True, True),
+        ("high", ["账号信息"], 5, True, True),
+        ("low", ["医疗健康"], 1, True, True),
+    ],
+)
+def test_assess_notification_duty(severity, categories, count, regulator, individuals):
+    verdict = assess(severity=severity, categories=categories, affected_count=count)
+    assert verdict["notify_regulator"] is regulator
+    assert verdict["notify_individuals"] is individuals
+    assert verdict["reasons"]
+
+
+async def test_create_incident_and_sla(client, tokens):
+    discovered = datetime.now(UTC) - timedelta(hours=1)
+    response = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "第三方接口泄露账号信息",
+            "discovered_at": discovered.isoformat(),
+            "categories": ["账号信息"],
+            "affected_count": 150,
+            "severity": "medium",
+            "description": "合作方接口未鉴权导致账号信息可被批量读取。",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["notify_regulator"] is True
+    assert data["notify_individuals"] is False
+    assert data["status"] == "reported"
+    assert data["sla"]["overdue"] is False
+    assert 70 <= data["sla"]["hours_left"] <= 71
+
+
+async def test_overdue_when_not_reported_in_72h(client, tokens):
+    discovered = datetime.now(UTC) - timedelta(hours=100)
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "超时未上报",
+            "discovered_at": discovered.isoformat(),
+            "categories": ["医疗健康"],
+            "affected_count": 3,
+            "severity": "high",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    incident_id = created.json()["data"]["id"]
+    assert created.json()["data"]["sla"]["overdue"] is True
+
+    patched = await client.patch(
+        f"{INCIDENT_PATH}/{incident_id}",
+        json={"notified_regulator": True, "status": "notifying"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert patched.status_code == 200, patched.text
+    data = patched.json()["data"]
+    assert data["notified_regulator_at"]
+    assert data["sla"]["regulator_notified"] is True
+    assert data["sla"]["overdue"] is False
+
+
+async def test_incident_report_contains_duty_and_deadline(client, tokens):
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "泄露事件报告样例",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["金融账户"],
+            "affected_count": 20,
+            "severity": "medium",
+            "measures": "已冻结接口并轮换密钥。",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    incident_id = created.json()["data"]["id"]
+    report = await client.get(
+        f"{INCIDENT_PATH}/{incident_id}/report", headers=auth_header(tokens["reviewer"])
+    )
+    assert report.status_code == 200
+    assert "通知义务判定" in report.text
+    assert "72 小时时限" in report.text
+    assert "已冻结接口并轮换密钥" in report.text
+
+
+async def test_incident_permissions_and_isolation(client, tokens):
+    forbidden = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "只读角色登记",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "severity": "medium",
+        },
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert forbidden.status_code == 403
+
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "租户隔离样例",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    incident_id = created.json()["data"]["id"]
+    other = await client.get(
+        f"{INCIDENT_PATH}/{incident_id}", headers=auth_header(tokens["outsider"])
+    )
+    assert other.status_code == 404
+
+
+async def test_incident_list_filters_status(client, tokens):
+    listing = await client.get(
+        INCIDENT_PATH,
+        params={"status": "reported"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert listing.status_code == 200
+    data = listing.json()["data"]
+    assert data["total"] >= 1
+    assert all(item["status"] == "reported" for item in data["items"])
