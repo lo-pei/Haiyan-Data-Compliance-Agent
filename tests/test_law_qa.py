@@ -1,10 +1,15 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 import pytest_asyncio
 from conftest import TENANT_A, auth_header
+from sqlalchemy import update
 
 from idca.domains.auth.service import AuthService
+from idca.domains.law.qa_history import purge_records
 from idca.domains.law.service import import_corpus
 from idca.platform.audit import list_audit_logs
+from idca.platform.models import LawQaRecord
 
 ASK_PATH = "/api/v1/law/ask"
 HISTORY_PATH = "/api/v1/law/qa-records"
@@ -338,6 +343,42 @@ async def test_qa_history_filters(client, tokens, monkeypatch):
         f"{HISTORY_PATH}?status=bogus", headers=auth_header(tokens["reviewer"])
     )
     assert bad.status_code == 422
+
+
+async def test_purge_drops_expired_records(client, tokens, session, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    record_id = answered.json()["data"]["record_id"]
+    assert record_id
+
+    expired = datetime.now(UTC) - timedelta(days=400)
+    await session.execute(
+        update(LawQaRecord)
+        .where(LawQaRecord.tenant_id == TENANT_A)
+        .values(created_at=expired)
+    )
+    await session.commit()
+
+    preview = await purge_records(session, days=180, dry_run=True)
+    assert preview >= 1
+    detail = await client.get(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert detail.status_code == 200
+
+    deleted = await purge_records(session, days=180)
+    assert deleted == preview
+    listing = await client.get(
+        f"{HISTORY_PATH}?limit=100", headers=auth_header(tokens["reviewer"])
+    )
+    assert listing.json()["data"]["total"] == 0
+
+    with pytest.raises(ValueError):
+        await purge_records(session, days=0)
 
 
 async def test_qa_history_is_tenant_scoped(client, tokens, monkeypatch):

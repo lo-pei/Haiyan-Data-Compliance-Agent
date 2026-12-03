@@ -1,13 +1,15 @@
-"""法规问答记录：快照落库、分页查询与 Markdown 报告。"""
+"""法规问答记录：快照落库、分页查询、留存清理与 Markdown 报告。"""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import LawQaRecord
+
+PURGE_DEFAULT_DAYS = 180
 
 
 async def save_record(
@@ -69,8 +71,36 @@ async def list_records(
     return list(rows), int(total or 0)
 
 
-async def get_record(
-    session: AsyncSession, tenant_id: str, record_id: str
+async def purge_records(
+    session: AsyncSession,
+    *,
+    days: int = PURGE_DEFAULT_DAYS,
+    dry_run: bool = False,
+    now: datetime | None = None,
+) -> int:
+    """按留存期删除过期问答记录并返回条数。
+
+    `dry_run` 只统计不删除；保留天数必须为正，避免误清空全部历史。
+    """
+    if days <= 0:
+        raise ValueError("保留天数必须大于 0")
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    condition = (LawQaRecord.created_at < cutoff,)
+    if dry_run:
+        total = await session.scalar(
+            select(func.count()).select_from(LawQaRecord).where(*condition)
+        )
+        return int(total or 0)
+    result = await session.execute(
+        delete(LawQaRecord)
+        .where(*condition)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return int(result.rowcount or 0)
+
+
+async def get_record(session: AsyncSession, tenant_id: str, record_id: str
 ) -> LawQaRecord | None:
     item = await session.get(LawQaRecord, record_id)
     if item is None or item.tenant_id != tenant_id:

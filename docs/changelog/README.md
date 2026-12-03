@@ -269,6 +269,7 @@ docs/changelog/
 | [CR-20261204-124](2026/CR-20261204-124-remediation-attachment-quota.md) | 2026-12-04 | v0.86.0 → v0.87.0 | feat | 整改附件租户总空间配额（默认 500 MB，可配置） | src/idca、tests | A | 生效 |
 | [CR-20261204-125](2026/CR-20261204-125-dpia-docx-branding.md) | 2026-12-04 | v0.87.0 → v0.88.0 | feat | DPIA Word 报告接入租户抬头与保密声明页眉 | src/idca、tests | A | 生效 |
 | [CR-20261204-126](2026/CR-20261204-126-law-qa-filters.md) | 2026-12-04 | v0.88.0 → v0.89.0 | feat | 法规问答记录按状态/法规/关键词筛选（接口与页面） | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-127](2026/CR-20261204-127-law-qa-purge.md) | 2026-12-04 | v0.89.0 → v0.90.0 | feat | 法规问答记录留存清理脚本（默认 180 天，含预演与审计） | src/idca、scripts、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
