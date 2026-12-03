@@ -1,4 +1,6 @@
 import type {
+  AlertDelivery,
+  AlertDeliveryPage,
   AssetField,
   AssetFieldPage,
   AssetImportResult,
@@ -607,6 +609,27 @@ export function askLaw(payload: {
       top_k: payload.topK,
     }),
   });
+}
+
+export function listAlertDeliveries(params: {
+  status?: string;
+  event?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<AlertDeliveryPage> {
+  const search = new URLSearchParams();
+  if (params.status) search.set("status", params.status);
+  if (params.event) search.set("event", params.event);
+  search.set("limit", String(params.limit ?? 15));
+  search.set("offset", String(params.offset ?? 0));
+  return request<AlertDeliveryPage>(`/api/v1/alert-deliveries?${search}`);
+}
+
+export function retryAlertDelivery(deliveryId: string): Promise<AlertDelivery> {
+  return request<AlertDelivery>(
+    `/api/v1/alert-deliveries/${deliveryId}/retry`,
+    { method: "POST" },
+  );
 }
 
 export function listLawQaRecords(

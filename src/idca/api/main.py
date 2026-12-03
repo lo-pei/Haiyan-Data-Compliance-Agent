@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from idca import __version__
 from idca.api.routers import (
+    alert_deliveries,
     assets,
     audit,
     auth,
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(dpia.router, prefix="/api/v1")
     app.include_router(incidents.router, prefix="/api/v1")
     app.include_router(remediation.router, prefix="/api/v1")
+    app.include_router(alert_deliveries.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(assets.router, prefix="/api/v1")
     app.include_router(settings_router.router, prefix="/api/v1")

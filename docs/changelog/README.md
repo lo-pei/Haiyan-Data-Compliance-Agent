@@ -262,6 +262,7 @@ docs/changelog/
 | [CR-20261204-117](2026/CR-20261204-117-remediation-transfer.md) | 2026-12-04 | v0.79.0 → v0.80.0 | feat | 整改任务转派与期限调整，时间线事件与审计 | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-118](2026/CR-20261204-118-law-qa-history.md) | 2026-12-04 | v0.80.0 → v0.81.0 | feat | 法规问答历史持久化、列表/详情与报告导出，迁移 0039 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261204-119](2026/CR-20261204-119-remediation-reopen.md) | 2026-12-04 | v0.81.0 → v0.82.0 | feat | 整改任务重开（closed → open），理由必填并重置提醒标记 | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-120](2026/CR-20261204-120-alert-delivery-console.md) | 2026-12-04 | v0.82.0 → v0.83.0 | feat | 通知投递记录查询接口与页面、单条手动重投 | src/idca、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

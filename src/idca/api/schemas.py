@@ -1081,6 +1081,30 @@ class RemediationEventRead(BaseModel):
     created_at: datetime
 
 
+class AlertDeliveryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    channel: str
+    event: str
+    target: str
+    status: Literal["sent", "failed"]
+    attempts: int
+    last_error: str = ""
+    related_id: str = ""
+    payload_digest: str = ""
+    next_attempt_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AlertDeliveryPage(BaseModel):
+    items: list[AlertDeliveryRead] = Field(default_factory=list)
+    total: int = 0
+    limit: int
+    offset: int
+
+
 class RemediationAttachmentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

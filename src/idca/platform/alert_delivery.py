@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import AlertDelivery
@@ -176,3 +176,47 @@ async def retry_due(
         report["attempted"] += 1
         report["succeeded" if delivered else "failed"] += 1
     return report
+
+
+async def retry_one(
+    session: AsyncSession,
+    item: AlertDelivery,
+    *,
+    sender: Sender | None = None,
+    now: datetime | None = None,
+) -> AlertDelivery:
+    """手动重投一条失败记录；不改自动重试上限，结果写回记录。"""
+    try:
+        payload = json.loads(item.payload or "{}")
+    except json.JSONDecodeError:
+        payload = {}
+    delivered, error = await (sender or post_payload)(item.target, payload)
+    return await mark_attempt(session, item, delivered=delivered, error=error, now=now)
+
+
+async def list_records(
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    status: str | None = None,
+    event: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[AlertDelivery], int]:
+    """租户内的投递记录分页，按创建时间倒序。"""
+    conditions = [AlertDelivery.tenant_id == tenant_id]
+    if status:
+        conditions.append(AlertDelivery.status == status)
+    if event:
+        conditions.append(AlertDelivery.event == event)
+    total = await session.scalar(
+        select(func.count()).select_from(AlertDelivery).where(*conditions)
+    )
+    rows = await session.scalars(
+        select(AlertDelivery)
+        .where(*conditions)
+        .order_by(AlertDelivery.created_at.desc(), AlertDelivery.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(rows), int(total or 0)

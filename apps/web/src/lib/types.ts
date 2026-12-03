@@ -704,6 +704,28 @@ export type RemediationApproval = {
   decided_at: string | null;
 };
 
+export type AlertDelivery = {
+  id: string;
+  channel: string;
+  event: string;
+  target: string;
+  status: "sent" | "failed";
+  attempts: number;
+  last_error: string;
+  related_id: string;
+  payload_digest: string;
+  next_attempt_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AlertDeliveryPage = {
+  items: AlertDelivery[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type RemediationAttachment = {
   id: string;
   filename: string;
