@@ -78,6 +78,10 @@ const EMPTY_FILTERS = { q: "", law: "", article: "" };
 
 type Filters = typeof EMPTY_FILTERS;
 
+const EMPTY_QA_FILTERS = { status: "", lawCode: "", keyword: "" };
+
+type QaFilters = typeof EMPTY_QA_FILTERS;
+
 export default function LawPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [laws, setLaws] = useState<LawCatalogItem[]>([]);
@@ -92,6 +96,8 @@ export default function LawPage() {
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
   const [qaHistoryError, setQaHistoryError] = useState("");
+  const [qaDraft, setQaDraft] = useState<QaFilters>(EMPTY_QA_FILTERS);
+  const [qaFilters, setQaFilters] = useState<QaFilters>(EMPTY_QA_FILTERS);
 
   // 检索区
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
@@ -179,17 +185,31 @@ export default function LawPage() {
   const loadQaRecords = useCallback(async () => {
     setQaHistoryError("");
     try {
-      const page = await listLawQaRecords(5, 0);
+      const page = await listLawQaRecords({
+        limit: 5,
+        status: qaFilters.status || undefined,
+        lawCode: qaFilters.lawCode.trim() || undefined,
+        keyword: qaFilters.keyword.trim() || undefined,
+      });
       setQaRecords(page.items);
       setQaRecordTotal(page.total);
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "加载问答记录失败");
     }
-  }, []);
+  }, [qaFilters]);
 
   useEffect(() => {
     if (allowed) void loadQaRecords();
   }, [allowed, loadQaRecords]);
+
+  function applyQaFilters() {
+    setQaFilters(qaDraft);
+  }
+
+  function resetQaFilters() {
+    setQaDraft(EMPTY_QA_FILTERS);
+    setQaFilters(EMPTY_QA_FILTERS);
+  }
 
   async function submitQuestion() {
     const text = question.trim();
@@ -679,13 +699,63 @@ export default function LawPage() {
                 最近 {qaRecords.length} / 共 {qaRecordTotal} 条
               </span>
             </div>
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                状态
+                <select
+                  value={qaDraft.status}
+                  onChange={(event) => setQaDraft({ ...qaDraft, status: event.target.value })}
+                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="">全部</option>
+                  <option value="answered">已给出结论</option>
+                  <option value="refused">拒答</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                法规代号
+                <input
+                  value={qaDraft.lawCode}
+                  onChange={(event) => setQaDraft({ ...qaDraft, lawCode: event.target.value })}
+                  placeholder="如 PIPL"
+                  className="h-9 w-[140px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                问题关键词
+                <input
+                  value={qaDraft.keyword}
+                  onChange={(event) => setQaDraft({ ...qaDraft, keyword: event.target.value })}
+                  placeholder="按问题原文匹配"
+                  className="h-9 w-[220px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <div className="flex items-center gap-3 pb-0.5">
+                <button
+                  type="button"
+                  onClick={applyQaFilters}
+                  className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                >
+                  查询
+                </button>
+                <button
+                  type="button"
+                  onClick={resetQaFilters}
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
             {qaHistoryError ? (
               <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
                 {qaHistoryError}
               </p>
             ) : qaRecords.length === 0 ? (
               <p className="py-6 text-xs text-ink-muted">
-                暂无问答记录；提问成功或拒答后自动留档。
+                {qaFilters.status || qaFilters.lawCode || qaFilters.keyword
+                  ? "没有符合筛选条件的问答记录，可调整条件或重置。"
+                  : "暂无问答记录；提问成功或拒答后自动留档。"}
               </p>
             ) : (
               <ul className="divide-y divide-line">

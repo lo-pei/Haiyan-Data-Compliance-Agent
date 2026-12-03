@@ -637,12 +637,22 @@ export function retryAlertDelivery(deliveryId: string): Promise<AlertDelivery> {
 }
 
 export function listLawQaRecords(
-  limit = 5,
-  offset = 0,
+  params: {
+    limit?: number;
+    offset?: number;
+    status?: string;
+    lawCode?: string;
+    keyword?: string;
+  } = {},
 ): Promise<LawQaRecordPage> {
-  return request<LawQaRecordPage>(
-    `/api/v1/law/qa-records?limit=${limit}&offset=${offset}`,
-  );
+  const search = new URLSearchParams();
+  search.set("limit", String(params.limit ?? 5));
+  search.set("offset", String(params.offset ?? 0));
+  if (params.status) search.set("status", params.status);
+  if (params.lawCode) search.set("law_code", params.lawCode);
+  const keyword = params.keyword?.trim();
+  if (keyword) search.set("keyword", keyword);
+  return request<LawQaRecordPage>(`/api/v1/law/qa-records?${search}`);
 }
 
 export function downloadLawQaReport(recordId: string): Promise<void> {

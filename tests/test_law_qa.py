@@ -288,6 +288,58 @@ async def test_qa_refusal_is_persisted(client, tokens):
     assert detail.json()["data"]["refusal_reason"]
 
 
+async def test_qa_history_filters(client, tokens, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    answered_id = answered.json()["data"]["record_id"]
+    refused = await client.post(
+        ASK_PATH,
+        json={"question": "火星基地的氧气供应如何安排", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    refused_id = refused.json()["data"]["record_id"]
+    assert answered_id and refused_id
+
+    async def _ids(query: str) -> list[str]:
+        response = await client.get(
+            f"{HISTORY_PATH}?limit=100&{query}", headers=auth_header(tokens["reviewer"])
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["total"] == len(data["items"])
+        return [item["id"] for item in data["items"]]
+
+    refused_ids = await _ids("status=refused")
+    assert refused_id in refused_ids
+    assert answered_id not in refused_ids
+
+    answered_ids = await _ids("status=answered")
+    assert answered_id in answered_ids
+    assert refused_id not in answered_ids
+
+    keyword_ids = await _ids("keyword=火星")
+    assert refused_id in keyword_ids
+    assert answered_id not in keyword_ids
+
+    law_ids = await _ids("law_code=TESTQA")
+    assert answered_id in law_ids
+    assert refused_id in law_ids
+
+    assert await _ids("law_code=OTHERLAW") == []
+    combined = await _ids("status=refused&keyword=火星")
+    assert refused_id in combined
+    assert answered_id not in combined
+
+    bad = await client.get(
+        f"{HISTORY_PATH}?status=bogus", headers=auth_header(tokens["reviewer"])
+    )
+    assert bad.status_code == 422
+
+
 async def test_qa_history_is_tenant_scoped(client, tokens, monkeypatch):
     _use_client(monkeypatch, _payload())
     answered = await client.post(

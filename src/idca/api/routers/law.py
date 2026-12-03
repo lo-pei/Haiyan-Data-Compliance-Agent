@@ -219,10 +219,19 @@ async def list_qa_records(
     user: LawReadUser,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    status: Annotated[str | None, Query(pattern="^(answered|refused)$")] = None,
+    law_code: str | None = None,
+    keyword: str | None = None,
 ) -> ApiResponse[LawQaRecordPage]:
-    """租户内的问答记录，时间倒序；列表不返回完整结果快照。"""
+    """租户内的问答记录，时间倒序；支持按状态、法规与问题关键词筛选。"""
     items, total = await qa_history.list_records(
-        session, user.tenant_id, limit=limit, offset=offset
+        session,
+        user.tenant_id,
+        status=status,
+        law_code=law_code,
+        keyword=keyword,
+        limit=limit,
+        offset=offset,
     )
     return ApiResponse(
         data=LawQaRecordPage(

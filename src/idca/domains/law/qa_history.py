@@ -41,17 +41,27 @@ async def list_records(
     session: AsyncSession,
     tenant_id: str,
     *,
+    status: str | None = None,
+    law_code: str | None = None,
+    keyword: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[LawQaRecord], int]:
+    conditions = [LawQaRecord.tenant_id == tenant_id]
+    if status:
+        conditions.append(LawQaRecord.status == status)
+    if law_code:
+        conditions.append(LawQaRecord.law_code == law_code.strip().upper())
+    text = (keyword or "").strip()
+    if text:
+        conditions.append(LawQaRecord.question.contains(text))
+
     total = await session.scalar(
-        select(func.count())
-        .select_from(LawQaRecord)
-        .where(LawQaRecord.tenant_id == tenant_id)
+        select(func.count()).select_from(LawQaRecord).where(*conditions)
     )
     rows = await session.scalars(
         select(LawQaRecord)
-        .where(LawQaRecord.tenant_id == tenant_id)
+        .where(*conditions)
         .order_by(LawQaRecord.created_at.desc(), LawQaRecord.id.desc())
         .limit(limit)
         .offset(offset)
