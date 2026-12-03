@@ -1,0 +1,156 @@
+import pytest
+from conftest import TENANT_A, auth_header
+
+from idca.domains.compliance.dpia import evaluate, load_template
+from idca.platform.audit import list_audit_logs
+
+DPIA_PATH = "/api/v1/dpia"
+
+
+def _best_answers(template: dict, scenario: str) -> dict[str, str]:
+    questions = {item["id"]: item for item in template["questions"]}
+    codes = next(item["questions"] for item in template["scenarios"] if item["code"] == scenario)
+    return {
+        qid: min(questions[qid]["options"], key=lambda opt: opt["score"])["key"]
+        for qid in codes
+    }
+
+
+def test_template_has_scenarios_and_questions():
+    template = load_template()
+    assert template["version"]
+    assert len(template["scenarios"]) == 5
+    assert len(template["questions"]) >= 10
+    codes = {item["code"] for item in template["scenarios"]}
+    assert {"general", "sensitive", "automated", "cross_border", "minor"} <= codes
+
+
+def test_evaluate_low_risk():
+    template = load_template()
+    result = evaluate(template, "general", _best_answers(template, "general"))
+    assert result["score"] == 0
+    assert result["risk_level"] == "low"
+    assert result["status"] == "completed"
+    assert result["risks"] == []
+
+
+def test_evaluate_sensitive_high_risk():
+    template = load_template()
+    answers = _best_answers(template, "sensitive")
+    answers["q-sensitive"] = "none"
+    answers["q-security"] = "none"
+    result = evaluate(template, "sensitive", answers)
+    assert result["score"] == 20 + 35 + 25
+    assert result["risk_level"] == "high"
+    assert any(item["id"] == "q-sensitive" for item in result["risks"])
+
+
+def test_evaluate_missing_mandatory_marks_draft():
+    template = load_template()
+    answers = _best_answers(template, "general")
+    answers.pop("q-impact")
+    result = evaluate(template, "general", answers)
+    assert result["status"] == "draft"
+    assert [item["id"] for item in result["mandatory_missing"]] == ["q-impact"]
+    assert "待补充必答项" in result["conclusion"]
+
+
+@pytest.mark.parametrize(
+    "scenario, answers, message",
+    [
+        ("nope", {}, "未知评估场景"),
+        ("general", {"q-purpose": "not-an-option"}, "选项不合法"),
+        ("general", {"q-transfer": "approved"}, "场景外"),
+    ],
+)
+def test_evaluate_rejects_invalid_input(scenario, answers, message):
+    with pytest.raises(ValueError, match=message):
+        evaluate(load_template(), scenario, answers)
+
+
+async def test_dpia_create_list_and_report(client, tokens, session):
+    response = await client.post(
+        DPIA_PATH,
+        json={
+            "title": "体检数据评估",
+            "scenario": "sensitive",
+            "answers": {
+                "q-purpose": "specific",
+                "q-necessity": "documented",
+                "q-retention": "explicit",
+                "q-rights": "channel",
+                "q-security": "partial",
+                "q-thirdparty": "none",
+                "q-impact": "draft",
+                "q-sensitive": "partial",
+            },
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["risk_level"] == "high"
+    assert data["score"] == 60
+    assert data["status"] == "completed"
+    assert data["conclusion"]
+    assessment_id = data["id"]
+
+    listing = await client.get(DPIA_PATH, headers=auth_header(tokens["reviewer"]))
+    assert listing.status_code == 200
+    assert listing.json()["data"]["total"] >= 1
+
+    detail = await client.get(
+        f"{DPIA_PATH}/{assessment_id}", headers=auth_header(tokens["auditor"])
+    )
+    assert detail.status_code == 200
+    assert detail.json()["data"]["title"] == "体检数据评估"
+
+    report = await client.get(
+        f"{DPIA_PATH}/{assessment_id}/report", headers=auth_header(tokens["reviewer"])
+    )
+    assert report.status_code == 200
+    assert "体检数据评估" in report.text
+    assert "## 结论" in report.text
+
+    rows, total = await list_audit_logs(session, TENANT_A, event="dpia_created", limit=5)
+    assert total >= 1
+    assert rows[0].detail["scenario"] == "sensitive"
+
+
+async def test_dpia_template_and_permissions(client, tokens):
+    template = await client.get(
+        f"{DPIA_PATH}/template", headers=auth_header(tokens["reviewer"])
+    )
+    assert template.status_code == 200
+    assert template.json()["data"]["version"]
+
+    forbidden = await client.post(
+        DPIA_PATH,
+        json={"title": "无权限", "scenario": "general", "answers": {}},
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert forbidden.status_code == 403
+
+
+async def test_dpia_tenant_isolation(client, tokens):
+    created = await client.post(
+        DPIA_PATH,
+        json={"title": "租户 A 评估", "scenario": "general", "answers": {}},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assessment_id = created.json()["data"]["id"]
+
+    detail = await client.get(
+        f"{DPIA_PATH}/{assessment_id}", headers=auth_header(tokens["outsider"])
+    )
+    assert detail.status_code == 404
+
+
+async def test_dpia_invalid_payload(client, tokens):
+    response = await client.post(
+        DPIA_PATH,
+        json={"title": "未知场景", "scenario": "unknown", "answers": {}},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == 1008

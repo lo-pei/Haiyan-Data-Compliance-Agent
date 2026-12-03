@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.63.0` · 对应 CR [CR-20261203-100](2026/CR-20261203-100-c2-law-qa.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.65.0` · 对应 CR [CR-20261203-102](2026/CR-20261203-102-c4-dpia.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.63.0` |
+| 当前版本 | `v0.65.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -55,6 +55,8 @@
 | 质量结论 | test-v9 复核九项门槛全部通过（P=0.875 / R=1.000 / 高风险 1.000 / 冲突 4.6%），17-001 误报已收敛到 0；CR-081 用 dev-3 新样本修掉 45-001 规则误报（含 test-v9 离线复算 P 0.929→1.000）与 23-001 规则侧「单独取得您的同意」漏配；23-001 语义判据已在 dev-3 真机复测通过（TP=2 / FP=0 / FN=0，d3-06 不再误报）；CR-097 复核 dev-3 的 4 条冲突，17-001 认服务级目的、29-001 补体检，dev-4 / dev-3 / semantic-1 复跑 P/R 1.000；CR-098 补 dev-5 证明 44-001 旧语义过严（4 条 FP），放宽为「任一可执行途径即达标」后 dev-5 P/R 1.000、dev-3 冲突 2 → 1（剩 d3-02「只给可携带路径」）；sample 规模仍小、标注非人工，整体质量不得对外宣称达标 |
 | 法规库与检索 | 迁移 0028 新建 `law_articles`（全租户共享、无 `tenant_id`，按法规代码 + 条文号唯一）；内置《个人信息保护法》30 条摘录语料（`corpus_version=2026.12.1`，附施行日期与官方链接），启动时空表自动导入、已有数据不覆盖；`GET /law/articles`（关键词 + 条文号检索，内存加权排序）、`/law/articles/{id}`、`/law/laws`；新增权限码 `law:read`；`scripts/import_law_articles.py`（`--file` / `--dry-run`，写审计 `law_articles_imported`）；语料为人工摘录，对外引用以官方文本为准 |
 | 法规问答 | `POST /law/ask` 单轮问答：中文问题按二元组召回条文（要点权重 3、正文封顶 3），`law-qa-v1` Prompt 要求只用给定条文并输出五段式；引用条号必须在召回集内、`quote` 必须在原文连续出现，核验不过即丢弃，全丢则拒答；模型未配置或调用失败返回 503（`code=1006`）；每次问答写审计 `law_question_answered`（不记原文）；真机冒烟：第四十五条引用可在原文定位、未编造时限 |
+| 归档远端治理 | SigV4 支持桶子资源（`query` + 额外头签名）：`scripts/set_s3_lifecycle.py` 写生命周期（到期删除 / 非当前版本 / 分片清理），`scripts/set_s3_replication.py` 先开版本控制再写跨区复制；`IDCA_REVIEW_ARCHIVE_S3_OBJECT_LOCK_DAYS`（默认 0）开启对象级 COMPLIANCE 保留期，清理与失败重投都透传；对象锁需建桶时开启，脚本只覆盖不删除 |
+| DPIA 评估 | 迁移 0029 新建 `dpia_assessments`；内置 5 场景 11 题问卷（`knowledge/dpia/questions.yaml`），确定性评分（场景基础分 + 选项分，≥60 高 / ≥30 中），必答缺失存 `draft` 并列出缺口；`GET /dpia/template`、`POST /dpia`、列表/详情/Markdown 报告；`reviewer` 增 `workflow:read/write`，审计 `dpia_created` / `dpia_report_exported`；无前端页面 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别；上传时可声明全文/片段，声明优先于自动推断，缺口结论据此区分「仅供参考」与「确实缺失」 |
 | 结论分组 | 判定口径收敛到 `is_coverage_gap`；接口输出 `is_gap` / `gap_count`；工作台与复核页按证据类、缺口分组 |
@@ -151,6 +153,11 @@
 | GET | `/api/v1/law/articles/{id}` | `law:read`，条文详情（原文、要点、施行日期、官方链接、语料版本），不存在 404 |
 | GET | `/api/v1/law/laws` | `law:read`，已入库法规清单、条数、语料版本与官方链接 |
 | POST | `/api/v1/law/ask` | `law:read`，单轮问答 `{question(2..500), law, top_k(1..8)}`；返回 `status=answered|refused`、五段式答案、已校验引用 `basis[]`、`confidence`、`prompt_version` 与召回条文 `retrieved[]`；未检索到条文或引用不可核验时拒答，未配置模型 503 |
+| GET | `/api/v1/dpia/template` | `workflow:read`，DPIA 问卷：场景、题目、选项分值与建议话术 |
+| POST | `/api/v1/dpia` | `workflow:write`，创建评估 `{title, scenario, answers}`，非法场景/选项 422（`code=1008`）；写审计 `dpia_created` |
+| GET | `/api/v1/dpia` | `workflow:read`，租户内分页，时间倒序 |
+| GET | `/api/v1/dpia/{id}` | `workflow:read`，评估详情（答案、得分、风险、缺口、结论），跨租户 404 |
+| GET | `/api/v1/dpia/{id}/report` | `workflow:read`，导出 Markdown 评估报告；写审计 `dpia_report_exported` |
 | GET | `/api/v1/audit-logs` | `audit:read`，租户内分页 `{items,total,limit,offset}`，按 `created_at` 倒序，支持 `event` / `actor_email` / `since` / `until` |
 | GET | `/api/v1/audit-logs/export` | `audit:read`，按同一组筛选导出 CSV（上限 5000 条，带 BOM） |
 
@@ -158,7 +165,8 @@
 
 - C2 前端页面：法规检索与问答页面
 - C2 知识更新流水线：法规变更监听、差异比对、影响条款提示
-- C4 DPIA、事件响应与整改闭环、审批流
+- C4 事件响应、整改闭环与审批流（DPIA 已完成）
+- DPIA / 法规问答的前端页面与 Word/PDF 报告
 
 ## 5. 阻塞项 / 待确认
 
@@ -221,11 +229,12 @@ docker compose up -d --build
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
 - `__version__` 与 `pyproject.toml` 的版本号两处手工维护，发版时需同步；`eval/run_eval.py` 与 `scripts/check_changelog.py` 依赖 PATH 中的 git，容器/CI 无 git 时前者回落包版本、后者不可用。
-- 报告导出指标覆盖近 24 小时总量/模板分布与近 7 天趋势，依赖审计流水存在；趋势窗口固定 7 天（`EXPORT_TREND_DAYS` 常量）且按服务器本地时区分桶，多时区租户会看到同一口径；告警阈值是全局配置（默认 0 关闭），只做页面提示，不写审计、不推 Webhook、不支持确认/静默；审查留存默认关闭，清理链路为「按租户 gzip → 密钥环/KMS 加密 → SHA-256 清单 → HMAC 签名 → S3 SigV4 或 HTTP 投递 → 删除」，逐文件写 `archive_deliveries`，任一环节失败都不删；归档与投递记录清理、失败重试均为独立脚本，需部署侧 cron 调度，且只清本地文件不调用 S3 删除/生命周期；归档按 mtime 判断，复制迁移可能误判；重试不探测远端是否已存在、不回写旧失败记录；仍无云 KMS SDK 与密钥吊销、无信封加密（DEK/KEK），S3 不支持分片/断点续传/SSE-KMS/对象锁，进程内调度多副本会各跑一次。
+- 报告导出指标覆盖近 24 小时总量/模板分布与近 7 天趋势，依赖审计流水存在；趋势窗口固定 7 天（`EXPORT_TREND_DAYS` 常量）且按服务器本地时区分桶，多时区租户会看到同一口径；告警阈值是全局配置（默认 0 关闭），只做页面提示，不写审计、不推 Webhook、不支持确认/静默；审查留存默认关闭，清理链路为「按租户 gzip → 密钥环/KMS 加密 → SHA-256 清单 → HMAC 签名 → S3 SigV4 或 HTTP 投递 → 删除」，逐文件写 `archive_deliveries`，任一环节失败都不删；归档与投递记录清理、失败重试均为独立脚本，需部署侧 cron 调度，且只清本地文件不调用 S3 删除/生命周期；归档按 mtime 判断，复制迁移可能误判；重试不探测远端是否已存在、不回写旧失败记录；仍无云 KMS SDK 与密钥吊销、无信封加密（DEK/KEK），S3 已支持对象级对象锁保留期、桶生命周期与跨区复制脚本（对象锁需建桶时开启；脚本不校验目标桶与 IAM、不提供删除与配置漂移检测），仍不支持分片/断点续传与 SSE-KMS，进程内调度多副本会各跑一次。
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
 - 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
+- DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告只有 Markdown，无 Word/PDF；无前端页面。
 - 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；无更新监听与差异比对；前端检索与问答页面未做。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
 - 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则已支持表单化、单条启停、命中测试、变更历史与版本恢复，但最多 20 条、无排序优先级、无批量启停；命中测试只按已保存配置跑且一次一个样例；恢复无预览/差异对比，也不重算历史字段；变更摘要只到「哪条规则被改」不展示字段级差异；历史无留存清理与筛选，并发保存会撞 `(tenant_id, version)` 唯一约束（未做重试）；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
@@ -252,9 +261,9 @@ docker compose up -d --build
 ## 8. 下一步（按优先级）
 
 1. C2 前端页面：法规检索 + 问答页（接口 `/law/articles`、`/law/ask` 已就绪）。
-2. 归档远端生命周期与跨区复制：S3 生命周期策略、对象锁/合规保留、跨区副本（本地留存清理与失败重投已完成）。
-3. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
-4. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
+2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
+3. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
+4. C4 事件登记与 72h SLA 最小切片（DPIA 已完成），随后补 DPIA 与法规问答前端页面。
 
 ## 9. 关键文件索引
 
@@ -277,6 +286,8 @@ docker compose up -d --build
 | [src/idca/knowledge/classification.py](../../src/idca/knowledge/classification.py) | 分级矩阵加载、模板注册与字段识别 |
 | [src/idca/knowledge/matrices](../../src/idca/knowledge/matrices) | 三套内置分级矩阵（个人信息 / GB/T 43697 / 金融 JR/T 0197） |
 | [src/idca/domains/law/service.py](../../src/idca/domains/law/service.py) | 法规语料导入（幂等 / dry-run）、条文检索打分、法规汇总 |
+| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown 报告 |
+| [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws/pipl.yaml](../../src/idca/knowledge/laws/pipl.yaml) | 内置个保法 30 条语料（要点 + 原文 + 施行日期 + 官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本（`--file` / `--dry-run`，写审计） |
 | [src/idca/llm/prompts/semantic_review_v4.md](../../src/idca/llm/prompts/semantic_review_v4.md) | 语义判断 Prompt v4：条件规则适用性 + 动作/业务对象具体性判据 |

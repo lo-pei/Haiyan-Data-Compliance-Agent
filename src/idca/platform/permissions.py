@@ -36,6 +36,8 @@ ROLE_PRESETS: dict[str, list[str]] = {
         "rules:read",
         "law:read",
         "settings:read",
+        "workflow:read",
+        "workflow:write",
     ],
     "steward": ["document:read", "asset:read", "asset:write"],
     "submitter": ["document:read", "document:write", "workflow:write"],

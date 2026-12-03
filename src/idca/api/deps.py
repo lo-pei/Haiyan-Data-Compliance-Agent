@@ -66,6 +66,8 @@ AssetWriteUser = Annotated[User, Depends(require("asset:write"))]
 AuditReadUser = Annotated[User, Depends(require("audit:read"))]
 SettingsReadUser = Annotated[User, Depends(require("settings:read"))]
 SettingsWriteUser = Annotated[User, Depends(require("settings:write"))]
+WorkflowReadUser = Annotated[User, Depends(require("workflow:read"))]
+WorkflowWriteUser = Annotated[User, Depends(require("workflow:write"))]
 
 
 def client_ip(request: Request) -> str:

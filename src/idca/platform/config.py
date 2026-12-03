@@ -91,6 +91,8 @@ class Settings(BaseSettings):
     review_archive_s3_secret_key: str = ""
     review_archive_s3_session_token: str = ""
     review_archive_s3_prefix: str = ""
+    # 对象锁保留天数：桶需在建桶时开启对象锁，0 表示不附加保留期
+    review_archive_s3_object_lock_days: int = 0
     # 审查清理自动调度间隔（小时），0 关闭；需同时配置 review_retention_days
     review_purge_interval_hours: float = 0.0
     # 归档文件留存天数：超过该天数的本地归档由 scripts/purge_archives.py 清理，0 长期保留

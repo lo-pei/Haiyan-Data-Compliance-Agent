@@ -243,6 +243,8 @@ docs/changelog/
 | [CR-20261203-098](2026/CR-20261203-098-dev5-44-001-partial-rights.md) | 2026-12-03 | v0.61.1 → v0.61.2 | fix | 44-001 补部分权利缺失样本，确认语义判据过严并放宽；dev-5 P/R 1.000，dev-3 冲突 2 → 1 | src/idca/rules、eval | A | 生效 |
 | [CR-20261203-099](2026/CR-20261203-099-c2-law-library-search.md) | 2026-12-03 | v0.61.2 → v0.62.0 | feat | C2 法规库与条文检索：个保法 30 条语料、检索/详情/法规清单接口与导入脚本；迁移 0028 | src/idca、alembic、knowledge、scripts、tests | A | 生效 |
 | [CR-20261203-100](2026/CR-20261203-100-c2-law-qa.md) | 2026-12-03 | v0.62.0 → v0.63.0 | feat | C2 单轮法规问答：检索召回 + 引用校验 + 拒答，真机冒烟通过 | src/idca、tests | A | 生效 |
+| [CR-20261203-101](2026/CR-20261203-101-s3-lifecycle-object-lock-replication.md) | 2026-12-03 | v0.63.0 → v0.65.0 | feat | S3 桶生命周期、对象锁保留期与跨区复制脚本；SigV4 支持桶子资源签名 | src/idca、scripts、tests | A | 生效 |
+| [CR-20261203-102](2026/CR-20261203-102-c4-dpia.md) | 2026-12-03 | v0.64.0 → v0.65.0 | feat | C4 DPIA：场景问卷、确定性评分、风险结论与 Markdown 报告；迁移 0029 | src/idca、alembic、knowledge、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

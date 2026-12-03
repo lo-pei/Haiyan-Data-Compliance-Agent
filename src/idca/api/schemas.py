@@ -750,3 +750,61 @@ class LawAskRead(BaseModel):
     confidence: float = 0.0
     prompt_version: str = ""
     retrieved: list[LawArticleRead] = Field(default_factory=list)
+
+
+class DpiaOptionRead(BaseModel):
+    key: str
+    label: str
+    score: int = 0
+
+
+class DpiaQuestionRead(BaseModel):
+    id: str
+    text: str
+    required: bool = True
+    advice: str = ""
+    options: list[DpiaOptionRead] = Field(default_factory=list)
+
+
+class DpiaScenarioRead(BaseModel):
+    code: str
+    name: str
+    base_score: int = 0
+    questions: list[str] = Field(default_factory=list)
+
+
+class DpiaTemplateRead(BaseModel):
+    version: str = ""
+    thresholds: dict[str, int] = Field(default_factory=dict)
+    scenarios: list[DpiaScenarioRead] = Field(default_factory=list)
+    questions: list[DpiaQuestionRead] = Field(default_factory=list)
+
+
+class DpiaCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    scenario: str = Field(default="general", max_length=40)
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class DpiaRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    scenario: str
+    scenario_name: str = ""
+    answers: dict[str, str] = Field(default_factory=dict)
+    score: int
+    risk_level: str
+    mandatory_missing: list[dict] = Field(default_factory=list)
+    conclusion: str = ""
+    status: str
+    created_by: str = ""
+    created_at: datetime
+
+
+class DpiaPage(BaseModel):
+    items: list[DpiaRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int

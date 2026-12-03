@@ -226,6 +226,7 @@ async def purge_reviews(
                     archive_root=archive_dir,
                     paths=files,
                     timeout=settings.review_archive_upload_timeout_seconds,
+                    object_lock_days=settings.review_archive_s3_object_lock_days,
                 )
             elif settings.review_archive_upload_url.strip():
                 delivery_results = await deliver_files(

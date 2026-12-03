@@ -586,3 +586,35 @@ class LawArticle(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class DpiaAssessment(Base):
+    """个人信息保护影响评估：问卷答案、评分与结论快照。"""
+
+    __tablename__ = "dpia_assessments"
+    __table_args__ = (
+        Index("ix_dpia_assessments_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    # 场景代码与名称快照：模板调整后旧评估仍可解释
+    scenario: Mapped[str] = mapped_column(String(40), default="general")
+    scenario_name: Mapped[str] = mapped_column(String(120), default="")
+    # {question_id: option_key}
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    # high / medium / low
+    risk_level: Mapped[str] = mapped_column(String(10), default="low")
+    mandatory_missing: Mapped[list] = mapped_column(JSON, default=list)
+    conclusion: Mapped[str] = mapped_column(Text, default="")
+    # draft（必答项未填完）/ completed
+    status: Mapped[str] = mapped_column(String(20), default="completed")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

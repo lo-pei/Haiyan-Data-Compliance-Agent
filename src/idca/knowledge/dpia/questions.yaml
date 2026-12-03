@@ -1,0 +1,207 @@
+# 个人信息保护影响评估（DPIA）问卷模板
+# 依据《个人信息保护法》第五十五条、第五十六条；评分只用于排序风险，不替代人工判断。
+version: "2026.12.1"
+
+# 风险阈值：得分 >= high 为高风险，>= medium 为中风险，其余为低风险
+thresholds:
+  high: 60
+  medium: 30
+
+scenarios:
+  - code: general
+    name: 通用个人信息处理
+    base_score: 0
+    questions:
+      [q-purpose, q-necessity, q-retention, q-rights, q-security, q-thirdparty, q-impact]
+  - code: sensitive
+    name: 敏感个人信息处理
+    base_score: 20
+    questions:
+      [q-purpose, q-necessity, q-retention, q-rights, q-security, q-thirdparty, q-impact, q-sensitive]
+  - code: automated
+    name: 自动化决策
+    base_score: 15
+    questions:
+      [q-purpose, q-necessity, q-retention, q-rights, q-security, q-thirdparty, q-impact, q-automated]
+  - code: cross_border
+    name: 个人信息出境
+    base_score: 25
+    questions:
+      [q-purpose, q-necessity, q-retention, q-rights, q-security, q-thirdparty, q-impact, q-transfer]
+  - code: minor
+    name: 不满十四周岁未成年人
+    base_score: 20
+    questions:
+      [q-purpose, q-necessity, q-retention, q-rights, q-security, q-thirdparty, q-impact, q-minor]
+
+questions:
+  - id: q-purpose
+    text: 处理目的是否具体、明确，并与业务场景对应？
+    required: true
+    advice: 逐项写明具体业务目的，避免「优化体验」「提升服务」这类空泛表述。
+    options:
+      - key: specific
+        label: 逐项写明具体业务目的
+        score: 0
+      - key: service
+        label: 只写到服务级别（如「订单配送」）
+        score: 10
+      - key: vague
+        label: 仅写空泛表述
+        score: 25
+      - key: none
+        label: 未说明处理目的
+        score: 25
+
+  - id: q-necessity
+    text: 是否论证了处理的必要性与最小化范围？
+    required: true
+    advice: 补充必要性论证，并在字段层面说明「不处理该字段会怎样」。
+    options:
+      - key: documented
+        label: 有书面必要性论证与字段清单
+        score: 0
+      - key: partial
+        label: 只说明业务用途，未论证必要性
+        score: 10
+      - key: none
+        label: 未论证
+        score: 20
+
+  - id: q-retention
+    text: 保存期限是否明确且为最短必要时间？
+    required: true
+    advice: 给出可核验的期限与到期处理方式（删除/匿名化）。
+    options:
+      - key: explicit
+        label: 写明具体期限与到期处理
+        score: 0
+      - key: range
+        label: 只写「长期保存」或范围模糊
+        score: 10
+      - key: none
+        label: 未说明期限
+        score: 20
+
+  - id: q-rights
+    text: 是否提供查阅、复制、更正、删除等权利行使渠道？
+    required: true
+    advice: 至少提供一种可执行渠道，并明确响应时限。
+    options:
+      - key: channel
+        label: 有明确渠道与时限
+        score: 0
+      - key: partial
+        label: 只有部分权利渠道
+        score: 10
+      - key: none
+        label: 未提供
+        score: 20
+
+  - id: q-security
+    text: 是否采取加密、去标识化、权限控制等安全措施？
+    required: true
+    advice: 补充加密/去标识化、最小权限与审计日志，并保留配置证据。
+    options:
+      - key: full
+        label: 加密 + 权限 + 审计齐全
+        score: 0
+      - key: partial
+        label: 只有部分措施
+        score: 10
+      - key: none
+        label: 未说明
+        score: 25
+
+  - id: q-thirdparty
+    text: 是否存在向第三方提供或委托处理？是否取得单独同意并签订协议？
+    required: true
+    advice: 补齐告知事项、单独同意与数据处理协议，并留存接收方清单。
+    options:
+      - key: none
+        label: 不涉及第三方
+        score: 0
+      - key: compliant
+        label: 有单独同意与数据处理协议
+        score: 0
+      - key: partial
+        label: 有协议但未取得单独同意
+        score: 15
+      - key: none
+        label: 向第三方提供但无同意与协议
+        score: 30
+
+  - id: q-impact
+    text: 是否已形成影响评估报告并记录处理情况？
+    required: true
+    advice: 按第五十六条留存评估报告与处理记录，至少保存三年。
+    options:
+      - key: done
+        label: 已有报告与记录
+        score: 0
+      - key: draft
+        label: 有草稿未定稿
+        score: 10
+      - key: none
+        label: 未开展
+        score: 20
+
+  - id: q-sensitive
+    text: 敏感个人信息是否具备特定目的、充分必要性与严格保护措施？
+    required: true
+    advice: 补充敏感信息的特定目的、必要性说明，并取得单独同意。
+    options:
+      - key: full
+        label: 特定目的 + 必要性 + 严格措施 + 单独同意
+        score: 0
+      - key: partial
+        label: 缺少单独同意或必要性说明
+        score: 20
+      - key: none
+        label: 均未说明
+        score: 35
+
+  - id: q-automated
+    text: 自动化决策是否保证透明度，并提供拒绝方式与说明渠道？
+    required: true
+    advice: 公开决策逻辑要点，提供不针对个人特征的选项与便捷拒绝入口。
+    options:
+      - key: full
+        label: 有说明渠道与拒绝方式
+        score: 0
+      - key: partial
+        label: 只有部分机制
+        score: 15
+      - key: none
+        label: 未提供
+        score: 30
+
+  - id: q-transfer
+    text: 出境是否具备安全评估、认证或标准合同等合法路径？
+    required: true
+    advice: 先完成出境合规路径（评估/认证/标准合同），再取得单独同意并告知境外接收方。
+    options:
+      - key: approved
+        label: 已通过评估/认证/标准合同
+        score: 0
+      - key: in_progress
+        label: 正在办理
+        score: 20
+      - key: none
+        label: 未办理
+        score: 35
+
+  - id: q-minor
+    text: 未成年人信息是否取得监护人同意并制定专门规则？
+    required: true
+    advice: 增加监护人同意流程与专门的未成年人个人信息处理规则。
+    options:
+      - key: full
+        label: 监护人同意 + 专门规则
+        score: 0
+      - key: partial
+        label: 只有其中一项
+        score: 20
+      - key: none
+        label: 均未落实
+        score: 35

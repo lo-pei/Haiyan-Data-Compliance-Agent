@@ -171,6 +171,7 @@ async def retry_failed_deliveries(
                     paths=[path],
                     timeout=settings.review_archive_upload_timeout_seconds,
                     client=client,
+                    object_lock_days=settings.review_archive_s3_object_lock_days,
                 )
             else:
                 part = await deliver_files(

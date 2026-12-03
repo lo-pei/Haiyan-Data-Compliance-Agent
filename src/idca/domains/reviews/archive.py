@@ -12,7 +12,7 @@ import hmac
 import json
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -504,6 +504,17 @@ def _signing_key(secret: str, date: str, region: str) -> bytes:
     return hmac.new(key, b"aws4_request", hashlib.sha256).digest()
 
 
+def object_lock_headers(days: int) -> dict[str, str]:
+    """对象锁：按合规模式给对象加保留期，保留期内任何账号都删不掉。"""
+    if days <= 0:
+        return {}
+    until = (datetime.now(UTC) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {
+        "x-amz-object-lock-mode": "COMPLIANCE",
+        "x-amz-object-lock-retain-until-date": until,
+    }
+
+
 def sign_s3_request(
     method: str,
     host: str,
@@ -511,8 +522,15 @@ def sign_s3_request(
     payload: bytes,
     target: S3Target,
     amz_date: str,
+    *,
+    query: str = "",
+    extra_headers: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """按 AWS Signature V4 生成 S3 请求头（不依赖 boto3）。"""
+    """按 AWS Signature V4 生成 S3 请求头（不依赖 boto3）。
+
+    `query` 传已排序并编码的规范查询串（如 `lifecycle=`）；`extra_headers` 会被
+    一并签名——`x-amz-*` 头必须进签名，否则 S3 直接拒绝。
+    """
     date = amz_date[:8]
     payload_hash = _sha256_hex(payload)
     headers = {
@@ -520,13 +538,14 @@ def sign_s3_request(
         "x-amz-content-sha256": payload_hash,
         "x-amz-date": amz_date,
     }
-    signed = ["host", "x-amz-content-sha256", "x-amz-date"]
     if target.session_token:
         headers["x-amz-security-token"] = target.session_token
-        signed.append("x-amz-security-token")
+    for name, value in (extra_headers or {}).items():
+        headers[name.lower()] = value
+    signed = sorted(headers)
     canonical_headers = "".join(f"{name}:{headers[name]}\n" for name in signed)
     canonical_request = (
-        f"{method}\n{path}\n\n{canonical_headers}\n{';'.join(signed)}\n{payload_hash}"
+        f"{method}\n{path}\n{query}\n{canonical_headers}\n{';'.join(signed)}\n{payload_hash}"
     )
     scope = f"{date}/{target.region}/s3/aws4_request"
     string_to_sign = (
@@ -551,8 +570,12 @@ async def deliver_s3(
     paths: list[Path],
     timeout: float = 10.0,
     client: httpx.AsyncClient | None = None,
+    object_lock_days: int = 0,
 ) -> list[DeliveryResult]:
-    """把归档、清单与签名 PUT 到 S3 兼容存储（SigV4），返回逐文件结果。"""
+    """把归档、清单与签名 PUT 到 S3 兼容存储（SigV4），返回逐文件结果。
+
+    `object_lock_days > 0` 时按合规模式附加对象保留期；桶必须已开启对象锁。
+    """
     if not target.access_key or not target.secret_key:
         raise ArchiveDeliveryError("S3 投递缺少访问密钥")
     root = archive_root.resolve()
@@ -571,8 +594,15 @@ async def deliver_s3(
             for attempt in range(2):
                 attempts = attempt + 1
                 amz_date = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+                lock_headers = object_lock_headers(object_lock_days)
                 headers = sign_s3_request(
-                    "PUT", host, canonical_path, payload, target, amz_date
+                    "PUT",
+                    host,
+                    canonical_path,
+                    payload,
+                    target,
+                    amz_date,
+                    extra_headers=lock_headers,
                 )
                 headers["Content-Type"] = _content_type(path)
                 try:

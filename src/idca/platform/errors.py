@@ -59,6 +59,12 @@ class ModelUnavailableError(AppError):
     message = "语义模型未配置或调用失败"
 
 
+class InvalidPayloadError(AppError):
+    code = 1008
+    status_code = 422
+    message = "请求内容不合法"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return UTF8JSONResponse(
         status_code=exc.status_code,
