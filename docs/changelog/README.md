@@ -241,6 +241,7 @@ docs/changelog/
 | [CR-20261203-096](2026/CR-20261203-096-archive-retention-retry.md) | 2026-12-03 | v0.60.0 → v0.61.0 | feat | 归档文件与投递记录留存清理、失败投递重试三个运维脚本 | src/idca/domains/reviews、scripts、tests | A | 生效 |
 | [CR-20261203-097](2026/CR-20261203-097-dev3-conflict-review.md) | 2026-12-03 | v0.61.0 → v0.61.1 | fix | dev-3 冲突复核：17-001 认服务级目的、29-001 补体检；dev-4 验证 P/R 1.000 | src/idca/rules、eval | A | 生效 |
 | [CR-20261203-098](2026/CR-20261203-098-dev5-44-001-partial-rights.md) | 2026-12-03 | v0.61.1 → v0.61.2 | fix | 44-001 补部分权利缺失样本，确认语义判据过严并放宽；dev-5 P/R 1.000，dev-3 冲突 2 → 1 | src/idca/rules、eval | A | 生效 |
+| [CR-20261203-099](2026/CR-20261203-099-c2-law-library-search.md) | 2026-12-03 | v0.61.2 → v0.62.0 | feat | C2 法规库与条文检索：个保法 30 条语料、检索/详情/法规清单接口与导入脚本；迁移 0028 | src/idca、alembic、knowledge、scripts、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

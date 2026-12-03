@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.61.2` · 对应 CR [CR-20261203-098](2026/CR-20261203-098-dev5-44-001-partial-rights.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.62.0` · 对应 CR [CR-20261203-099](2026/CR-20261203-099-c2-law-library-search.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.61.2` |
+| 当前版本 | `v0.62.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -53,6 +53,7 @@
 | 鲁棒性下界 | robust-1（8 份全同义改写）：P=**0.000**（FP=49 / TN=2），证明 test-v7 的 1.000 不具鲁棒性；robust-2 误报 30→5；robust-3 误报 9→0 且 7 条违规全命中；robust-4 收紧后 R 0.400→1.000；robust-5 补拒绝/推诿写法后 R 0.000→1.000；robust-6 补跨句与后置否决后 R 0.000→1.000；robust-7 补 17-001 近义空泛词后 R 0.000→1.000 且 FP=0；dev 集 P/R 仍为 1.000 |
 | 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步语义通道评测与全文/片段声明 |
 | 质量结论 | test-v9 复核九项门槛全部通过（P=0.875 / R=1.000 / 高风险 1.000 / 冲突 4.6%），17-001 误报已收敛到 0；CR-081 用 dev-3 新样本修掉 45-001 规则误报（含 test-v9 离线复算 P 0.929→1.000）与 23-001 规则侧「单独取得您的同意」漏配；23-001 语义判据已在 dev-3 真机复测通过（TP=2 / FP=0 / FN=0，d3-06 不再误报）；CR-097 复核 dev-3 的 4 条冲突，17-001 认服务级目的、29-001 补体检，dev-4 / dev-3 / semantic-1 复跑 P/R 1.000；CR-098 补 dev-5 证明 44-001 旧语义过严（4 条 FP），放宽为「任一可执行途径即达标」后 dev-5 P/R 1.000、dev-3 冲突 2 → 1（剩 d3-02「只给可携带路径」）；sample 规模仍小、标注非人工，整体质量不得对外宣称达标 |
+| 法规库与检索 | 迁移 0028 新建 `law_articles`（全租户共享、无 `tenant_id`，按法规代码 + 条文号唯一）；内置《个人信息保护法》30 条摘录语料（`corpus_version=2026.12.1`，附施行日期与官方链接），启动时空表自动导入、已有数据不覆盖；`GET /law/articles`（关键词 + 条文号检索，内存加权排序）、`/law/articles/{id}`、`/law/laws`；新增权限码 `law:read`；`scripts/import_law_articles.py`（`--file` / `--dry-run`，写审计 `law_articles_imported`）；语料为人工摘录，对外引用以官方文本为准 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别；上传时可声明全文/片段，声明优先于自动推断，缺口结论据此区分「仅供参考」与「确实缺失」 |
 | 结论分组 | 判定口径收敛到 `is_coverage_gap`；接口输出 `is_gap` / `gap_count`；工作台与复核页按证据类、缺口分组 |
@@ -145,13 +146,16 @@
 | POST | `/api/v1/findings/{id}/decisions` | `review:decide` |
 | POST | `/api/v1/reviews/{id}/decisions` | `review:decide`，批量复核 `{finding_ids(1..100),decision,note}`，返回刷新后的审查详情；任一条不属于该审查即 404 |
 | GET | `/api/v1/rules` | `rules:read` |
+| GET | `/api/v1/law/articles` | `law:read`，法规条文检索，参数 `q`（关键词，空格/顿号分隔）/ `law`（法规代码）/ `article`（条文号）/ `limit` / `offset`，按相关度排序 |
+| GET | `/api/v1/law/articles/{id}` | `law:read`，条文详情（原文、要点、施行日期、官方链接、语料版本），不存在 404 |
+| GET | `/api/v1/law/laws` | `law:read`，已入库法规清单、条数、语料版本与官方链接 |
 | GET | `/api/v1/audit-logs` | `audit:read`，租户内分页 `{items,total,limit,offset}`，按 `created_at` 倒序，支持 `event` / `actor_email` / `since` / `until` |
 | GET | `/api/v1/audit-logs/export` | `audit:read`，按同一组筛选导出 CSV（上限 5000 条，带 BOM） |
 
 ## 4. 未开始
 
-- 语义通道的金标集评测（真实模型质量未量化）
-- 分类分级、DPIA/事件响应、法规库检索
+- C2 单轮问答：法规库与检索已完成，问答、拒答与前端页面未做
+- C4 DPIA、事件响应与整改闭环、审批流
 
 ## 5. 阻塞项 / 待确认
 
@@ -180,7 +184,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 273 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 283 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -219,6 +223,7 @@ docker compose up -d --build
 - 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
+- 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；语料全局单版本，不支持租户私有制度库；无更新监听与差异比对；问答与页面未做。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
 - 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则已支持表单化、单条启停、命中测试、变更历史与版本恢复，但最多 20 条、无排序优先级、无批量启停；命中测试只按已保存配置跑且一次一个样例；恢复无预览/差异对比，也不重算历史字段；变更摘要只到「哪条规则被改」不展示字段级差异；历史无留存清理与筛选，并发保存会撞 `(tenant_id, version)` 唯一约束（未做重试）；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据可用 `scripts/remask_field_samples.py` 一次性重掩码，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
@@ -243,9 +248,10 @@ docker compose up -d --build
 
 ## 8. 下一步（按优先级）
 
-1. 44-001 口径已定：规则与语义均按「任一可执行权利途径即达标」（CR-098，dev-5 验证 P/R 1.000）；剩 d3-02 类「只给可携带/迁移路径」的写法仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
-2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
-3. 归档远端的生命周期与跨区复制：S3 生命周期策略、对象锁/合规保留、跨区副本（本地留存清理与失败重投已完成）。
+1. C2 单轮问答：基于 `/law/articles` 检索 + 语义模型，五段式结论（结论/依据/适用条件/例外/建议）、引用条文与拒答；随后补法规检索与问答页面。
+2. 归档远端生命周期与跨区复制：S3 生命周期策略、对象锁/合规保留、跨区副本（本地留存清理与失败重投已完成）。
+3. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
+4. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 
 ## 9. 关键文件索引
 
@@ -267,6 +273,9 @@ docker compose up -d --build
 | [rules/规则DSL语法.md](../rules/规则DSL语法.md) | 规则谓词、否定口径、句内/跨句窗口、改规则流程 |
 | [src/idca/knowledge/classification.py](../../src/idca/knowledge/classification.py) | 分级矩阵加载、模板注册与字段识别 |
 | [src/idca/knowledge/matrices](../../src/idca/knowledge/matrices) | 三套内置分级矩阵（个人信息 / GB/T 43697 / 金融 JR/T 0197） |
+| [src/idca/domains/law/service.py](../../src/idca/domains/law/service.py) | 法规语料导入（幂等 / dry-run）、条文检索打分、法规汇总 |
+| [src/idca/knowledge/laws/pipl.yaml](../../src/idca/knowledge/laws/pipl.yaml) | 内置个保法 30 条语料（要点 + 原文 + 施行日期 + 官方链接） |
+| [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本（`--file` / `--dry-run`，写审计） |
 | [src/idca/llm/prompts/semantic_review_v4.md](../../src/idca/llm/prompts/semantic_review_v4.md) | 语义判断 Prompt v4：条件规则适用性 + 动作/业务对象具体性判据 |
 | [src/idca/domains/assets/scheduler.py](../../src/idca/domains/assets/scheduler.py) | 数据源定时同步巡检：到期判断、批量执行与自动同步审计 |
 | [src/idca/domains/assets/backoff.py](../../src/idca/domains/assets/backoff.py) | 失败退避：重试等待计算与下次尝试时间 |

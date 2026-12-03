@@ -555,3 +555,34 @@ class ArchiveDelivery(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class LawArticle(Base):
+    """法规条文：全租户共享的公共参考数据，按「法规代码 + 条文号」唯一。
+
+    法条本身没有标题，`topic` 是编者归纳的检索要点，只用于列表展示与排序。
+    """
+
+    __tablename__ = "law_articles"
+    __table_args__ = (
+        UniqueConstraint("law_code", "article_no", name="uq_law_articles_code_no"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # 法规代码：PIPL=个人信息保护法，后续可扩 DSL、数安法等
+    law_code: Mapped[str] = mapped_column(String(32), index=True)
+    law_name: Mapped[str] = mapped_column(String(128))
+    article_no: Mapped[str] = mapped_column(String(32), index=True)
+    topic: Mapped[str] = mapped_column(String(160), default="")
+    content: Mapped[str] = mapped_column(Text)
+    # 施行日期与官方链接：引用溯源用，日期统一存 ISO 字符串，避免跨库时区差异
+    effective_date: Mapped[str] = mapped_column(String(10), default="")
+    source_url: Mapped[str] = mapped_column(String(512), default="")
+    # 语料版本：语料更新时整体递增，检索结果可回溯到某一版
+    corpus_version: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

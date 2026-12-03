@@ -693,3 +693,33 @@ class ClassificationBatchUpdate(BaseModel):
 class ClassificationBatchResult(BaseModel):
     updated: int
     level: str
+
+
+class LawArticleRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    law_code: str
+    law_name: str
+    article_no: str
+    topic: str = ""
+    content: str
+    effective_date: str = ""
+    source_url: str = ""
+    corpus_version: str = ""
+
+
+class LawArticlePage(BaseModel):
+    items: list[LawArticleRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int
+
+
+class LawCatalogRead(BaseModel):
+    law_code: str
+    law_name: str
+    article_count: int
+    corpus_version: str = ""
+    effective_date: str = ""
+    source_url: str = ""

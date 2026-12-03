@@ -10,6 +10,7 @@ PERMISSIONS: frozenset[str] = frozenset(
         "report:read",
         "rules:read",
         "rules:write",
+        "law:read",
         "asset:read",
         "asset:write",
         "workflow:read",
@@ -33,6 +34,7 @@ ROLE_PRESETS: dict[str, list[str]] = {
         "review:decide",
         "report:read",
         "rules:read",
+        "law:read",
         "settings:read",
     ],
     "steward": ["document:read", "asset:read", "asset:write"],
@@ -45,6 +47,7 @@ ROLE_PRESETS: dict[str, list[str]] = {
         "asset:read",
         "workflow:read",
         "rules:read",
+        "law:read",
         "settings:read",
     ],
 }

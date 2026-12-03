@@ -12,12 +12,14 @@ from idca.api.routers import (
     documents,
     findings,
     health,
+    law,
     reviews,
     rules,
 )
 from idca.api.routers import settings as settings_router
 from idca.domains.assets.scheduler import AssetSyncWorker
 from idca.domains.auth.service import AuthService
+from idca.domains.law.service import ensure_builtin_corpus
 from idca.domains.reviews.retention_worker import ReviewRetentionWorker
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
@@ -35,6 +37,8 @@ async def lifespan(app: FastAPI):
     async with get_session_factory()() as session:
         # 预置角色权限随版本升级同步到已存在的租户
         await AuthService(session).sync_role_presets()
+        # 法规语料随包分发：表为空时导入内置条文，已有数据不覆盖
+        await ensure_builtin_corpus(session)
         if settings.bootstrap_email and settings.bootstrap_password:
             await AuthService(session).bootstrap(
                 tenant_id=settings.default_tenant_id,
@@ -90,6 +94,7 @@ def create_app() -> FastAPI:
     app.include_router(reviews.router, prefix="/api/v1")
     app.include_router(findings.router, prefix="/api/v1")
     app.include_router(rules.router, prefix="/api/v1")
+    app.include_router(law.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(assets.router, prefix="/api/v1")
     app.include_router(settings_router.router, prefix="/api/v1")
