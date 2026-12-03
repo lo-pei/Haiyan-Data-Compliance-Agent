@@ -752,6 +752,70 @@ class LawAskRead(BaseModel):
     retrieved: list[LawArticleRead] = Field(default_factory=list)
 
 
+class LawCorpusUpdateCreate(BaseModel):
+    """语料更新单：直接传结构化 payload，或传整份 YAML 文本，二选一。"""
+
+    payload: dict | None = None
+    yaml: str | None = Field(default=None, max_length=200_000)
+    note: str = Field(default="", max_length=500)
+
+
+class LawCorpusDiffItem(BaseModel):
+    article_no: str
+    topic: str = ""
+    fields: list[str] = Field(default_factory=list)
+
+
+class LawCorpusDiffRead(BaseModel):
+    added: list[LawCorpusDiffItem] = Field(default_factory=list)
+    updated: list[LawCorpusDiffItem] = Field(default_factory=list)
+    removed: list[LawCorpusDiffItem] = Field(default_factory=list)
+    unchanged: int = 0
+
+
+class LawAffectedRuleRead(BaseModel):
+    rule_id: str
+    name: str
+    article: str
+    severity: str
+    changed_articles: list[str] = Field(default_factory=list)
+
+
+class LawCorpusUpdateRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    law_code: str
+    law_name: str = ""
+    corpus_version: str = ""
+    previous_version: str = ""
+    status: str
+    note: str = ""
+    diff: LawCorpusDiffRead = Field(default_factory=LawCorpusDiffRead)
+    affected_rules: list[LawAffectedRuleRead] = Field(default_factory=list)
+    created_by: str = ""
+    applied_by: str = ""
+    applied_at: datetime | None = None
+    created_at: datetime
+
+
+class LawCorpusUpdatePage(BaseModel):
+    items: list[LawCorpusUpdateRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int
+
+
+class LawCorpusDiscard(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class LawCorpusApplyRead(BaseModel):
+    update: LawCorpusUpdateRead
+    # 应用后重算的索引状态：条数、差异计数与新版本
+    index: dict = Field(default_factory=dict)
+
+
 class DpiaOptionRead(BaseModel):
     key: str
     label: str

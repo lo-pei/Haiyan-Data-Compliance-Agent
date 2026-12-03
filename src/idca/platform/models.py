@@ -588,6 +588,44 @@ class LawArticle(Base):
     )
 
 
+class LawCorpusUpdate(Base):
+    """法规语料更新单：待审的语料快照、与现行条文的差异、受影响的规则。
+
+    与 `law_articles` 一样全租户共享（公共参考数据）；`payload` 存规范化后的完整语料，
+    审批通过后据此重写条文表，`diff` / `affected_rules` 是提交时的快照，便于事后复核。
+    """
+
+    __tablename__ = "law_corpus_updates"
+    __table_args__ = (
+        Index("ix_law_corpus_updates_law_status", "law_code", "status"),
+        Index("ix_law_corpus_updates_created", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    law_code: Mapped[str] = mapped_column(String(32), index=True)
+    law_name: Mapped[str] = mapped_column(String(128), default="")
+    # 提交语料声明的版本，与库里现行版本对比
+    corpus_version: Mapped[str] = mapped_column(String(32), default="")
+    previous_version: Mapped[str] = mapped_column(String(32), default="")
+    # pending / applied / discarded
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    # 规范化后的完整语料，含法规元信息与 articles 列表
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    # {added: [...], updated: [...], removed: [...], unchanged: n}
+    diff: Mapped[dict] = mapped_column(JSON, default=dict)
+    # [{rule_id, name, article, severity, changed_articles}]
+    affected_rules: Mapped[list] = mapped_column(JSON, default=list)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    applied_by: Mapped[str] = mapped_column(String(255), default="")
+    applied_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DpiaAssessment(Base):
     """个人信息保护影响评估：问卷答案、评分与结论快照。"""
 

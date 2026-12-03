@@ -11,6 +11,7 @@ PERMISSIONS: frozenset[str] = frozenset(
         "rules:read",
         "rules:write",
         "law:read",
+        "law:write",
         "asset:read",
         "asset:write",
         "workflow:read",

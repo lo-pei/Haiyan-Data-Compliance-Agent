@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 
-from idca.api.deps import LawReadUser, SessionDep, audit_context
+from idca.api.deps import LawReadUser, LawWriteUser, SessionDep, audit_context
 from idca.api.schemas import (
     ApiResponse,
     LawArticlePage,
@@ -11,11 +11,17 @@ from idca.api.schemas import (
     LawAskRequest,
     LawCatalogRead,
     LawCitationRead,
+    LawCorpusApplyRead,
+    LawCorpusDiscard,
+    LawCorpusUpdateCreate,
+    LawCorpusUpdatePage,
+    LawCorpusUpdateRead,
 )
 from idca.domains.law import service
+from idca.domains.law import updates as update_service
 from idca.llm import LAW_QA_PROMPT_VERSION, LawQaChannel, LLMError, build_llm_client
 from idca.platform.audit import record_audit
-from idca.platform.errors import ModelUnavailableError, NotFoundError
+from idca.platform.errors import InvalidPayloadError, ModelUnavailableError, NotFoundError
 
 router = APIRouter(prefix="/law", tags=["law"])
 
@@ -162,3 +168,143 @@ async def ask_law(
         )
     await _audit(result)
     return ApiResponse(data=result, trace_id=trace_id)
+
+
+@router.post("/updates", response_model=ApiResponse[LawCorpusUpdateRead], status_code=201)
+async def create_corpus_update(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    payload: LawCorpusUpdateCreate,
+) -> ApiResponse[LawCorpusUpdateRead]:
+    """提交一份新语料：与现行条文比对后生成待审更新单，不动条文表。"""
+    try:
+        corpus = update_service.parse_payload(payload.payload, payload.yaml)
+        item = await update_service.create_update(
+            session, corpus, note=payload.note, created_by=user.email
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_corpus_update_created",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "update_id": item.id,
+            "law_code": item.law_code,
+            "corpus_version": item.corpus_version,
+            "previous_version": item.previous_version,
+            "added": len(item.diff.get("added", [])),
+            "updated": len(item.diff.get("updated", [])),
+            "removed": len(item.diff.get("removed", [])),
+            "affected_rules": [rule["rule_id"] for rule in item.affected_rules],
+        },
+    )
+    return ApiResponse(
+        data=LawCorpusUpdateRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/updates", response_model=ApiResponse[LawCorpusUpdatePage])
+async def list_corpus_updates(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    status: str = "",
+    law: str = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[LawCorpusUpdatePage]:
+    items, total = await update_service.list_updates(
+        session, status=status, law_code=law, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=LawCorpusUpdatePage(
+            items=[LawCorpusUpdateRead.model_validate(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/updates/{update_id}", response_model=ApiResponse[LawCorpusUpdateRead])
+async def get_corpus_update(
+    request: Request, session: SessionDep, user: LawReadUser, update_id: str
+) -> ApiResponse[LawCorpusUpdateRead]:
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    return ApiResponse(
+        data=LawCorpusUpdateRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post("/updates/{update_id}/apply", response_model=ApiResponse[LawCorpusApplyRead])
+async def apply_corpus_update(
+    request: Request, session: SessionDep, user: LawWriteUser, update_id: str
+) -> ApiResponse[LawCorpusApplyRead]:
+    """应用更新单：重写条文表（检索索引）并记录新语料版本。"""
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    try:
+        index = await update_service.apply_update(session, item, actor_email=user.email)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_corpus_update_applied",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "update_id": item.id,
+            "law_code": item.law_code,
+            "previous_version": item.previous_version,
+            **index,
+        },
+    )
+    return ApiResponse(
+        data=LawCorpusApplyRead(
+            update=LawCorpusUpdateRead.model_validate(item), index=index
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post("/updates/{update_id}/discard", response_model=ApiResponse[LawCorpusUpdateRead])
+async def discard_corpus_update(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    update_id: str,
+    payload: LawCorpusDiscard,
+) -> ApiResponse[LawCorpusUpdateRead]:
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    try:
+        item = await update_service.discard_update(session, item, note=payload.note)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_corpus_update_discarded",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"update_id": item.id, "law_code": item.law_code, "note": payload.note[:100]},
+    )
+    return ApiResponse(
+        data=LawCorpusUpdateRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )

@@ -28,7 +28,7 @@ def load_corpus_file(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
-def _normalize(payload: dict) -> list[dict]:
+def normalize_corpus(payload: dict) -> list[dict]:
     """把语料字典展开成待写入的行；缺字段直接报错，避免写进半条数据。"""
     law_code = str(payload.get("law_code") or "").strip().upper()
     law_name = str(payload.get("law_name") or "").strip()
@@ -69,7 +69,7 @@ async def import_corpus(
 
     只更新内容实际变化的行，避免每次导入都刷新 updated_at；dry_run 只统计不落库。
     """
-    rows = _normalize(payload)
+    rows = normalize_corpus(payload)
     existing = {
         (item.law_code, item.article_no): item
         for item in await session.scalars(

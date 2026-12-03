@@ -481,6 +481,55 @@ export type LawAskResult = {
   retrieved: LawArticle[];
 };
 
+export type LawCorpusDiffItem = {
+  article_no: string;
+  topic: string;
+  fields: string[];
+};
+
+export type LawCorpusDiff = {
+  added: LawCorpusDiffItem[];
+  updated: LawCorpusDiffItem[];
+  removed: LawCorpusDiffItem[];
+  unchanged: number;
+};
+
+export type LawAffectedRule = {
+  rule_id: string;
+  name: string;
+  article: string;
+  severity: string;
+  changed_articles: string[];
+};
+
+export type LawCorpusUpdate = {
+  id: string;
+  law_code: string;
+  law_name: string;
+  corpus_version: string;
+  previous_version: string;
+  status: "pending" | "applied" | "discarded";
+  note: string;
+  diff: LawCorpusDiff;
+  affected_rules: LawAffectedRule[];
+  created_by: string;
+  applied_by: string;
+  applied_at: string | null;
+  created_at: string;
+};
+
+export type LawCorpusUpdatePage = {
+  items: LawCorpusUpdate[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type LawCorpusApplyResult = {
+  update: LawCorpusUpdate;
+  index: Record<string, string | number>;
+};
+
 export type DpiaOption = {
   key: string;
   label: string;

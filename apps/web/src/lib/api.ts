@@ -26,6 +26,9 @@ import type {
   LawArticlePage,
   LawAskResult,
   LawCatalogItem,
+  LawCorpusApplyResult,
+  LawCorpusUpdate,
+  LawCorpusUpdatePage,
   Review,
   ReviewPage,
   ReviewStats,
@@ -597,6 +600,43 @@ export function askLaw(payload: {
       law: payload.law,
       top_k: payload.topK,
     }),
+  });
+}
+
+export function listLawCorpusUpdates(params: {
+  status?: string;
+  law?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<LawCorpusUpdatePage> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.law) query.set("law", params.law);
+  query.set("limit", String(params.limit ?? 10));
+  query.set("offset", String(params.offset ?? 0));
+  return request<LawCorpusUpdatePage>(`/api/v1/law/updates?${query.toString()}`);
+}
+
+export function createLawCorpusUpdate(payload: {
+  yaml?: string;
+  note?: string;
+}): Promise<LawCorpusUpdate> {
+  return request<LawCorpusUpdate>("/api/v1/law/updates", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyLawCorpusUpdate(updateId: string): Promise<LawCorpusApplyResult> {
+  return request<LawCorpusApplyResult>(`/api/v1/law/updates/${updateId}/apply`, {
+    method: "POST",
+  });
+}
+
+export function discardLawCorpusUpdate(updateId: string, note = ""): Promise<LawCorpusUpdate> {
+  return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}/discard`, {
+    method: "POST",
+    body: JSON.stringify({ note }),
   });
 }
 

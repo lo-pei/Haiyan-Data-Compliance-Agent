@@ -3,12 +3,28 @@
 import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
-import { ApiError, askLaw, getUser, listLawArticles, listLaws } from "@/lib/api";
-import type { LawArticle, LawAskResult, LawCatalogItem } from "@/lib/types";
+import {
+  ApiError,
+  applyLawCorpusUpdate,
+  askLaw,
+  createLawCorpusUpdate,
+  discardLawCorpusUpdate,
+  getUser,
+  listLawArticles,
+  listLawCorpusUpdates,
+  listLaws,
+} from "@/lib/api";
+import type { LawArticle, LawAskResult, LawCatalogItem, LawCorpusUpdate } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+const LAW_WRITE_ROLES = ["platform_admin", "tenant_admin"];
 const TOP_K_OPTIONS = [3, 5, 8];
+const UPDATE_STATUS_LABELS: Record<string, string> = {
+  pending: "待审",
+  applied: "已应用",
+  discarded: "已弃用",
+};
 
 const EMPTY_FILTERS = { q: "", law: "", article: "" };
 
@@ -36,11 +52,26 @@ export default function LawPage() {
   const [searchError, setSearchError] = useState("");
   const [selected, setSelected] = useState<LawArticle | null>(null);
 
+  // 语料更新区（仅 law:write）
+  const [canWrite, setCanWrite] = useState(false);
+  const [updates, setUpdates] = useState<LawCorpusUpdate[]>([]);
+  const [updateYaml, setUpdateYaml] = useState("");
+  const [updateNote, setUpdateNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState("");
+  const [updateError, setUpdateError] = useState("");
+  const [updateMessage, setUpdateMessage] = useState("");
+
   useEffect(() => {
     const user = getUser();
     setAllowed(
       Boolean(
         user && (user.is_superuser || user.roles.some((role) => LAW_ROLES.includes(role))),
+      ),
+    );
+    setCanWrite(
+      Boolean(
+        user && (user.is_superuser || user.roles.some((role) => LAW_WRITE_ROLES.includes(role))),
       ),
     );
   }, []);
@@ -115,6 +146,92 @@ export default function LawPage() {
     setDraft(EMPTY_FILTERS);
     setFilters(EMPTY_FILTERS);
     setPageIndex(0);
+  }
+
+  const refreshUpdates = useCallback(async () => {
+    if (!canWrite) return;
+    try {
+      const page = await listLawCorpusUpdates({ limit: 5 });
+      setUpdates(page.items);
+    } catch {
+      // 无权或后端未就绪时静默，避免干扰检索主流程
+    }
+  }, [canWrite]);
+
+  useEffect(() => {
+    if (canWrite) void refreshUpdates();
+  }, [canWrite, refreshUpdates]);
+
+  async function submitCorpusUpdate() {
+    const text = updateYaml.trim();
+    if (!text) {
+      setUpdateError("请先粘贴完整语料 YAML 再提交。");
+      return;
+    }
+    setSubmitting(true);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      const item = await createLawCorpusUpdate({ yaml: text, note: updateNote.trim() });
+      setUpdateMessage(
+        `已生成待审更新单：新增 ${item.diff.added.length}、变化 ${item.diff.updated.length}、` +
+          `删除 ${item.diff.removed.length}，影响规则 ${item.affected_rules.length} 条。` +
+          "条文库未改动，确认无误后点「应用」才会生效。",
+      );
+      setUpdateYaml("");
+      setUpdateNote("");
+      await refreshUpdates();
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "提交语料失败，请稍后重试");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function applyCorpusUpdate(item: LawCorpusUpdate) {
+    const confirmed = window.confirm(
+      `应用 ${item.law_name} 语料 ${item.corpus_version}？将重写条文表并重建检索索引。`,
+    );
+    if (!confirmed) return;
+    setUpdateBusy(item.id);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      const result = await applyLawCorpusUpdate(item.id);
+      setUpdateMessage(
+        `已应用：条文 ${String(result.index.articles)} 条，删除 ${String(
+          result.index.removed,
+        )} 条，语料版本 ${item.corpus_version}。`,
+      );
+      await Promise.all([
+        refreshUpdates(),
+        listLaws()
+          .then(setLaws)
+          .catch(() => undefined),
+        refresh(),
+      ]);
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "应用失败，请稍后重试");
+    } finally {
+      setUpdateBusy("");
+    }
+  }
+
+  async function discardCorpusUpdate(item: LawCorpusUpdate) {
+    const reason = window.prompt("弃用原因（可留空）：", "");
+    if (reason === null) return;
+    setUpdateBusy(item.id);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      await discardLawCorpusUpdate(item.id, reason.trim());
+      setUpdateMessage(`已弃用更新单 ${item.id.slice(0, 8)}，条文库未改动。`);
+      await refreshUpdates();
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "弃用失败，请稍后重试");
+    } finally {
+      setUpdateBusy("");
+    }
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -468,6 +585,137 @@ export default function LawPage() {
               </div>
             ) : null}
           </section>
+
+          {canWrite ? (
+            <section className="mt-8 border border-line bg-surface px-5 py-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+                <h2 className="font-serif text-lg text-ink">语料更新</h2>
+                <span className="text-xs text-ink-muted">
+                  提交 → 差异比对 → 影响规则提示 → 人工确认后应用
+                </span>
+              </div>
+              <p className="mt-3 text-xs leading-5 text-ink-muted">
+                粘贴整份法规语料 YAML（含 law_code、corpus_version 与 articles）。提交只生成待审更新单，
+                不改动条文库；应用时按条文号增改删并重建检索索引，变更会写审计。
+              </p>
+
+              <div className="mt-4 flex flex-col gap-3">
+                <textarea
+                  value={updateYaml}
+                  onChange={(event) => setUpdateYaml(event.target.value)}
+                  rows={6}
+                  placeholder={"law_code: PIPL\nlaw_name: 中华人民共和国个人信息保护法\ncorpus_version: 2026.12.2\narticles:\n  - article_no: 第四十五条\n    topic: 查阅、复制与可携带权\n    text: ……"}
+                  className="w-full resize-y border border-line bg-surface px-3 py-2 font-mono text-xs leading-5 text-ink outline-none focus:border-ink"
+                />
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    备注
+                    <input
+                      value={updateNote}
+                      onChange={(event) => setUpdateNote(event.target.value)}
+                      maxLength={500}
+                      placeholder="如：2026 年修订，来源全国人大官网"
+                      className="h-11 w-[320px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void submitCorpusUpdate()}
+                    disabled={submitting}
+                    className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  >
+                    {submitting ? "正在比对…" : "提交更新单"}
+                  </button>
+                </div>
+              </div>
+
+              {updateError ? (
+                <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                  {updateError}
+                </p>
+              ) : null}
+              {updateMessage ? (
+                <p className="mt-4 border-l-2 border-ok pl-3 text-xs leading-5 text-ink">
+                  {updateMessage}
+                </p>
+              ) : null}
+
+              <div className="mt-6 border-t border-line pt-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs tracking-wider text-ink-muted">最近更新单</h3>
+                  <span className="font-mono text-[11px] text-ink-muted">{updates.length} 条</span>
+                </div>
+                {updates.length === 0 ? (
+                  <p className="py-6 text-xs text-ink-muted">暂无更新单。</p>
+                ) : (
+                  <ul className="mt-3 flex flex-col gap-3">
+                    {updates.map((item) => (
+                      <li key={item.id} className="border-l-2 border-line pl-3">
+                        <div className="flex flex-wrap items-baseline gap-3">
+                          <span className="font-mono text-xs text-ink">{item.law_code}</span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            {item.previous_version || "未入库"} → {item.corpus_version}
+                          </span>
+                          <span
+                            className={`text-[11px] ${
+                              item.status === "pending"
+                                ? "text-warn"
+                                : item.status === "applied"
+                                  ? "text-ok"
+                                  : "text-ink-muted"
+                            }`}
+                          >
+                            {UPDATE_STATUS_LABELS[item.status] ?? item.status}
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            新增 {item.diff.added.length} · 变化 {item.diff.updated.length} · 删除{" "}
+                            {item.diff.removed.length} · 未变 {item.diff.unchanged}
+                          </span>
+                        </div>
+                        {item.affected_rules.length > 0 ? (
+                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                            影响规则：
+                            {item.affected_rules
+                              .map((rule) => `${rule.rule_id} ${rule.name}`)
+                              .join("；")}
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                            影响规则：无
+                          </p>
+                        )}
+                        {item.note ? (
+                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                            备注：{item.note}
+                          </p>
+                        ) : null}
+                        {item.status === "pending" ? (
+                          <div className="mt-2 flex items-center gap-4">
+                            <button
+                              type="button"
+                              onClick={() => void applyCorpusUpdate(item)}
+                              disabled={updateBusy === item.id}
+                              className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                            >
+                              应用
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void discardCorpusUpdate(item)}
+                              disabled={updateBusy === item.id}
+                              className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                            >
+                              弃用
+                            </button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          ) : null}
         </>
       )}
     </AppShell>
