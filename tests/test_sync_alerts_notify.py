@@ -3,13 +3,14 @@
 import sqlite3
 
 from conftest import TENANT_A, TENANT_B, auth_header
+from sqlalchemy import select
 
 from idca.domains.assets import service as asset_service
 from idca.domains.assets.alerts import build_payload, send_alert, should_notify
 from idca.domains.assets.service import AssetService
 from idca.platform.config import get_settings
 from idca.platform.errors import NotFoundError
-from idca.platform.models import DataSource
+from idca.platform.models import AlertDelivery, DataSource
 
 
 def test_should_notify_only_on_threshold_crossing():
@@ -83,7 +84,7 @@ async def _sync(client, token: str, source_id: str, *, full: bool = False):
 
 
 async def test_notification_fires_on_crossing_and_recovery(
-    client, tokens, tmp_path, monkeypatch
+    client, tokens, session, tmp_path, monkeypatch
 ):
     database = tmp_path / "alert-notify.db"
     _sqlite_source(database)
@@ -106,10 +107,29 @@ async def test_notification_fires_on_crossing_and_recovery(
     assert sent[0]["consecutive_failures"] == 2
     assert sent[0]["previous_failures"] == 1
 
+    deliveries = list(
+        await session.scalars(
+            select(AlertDelivery)
+            .where(AlertDelivery.related_id == source_id)
+            .order_by(AlertDelivery.created_at.asc())
+        )
+    )
+    assert [row.event for row in deliveries] == ["sync_failed"]
+    assert deliveries[0].status == "sent"
+    assert deliveries[0].tenant_id == TENANT_A
+
     monkeypatch.setenv("IDCA_TEST_ALERT_DSN", f"sqlite:///{database.as_posix()}")
     ok = await _sync(client, tokens["admin"], source_id, full=True)
     assert ok.status_code == 200, ok.text
     assert [item["event"] for item in sent] == ["sync_failed", "sync_recovered"]
+
+    await session.refresh(deliveries[0])
+    recovered = list(
+        await session.scalars(
+            select(AlertDelivery).where(AlertDelivery.related_id == source_id)
+        )
+    )
+    assert [row.event for row in recovered] == ["sync_failed", "sync_recovered"]
 
 
 async def test_ack_silence_and_unmask(

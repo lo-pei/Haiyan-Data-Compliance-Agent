@@ -6,6 +6,7 @@ MVP 只做元数据导入与确定性识别：CSV 每行一个字段，按「样
 
 import csv
 import io
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -31,6 +32,7 @@ from idca.knowledge.classification import (
     matrix_info,
     normalize_matrix_id,
 )
+from idca.platform import alert_delivery
 from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import (
@@ -44,6 +46,7 @@ from idca.platform.models import (
 
 MAX_IMPORT_ROWS = 5000
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
+logger = logging.getLogger(__name__)
 REQUIRED_COLUMNS = ("asset", "field")
 SAMPLE_MAX = 500
 SOURCE_KINDS = {"csv", "manual"} | DATABASE_KINDS
@@ -726,7 +729,21 @@ class AssetService:
         )
         await self.session.commit()
         if payload is not None:
-            await send_alert(payload)
+            delivered = await send_alert(payload)
+            try:
+                await alert_delivery.record_delivery(
+                    self.session,
+                    tenant_id=source.tenant_id,
+                    event=payload["event"],
+                    target=get_settings().asset_alert_webhook_url,
+                    payload=payload,
+                    delivered=delivered,
+                    related_id=source.id,
+                )
+            except Exception:  # noqa: BLE001 投递记录失败不影响同步结果
+                logger.warning(
+                    "同步告警投递记录写入失败：source=%s", source.id, exc_info=True
+                )
         return finished_at
 
     async def list_syncs(
