@@ -1,8 +1,8 @@
 """通知投递记录与失败重试
 
-Webhook 每次发送都把结果写成一行 `alert_deliveries`：成功置 `sent`，失败置 `failed`
+Webhook 与邮件每次发送都把结果写成一行 `alert_deliveries`：成功置 `sent`，失败置 `failed`
 并按 `attempts` 指数退避写 `next_attempt_at`。重试由 `scripts/retry_alert_deliveries.py`
-按到期时间驱动，发送成功或达到上限后不再自动重试。
+按到期时间驱动，发送成功或达到上限后不再自动重试；重发按 `channel` 选择 Webhook 或 SMTP。
 
 这里是平台级能力，不依赖具体告警模块；载荷原样保存，重试时按记录里的目标地址重发。
 """
@@ -19,11 +19,13 @@ import httpx
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.platform import email as email_channel
 from idca.platform.models import AlertDelivery
 
 logger = logging.getLogger(__name__)
 
 CHANNEL_WEBHOOK = "webhook"
+CHANNEL_EMAIL = "email"
 STATUS_SENT = "sent"
 STATUS_FAILED = "failed"
 # 首次失败后最多再重试 4 次（总尝试 5 次）
@@ -153,6 +155,23 @@ async def post_payload(
     return True, ""
 
 
+async def dispatch(
+    item: AlertDelivery,
+    payload: dict,
+    *,
+    sender: Sender | None = None,
+) -> tuple[bool, str]:
+    """按记录的通道重发；邮件走 SMTP，其余按 Webhook 处理，`sender` 仅测试注入。"""
+    if sender is not None:
+        return await sender(item.target, payload)
+    if item.channel == CHANNEL_EMAIL:
+        subject, body = email_channel.payload_email(payload)
+        return await email_channel.send_email(
+            email_channel.split_recipients(item.target), subject, body
+        )
+    return await post_payload(item.target, payload)
+
+
 async def retry_due(
     session: AsyncSession,
     *,
@@ -166,13 +185,12 @@ async def retry_due(
     report = {"due": len(rows), "attempted": 0, "succeeded": 0, "failed": 0}
     if dry_run:
         return report
-    send = sender or post_payload
     for item in rows:
         try:
             payload = json.loads(item.payload or "{}")
         except json.JSONDecodeError:
             payload = {}
-        delivered, error = await send(item.target, payload)
+        delivered, error = await dispatch(item, payload, sender=sender)
         await mark_attempt(session, item, delivered=delivered, error=error, now=now)
         report["attempted"] += 1
         report["succeeded" if delivered else "failed"] += 1
@@ -191,7 +209,7 @@ async def retry_one(
         payload = json.loads(item.payload or "{}")
     except json.JSONDecodeError:
         payload = {}
-    delivered, error = await (sender or post_payload)(item.target, payload)
+    delivered, error = await dispatch(item, payload, sender=sender)
     return await mark_attempt(session, item, delivered=delivered, error=error, now=now)
 
 

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.95.0` · 对应 CR [CR-20261204-132](2026/CR-20261204-132-remediation-auto-approvers.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.96.0` · 对应 CR [CR-20261204-133](2026/CR-20261204-133-remediation-email-channel.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.95.0` |
+| 当前版本 | `v0.96.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -66,6 +66,7 @@
 | 法规更新会签与回滚 | 迁移 0035 给 `law_corpus_updates` 加 `approvers`/`approval_threshold`/`snapshot`/`rolled_back_by`/`rolled_back_at`，新建 `law_corpus_update_approvals`；创建更新单可配会签人（≤10）与通过人数，`apply` 前未达阈值 422、非会签人 `POST /law/updates/{id}/approve` 403、驳回即弃用；差异项补字段级新旧值与 `content_diff`（限 120 行），应用时把变化/删除条文旧值写快照，`POST /law/updates/{id}/rollback` 恢复快照并删除本次新增条文（仅最近一次可回滚）；审计 `law_corpus_update_approved/rejected/rolled_back`；`/law` 页面补会签、正文差异、回滚，列表批量取会签行 |
 | 整改会签与提醒 | 迁移 0034 给 `remediation_tasks` 加 `approvers`（JSON 邮箱列表）/`approval_threshold`/`reminder_sent_at`/`escalated_at`，新建 `remediation_approvals`（逐人 pending/approved/rejected、意见、时间，`(task_id,approver_email)` 唯一）；配置会签人后 `approve` 逐人记录、达到阈值才 `verified`（未达写 `countersign`），非会签人 403、重复通过 422，驳回退回 `in_progress` 且重新提交重置会签行；`domains/compliance/remediation_watch.py` 对临近到期（`IDCA_REMEDIATION_REMINDER_HOURS` 默认 24）写一次提醒、逾期写一次升级，审计 `remediation_task_reminded/escalated`，进程内 `RemediationWatchWorker`（`IDCA_REMEDIATION_WATCH_INTERVAL_MINUTES` 默认 60，0 关闭）；`/remediation` 补会签进度与提醒/升级标记，`stats` 增 `due_soon`/`escalated`，审计页补 2 个筛选项；创建任务未填会签人时按 `IDCA_REMEDIATION_APPROVERS_BY_SEVERITY`（JSON：严重程度 → 邮箱数组/逗号串）自动带出，显式填写优先，配置缺失或非法时退回单人复验并在创建事件标注来源 |
 | 整改通知 Webhook | 新增 `domains/compliance/remediation_alerts.py`：提醒/升级置位后 best-effort POST JSON，`IDCA_REMEDIATION_ALERT_WEBHOOK_URL` 留空只写审计，超时 `IDCA_REMEDIATION_ALERT_WEBHOOK_TIMEOUT_SECONDS`（默认 5 秒），接收人 `IDCA_REMEDIATION_ALERT_RECIPIENTS`（逗号/分号分隔）随载荷下发；同一任务同一动作只推一次，成功/失败分别写 `remediation_task_notified` / `remediation_task_notify_failed`（含 `notify_event`、`recipients`），推送失败不回滚提醒/升级状态；`summary` 增 `notified` / `notify_failed` 并在 worker 日志打印，审计页补 2 个筛选项 |
+| 整改邮件通道 | 新增 `platform/email.py`：SMTP 配置 `IDCA_SMTP_HOST/PORT/USERNAME/PASSWORD/FROM/STARTTLS/TIMEOUT_SECONDS`，`send_email` 用 `asyncio.to_thread` 包装 `smtplib`，失败返回错误不抛出；整改提醒/升级在 Webhook 之外可同时发邮件，收件人取 `IDCA_REMEDIATION_ALERT_RECIPIENTS`（为空回落责任人），两通道各落一条 `alert_deliveries`（`channel=webhook|email`），任一成功即算通知成功；`alert_delivery.dispatch` 让自动/手动重投按通道分发，邮件记录按 target 逗号拆收件人重发 |
 | 法规来源失败退避与告警 | `domains/law/watch.py` 新增 `retry_delay_minutes` / `next_attempt_at`：连续失败按 `interval × 2^(n-1)` 倍增（封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 10080 分钟），`is_due` 据此延后自动巡检（`--force` 与手动检查不受影响）；新增 `domains/law/alerts.py`：连续失败达到 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）推 `law_source_failed`、从阈值以上清零推 `law_source_recovered`，`IDCA_LAW_WATCH_ALERT_WEBHOOK_URL` 留空关闭，失败只记日志；`LawSourceRead` 增 `next_attempt_at`，`/law` 来源行显示「下次检查」，`check_law_sources.py --dry-run` 输出失败次数与下次时间 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别；上传时可声明全文/片段，声明优先于自动推断，缺口结论据此区分「仅供参考」与「确实缺失」 |
@@ -208,8 +209,8 @@
 | GET | `/api/v1/remediation/tasks/{id}` | `workflow:read`，详情 + 流转记录 + 会签行（`approvals`）与提醒/升级时间，跨租户 404 |
 | POST | `/api/v1/remediation/tasks/{id}/transition` | `workflow:write`，按状态机流转（start/submit/approve/reject/close/reopen）；有会签人时通过/驳回仅限名单内用户（否则 403），未达阈值写 `countersign`；驳回与重开必须填写理由；非法流转 422；审计 `remediation_task_transitioned` |
 | PATCH | `/api/v1/remediation/tasks/{id}` | `workflow:write`，转派责任人或调整期限（`due_at=null` 移除）；`verified`/`closed` 或空更新 422；追加 `update` 事件；审计 `remediation_task_updated` |
-| GET | `/api/v1/alert-deliveries` | `workflow:read`，租户内投递记录分页，按 `status` / `event` / `since` / `until` 过滤，时间倒序；不含原始载荷 |
-| POST | `/api/v1/alert-deliveries/{id}/retry` | `workflow:write`，仅失败记录可手动重投；结果写回记录；审计 `alert_delivery_retried` |
+| GET | `/api/v1/alert-deliveries` | `workflow:read`，租户内投递记录分页，按 `status` / `event` / `since` / `until` 过滤，时间倒序；`channel` 为 `webhook` 或 `email`；不含原始载荷 |
+| POST | `/api/v1/alert-deliveries/{id}/retry` | `workflow:write`，仅失败记录可手动重投，按 `channel` 选择 Webhook 或 SMTP；结果写回记录；审计 `alert_delivery_retried` |
 | POST | `/api/v1/remediation/tasks/{id}/attachments` | `workflow:write`，上传整改留证材料（表单 `file`），201；扩展名不在白名单 422，超 `IDCA_MAX_UPLOAD_MB` 413；审计 `remediation_attachment_uploaded` |
 | GET | `/api/v1/remediation/tasks/{id}/attachments` | `workflow:read`，附件列表（按上传时间正序） |
 | GET | `/api/v1/remediation/tasks/{id}/attachments/{attachment_id}` | `workflow:read`，下载附件（保留原文件名），跨租户或文件缺失 404 |
@@ -221,7 +222,7 @@
 
 - DPIA PDF（需确定中文字体渲染方案）；法规问答记录无归档式清理
 - 问答反馈按 Prompt 版本 / 时间范围统计与差评原因分类
-- 按严重程度自动选会签人已支持（全局 JSON 配置）；邮件/短信通道（Webhook 已可用）
+- 按严重程度自动选会签人已支持（全局 JSON 配置）；短信通道（邮件与 Webhook 已可用）
 - 法规来源变化自动生成待审更新单
 
 ## 5. 阻塞项 / 待确认
@@ -251,7 +252,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 414 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 418 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -323,13 +324,14 @@ docker compose up -d --build
 - 严重度/状态筛选只在前端生效、不入 URL；勾选与筛选刷新后重置。
 - 问答反馈统计只按法规分组，未按 Prompt 版本与时间范围拆分；无差评原因分类；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
 - 整改自动会签人依赖全局 JSON 配置，无租户级与页面维护；自动模式通过人数固定为全员通过；配置非法只在创建任务时告警并退回单人复验；自动带出的会签人不发通知。
+- 邮件通道只接整改提醒/升级，法规与同步告警仍只有 Webhook；正文为 JSON 无 HTML 模板；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
 
 ## 8. 下一步（按优先级）
 
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 3. 来源监听补充：变化自动生成待审更新单（需先确认自动建单策略）、段落级 diff 与历史、退避抖动。
-4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、投递详情与批量重投。
+4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道、投递详情与批量重投。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
 6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；问答反馈按 Prompt 版本 / 时间范围统计与差评分类。
 
@@ -369,7 +371,8 @@ docker compose up -d --build
 | [tests/test_remediation_reopen.py](../../tests/test_remediation_reopen.py) | 整改重开、理由校验、非关闭状态拒绝与审计用例 |
 | [tests/test_remediation_attachments.py](../../tests/test_remediation_attachments.py) | 整改附件上传/下载/删除、格式与大小限制、租户隔离用例 |
 | [src/idca/domains/compliance/remediation_watch.py](../../src/idca/domains/compliance/remediation_watch.py) | 整改到期提醒与超期升级巡检 |
-| [src/idca/domains/compliance/remediation_alerts.py](../../src/idca/domains/compliance/remediation_alerts.py) | 整改提醒/升级通知：接收人解析、载荷构造与 Webhook 推送 |
+| [src/idca/domains/compliance/remediation_alerts.py](../../src/idca/domains/compliance/remediation_alerts.py) | 整改提醒/升级通知：接收人解析、载荷构造、Webhook 与邮件发送 |
+| [src/idca/platform/email.py](../../src/idca/platform/email.py) | SMTP 邮件通道：配置校验、邮件构造、异步发送与载荷转邮件 |
 | [src/idca/platform/alert_delivery.py](../../src/idca/platform/alert_delivery.py) | 通知投递记录：落库、指数退避、到期查询、批量与单条重投、租户分页、留存清理 |
 | [src/idca/api/routers/alert_deliveries.py](../../src/idca/api/routers/alert_deliveries.py) | 投递记录查询与手动重投接口及审计 |
 | [tests/test_alert_deliveries_api.py](../../tests/test_alert_deliveries_api.py) | 投递记录列表过滤、租户隔离、手动重投与权限用例 |

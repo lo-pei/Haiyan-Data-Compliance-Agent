@@ -3,13 +3,15 @@
 from datetime import UTC, datetime, timedelta
 
 from conftest import TENANT_A, auth_header
+from sqlalchemy import select
 
 from idca.domains.compliance import remediation_alerts
 from idca.domains.compliance.remediation_watch import run_remediation_watch
+from idca.platform import email as email_channel
 from idca.platform.audit import list_audit_logs
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
-from idca.platform.models import RemediationTask
+from idca.platform.models import AlertDelivery, RemediationTask
 
 TASK_PATH = "/api/v1/remediation/tasks"
 
@@ -173,3 +175,118 @@ async def test_webhook_failure_keeps_task_state_and_records_audit(
     # 已置位的任务不会再次推送，也不会重复写失败审计
     again = await run_remediation_watch(reminder_hours=24)
     assert again["notify_failed"] == 0
+
+
+def test_email_recipients_prefers_configured_then_owner(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "remediation_alert_recipients", "lead@idca.local;ops@idca.local")
+    assert remediation_alerts.email_recipients("owner@idca.local") == [
+        "lead@idca.local",
+        "ops@idca.local",
+    ]
+    monkeypatch.setattr(settings, "remediation_alert_recipients", "")
+    assert remediation_alerts.email_recipients("owner@idca.local") == ["owner@idca.local"]
+    assert remediation_alerts.email_recipients("") == []
+
+
+async def test_email_channel_notifies_and_records_delivery(
+    client, tokens, session, monkeypatch
+):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "remediation_alert_webhook_url", "")
+    monkeypatch.setattr(settings, "remediation_alert_recipients", "lead@idca.local")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_from", "idca@idca.local")
+
+    sent: list[tuple[list[str], str, str]] = []
+
+    def fake_sync(recipients: list[str], subject: str, body: str) -> None:
+        sent.append((recipients, subject, body))
+
+    monkeypatch.setattr(email_channel, "_send_sync", fake_sync)
+
+    task_id = await _create_task(
+        client,
+        tokens,
+        title="邮件提醒",
+        due_at=(datetime.now(UTC) - timedelta(hours=2)).isoformat(),
+    )
+
+    summary = await run_remediation_watch(reminder_hours=24)
+    assert summary["notified"] >= 1
+    assert summary["notify_failed"] == 0
+    assert sent
+    recipients, subject, body = next(item for item in sent if task_id in item[2])
+    assert recipients == ["lead@idca.local"]
+    assert subject.startswith("[IDCA] remediation_task_escalated")
+    assert task_id in body
+
+    rows = list(
+        await session.scalars(
+            select(AlertDelivery).where(AlertDelivery.related_id == task_id)
+        )
+    )
+    assert len(rows) == 1
+    assert rows[0].channel == "email"
+    assert rows[0].status == "sent"
+    assert rows[0].target == "lead@idca.local"
+    assert rows[0].next_attempt_at is None
+
+    audits, total = await list_audit_logs(
+        session, TENANT_A, event="remediation_task_notified", limit=10
+    )
+    assert total >= 1
+    latest = next(
+        row
+        for row in audits
+        if row.detail.get("notify_event") == "remediation_task_escalated"
+    )
+    assert latest.detail["channels"] == {"email": True}
+    assert latest.detail["email_recipients"] == ["lead@idca.local"]
+
+
+async def test_email_failure_is_recorded_for_retry(client, tokens, session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "remediation_alert_webhook_url", "")
+    monkeypatch.setattr(settings, "remediation_alert_recipients", "")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_from", "idca@idca.local")
+
+    def boom(recipients: list[str], subject: str, body: str) -> None:
+        raise RuntimeError("连接超时")
+
+    monkeypatch.setattr(email_channel, "_send_sync", boom)
+
+    task_id = await _create_task(
+        client,
+        tokens,
+        title="邮件发送失败",
+        owner_email="owner@idca.local",
+        due_at=(datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+    )
+    summary = await run_remediation_watch(reminder_hours=24)
+    assert summary["notified"] == 0
+    assert summary["notify_failed"] >= 1
+
+    rows = list(
+        await session.scalars(
+            select(AlertDelivery).where(AlertDelivery.related_id == task_id)
+        )
+    )
+    assert len(rows) == 1
+    assert rows[0].channel == "email"
+    assert rows[0].status == "failed"
+    assert rows[0].target == "owner@idca.local"
+    assert "连接超时" in rows[0].last_error
+    assert rows[0].next_attempt_at is not None
+
+    failed, total = await list_audit_logs(
+        session, TENANT_A, event="remediation_task_notify_failed", limit=10
+    )
+    assert total >= 1
+    latest = next(
+        row
+        for row in failed
+        if row.detail.get("notify_event") == "remediation_task_escalated"
+    )
+    assert latest.detail["channels"] == {"email": False}

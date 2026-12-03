@@ -17,6 +17,7 @@ from idca.platform.alert_delivery import (
     record_delivery,
     retry_delay_seconds,
     retry_due,
+    retry_one,
 )
 from idca.platform.config import get_settings
 from idca.platform.models import AlertDelivery
@@ -106,6 +107,41 @@ async def test_retry_due_resends_and_stops(session):
     assert row.status == "sent"
     assert row.attempts == 2
     assert row.next_attempt_at is None
+
+
+async def test_retry_one_dispatches_email_channel(session, monkeypatch):
+    from idca.platform import email as email_channel
+
+    monkeypatch.setattr(get_settings(), "smtp_host", "smtp.example.com")
+    captured: list[tuple[list[str], str, str]] = []
+
+    async def fake_send(
+        recipients: list[str], subject: str, body: str
+    ) -> tuple[bool, str]:
+        captured.append((recipients, subject, body))
+        return True, ""
+
+    monkeypatch.setattr(email_channel, "send_email", fake_send)
+    row = await record_delivery(
+        session,
+        tenant_id=TENANT_A,
+        event="unit_email",
+        target="a@x.com, b@x.com",
+        payload={"event": "unit_email", "title": "提醒"},
+        delivered=False,
+        channel="email",
+        now=datetime.now(UTC) - timedelta(hours=2),
+    )
+
+    updated = await retry_one(session, row)
+    assert updated.status == "sent"
+    assert captured == [
+        (
+            ["a@x.com", "b@x.com"],
+            "[IDCA] unit_email：提醒",
+            '{\n  "event": "unit_email",\n  "title": "提醒"\n}',
+        )
+    ]
 
 
 async def test_retry_due_dry_run_does_not_send(session):

@@ -89,6 +89,15 @@ class Settings(BaseSettings):
     # 创建任务未填会签人时生效；留空或非法 JSON 均视为不启用
     remediation_approvers_by_severity: str = ""
 
+    # 邮件通道（整改告警与失败重投）：SMTP 服务器留空即关闭；发件人留空回落账号
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    smtp_timeout_seconds: float = 10.0
+
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
     # 审查留存：超过该天数的终态审查由 scripts/purge_reviews.py 清理，0 表示长期保留（默认）

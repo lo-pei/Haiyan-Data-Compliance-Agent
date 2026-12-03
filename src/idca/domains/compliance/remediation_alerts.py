@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 
 import httpx
 
+from idca.platform import email as email_channel
 from idca.platform.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,15 @@ def parse_recipients(raw: str) -> list[str]:
     """逗号或分号分隔，去空去重、保持原顺序。"""
     items = [item.strip() for item in raw.replace(";", ",").split(",")]
     return list(dict.fromkeys(item for item in items if item))
+
+
+def email_recipients(owner_email: str) -> list[str]:
+    """邮件收件人：配置的接收人优先，为空时回落任务责任人。"""
+    configured = parse_recipients(get_settings().remediation_alert_recipients)
+    if configured:
+        return configured
+    owner = (owner_email or "").strip()
+    return [owner] if owner else []
 
 
 def build_payload(
@@ -83,3 +93,18 @@ async def send_alert(payload: dict) -> bool:
         ",".join(payload.get("recipients") or []) or "-",
     )
     return True
+
+
+async def send_email_alert(payload: dict, owner_email: str) -> tuple[bool, str]:
+    """best-effort 邮件通知：SMTP 未配置或收件人为空时直接返回失败。"""
+    recipients = email_recipients(owner_email)
+    subject, body = email_channel.payload_email(payload)
+    delivered, error = await email_channel.send_email(recipients, subject, body)
+    if not delivered:
+        logger.warning(
+            "整改邮件通知失败：event=%s task=%s error=%s",
+            payload.get("event"),
+            payload.get("task_id"),
+            error,
+        )
+    return delivered, error

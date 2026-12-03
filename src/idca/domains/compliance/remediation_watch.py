@@ -1,8 +1,9 @@
 """整改提醒与超期升级：临近到期写一次提醒，逾期写一次升级。
 
 两类动作都只置位一次（`reminder_sent_at` / `escalated_at`），巡检重复执行不会重复写审计，
-也不会重复推送通知。通知走 Webhook（`IDCA_REMEDIATION_ALERT_WEBHOOK_URL`，留空只写审计）；
-推送失败只记日志与失败审计，不回滚已置位的提醒/升级状态。
+也不会重复推送通知。通知通道为 Webhook（`IDCA_REMEDIATION_ALERT_WEBHOOK_URL`）与邮件
+（`IDCA_SMTP_HOST`）二选一或并存，均未配置时只写审计；任一通道成功即算通知成功，
+全部失败才写失败审计，且不回滚已置位的提醒/升级状态。
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance import remediation_alerts
 from idca.platform import alert_delivery
+from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -68,11 +70,14 @@ async def _notify(
     detail: dict,
     summary: dict[str, int],
 ) -> None:
-    """未配置 Webhook 时静默跳过；推送结果无论成败都补写一条审计。"""
+    """Webhook 与邮件各自独立发送：任一通道成功即算通知成功，全部失败才算失败。"""
     settings = get_settings()
-    if not settings.remediation_alert_webhook_url.strip():
-        return
+    webhook_url = settings.remediation_alert_webhook_url.strip()
     recipients = remediation_alerts.parse_recipients(settings.remediation_alert_recipients)
+    email_targets = remediation_alerts.email_recipients(item.owner_email)
+    use_email = bool(email_targets) and email_channel.smtp_configured()
+    if not webhook_url and not use_email:
+        return
     payload = remediation_alerts.build_payload(
         event=event,
         tenant_id=item.tenant_id,
@@ -87,31 +92,75 @@ async def _notify(
         hours_left=detail.get("hours_left"),
         overdue_hours=detail.get("overdue_hours"),
     )
-    delivered = await remediation_alerts.send_alert(payload)
+    results: dict[str, bool] = {}
+    if webhook_url:
+        results["webhook"] = await remediation_alerts.send_alert(payload)
+        await _record_delivery(
+            session,
+            item=item,
+            event=event,
+            channel=alert_delivery.CHANNEL_WEBHOOK,
+            target=webhook_url,
+            payload=payload,
+            delivered=results["webhook"],
+        )
+    if use_email:
+        delivered, error = await remediation_alerts.send_email_alert(payload, item.owner_email)
+        results["email"] = delivered
+        await _record_delivery(
+            session,
+            item=item,
+            event=event,
+            channel=alert_delivery.CHANNEL_EMAIL,
+            target=", ".join(email_targets),
+            payload=payload,
+            delivered=delivered,
+            error=error,
+        )
+
+    delivered_any = any(results.values())
+    await _audit(
+        session,
+        "remediation_task_notified" if delivered_any else "remediation_task_notify_failed",
+        item,
+        now=now,
+        detail={
+            "notify_event": event,
+            "channel": ",".join(results),
+            "channels": results,
+            "recipients": recipients,
+            "email_recipients": email_targets,
+        },
+    )
+    summary["notified" if delivered_any else "notify_failed"] += 1
+
+
+async def _record_delivery(
+    session: AsyncSession,
+    *,
+    item: RemediationTask,
+    event: str,
+    channel: str,
+    target: str,
+    payload: dict,
+    delivered: bool,
+    error: str = "",
+) -> None:
+    """投递记录失败不影响提醒/升级与审计。"""
     try:
         await alert_delivery.record_delivery(
             session,
             tenant_id=item.tenant_id,
             event=event,
-            target=settings.remediation_alert_webhook_url,
+            target=target,
             payload=payload,
             delivered=delivered,
             related_id=item.id,
+            channel=channel,
+            error=error,
         )
     except Exception:  # noqa: BLE001 投递记录失败不影响提醒/升级与审计
         logger.warning("整改通知投递记录写入失败：task=%s", item.id, exc_info=True)
-    await _audit(
-        session,
-        "remediation_task_notified" if delivered else "remediation_task_notify_failed",
-        item,
-        now=now,
-        detail={
-            "notify_event": event,
-            "channel": "webhook",
-            "recipients": recipients,
-        },
-    )
-    summary["notified" if delivered else "notify_failed"] += 1
 
 
 async def run_remediation_watch(
