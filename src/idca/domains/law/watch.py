@@ -56,6 +56,86 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(normalize_source_text(text).encode("utf-8")).hexdigest()
 
 
+# 只把「行首或空白之后」的「第X条」当作条文标题，避免把「依据第四十五条规定」误切成段
+_ARTICLE_HEADING = re.compile(r"(?:^|(?<=\s))第([一二三四五六七八九十百零〇两]+)条")
+_CN_DIGITS = {
+    "零": 0,
+    "〇": 0,
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+}
+
+
+def _chinese_number(raw: str) -> int:
+    """解析「七十四」「二十」「十一」这类条号数字。"""
+    total = 0
+    current = 0
+    for char in raw:
+        if char in _CN_DIGITS:
+            current = _CN_DIGITS[char]
+        elif char == "十":
+            total += (current or 1) * 10
+            current = 0
+        elif char == "百":
+            total += (current or 1) * 100
+            current = 0
+    return total + current
+
+
+def article_number(label: str) -> int:
+    """条号排序键：无法解析的标签排到最后。"""
+    raw = label.removeprefix("第").removesuffix("条")
+    value = _chinese_number(raw)
+    return value if value > 0 else 10**6
+
+
+def split_articles(text: str) -> dict[str, str]:
+    """按「第X条」切段；没有条文标题时返回空字典。"""
+    normalized = normalize_source_text(text)
+    matches = list(_ARTICLE_HEADING.finditer(normalized))
+    if not matches:
+        return {}
+    segments: dict[str, str] = {}
+    for index, match in enumerate(matches):
+        start = match.start()
+        end = (
+            matches[index + 1].start()
+            if index + 1 < len(matches)
+            else len(normalized)
+        )
+        label = f"第{match.group(1)}条"
+        # 同一篇里重复出现同一条号时合并内容，避免键冲突
+        segments[label] = segments.get(label, "") + normalized[start:end].strip()
+    return segments
+
+
+def segment_fingerprints(text: str) -> dict[str, str]:
+    """逐段 SHA-256；无条文标题时返回空字典（仍由整页指纹判断变化）。"""
+    return {
+        label: hashlib.sha256(segment.encode("utf-8")).hexdigest()
+        for label, segment in split_articles(text).items()
+    }
+
+
+def changed_articles(previous: dict, current: dict) -> list[str]:
+    """对比两次抓取的逐段指纹，返回新增、修改与删除的条号（按条号排序）。"""
+    changed = {
+        label
+        for label, digest in (current or {}).items()
+        if (previous or {}).get(label) != digest
+    }
+    removed = {label for label in (previous or {}) if label not in (current or {})}
+    return sorted(changed | removed, key=article_number)
+
+
 async def fetch_source(url: str) -> str:
     """抓取来源页文本；用例通过注入 fetcher 覆盖，不在测试里访问外网。"""
     timeout = get_settings().law_watch_timeout_seconds
@@ -123,6 +203,9 @@ def source_read(item: LawSourceWatch) -> dict:
         "last_checked_at": item.last_checked_at,
         "last_changed_at": item.last_changed_at,
         "next_attempt_at": next_attempt_at(item),
+        # 逐段指纹覆盖的条数与最近一次变化涉及的条号
+        "segment_count": len(item.segment_fingerprints or {}),
+        "changed_sections": list(item.changed_sections or []),
         "created_at": item.created_at,
     }
 
@@ -241,6 +324,8 @@ async def update_source(
                 raise ValueError("该法规已监听同一来源地址")
             item.url = value
             item.content_hash = ""
+            item.segment_fingerprints = {}
+            item.changed_sections = []
             item.status = "ok"
             item.error = ""
             item.consecutive_failures = 0
@@ -278,17 +363,25 @@ async def check_source(
             "previous_failures": previous_failures,
             "status": item.status,
             "error": item.error,
+            "segment_count": len(item.segment_fingerprints or {}),
+            "changed_sections": list(item.changed_sections or []),
         }
 
     digest = content_hash(text)
     first = not item.content_hash
     changed = bool(item.content_hash) and item.content_hash != digest
+    segments = segment_fingerprints(text)
+    changed_sections = (
+        changed_articles(item.segment_fingerprints or {}, segments) if changed else []
+    )
     item.content_hash = digest
+    item.segment_fingerprints = segments
     item.consecutive_failures = 0
     item.error = ""
     if changed:
         item.status = "changed"
         item.last_changed_at = now
+        item.changed_sections = changed_sections
     elif item.status != "changed":
         # 已标记变化时保留标记，等人工确认后再回到 ok
         item.status = "ok"
@@ -301,6 +394,8 @@ async def check_source(
         "previous_failures": previous_failures,
         "status": item.status,
         "error": "",
+        "segment_count": len(segments),
+        "changed_sections": changed_sections,
     }
 
 
@@ -311,6 +406,7 @@ async def acknowledge_source(
     if item.status != "changed":
         raise ValueError("来源当前没有待确认的变化")
     item.status = "ok"
+    item.changed_sections = []
     await session.commit()
     await session.refresh(item)
     return item
@@ -342,8 +438,11 @@ async def audit_check_result(
             context=context,
             tenant_id=get_settings().default_tenant_id,
             actor_email=actor_email,
-            detail={**detail, "changed_at": changed_at},
-        )
+            detail={
+                **detail,
+                "changed_at": changed_at,
+                "changed_sections": (result.get("changed_sections") or [])[:50],
+            },        )
     if result["status"] == "error" and result["previous_status"] != "error":
         await record_audit(
             session,

@@ -563,6 +563,8 @@ export type LawSource = {
   last_checked_at: string | null;
   last_changed_at: string | null;
   next_attempt_at: string | null;
+  segment_count: number;
+  changed_sections: string[];
   created_at: string;
 };
 

@@ -718,6 +718,10 @@ class LawSourceWatch(Base):
     url: Mapped[str] = mapped_column(String(1024))
     # 归一化正文的指纹；空表示尚未建立基线
     content_hash: Mapped[str] = mapped_column(String(64), default="")
+    # 按「第X条」切段后的逐段指纹，用于定位受影响条号
+    segment_fingerprints: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 最近一次发生变化时受影响的条号，人工确认后清空
+    changed_sections: Mapped[list] = mapped_column(JSON, default=list)
     # ok / changed / error
     status: Mapped[str] = mapped_column(String(20), default="ok")
     error: Mapped[str] = mapped_column(Text, default="")

@@ -48,7 +48,8 @@ async def test_retry_failed_review_runs_again(client, session, tokens):
     data = response.json()["data"]
     assert data["status"] == "running"
     assert data["error"] is None
-    assert data["job"]["status"] == "queued"
+    # worker 轮询间隔只有 100ms，重排后可能已被领取；queued 与 running 都表示重试已生效
+    assert data["job"]["status"] in {"queued", "running"}
 
     completed = await wait_review(client, tokens["reviewer"], review_id)
     assert completed["status"] == "completed"

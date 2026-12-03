@@ -881,6 +881,9 @@ class LawSourceRead(BaseModel):
     last_changed_at: datetime | None = None
     # 下次检查时间：失败后按连续次数倍增退避；停用或从未检查为 null
     next_attempt_at: datetime | None = None
+    # 逐段指纹覆盖的条数与最近一次变化涉及的条号（人工确认后清空）
+    segment_count: int = 0
+    changed_sections: list[str] = Field(default_factory=list)
     created_at: datetime
 
 

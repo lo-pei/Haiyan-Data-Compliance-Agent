@@ -1179,6 +1179,18 @@ export default function LawPage() {
                               下次检查 {formatTime(item.next_attempt_at)}
                             </span>
                           ) : null}
+                          {item.changed_sections.length > 0 ? (
+                            <span className="text-[11px] text-warn">
+                              受影响 {item.changed_sections.slice(0, 5).join("、")}
+                              {item.changed_sections.length > 5
+                                ? ` 等 ${item.changed_sections.length} 条`
+                                : ""}
+                            </span>
+                          ) : item.status === "changed" && item.segment_count === 0 ? (
+                            <span className="text-[11px] text-warn">
+                              整页变化（未识别条文标题）
+                            </span>
+                          ) : null}
                           {item.consecutive_failures > 0 ? (
                             <span className="text-[11px] text-danger">
                               连续失败 {item.consecutive_failures} 次
