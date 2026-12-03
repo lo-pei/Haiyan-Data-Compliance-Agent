@@ -750,6 +750,32 @@ class LawAskRead(BaseModel):
     confidence: float = 0.0
     prompt_version: str = ""
     retrieved: list[LawArticleRead] = Field(default_factory=list)
+    # 本次问答落库后的记录 ID，便于前端跳转或导出
+    record_id: str = ""
+
+
+class LawQaRecordRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    question: str
+    law_code: str = ""
+    status: Literal["answered", "refused"]
+    refusal_reason: str = ""
+    conclusion: str = ""
+    created_by: str = ""
+    created_at: datetime
+
+
+class LawQaRecordDetail(LawQaRecordRead):
+    result: dict = Field(default_factory=dict)
+
+
+class LawQaRecordPage(BaseModel):
+    items: list[LawQaRecordRead] = Field(default_factory=list)
+    total: int = 0
+    limit: int
+    offset: int
 
 
 class LawCorpusUpdateCreate(BaseModel):

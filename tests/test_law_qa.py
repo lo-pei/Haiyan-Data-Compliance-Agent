@@ -7,6 +7,7 @@ from idca.domains.law.service import import_corpus
 from idca.platform.audit import list_audit_logs
 
 ASK_PATH = "/api/v1/law/ask"
+HISTORY_PATH = "/api/v1/law/qa-records"
 
 CORPUS = {
     "law_code": "TESTQA",
@@ -224,3 +225,91 @@ async def test_ask_writes_audit(client, tokens, session, monkeypatch):
     assert detail["status"] == "answered"
     assert detail["citations"] == ["第四十五条"]
     assert detail["question_chars"] == len("个人信息的查阅权如何行使")
+
+
+async def test_qa_history_persists_and_exports(client, tokens, session, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert answered.status_code == 200
+    record_id = answered.json()["data"]["record_id"]
+    assert record_id
+
+    listing = await client.get(
+        f"{HISTORY_PATH}?limit=5", headers=auth_header(tokens["reviewer"])
+    )
+    assert listing.status_code == 200
+    items = listing.json()["data"]["items"]
+    assert any(item["id"] == record_id for item in items)
+    assert "result" not in items[0]
+
+    detail = await client.get(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert detail.status_code == 200
+    assert detail.json()["data"]["result"]["conclusion"]
+
+    report = await client.get(
+        f"{HISTORY_PATH}/{record_id}/report",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert report.status_code == 200
+    assert "法规问答记录" in report.text
+    assert "个人信息的查阅权如何行使" in report.text
+    assert "第四十五条" in report.text
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_report_exported", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["record_id"] == record_id
+
+
+async def test_qa_refusal_is_persisted(client, tokens):
+    refused = await client.post(
+        ASK_PATH,
+        json={"question": "火星基地的氧气供应如何安排", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert refused.status_code == 200
+    data = refused.json()["data"]
+    assert data["status"] == "refused"
+    assert data["record_id"]
+
+    detail = await client.get(
+        f"{HISTORY_PATH}/{data['record_id']}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["data"]["status"] == "refused"
+    assert detail.json()["data"]["refusal_reason"]
+
+
+async def test_qa_history_is_tenant_scoped(client, tokens, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    record_id = answered.json()["data"]["record_id"]
+
+    listing = await client.get(
+        f"{HISTORY_PATH}?limit=100", headers=auth_header(tokens["outsider"])
+    )
+    assert listing.status_code == 200
+    assert all(item["id"] != record_id for item in listing.json()["data"]["items"])
+
+    detail = await client.get(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["outsider"])
+    )
+    assert detail.status_code == 404
+
+    report = await client.get(
+        f"{HISTORY_PATH}/{record_id}/report",
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert report.status_code == 404

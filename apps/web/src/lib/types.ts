@@ -479,6 +479,25 @@ export type LawAskResult = {
   confidence: number;
   prompt_version: string;
   retrieved: LawArticle[];
+  record_id: string;
+};
+
+export type LawQaRecord = {
+  id: string;
+  question: string;
+  law_code: string;
+  status: "answered" | "refused";
+  refusal_reason: string;
+  conclusion: string;
+  created_by: string;
+  created_at: string;
+};
+
+export type LawQaRecordPage = {
+  items: LawQaRecord[];
+  total: number;
+  limit: number;
+  offset: number;
 };
 
 export type LawCorpusDiffItem = {

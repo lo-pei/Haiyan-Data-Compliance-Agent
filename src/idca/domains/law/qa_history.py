@@ -1,0 +1,124 @@
+"""法规问答记录：快照落库、分页查询与 Markdown 报告。"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.platform.models import LawQaRecord
+
+
+async def save_record(
+    session: AsyncSession,
+    *,
+    tenant_id: str,
+    created_by: str,
+    question: str,
+    law_code: str,
+    result: dict,
+) -> LawQaRecord:
+    """保存一次问答的完整结果快照，问题原文只留租户内。"""
+    item = LawQaRecord(
+        tenant_id=tenant_id,
+        question=question.strip(),
+        law_code=(law_code or "").upper(),
+        status=result.get("status", "answered"),
+        refusal_reason=result.get("refusal_reason", ""),
+        conclusion=result.get("conclusion", ""),
+        result=result,
+        created_by=created_by,
+        created_at=datetime.now(UTC),
+    )
+    session.add(item)
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def list_records(
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[LawQaRecord], int]:
+    total = await session.scalar(
+        select(func.count())
+        .select_from(LawQaRecord)
+        .where(LawQaRecord.tenant_id == tenant_id)
+    )
+    rows = await session.scalars(
+        select(LawQaRecord)
+        .where(LawQaRecord.tenant_id == tenant_id)
+        .order_by(LawQaRecord.created_at.desc(), LawQaRecord.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(rows), int(total or 0)
+
+
+async def get_record(
+    session: AsyncSession, tenant_id: str, record_id: str
+) -> LawQaRecord | None:
+    item = await session.get(LawQaRecord, record_id)
+    if item is None or item.tenant_id != tenant_id:
+        return None
+    return item
+
+
+def report_markdown(item: LawQaRecord) -> str:
+    """导出问答记录：提问、结论、依据与元信息，便于评审留档。"""
+    result = item.result or {}
+    lines = [
+        "# 法规问答记录",
+        "",
+        "## 提问",
+        "",
+        item.question,
+        "",
+        "## 结论",
+        "",
+    ]
+    if item.status == "answered":
+        lines.append(result.get("conclusion") or "（无结论）")
+        lines.append("")
+        basis = result.get("basis") or []
+        if basis:
+            lines += ["## 依据", ""]
+            for entry in basis:
+                lines.append(
+                    f"- {entry.get('article_no', '')}《{entry.get('law_name', '')}》："
+                    f"{entry.get('quote', '')}"
+                )
+                if entry.get("reason"):
+                    lines.append(f"  - {entry['reason']}")
+            lines.append("")
+        for title, key in (("适用条件", "conditions"), ("例外", "exceptions"), ("建议", "advice")):
+            value = (result.get(key) or "").strip()
+            if value:
+                lines += [f"## {title}", "", value, ""]
+    else:
+        lines += [f"拒答：{item.refusal_reason or '未检索到可支撑结论的条文'}", ""]
+
+    retrieved_label = (
+        "、".join(
+            entry.get("article_no", "") for entry in (result.get("retrieved") or [])
+        )
+        or "—"
+    )
+    lines += [
+        "## 元信息",
+        "",
+        f"- 记录编号：{item.id}",
+        f"- 法规范围：{item.law_code or '全部法规'}",
+        f"- 状态：{'已给出结论' if item.status == 'answered' else '拒答'}",
+        f"- 置信度：{result.get('confidence', 0)}",
+        f"- Prompt：{result.get('prompt_version', '')}",
+        f"- 召回条号：{retrieved_label}",
+        f"- 记录人：{item.created_by or '—'}",
+        f"- 生成时间：{item.created_at.strftime('%Y-%m-%d %H:%M UTC') if item.created_at else '—'}",
+        "",
+    ]
+    return "\n".join(lines)

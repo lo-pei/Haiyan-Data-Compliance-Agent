@@ -13,9 +13,11 @@ import {
   createLawCorpusUpdate,
   createLawSource,
   discardLawCorpusUpdate,
+  downloadLawQaReport,
   getUser,
   listLawArticles,
   listLawCorpusUpdates,
+  listLawQaRecords,
   listLawSources,
   listLaws,
   rollbackLawCorpusUpdate,
@@ -27,6 +29,7 @@ import type {
   LawCatalogItem,
   LawCorpusUpdate,
   LawCorpusUpdateApproval,
+  LawQaRecord,
   LawSource,
 } from "@/lib/types";
 
@@ -86,6 +89,9 @@ export default function LawPage() {
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<LawAskResult | null>(null);
   const [askError, setAskError] = useState("");
+  const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
+  const [qaRecordTotal, setQaRecordTotal] = useState(0);
+  const [qaHistoryError, setQaHistoryError] = useState("");
 
   // 检索区
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
@@ -170,6 +176,21 @@ export default function LawPage() {
     if (allowed) void refresh();
   }, [allowed, refresh]);
 
+  const loadQaRecords = useCallback(async () => {
+    setQaHistoryError("");
+    try {
+      const page = await listLawQaRecords(5, 0);
+      setQaRecords(page.items);
+      setQaRecordTotal(page.total);
+    } catch (err) {
+      setQaHistoryError(err instanceof ApiError ? err.message : "加载问答记录失败");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (allowed) void loadQaRecords();
+  }, [allowed, loadQaRecords]);
+
   async function submitQuestion() {
     const text = question.trim();
     if (text.length < 2) {
@@ -182,6 +203,7 @@ export default function LawPage() {
     try {
       const result = await askLaw({ question: text, law: askLawCode, topK });
       setAnswer(result);
+      void loadQaRecords();
     } catch (err) {
       if (err instanceof ApiError && err.status === 503) {
         setAskError("后端尚未配置语义模型，问答暂不可用；可先用下方条文检索核对依据。");
@@ -190,6 +212,17 @@ export default function LawPage() {
       }
     } finally {
       setAsking(false);
+    }
+  }
+
+  async function exportQaRecord(recordId: string) {
+    setQaHistoryError("");
+    try {
+      await downloadLawQaReport(recordId);
+    } catch (err) {
+      setQaHistoryError(
+        err instanceof ApiError ? err.message : "导出问答记录失败",
+      );
     }
   }
 
@@ -637,6 +670,54 @@ export default function LawPage() {
                 )}
               </div>
             ) : null}
+          </section>
+
+          <section className="mt-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-2">
+              <h2 className="font-serif text-lg text-ink">问答记录</h2>
+              <span className="font-mono text-xs text-ink-muted">
+                最近 {qaRecords.length} / 共 {qaRecordTotal} 条
+              </span>
+            </div>
+            {qaHistoryError ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {qaHistoryError}
+              </p>
+            ) : qaRecords.length === 0 ? (
+              <p className="py-6 text-xs text-ink-muted">
+                暂无问答记录；提问成功或拒答后自动留档。
+              </p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {qaRecords.map((record) => (
+                  <li
+                    key={record.id}
+                    className="flex flex-wrap items-start justify-between gap-3 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="break-words text-sm text-ink">{record.question}</p>
+                      <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                        {record.status === "answered" ? "已给出结论" : "拒答"} ·{" "}
+                        {record.law_code || "全部法规"} · {record.created_by || "—"} ·{" "}
+                        {formatTime(record.created_at)}
+                      </p>
+                      {record.status === "refused" && record.refusal_reason ? (
+                        <p className="mt-1 text-xs text-ink-muted">
+                          {record.refusal_reason}
+                        </p>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void exportQaRecord(record.id)}
+                      className="shrink-0 text-xs text-ink underline underline-offset-4 hover:text-accent"
+                    >
+                      导出记录
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section className="mt-8">

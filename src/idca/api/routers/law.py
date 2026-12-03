@@ -1,6 +1,7 @@
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from idca.api.deps import LawReadUser, LawWriteUser, SessionDep, audit_context
 from idca.api.schemas import (
@@ -19,13 +20,16 @@ from idca.api.schemas import (
     LawCorpusUpdateCreate,
     LawCorpusUpdatePage,
     LawCorpusUpdateRead,
+    LawQaRecordDetail,
+    LawQaRecordPage,
+    LawQaRecordRead,
     LawSourceCheckRead,
     LawSourceCreate,
     LawSourcePage,
     LawSourceRead,
     LawSourceUpdate,
 )
-from idca.domains.law import service
+from idca.domains.law import qa_history, service
 from idca.domains.law import updates as update_service
 from idca.domains.law import watch as watch_service
 from idca.llm import LAW_QA_PROMPT_VERSION, LawQaChannel, LLMError, build_llm_client
@@ -145,12 +149,24 @@ async def ask_law(
             },
         )
 
+    async def _save(result: LawAskRead) -> None:
+        record = await qa_history.save_record(
+            session,
+            tenant_id=user.tenant_id,
+            created_by=user.email,
+            question=payload.question,
+            law_code=payload.law,
+            result=result.model_dump(mode="json"),
+        )
+        result.record_id = record.id
+
     if not articles:
         result = LawAskRead(
             status="refused",
             refusal_reason="法规库未检索到相关条文，暂不能回答",
             prompt_version=LAW_QA_PROMPT_VERSION,
         )
+        await _save(result)
         await _audit(result)
         return ApiResponse(data=result, trace_id=trace_id)
 
@@ -191,8 +207,71 @@ async def ask_law(
             prompt_version=LAW_QA_PROMPT_VERSION,
             retrieved=retrieved,
         )
+    await _save(result)
     await _audit(result)
     return ApiResponse(data=result, trace_id=trace_id)
+
+
+@router.get("/qa-records", response_model=ApiResponse[LawQaRecordPage])
+async def list_qa_records(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[LawQaRecordPage]:
+    """租户内的问答记录，时间倒序；列表不返回完整结果快照。"""
+    items, total = await qa_history.list_records(
+        session, user.tenant_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=LawQaRecordPage(
+            items=[LawQaRecordRead.model_validate(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/qa-records/{record_id}", response_model=ApiResponse[LawQaRecordDetail])
+async def get_qa_record(
+    request: Request, session: SessionDep, user: LawReadUser, record_id: str
+) -> ApiResponse[LawQaRecordDetail]:
+    item = await qa_history.get_record(session, user.tenant_id, record_id)
+    if item is None:
+        raise NotFoundError("问答记录不存在")
+    return ApiResponse(
+        data=LawQaRecordDetail.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/qa-records/{record_id}/report")
+async def export_qa_report(
+    request: Request, session: SessionDep, user: LawReadUser, record_id: str
+) -> Response:
+    """导出问答记录 Markdown：问题、结论、依据与元信息。"""
+    item = await qa_history.get_record(session, user.tenant_id, record_id)
+    if item is None:
+        raise NotFoundError("问答记录不存在")
+    content = qa_history.report_markdown(item)
+    await record_audit(
+        session,
+        event="law_qa_report_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"record_id": item.id, "status": item.status},
+    )
+    filename = quote(f"法规问答-{item.id[:8]}.md")
+    return Response(
+        content=content,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
 
 
 @router.post("/updates", response_model=ApiResponse[LawCorpusUpdateRead], status_code=201)

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.80.0` · 对应 CR [CR-20261204-117](2026/CR-20261204-117-remediation-transfer.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.81.0` · 对应 CR [CR-20261204-118](2026/CR-20261204-118-law-qa-history.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.80.0` |
+| 当前版本 | `v0.81.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0038，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0039，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -112,6 +112,7 @@
 | 整改转派与期限 | `PATCH /remediation/tasks/{id}`（`workflow:write`）可改责任人/期限，`due_at=null` 移除期限；`verified`/`closed` 拒绝调整，空更新 422；每次调整追加一条 `update` 事件（自动生成「责任人 A → B；期限 X → Y」备注）并写审计 `remediation_task_updated`；`/remediation` 详情新增调整表单，时间线补「转派/调整」标签 |
 | 通知投递记录与重试 | 迁移 0037 新建 `alert_deliveries`（租户、通道、事件、目标地址、原始载荷与 SHA-256、状态、尝试次数、错误、关联对象、下次尝试时间）；`platform/alert_delivery.py` 提供落库、到期查询、指数退避（300 秒起、封顶 1 天、最多 5 次）与重投；整改提醒/升级与法规来源失败/恢复告警发送后各落一条；`scripts/retry_alert_deliveries.py`（`--limit` / `--dry-run`）重投到期记录并写审计 `alert_delivery_retried`，审计页新增筛选项 |
 | 法规来源段落指纹 | 迁移 0038 给 `law_source_watches` 加 `segment_fingerprints`（条号 → 段哈希）与 `changed_sections`（最近变化条号）；`domains/law/watch.py` 新增 `split_articles`（只认行首/空白后的「第X条」，排除正文引用）、`segment_fingerprints`、`article_number`（中文条号解析排序）、`changed_articles`（新增/修改/删除）；整页指纹变化时给出受影响条号，首次只建基线、抓取失败保留旧值、确认后清空；`LawSourceRead` 增 `segment_count` / `changed_sections`，`/law` 来源行展示受影响条号或「整页变化」提示 |
+| 法规问答历史 | 迁移 0039 新建 `law_qa_records`：问答时把提问与完整结果快照（依据/条件/例外/建议/召回/置信度）按租户落库，正常作答、模型拒答与未检索到条文三条路径都保存，返回体补 `record_id`；`domains/law/qa_history.py` 提供保存、分页、详情与 Markdown 报告；`GET /law/qa-records`（摘要列表）、`/{id}`（含快照）、`/{id}/report`（导出，审计 `law_qa_report_exported`）；`/law` 页新增「问答记录」区块（最近 5 条、拒答理由与导出） |
 
 ## 3. 接口清单
 
@@ -166,7 +167,10 @@
 | GET | `/api/v1/law/articles` | `law:read`，法规条文检索，参数 `q`（关键词，空格/顿号分隔）/ `law`（法规代码）/ `article`（条文号）/ `limit` / `offset`，按相关度排序 |
 | GET | `/api/v1/law/articles/{id}` | `law:read`，条文详情（原文、要点、施行日期、官方链接、语料版本），不存在 404 |
 | GET | `/api/v1/law/laws` | `law:read`，已入库法规清单、条数、语料版本与官方链接 |
-| POST | `/api/v1/law/ask` | `law:read`，单轮问答 `{question(2..500), law, top_k(1..8)}`；返回 `status=answered|refused`、五段式答案、已校验引用 `basis[]`、`confidence`、`prompt_version` 与召回条文 `retrieved[]`；未检索到条文或引用不可核验时拒答，未配置模型 503 |
+| POST | `/api/v1/law/ask` | `law:read`，单轮问答 `{question(2..500), law, top_k(1..8)}`；返回 `status=answered|refused`、五段式答案、已校验引用 `basis[]`、`confidence`、`prompt_version`、召回条文 `retrieved[]` 与 `record_id`；作答/拒答均落问答记录，未配置模型 503 |
+| GET | `/api/v1/law/qa-records` | `law:read`，租户内问答记录分页（`limit` / `offset`），时间倒序；摘要不含完整快照 |
+| GET | `/api/v1/law/qa-records/{id}` | `law:read`，问答详情（含 `result` 快照），跨租户 404 |
+| GET | `/api/v1/law/qa-records/{id}/report` | `law:read`，导出 Markdown（提问、结论、依据、条件/例外/建议与元信息）；审计 `law_qa_report_exported` |
 | POST | `/api/v1/law/updates` | `law:write`，提交新语料（`payload` 对象或整份 `yaml` 二选一，另可带 `note` 与可选 `approvers`/`approval_threshold`），返回待审更新单（差异三态、字段新旧值、正文 diff、影响规则、版本对比）；无差异或缺 `corpus_version` 422 |
 | GET | `/api/v1/law/updates` | `law:read`，更新单分页 `{items,total,limit,offset}`，时间倒序，可按 `status` / `law` 过滤，含会签人与逐人结论 |
 | GET | `/api/v1/law/updates/{id}` | `law:read`，更新单详情（差异、影响规则、备注、会签、应用/回滚人时间），不存在 404 |
@@ -205,7 +209,7 @@
 
 ## 4. 未开始
 
-- 法规问答报告导出（需先持久化问答历史）与 DPIA PDF（需确定中文字体渲染方案）
+- DPIA PDF（需确定中文字体渲染方案）；法规问答记录无删除/留存与筛选
 - 整改任务转派、按严重程度自动选会签人；邮件/短信通道（Webhook 已可用）
 - 法规来源变化自动生成待审更新单
 
@@ -236,7 +240,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 390 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 393 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -282,7 +286,7 @@ docker compose up -d --build
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；未限制单任务附件数量与累计容量，无配额与病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录无独立查询页面与接口，只能查库或看脚本输出；载荷明文保存标题、责任人邮箱等内部信息，无加密与留存清理；现网 `send_alert` 只返回布尔，首次失败错误摘要为通用的「推送失败」，重投失败才记录具体异常；重试无抖动与并发锁，多副本同时跑脚本可能重复投递；数据源同步告警尚未接入该记录表。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown 与 Word，无 PDF；Word 无租户抬头、保密声明、页眉页脚与模板切换；页面已提供（`/dpia`）。
-- 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），仍无会话历史、条款内高亮与审查页反向跳转。
+- 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人按更新单手填（≤10 位），无租户级审批组或按法规自动选人；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文，回滚也需 `law:write` 且不再走会签；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文不做引用检查（问答历史中的条号不会标注失效）；更新单与语料全租户共享、无留存清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天，无抖动），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化不自动生成更新单、不做正文 diff 与多来源交叉校验；来源只能停用不能删除，无租户隔离与留存清理；进程内巡检（默认关闭）多副本会各跑一次，需单副本或改用 cron 脚本。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
@@ -314,7 +318,7 @@ docker compose up -d --build
 3. 来源监听补充：变化自动生成待审更新单、段落级 diff 与历史、退避抖动、投递记录查询页与留存清理。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、附件配额、按严重程度自动选会签人、通知投递记录页面。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
-6. 报告补充：法规问答历史持久化与报告导出、DPIA PDF（中文字体方案）、Word 抬头与模板化。
+6. 报告补充：DPIA PDF（中文字体方案）、Word 抬头与模板化；法规问答记录留存清理、筛选与用户反馈。
 
 ## 9. 关键文件索引
 
@@ -339,7 +343,8 @@ docker compose up -d --build
 | [src/idca/domains/law/service.py](../../src/idca/domains/law/service.py) | 法规语料导入（幂等 / dry-run）、条文检索打分、法规汇总 |
 | [src/idca/domains/law/updates.py](../../src/idca/domains/law/updates.py) | 法规更新单：差异比对、会签、快照回滚、条文引用解析与影响规则、应用/弃用 |
 | [src/idca/domains/law/watch.py](../../src/idca/domains/law/watch.py) | 法规来源监听：抓取、整页与逐段指纹比对、受影响条号、状态与失败累计、失败退避、进程内巡检 |
-| [tests/test_law_watch_segments.py](../../tests/test_law_watch_segments.py) | 法规来源切段、条号解析排序、逐段指纹与受影响条号接口用例 |
+| [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询与 Markdown 报告 |
+| [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、payload 构造与 Webhook 推送 |
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
@@ -387,7 +392,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0038 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0039 |
 
 ## 10. 协作约定摘要
 

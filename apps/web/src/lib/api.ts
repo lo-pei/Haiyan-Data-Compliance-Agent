@@ -30,6 +30,7 @@ import type {
   LawCorpusRollbackResult,
   LawCorpusUpdate,
   LawCorpusUpdatePage,
+  LawQaRecordPage,
   LawSource,
   LawSourceCheckResult,
   LawSourcePage,
@@ -606,6 +607,23 @@ export function askLaw(payload: {
       top_k: payload.topK,
     }),
   });
+}
+
+export function listLawQaRecords(
+  limit = 5,
+  offset = 0,
+): Promise<LawQaRecordPage> {
+  return request<LawQaRecordPage>(
+    `/api/v1/law/qa-records?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function downloadLawQaReport(recordId: string): Promise<void> {
+  return downloadFile(
+    `/api/v1/law/qa-records/${recordId}/report`,
+    `法规问答-${recordId.slice(0, 8)}.md`,
+    "导出问答记录失败",
+  );
 }
 
 export function listLawCorpusUpdates(params: {

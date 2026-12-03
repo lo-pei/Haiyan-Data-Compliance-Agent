@@ -593,6 +593,29 @@ class AlertDelivery(Base):
     )
 
 
+class LawQaRecord(Base):
+    """法规问答记录：按租户保存提问与完整结论快照，供回溯与导出。"""
+
+    __tablename__ = "law_qa_records"
+    __table_args__ = (
+        Index("ix_law_qa_records_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    law_code: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(10), default="answered")
+    refusal_reason: Mapped[str] = mapped_column(Text, default="")
+    conclusion: Mapped[str] = mapped_column(Text, default="")
+    # 完整 LawAskRead 快照（依据、条件、例外、建议、召回条号与置信度）
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class LawArticle(Base):
     """法规条文：全租户共享的公共参考数据，按「法规代码 + 条文号」唯一。
 
