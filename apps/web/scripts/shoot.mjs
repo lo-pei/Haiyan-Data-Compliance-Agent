@@ -82,6 +82,24 @@ try {
     await measure(page, "law", width);
     await page.screenshot({ path: path.join(OUT, `07-law-${width}.png`) });
   }
+
+  // C4 页面：影响评估与安全事件（表单与列表都要真实渲染）
+  for (const [key, path, file] of [
+    ["dpia", "/dpia", "08-dpia"],
+    ["incidents", "/incidents", "10-incidents"],
+  ]) {
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("form, input", { timeout: 20000 });
+    await page.screenshot({ path: path.join(OUT, `${file}-1440.png`) });
+
+    for (const width of [1280, 1024, 768, 390]) {
+      await page.setViewport({ width, height: 900 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await measure(page, key, width);
+      await page.screenshot({ path: path.join(OUT, `${file}-${width}.png`) });
+    }
+  }
 } finally {
   await browser.close();
 }

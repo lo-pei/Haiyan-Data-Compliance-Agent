@@ -15,8 +15,13 @@ import type {
   DataSourceItem,
   DataSourceSyncResult,
   DocumentItem,
+  DpiaAssessment,
+  DpiaPage,
+  DpiaTemplate,
   Finding,
   FindingDecisionPage,
+  Incident,
+  IncidentPage,
   LawArticle,
   LawArticlePage,
   LawAskResult,
@@ -590,4 +595,103 @@ export function askLaw(payload: {
       top_k: payload.topK,
     }),
   });
+}
+
+async function downloadMarkdown(path: string, filename: string): Promise<void> {
+  const url = `${baseUrl()}${path}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "导出报告失败", response.status);
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+export function getDpiaTemplate(): Promise<DpiaTemplate> {
+  return request<DpiaTemplate>("/api/v1/dpia/template");
+}
+
+export function listDpia(limit = 10, offset = 0): Promise<DpiaPage> {
+  return request<DpiaPage>(`/api/v1/dpia?limit=${limit}&offset=${offset}`);
+}
+
+export function getDpia(assessmentId: string): Promise<DpiaAssessment> {
+  return request<DpiaAssessment>(`/api/v1/dpia/${assessmentId}`);
+}
+
+export function createDpia(payload: {
+  title: string;
+  scenario: string;
+  answers: Record<string, string>;
+}): Promise<DpiaAssessment> {
+  return request<DpiaAssessment>("/api/v1/dpia", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function downloadDpiaReport(assessmentId: string, title: string): Promise<void> {
+  return downloadMarkdown(`/api/v1/dpia/${assessmentId}/report`, `DPIA-${title}.md`);
+}
+
+export function listIncidents(params: {
+  status?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<IncidentPage> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  query.set("limit", String(params.limit ?? 10));
+  query.set("offset", String(params.offset ?? 0));
+  return request<IncidentPage>(`/api/v1/incidents?${query.toString()}`);
+}
+
+export function getIncident(incidentId: string): Promise<Incident> {
+  return request<Incident>(`/api/v1/incidents/${incidentId}`);
+}
+
+export function createIncident(payload: {
+  title: string;
+  discovered_at: string;
+  occurred_at?: string | null;
+  categories: string[];
+  affected_count: number;
+  severity: "high" | "medium" | "low";
+  description: string;
+  measures: string;
+}): Promise<Incident> {
+  return request<Incident>("/api/v1/incidents", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateIncident(
+  incidentId: string,
+  payload: {
+    status?: string;
+    measures?: string;
+    description?: string;
+    notified_regulator?: boolean;
+    notified_individuals?: boolean;
+  },
+): Promise<Incident> {
+  return request<Incident>(`/api/v1/incidents/${incidentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function downloadIncidentReport(incidentId: string, title: string): Promise<void> {
+  return downloadMarkdown(`/api/v1/incidents/${incidentId}/report`, `事件报告-${title}.md`);
 }

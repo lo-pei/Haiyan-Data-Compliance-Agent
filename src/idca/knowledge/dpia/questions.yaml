@@ -118,7 +118,7 @@ questions:
     required: true
     advice: 补齐告知事项、单独同意与数据处理协议，并留存接收方清单。
     options:
-      - key: none
+      - key: not_applicable
         label: 不涉及第三方
         score: 0
       - key: compliant

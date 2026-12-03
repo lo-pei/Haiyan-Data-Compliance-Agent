@@ -37,6 +37,11 @@ const EVENT_OPTIONS = [
   { value: "audit_logs_exported", label: "审计导出" },
   { value: "reviews_purged", label: "审查留存清理" },
   { value: "law_question_answered", label: "法规问答" },
+  { value: "dpia_created", label: "DPIA 评估" },
+  { value: "dpia_report_exported", label: "DPIA 报告导出" },
+  { value: "incident_created", label: "安全事件登记" },
+  { value: "incident_updated", label: "安全事件更新" },
+  { value: "incident_report_exported", label: "事件报告导出" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -71,6 +76,11 @@ const EVENT_COLOR: Record<string, string> = {
   audit_logs_exported: "text-warn",
   reviews_purged: "text-danger",
   law_question_answered: "text-accent",
+  dpia_created: "text-accent",
+  dpia_report_exported: "text-accent",
+  incident_created: "text-danger",
+  incident_updated: "text-warn",
+  incident_report_exported: "text-accent",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

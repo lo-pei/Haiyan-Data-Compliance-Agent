@@ -1,0 +1,557 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import {
+  ApiError,
+  createIncident,
+  downloadIncidentReport,
+  getIncident,
+  getUser,
+  listIncidents,
+  updateIncident,
+} from "@/lib/api";
+import type { Incident } from "@/lib/types";
+
+const PAGE_SIZE = 10;
+const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
+const CATEGORIES = [
+  "账号信息",
+  "联系方式",
+  "身份信息",
+  "医疗健康",
+  "金融账户",
+  "行踪轨迹",
+  "生物识别",
+  "不满十四周岁未成年人",
+  "其他",
+];
+const SEVERITY_LABEL: Record<string, string> = { high: "高", medium: "中", low: "低" };
+const SEVERITY_COLOR: Record<string, string> = {
+  high: "text-danger",
+  medium: "text-warn",
+  low: "text-ink-muted",
+};
+const STATUS_LABEL: Record<string, string> = {
+  reported: "已登记",
+  assessing: "评估中",
+  notifying: "通知中",
+  closed: "已关闭",
+};
+
+function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function toLocalInput(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+function formatTime(value: string | null): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function slaText(item: Incident): string {
+  const hours = Math.round(item.sla.hours_left);
+  if (item.sla.regulator_notified) return "已上报";
+  if (item.sla.overdue) return `逾期 ${Math.abs(hours)} 小时`;
+  return `剩余 ${hours} 小时`;
+}
+
+export default function IncidentsPage() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [items, setItems] = useState<Incident[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [title, setTitle] = useState("");
+  const [discoveredAt, setDiscoveredAt] = useState(toLocalInput(new Date()));
+  const [categories, setCategories] = useState<string[]>([]);
+  const [affectedCount, setAffectedCount] = useState(0);
+  const [severity, setSeverity] = useState<"high" | "medium" | "low">("medium");
+  const [description, setDescription] = useState("");
+  const [measures, setMeasures] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const [selected, setSelected] = useState<Incident | null>(null);
+  const [statusDraft, setStatusDraft] = useState("reported");
+  const [measuresDraft, setMeasuresDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [reporting, setReporting] = useState(false);
+
+  useEffect(() => {
+    const user = getUser();
+    setAllowed(
+      Boolean(
+        user &&
+          (user.is_superuser || user.roles.some((role) => WORKFLOW_ROLES.includes(role))),
+      ),
+    );
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const page = await listIncidents({
+        status: status || undefined,
+        limit: PAGE_SIZE,
+        offset: pageIndex * PAGE_SIZE,
+      });
+      setItems(page.items);
+      setTotal(page.total);
+      setError("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载事件列表失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [status, pageIndex]);
+
+  useEffect(() => {
+    if (allowed) void refresh();
+  }, [allowed, refresh]);
+
+  function toggleCategory(value: string) {
+    setCategories((prev) =>
+      prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value],
+    );
+  }
+
+  async function submit() {
+    if (title.trim().length === 0) {
+      setError("请先填写事件标题。");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const created = await createIncident({
+        title: title.trim(),
+        discovered_at: new Date(discoveredAt).toISOString(),
+        categories,
+        affected_count: Number(affectedCount) || 0,
+        severity,
+        description: description.trim(),
+        measures: measures.trim(),
+      });
+      setSelected(created);
+      setStatusDraft(created.status);
+      setMeasuresDraft(created.measures);
+      setTitle("");
+      setCategories([]);
+      setAffectedCount(0);
+      setDescription("");
+      setMeasures("");
+      setPageIndex(0);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "登记事件失败，请稍后重试");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function openDetail(incidentId: string) {
+    try {
+      const detail = await getIncident(incidentId);
+      setSelected(detail);
+      setStatusDraft(detail.status);
+      setMeasuresDraft(detail.measures);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载事件详情失败");
+    }
+  }
+
+  async function patch(payload: {
+    status?: string;
+    measures?: string;
+    notified_regulator?: boolean;
+    notified_individuals?: boolean;
+  }) {
+    if (!selected) return;
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await updateIncident(selected.id, payload);
+      setSelected(updated);
+      setStatusDraft(updated.status);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "更新事件失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function exportReport(item: Incident) {
+    setReporting(true);
+    try {
+      await downloadIncidentReport(item.id, item.title);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出报告失败");
+    } finally {
+      setReporting(false);
+    }
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <AppShell active="incidents">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">个人信息安全事件</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            登记泄露、篡改或丢失事件，系统按类别与影响人数判定通知义务，并以发现时间起算 72 小时。
+          </p>
+        </div>
+        <div className="font-mono text-xs text-ink-muted">共 {total} 起事件</div>
+      </div>
+
+      {allowed === false ? (
+        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+          <p className="text-sm text-ink">当前角色无权使用事件响应</p>
+          <p className="mt-2 text-xs text-ink-muted">
+            事件登记与处置对合规专员、业务提交人与管理员开放，请联系管理员调整角色。
+          </p>
+        </div>
+      ) : (
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
+          <section className="border border-line bg-surface px-5 py-5">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <h2 className="font-serif text-lg text-ink">登记事件</h2>
+              <span className="text-xs text-ink-muted">发现时间决定 72 小时截止</span>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
+                事件标题（必填）
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={200}
+                  placeholder="例如：合作方接口未鉴权导致账号信息泄露"
+                  className="h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                发现时间（必填）
+                <input
+                  type="datetime-local"
+                  value={discoveredAt}
+                  onChange={(event) => setDiscoveredAt(event.target.value)}
+                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                影响人数
+                <input
+                  type="number"
+                  min={0}
+                  value={affectedCount}
+                  onChange={(event) => setAffectedCount(Number(event.target.value))}
+                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                严重程度
+                <select
+                  value={severity}
+                  onChange={(event) =>
+                    setSeverity(event.target.value as "high" | "medium" | "low")
+                  }
+                  className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="high">高</option>
+                  <option value="medium">中</option>
+                  <option value="low">低</option>
+                </select>
+              </label>
+              <div className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
+                涉及类别
+                <div className="flex flex-wrap gap-2">
+                  {CATEGORIES.map((item) => {
+                    const checked = categories.includes(item);
+                    return (
+                      <label
+                        key={item}
+                        className={`flex cursor-pointer items-center gap-2 border px-3 py-2 text-xs ${
+                          checked ? "border-ink text-ink" : "border-line text-ink-muted"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCategory(item)}
+                        />
+                        {item}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
+                事件描述
+                <textarea
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  rows={3}
+                  maxLength={4000}
+                  placeholder="说明数据流向、暴露范围与发现过程"
+                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
+                已采取措施
+                <textarea
+                  value={measures}
+                  onChange={(event) => setMeasures(event.target.value)}
+                  rows={2}
+                  maxLength={4000}
+                  placeholder="例如：已冻结接口、轮换密钥、阻断异常调用"
+                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                />
+              </label>
+            </div>
+
+            {error ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="mt-5">
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={submitting}
+                className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+              >
+                {submitting ? "正在登记…" : "登记事件"}
+              </button>
+            </div>
+          </section>
+
+          <section>
+            {selected ? (
+              <article className="border border-line bg-surface px-5 py-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-xs text-ink-muted">
+                      发现于 {formatTime(selected.discovered_at)} · {STATUS_LABEL[selected.status]}
+                    </p>
+                    <h2 className="mt-1 font-serif text-lg text-ink">{selected.title}</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                  >
+                    关闭
+                  </button>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
+                  <span className={SEVERITY_COLOR[selected.severity]}>
+                    {SEVERITY_LABEL[selected.severity]}危
+                  </span>
+                  <span
+                    className={`font-mono ${
+                      selected.sla.overdue ? "text-danger" : "text-ink-muted"
+                    }`}
+                  >
+                    {slaText(selected)}
+                  </span>
+                  <span className="font-mono text-ink-muted">
+                    截止 {formatTime(selected.sla.deadline)}
+                  </span>
+                  <span className="font-mono text-ink-muted">
+                    影响 {selected.affected_count} 人
+                  </span>
+                </div>
+
+                <dl className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-ink-muted">通知监管</dt>
+                    <dd className="mt-1 text-sm text-ink">
+                      {selected.notify_regulator ? "应当通知" : "未触发阈值"}
+                      <span className="ml-2 font-mono text-[11px] text-ink-muted">
+                        {formatTime(selected.notified_regulator_at)}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-ink-muted">通知个人</dt>
+                    <dd className="mt-1 text-sm text-ink">
+                      {selected.notify_individuals ? "应当通知" : "未触发阈值"}
+                      <span className="ml-2 font-mono text-[11px] text-ink-muted">
+                        {formatTime(selected.notified_individuals_at)}
+                      </span>
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    处置状态
+                    <select
+                      value={statusDraft}
+                      onChange={(event) => setStatusDraft(event.target.value)}
+                      className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    >
+                      {Object.entries(STATUS_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    已采取措施
+                    <textarea
+                      value={measuresDraft}
+                      onChange={(event) => setMeasuresDraft(event.target.value)}
+                      rows={2}
+                      className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void patch({ status: statusDraft, measures: measuresDraft })
+                      }
+                      disabled={saving}
+                      className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                    >
+                      保存进展
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void patch({ notified_regulator: true })}
+                      disabled={saving || Boolean(selected.notified_regulator_at)}
+                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:text-ink-muted/40 disabled:no-underline"
+                    >
+                      标记已上报监管
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void patch({ notified_individuals: true })}
+                      disabled={saving || Boolean(selected.notified_individuals_at)}
+                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:text-ink-muted/40 disabled:no-underline"
+                    >
+                      标记已通知个人
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void exportReport(selected)}
+                      disabled={reporting}
+                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                    >
+                      {reporting ? "正在导出…" : "导出报送草稿"}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ) : null}
+
+            <div className={`${selected ? "mt-6" : ""} flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2`}>
+              <h2 className="font-serif text-lg text-ink">事件列表</h2>
+              <label className="flex items-center gap-2 text-xs text-ink-muted">
+                状态
+                <select
+                  value={status}
+                  onChange={(event) => {
+                    setStatus(event.target.value);
+                    setPageIndex(0);
+                  }}
+                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="">全部</option>
+                  {Object.entries(STATUS_LABEL).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {loading ? (
+              <p className="py-8 text-xs text-ink-muted">正在加载…</p>
+            ) : items.length === 0 ? (
+              <div className="py-12 text-center">
+                <p className="text-sm text-ink">没有符合条件的事件</p>
+                <p className="mt-2 text-xs text-ink-muted">
+                  调整状态筛选，或在左侧登记一起新事件。
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-2">
+                {items.map((item) => (
+                  <li key={item.id} className="border-b border-line">
+                    <button
+                      type="button"
+                      onClick={() => void openDetail(item.id)}
+                      className="flex w-full flex-wrap items-baseline justify-between gap-2 py-3 text-left"
+                    >
+                      <span className="text-sm text-ink">{item.title}</span>
+                      <span className="flex items-center gap-3">
+                        <span className={`text-xs ${SEVERITY_COLOR[item.severity]}`}>
+                          {SEVERITY_LABEL[item.severity]}危
+                        </span>
+                        <span
+                          className={`font-mono text-[11px] ${
+                            item.sla.overdue ? "text-danger" : "text-ink-muted"
+                          }`}
+                        >
+                          {slaText(item)}
+                        </span>
+                        <span className="font-mono text-[11px] text-ink-muted">
+                          {STATUS_LABEL[item.status]}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {items.length > 0 ? (
+              <div className="mt-3 flex items-center justify-between text-xs text-ink-muted">
+                <button
+                  type="button"
+                  onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                  disabled={pageIndex === 0}
+                  className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                >
+                  上一页
+                </button>
+                <span className="font-mono">
+                  第 {pageIndex + 1} / {pageCount} 页
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPageIndex((index) => index + 1)}
+                  disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                  className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                >
+                  下一页
+                </button>
+              </div>
+            ) : null}
+          </section>
+        </div>
+      )}
+    </AppShell>
+  );
+}

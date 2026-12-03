@@ -480,3 +480,88 @@ export type LawAskResult = {
   prompt_version: string;
   retrieved: LawArticle[];
 };
+
+export type DpiaOption = {
+  key: string;
+  label: string;
+  score: number;
+};
+
+export type DpiaQuestion = {
+  id: string;
+  text: string;
+  required: boolean;
+  advice: string;
+  options: DpiaOption[];
+};
+
+export type DpiaScenario = {
+  code: string;
+  name: string;
+  base_score: number;
+  questions: string[];
+};
+
+export type DpiaTemplate = {
+  version: string;
+  thresholds: Record<string, number>;
+  scenarios: DpiaScenario[];
+  questions: DpiaQuestion[];
+};
+
+export type DpiaAssessment = {
+  id: string;
+  title: string;
+  scenario: string;
+  scenario_name: string;
+  answers: Record<string, string>;
+  score: number;
+  risk_level: "high" | "medium" | "low";
+  mandatory_missing: { id: string; text: string }[];
+  conclusion: string;
+  status: "draft" | "completed";
+  created_by: string;
+  created_at: string;
+};
+
+export type DpiaPage = {
+  items: DpiaAssessment[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type IncidentSla = {
+  deadline: string;
+  hours_left: number;
+  overdue: boolean;
+  regulator_notified: boolean;
+  notified_at: string;
+};
+
+export type Incident = {
+  id: string;
+  title: string;
+  discovered_at: string;
+  occurred_at: string | null;
+  categories: string[];
+  affected_count: number;
+  severity: "high" | "medium" | "low";
+  description: string;
+  measures: string;
+  status: "reported" | "assessing" | "notifying" | "closed";
+  notify_regulator: boolean;
+  notify_individuals: boolean;
+  notified_regulator_at: string | null;
+  notified_individuals_at: string | null;
+  created_by: string;
+  created_at: string;
+  sla: IncidentSla;
+};
+
+export type IncidentPage = {
+  items: Incident[];
+  total: number;
+  limit: number;
+  offset: number;
+};

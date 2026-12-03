@@ -90,7 +90,8 @@ async def test_dpia_create_list_and_report(client, tokens, session):
     assert response.status_code == 201, response.text
     data = response.json()["data"]
     assert data["risk_level"] == "high"
-    assert data["score"] == 60
+    # 场景基础 20 + 安全 10 + 影响评估 10 + 敏感 20 + 第三方未同意未签协议 30
+    assert data["score"] == 90
     assert data["status"] == "completed"
     assert data["conclusion"]
     assessment_id = data["id"]

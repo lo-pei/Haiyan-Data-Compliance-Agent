@@ -1,0 +1,384 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import {
+  ApiError,
+  createDpia,
+  downloadDpiaReport,
+  getDpia,
+  getUser,
+  listDpia,
+  getDpiaTemplate,
+} from "@/lib/api";
+import type { DpiaAssessment, DpiaTemplate } from "@/lib/types";
+
+const PAGE_SIZE = 10;
+const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
+const RISK_LABEL: Record<string, string> = { high: "高风险", medium: "中风险", low: "低风险" };
+const RISK_COLOR: Record<string, string> = {
+  high: "text-danger",
+  medium: "text-warn",
+  low: "text-ink-muted",
+};
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+export default function DpiaPage() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [template, setTemplate] = useState<DpiaTemplate | null>(null);
+  const [title, setTitle] = useState("");
+  const [scenario, setScenario] = useState("general");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const [items, setItems] = useState<DpiaAssessment[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<DpiaAssessment | null>(null);
+  const [reporting, setReporting] = useState(false);
+
+  useEffect(() => {
+    const user = getUser();
+    setAllowed(
+      Boolean(
+        user &&
+          (user.is_superuser || user.roles.some((role) => WORKFLOW_ROLES.includes(role))),
+      ),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    void getDpiaTemplate()
+      .then((data) => {
+        setTemplate(data);
+        setScenario(data.scenarios[0]?.code ?? "general");
+      })
+      .catch((err) =>
+        setError(err instanceof ApiError ? err.message : "加载问卷模板失败"),
+      );
+  }, [allowed]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const page = await listDpia(PAGE_SIZE, pageIndex * PAGE_SIZE);
+      setItems(page.items);
+      setTotal(page.total);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载评估记录失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [pageIndex]);
+
+  useEffect(() => {
+    if (allowed) void refresh();
+  }, [allowed, refresh]);
+
+  const questions = useMemo(() => {
+    if (!template) return [];
+    const current = template.scenarios.find((item) => item.code === scenario);
+    const index = new Map(template.questions.map((item) => [item.id, item]));
+    return (current?.questions ?? [])
+      .map((id) => index.get(id))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [template, scenario]);
+
+  function changeScenario(code: string) {
+    setScenario(code);
+    const next = template?.scenarios.find((item) => item.code === code);
+    const allowedIds = new Set(next?.questions ?? []);
+    setAnswers((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([key]) => allowedIds.has(key))),
+    );
+  }
+
+  async function submit() {
+    if (title.trim().length === 0) {
+      setError("请先填写评估标题。");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const created = await createDpia({ title: title.trim(), scenario, answers });
+      setSelected(created);
+      setPageIndex(0);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "提交评估失败，请稍后重试");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function openDetail(assessmentId: string) {
+    try {
+      setSelected(await getDpia(assessmentId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载评估详情失败");
+    }
+  }
+
+  async function exportReport(item: DpiaAssessment) {
+    setReporting(true);
+    try {
+      await downloadDpiaReport(item.id, item.title);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出报告失败");
+    } finally {
+      setReporting(false);
+    }
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <AppShell active="dpia">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">个人信息保护影响评估</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            按场景问卷作答，系统按选项分值给出风险等级与结论；结论需经合规人员复核后使用。
+          </p>
+        </div>
+        <div className="font-mono text-xs text-ink-muted">
+          {template ? `问卷版本 ${template.version}` : ""}
+        </div>
+      </div>
+
+      {allowed === false ? (
+        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+          <p className="text-sm text-ink">当前角色无权使用影响评估</p>
+          <p className="mt-2 text-xs text-ink-muted">
+            影响评估对合规专员、业务提交人与管理员开放，请联系管理员调整角色。
+          </p>
+        </div>
+      ) : (
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+          <section className="border border-line bg-surface px-5 py-5">
+            <div className="flex items-center justify-between border-b border-line pb-2">
+              <h2 className="font-serif text-lg text-ink">新建评估</h2>
+              <span className="text-xs text-ink-muted">必答项缺失可先存为草稿</span>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-4">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                评估标题（必填）
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={200}
+                  placeholder="例如：体检数据用于健康管理的评估"
+                  className="h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                评估场景
+                <select
+                  value={scenario}
+                  onChange={(event) => changeScenario(event.target.value)}
+                  className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  {(template?.scenarios ?? []).map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <ol className="mt-6 flex flex-col gap-5">
+              {questions.map((question, index) => (
+                <li key={question.id} className="border-t border-line pt-4">
+                  <p className="text-sm leading-6 text-ink">
+                    <span className="mr-2 font-mono text-xs text-ink-muted">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    {question.text}
+                    {question.required ? (
+                      <span className="ml-2 text-[11px] text-ink-muted">必答</span>
+                    ) : null}
+                  </p>
+                  <div className="mt-2 flex flex-col gap-2">
+                    {question.options.map((option) => {
+                      const checked = answers[question.id] === option.key;
+                      return (
+                        <label
+                          key={option.key}
+                          className={`flex cursor-pointer items-start gap-2 border px-3 py-2 text-xs leading-5 ${
+                            checked
+                              ? "border-ink text-ink"
+                              : "border-line text-ink-muted hover:border-ink-muted"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={question.id}
+                            checked={checked}
+                            onChange={() =>
+                              setAnswers((prev) => ({ ...prev, [question.id]: option.key }))
+                            }
+                            className="mt-0.5"
+                          />
+                          <span className="flex-1">{option.label}</span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            +{option.score}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </li>
+              ))}
+            </ol>
+
+            {error ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={submitting || !template}
+                className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+              >
+                {submitting ? "正在生成…" : "生成评估"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnswers({});
+                  setTitle("");
+                  setError("");
+                }}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                清空
+              </button>
+            </div>
+          </section>
+
+          <section>
+            {selected ? (
+              <article className="border border-line bg-surface px-5 py-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-xs text-ink-muted">
+                      {selected.scenario_name} · {formatTime(selected.created_at)}
+                    </p>
+                    <h2 className="mt-1 font-serif text-lg text-ink">{selected.title}</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                  >
+                    关闭
+                  </button>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <span className={`text-sm ${RISK_COLOR[selected.risk_level]}`}>
+                    {RISK_LABEL[selected.risk_level]}
+                  </span>
+                  <span className="font-mono text-xs text-ink-muted">得分 {selected.score}</span>
+                  <span className="font-mono text-xs text-ink-muted">
+                    {selected.status === "completed" ? "已完成" : "草稿"}
+                  </span>
+                </div>
+                <p className="mt-4 whitespace-pre-line border-t border-line pt-4 text-sm leading-7 text-ink">
+                  {selected.conclusion}
+                </p>
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => void exportReport(selected)}
+                    disabled={reporting}
+                    className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                  >
+                    {reporting ? "正在导出…" : "导出评估报告"}
+                  </button>
+                </div>
+              </article>
+            ) : null}
+
+            <div className={`${selected ? "mt-6" : ""} flex items-center justify-between border-b border-line pb-2`}>
+              <h2 className="font-serif text-lg text-ink">评估记录</h2>
+              <span className="font-mono text-xs text-ink-muted">共 {total} 条</span>
+            </div>
+
+            {loading ? (
+              <p className="py-8 text-xs text-ink-muted">正在加载…</p>
+            ) : items.length === 0 ? (
+              <div className="py-12 text-center">
+                <p className="text-sm text-ink">还没有评估记录</p>
+                <p className="mt-2 text-xs text-ink-muted">
+                  在左侧填写标题与问卷后点击「生成评估」，结论会保存在这里。
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-2">
+                {items.map((item) => (
+                  <li key={item.id} className="border-b border-line">
+                    <button
+                      type="button"
+                      onClick={() => void openDetail(item.id)}
+                      className="flex w-full flex-wrap items-baseline justify-between gap-2 py-3 text-left"
+                    >
+                      <span className="text-sm text-ink">{item.title}</span>
+                      <span className="flex items-center gap-3">
+                        <span className={`text-xs ${RISK_COLOR[item.risk_level]}`}>
+                          {RISK_LABEL[item.risk_level]}
+                        </span>
+                        <span className="font-mono text-[11px] text-ink-muted">
+                          {formatTime(item.created_at)}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {items.length > 0 ? (
+              <div className="mt-3 flex items-center justify-between text-xs text-ink-muted">
+                <button
+                  type="button"
+                  onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                  disabled={pageIndex === 0}
+                  className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                >
+                  上一页
+                </button>
+                <span className="font-mono">
+                  第 {pageIndex + 1} / {pageCount} 页
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPageIndex((index) => index + 1)}
+                  disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                  className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                >
+                  下一页
+                </button>
+              </div>
+            ) : null}
+          </section>
+        </div>
+      )}
+    </AppShell>
+  );
+}
