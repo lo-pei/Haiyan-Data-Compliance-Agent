@@ -252,6 +252,7 @@ docs/changelog/
 | [CR-20261203-107](2026/CR-20261203-107-law-corpus-updates.md) | 2026-12-03 | v0.69.0 → v0.70.0 | feat | 法规语料更新流水线：差异比对、影响规则提示、提交/应用分离与 `/law` 区块；迁移 0032 | src/idca、alembic、apps/web、scripts、tests | A | 生效 |
 | [CR-20261203-108](2026/CR-20261203-108-law-source-watch.md) | 2026-12-03 | v0.70.0 → v0.71.0 | feat | 法规来源变更监听：定时抓取、指纹比对、变化/失败状态与确认，进程内巡检与脚本；迁移 0033 | src/idca、alembic、apps/web、scripts、tests | A | 生效 |
 | [CR-20261203-109](2026/CR-20261203-109-remediation-approvals.md) | 2026-12-03 | v0.71.0 → v0.72.0 | feat | 整改审批会签：逐人结论与通过阈值、非会签人 403、到期提醒与超期升级巡检；迁移 0034 | src/idca、alembic、apps/web、tests | A | 生效 |
+| [CR-20261204-110](2026/CR-20261204-110-law-update-approvals.md) | 2026-12-04 | v0.72.0 → v0.73.0 | feat | 法规更新单会签、正文差异预览、应用前快照与一键回滚；迁移 0035 | src/idca、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

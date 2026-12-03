@@ -758,12 +758,19 @@ class LawCorpusUpdateCreate(BaseModel):
     payload: dict | None = None
     yaml: str | None = Field(default=None, max_length=200_000)
     note: str = Field(default="", max_length=500)
+    # 可选会签：留空时任一 law:write 可直接应用
+    approvers: list[str] = Field(default_factory=list, max_length=10)
+    approval_threshold: int | None = Field(default=None, ge=1, le=10)
 
 
 class LawCorpusDiffItem(BaseModel):
     article_no: str
     topic: str = ""
     fields: list[str] = Field(default_factory=list)
+    # 字段级新旧值（正文过长会截断），仅变化项有
+    changes: dict = Field(default_factory=dict)
+    # 正文统一 diff 片段，仅 content 变化时有
+    content_diff: list[str] = Field(default_factory=list)
 
 
 class LawCorpusDiffRead(BaseModel):
@@ -781,6 +788,16 @@ class LawAffectedRuleRead(BaseModel):
     changed_articles: list[str] = Field(default_factory=list)
 
 
+class LawCorpusApprovalRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    approver_email: str
+    decision: str
+    note: str = ""
+    decided_at: datetime | None = None
+
+
 class LawCorpusUpdateRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -793,10 +810,20 @@ class LawCorpusUpdateRead(BaseModel):
     note: str = ""
     diff: LawCorpusDiffRead = Field(default_factory=LawCorpusDiffRead)
     affected_rules: list[LawAffectedRuleRead] = Field(default_factory=list)
+    approvers: list[str] = Field(default_factory=list)
+    approval_threshold: int = 1
+    approvals: list[LawCorpusApprovalRead] = Field(default_factory=list)
     created_by: str = ""
     applied_by: str = ""
     applied_at: datetime | None = None
+    rolled_back_by: str = ""
+    rolled_back_at: datetime | None = None
     created_at: datetime
+
+
+class LawCorpusDecision(BaseModel):
+    action: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=500)
 
 
 class LawCorpusUpdatePage(BaseModel):
@@ -814,6 +841,12 @@ class LawCorpusApplyRead(BaseModel):
     update: LawCorpusUpdateRead
     # 应用后重算的索引状态：条数、差异计数与新版本
     index: dict = Field(default_factory=dict)
+
+
+class LawCorpusRollbackRead(BaseModel):
+    update: LawCorpusUpdateRead
+    # 回滚结果：恢复条数、删除的新增条文数、恢复后的语料版本
+    result: dict = Field(default_factory=dict)
 
 
 class LawSourceCreate(BaseModel):

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from datetime import UTC, datetime
@@ -18,11 +19,19 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law.service import normalize_corpus
-from idca.platform.models import LawArticle, LawCorpusUpdate
+from idca.platform.models import LawArticle, LawCorpusUpdate, LawCorpusUpdateApproval
 from idca.rules.engine import load_rules
 
 # 内置规则只覆盖《个人信息保护法》，其他法规暂不做规则影响提示
 RULE_LAW_CODE = "PIPL"
+MAX_APPROVERS = 10
+# 正文差异只保留有限行数，避免把整部法规的 diff 塞进更新单 JSON
+TEXT_DIFF_LINES = 120
+FIELD_PREVIEW_CHARS = 2000
+
+
+class NotUpdateApproverError(ValueError):
+    """当前用户不在更新单会签名单内。"""
 
 _CN_DIGITS = {
     "零": 0,
@@ -105,8 +114,59 @@ def referenced_numbers(article_text: str) -> set[int]:
     return numbers
 
 
+def _email(value: str) -> str:
+    return (value or "").strip().lower()
+
+
+def normalize_approvers(approvers: list[str] | None) -> list[str]:
+    """去空、去重、统一小写，最多 10 位；顺序保持输入顺序。"""
+    result: list[str] = []
+    for raw in approvers or []:
+        value = _email(raw)
+        if value and value not in result:
+            result.append(value)
+    if len(result) > MAX_APPROVERS:
+        raise ValueError(f"会签人最多 {MAX_APPROVERS} 位")
+    return result
+
+
+def normalize_threshold(approvers: list[str], threshold: int | None) -> int:
+    if not approvers:
+        return 1
+    value = len(approvers) if threshold is None else int(threshold)
+    if value < 1 or value > len(approvers):
+        raise ValueError(f"通过人数需在 1~{len(approvers)} 之间")
+    return value
+
+
+def _preview(value: object) -> str:
+    text = "" if value is None else str(value)
+    if len(text) <= FIELD_PREVIEW_CHARS:
+        return text
+    return text[:FIELD_PREVIEW_CHARS] + "…（已截断）"
+
+
+def content_diff(old: str, new: str) -> list[str]:
+    """给变化条文生成统一 diff 片段，供页面预览；过长只保留前 120 行。"""
+    lines = list(
+        difflib.unified_diff(
+            (old or "").splitlines(),
+            (new or "").splitlines(),
+            fromfile="现行",
+            tofile="提交",
+            lineterm="",
+        )
+    )
+    if len(lines) > TEXT_DIFF_LINES:
+        lines = lines[:TEXT_DIFF_LINES] + ["…（差异过长，已截断）"]
+    return lines
+
+
 def diff_corpus(rows: list[dict], current_rows: list[LawArticle]) -> dict:
-    """按条文号比对：新增 / 内容变化 / 删除 / 未变，返回可入库的差异快照。"""
+    """按条文号比对：新增 / 内容变化 / 删除 / 未变，返回可入库的差异快照。
+
+    变化项附带字段级新旧值，正文另附统一 diff 片段，便于应用前预览。
+    """
     current = {item.article_no: item for item in current_rows}
     incoming = {row["article_no"]: row for row in rows}
     added: list[dict] = []
@@ -121,7 +181,22 @@ def diff_corpus(rows: list[dict], current_rows: list[LawArticle]) -> dict:
             field for field in _COMPARE_FIELDS if getattr(existing, field) != row[field]
         ]
         if fields:
-            updated.append({"article_no": article_no, "topic": row["topic"], "fields": fields})
+            changes = {
+                field: {
+                    "old": _preview(getattr(existing, field, "")),
+                    "new": _preview(row.get(field, "")),
+                }
+                for field in fields
+            }
+            item = {
+                "article_no": article_no,
+                "topic": row["topic"],
+                "fields": fields,
+                "changes": changes,
+            }
+            if "content" in fields:
+                item["content_diff"] = content_diff(existing.content, row["content"])
+            updated.append(item)
         else:
             unchanged += 1
     removed = [
@@ -204,13 +279,21 @@ async def preview_update(session: AsyncSession, payload: dict) -> dict:
 
 
 async def create_update(
-    session: AsyncSession, payload: dict, *, note: str = "", created_by: str = ""
+    session: AsyncSession,
+    payload: dict,
+    *,
+    note: str = "",
+    created_by: str = "",
+    approvers: list[str] | None = None,
+    approval_threshold: int | None = None,
 ) -> LawCorpusUpdate:
     """按新语料生成待审更新单；与现行条文无差异时直接拒绝，避免空更新单。"""
     preview = await preview_update(session, payload)
     if not preview["changed"]:
         raise ValueError("语料与现行条文一致，无需新建更新单")
 
+    emails = normalize_approvers(approvers)
+    threshold = normalize_threshold(emails, approval_threshold)
     # YAML 可能把日期解析成 date 对象：入库前统一转成可 JSON 序列化的原始类型
     stored = json.loads(json.dumps(payload, default=str, ensure_ascii=False))
     item = LawCorpusUpdate(
@@ -223,9 +306,20 @@ async def create_update(
         payload=stored,
         diff=preview["diff"],
         affected_rules=preview["affected_rules"],
+        approvers=emails,
+        approval_threshold=threshold,
         created_by=created_by,
     )
     session.add(item)
+    await session.flush()
+    session.add_all(
+        LawCorpusUpdateApproval(
+            update_id=item.id,
+            approver_email=email,
+            decision="pending",
+        )
+        for email in emails
+    )
     await session.commit()
     await session.refresh(item)
     return item
@@ -233,6 +327,85 @@ async def create_update(
 
 async def get_update(session: AsyncSession, update_id: str) -> LawCorpusUpdate | None:
     return await session.get(LawCorpusUpdate, update_id)
+
+
+async def list_approvals(
+    session: AsyncSession, update_id: str
+) -> list[LawCorpusUpdateApproval]:
+    rows = await session.scalars(
+        select(LawCorpusUpdateApproval)
+        .where(LawCorpusUpdateApproval.update_id == update_id)
+        .order_by(
+            LawCorpusUpdateApproval.created_at.asc(), LawCorpusUpdateApproval.id.asc()
+        )
+    )
+    return list(rows)
+
+
+async def _approved_count(session: AsyncSession, update_id: str) -> int:
+    value = await session.scalar(
+        select(func.count(LawCorpusUpdateApproval.id)).where(
+            LawCorpusUpdateApproval.update_id == update_id,
+            LawCorpusUpdateApproval.decision == "approved",
+        )
+    )
+    return int(value or 0)
+
+
+async def approvals_map(
+    session: AsyncSession, update_ids: list[str]
+) -> dict[str, list[LawCorpusUpdateApproval]]:
+    """列表页一次性取回会签行，避免逐条查询。"""
+    result: dict[str, list[LawCorpusUpdateApproval]] = {item: [] for item in update_ids}
+    if not update_ids:
+        return result
+    rows = await session.scalars(
+        select(LawCorpusUpdateApproval)
+        .where(LawCorpusUpdateApproval.update_id.in_(update_ids))
+        .order_by(
+            LawCorpusUpdateApproval.created_at.asc(), LawCorpusUpdateApproval.id.asc()
+        )
+    )
+    for row in rows:
+        result.setdefault(row.update_id, []).append(row)
+    return result
+
+
+async def decide_approval(
+    session: AsyncSession,
+    item: LawCorpusUpdate,
+    *,
+    action: str,
+    actor_email: str,
+    note: str = "",
+) -> LawCorpusUpdate:
+    """更新单会签：通过只记结论，驳回直接弃用（需重新提交新语料）。"""
+    if item.status != "pending":
+        raise ValueError(f"更新单状态为 {item.status}，不能会签")
+    approvers = normalize_approvers(item.approvers)
+    if not approvers:
+        raise ValueError("该更新单未配置会签人")
+    actor = _email(actor_email)
+    if actor not in approvers:
+        raise NotUpdateApproverError("仅会签人可执行该操作")
+
+    rows = await list_approvals(session, item.id)
+    current = next((row for row in rows if row.approver_email == actor), None)
+    if current is None:
+        raise NotUpdateApproverError("会签人名单已变更，请刷新后重试")
+    if action == "approve" and current.decision == "approved":
+        raise ValueError("您已通过该更新单，请等待其他会签人")
+
+    current.decision = "approved" if action == "approve" else "rejected"
+    current.note = note.strip()
+    current.decided_at = datetime.now(UTC)
+    if action == "reject":
+        item.status = "discarded"
+        reason = f"会签驳回：{note.strip()}" if note.strip() else "会签驳回"
+        item.note = f"{item.note}\n{reason}".strip()
+    await session.commit()
+    await session.refresh(item)
+    return item
 
 
 async def list_updates(
@@ -263,20 +436,61 @@ async def list_updates(
     return rows, int(total or 0)
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _article_snapshot(row: LawArticle) -> dict:
+    fields = (
+        "article_no",
+        "topic",
+        "content",
+        "law_name",
+        "effective_date",
+        "source_url",
+        "corpus_version",
+    )
+    return {field: getattr(row, field, "") for field in fields}
+
+
 async def apply_update(
     session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
 ) -> dict[str, int | str]:
     """应用更新单：按最新库状态重算差异，增改删条文并重建检索索引。
 
-    只有 pending 可应用；重复调用会被拒绝，避免同一份语料写两遍。
+    只有 pending 可应用；配置了会签人的更新单需先达到通过人数。
+    应用前把受影响条文的旧值写入 `snapshot`，供一键回滚。
     """
     if item.status != "pending":
         raise ValueError(f"更新单状态为 {item.status}，不能应用")
+
+    approvers = normalize_approvers(item.approvers)
+    if approvers:
+        threshold = max(1, min(item.approval_threshold or 1, len(approvers)))
+        approved = await _approved_count(session, item.id)
+        if approved < threshold:
+            raise ValueError(f"会签未达到通过人数（{approved}/{threshold}），不能应用")
 
     rows = normalize_corpus(item.payload)
     current = await _load_current(session, item.law_code)
     diff = diff_corpus(rows, list(current.values()))
     changed = _changed_article_nos(diff)
+    removed = sorted(set(current) - {row["article_no"] for row in rows})
+    current_version = max(
+        (row.corpus_version for row in current.values()), default=item.previous_version
+    )
+    affected = {entry["article_no"] for entry in diff["updated"]} | set(removed)
+    item.snapshot = {
+        "version": current_version,
+        "articles": [
+            _article_snapshot(current[article_no])
+            for article_no in sorted(affected)
+            if article_no in current
+        ],
+    }
+    item.previous_version = current_version
 
     for row in rows:
         existing = current.get(row["article_no"])
@@ -289,7 +503,6 @@ async def apply_update(
         existing.effective_date = row["effective_date"]
         existing.source_url = row["source_url"]
         existing.corpus_version = row["corpus_version"]
-    removed = sorted(set(current) - {row["article_no"] for row in rows})
     if removed:
         await session.execute(
             delete(LawArticle).where(
@@ -312,6 +525,84 @@ async def apply_update(
         "updated": len(diff["updated"]),
         "removed": len(removed),
         "corpus_version": item.corpus_version,
+    }
+
+
+async def rollback_update(
+    session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
+) -> dict[str, int | str]:
+    """把已应用的更新单回滚到应用前的条文快照。
+
+    只允许回滚最近一次应用的更新单：若之后又有更新单生效，直接拒绝，
+    避免把后续修订覆盖掉。
+    """
+    if item.status != "applied":
+        raise ValueError(f"更新单状态为 {item.status}，不能回滚")
+    latest = await session.scalar(
+        select(func.max(LawCorpusUpdate.applied_at)).where(
+            LawCorpusUpdate.law_code == item.law_code,
+            LawCorpusUpdate.status == "applied",
+        )
+    )
+    applied_at = _aware(item.applied_at)
+    if latest is not None and applied_at is not None and _aware(latest) > applied_at:
+        raise ValueError("已有更晚的更新单应用，不能回滚该单")
+
+    snapshot = item.snapshot or {}
+    if not snapshot:
+        raise ValueError("该更新单没有回滚快照（早于 0035 的应用记录），不能回滚")
+    articles = snapshot.get("articles") or []
+    current = await _load_current(session, item.law_code)
+    restored_nos: set[str] = set()
+    for row in articles:
+        article_no = row.get("article_no", "")
+        if not article_no:
+            continue
+        existing = current.get(article_no)
+        if existing is None:
+            session.add(
+                LawArticle(
+                    law_code=item.law_code,
+                    article_no=article_no,
+                    topic=row.get("topic", ""),
+                    content=row.get("content", ""),
+                    law_name=row.get("law_name", item.law_name),
+                    effective_date=row.get("effective_date", ""),
+                    source_url=row.get("source_url", ""),
+                    corpus_version=row.get("corpus_version", ""),
+                )
+            )
+        else:
+            existing.topic = row.get("topic", "")
+            existing.content = row.get("content", "")
+            existing.law_name = row.get("law_name", existing.law_name)
+            existing.effective_date = row.get("effective_date", "")
+            existing.source_url = row.get("source_url", "")
+            existing.corpus_version = row.get("corpus_version", "")
+        restored_nos.add(article_no)
+
+    deleted = 0
+    for entry in (item.diff or {}).get("added", []):
+        article_no = entry.get("article_no", "")
+        if not article_no or article_no in restored_nos or article_no not in current:
+            continue
+        await session.execute(
+            delete(LawArticle).where(
+                LawArticle.law_code == item.law_code,
+                LawArticle.article_no == article_no,
+            )
+        )
+        deleted += 1
+
+    item.status = "rolled_back"
+    item.rolled_back_by = actor_email
+    item.rolled_back_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(item)
+    return {
+        "restored": len(restored_nos),
+        "deleted": deleted,
+        "corpus_version": str(snapshot.get("version", "")),
     }
 
 

@@ -616,9 +616,46 @@ class LawCorpusUpdate(Base):
     diff: Mapped[dict] = mapped_column(JSON, default=dict)
     # [{rule_id, name, article, severity, changed_articles}]
     affected_rules: Mapped[list] = mapped_column(JSON, default=list)
+    # 会签人邮箱列表；为空时不要求会签，任一 law:write 可直接应用
+    approvers: Mapped[list] = mapped_column(JSON, default=list)
+    approval_threshold: Mapped[int] = mapped_column(Integer, default=1)
+    # 应用前的条文快照（仅本次变化/删除的条文），用于一键回滚
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     created_by: Mapped[str] = mapped_column(String(255), default="")
     applied_by: Mapped[str] = mapped_column(String(255), default="")
     applied_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    rolled_back_by: Mapped[str] = mapped_column(String(255), default="")
+    rolled_back_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class LawCorpusUpdateApproval(Base):
+    """法规更新单会签：每人一行，记录当前结论与意见；历史异议见审计流水。"""
+
+    __tablename__ = "law_corpus_update_approvals"
+    __table_args__ = (
+        UniqueConstraint(
+            "update_id",
+            "approver_email",
+            name="uq_law_corpus_update_approvals_update_approver",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    update_id: Mapped[str] = mapped_column(
+        ForeignKey("law_corpus_updates.id", ondelete="CASCADE"), index=True
+    )
+    approver_email: Mapped[str] = mapped_column(String(255))
+    # pending / approved / rejected
+    decision: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    decided_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(

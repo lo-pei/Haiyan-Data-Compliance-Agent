@@ -7,6 +7,7 @@ import {
   ApiError,
   acknowledgeLawSource,
   applyLawCorpusUpdate,
+  approveLawCorpusUpdate,
   askLaw,
   checkLawSource,
   createLawCorpusUpdate,
@@ -17,6 +18,7 @@ import {
   listLawCorpusUpdates,
   listLawSources,
   listLaws,
+  rollbackLawCorpusUpdate,
   updateLawSource,
 } from "@/lib/api";
 import type {
@@ -24,6 +26,7 @@ import type {
   LawAskResult,
   LawCatalogItem,
   LawCorpusUpdate,
+  LawCorpusUpdateApproval,
   LawSource,
 } from "@/lib/types";
 
@@ -35,7 +38,27 @@ const UPDATE_STATUS_LABELS: Record<string, string> = {
   pending: "待审",
   applied: "已应用",
   discarded: "已弃用",
+  rolled_back: "已回滚",
 };
+const DECISION_LABEL: Record<string, string> = {
+  pending: "待审批",
+  approved: "已通过",
+  rejected: "已驳回",
+};
+const DECISION_COLOR: Record<string, string> = {
+  pending: "text-ink-muted",
+  approved: "text-ok",
+  rejected: "text-danger",
+};
+
+function approvedCount(item: LawCorpusUpdate): number {
+  return item.approvals.filter((row: LawCorpusUpdateApproval) => row.decision === "approved")
+    .length;
+}
+
+function canApply(item: LawCorpusUpdate): boolean {
+  return item.approvers.length === 0 || approvedCount(item) >= item.approval_threshold;
+}
 const SOURCE_STATUS_LABELS: Record<string, string> = {
   ok: "正常",
   changed: "有变化",
@@ -79,6 +102,9 @@ export default function LawPage() {
   const [updates, setUpdates] = useState<LawCorpusUpdate[]>([]);
   const [updateYaml, setUpdateYaml] = useState("");
   const [updateNote, setUpdateNote] = useState("");
+  const [updateApprovers, setUpdateApprovers] = useState("");
+  const [updateThreshold, setUpdateThreshold] = useState("");
+  const [userEmail, setUserEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [updateBusy, setUpdateBusy] = useState("");
   const [updateError, setUpdateError] = useState("");
@@ -93,6 +119,7 @@ export default function LawPage() {
 
   useEffect(() => {
     const user = getUser();
+    setUserEmail(user?.email ?? "");
     setAllowed(
       Boolean(
         user && (user.is_superuser || user.roles.some((role) => LAW_ROLES.includes(role))),
@@ -197,18 +224,41 @@ export default function LawPage() {
       setUpdateError("请先粘贴完整语料 YAML 再提交。");
       return;
     }
+    const approvers = updateApprovers
+      .split(/[,，\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const threshold = updateThreshold.trim() ? Number(updateThreshold) : null;
+    if (approvers.length > 0 && threshold !== null && !Number.isInteger(threshold)) {
+      setUpdateError("通过人数必须是整数。");
+      return;
+    }
+    if (approvers.length > 0 && threshold !== null && (threshold < 1 || threshold > approvers.length)) {
+      setUpdateError(`通过人数需在 1~${approvers.length} 之间。`);
+      return;
+    }
     setSubmitting(true);
     setUpdateError("");
     setUpdateMessage("");
     try {
-      const item = await createLawCorpusUpdate({ yaml: text, note: updateNote.trim() });
+      const item = await createLawCorpusUpdate({
+        yaml: text,
+        note: updateNote.trim(),
+        approvers,
+        approval_threshold: threshold,
+      });
       setUpdateMessage(
         `已生成待审更新单：新增 ${item.diff.added.length}、变化 ${item.diff.updated.length}、` +
           `删除 ${item.diff.removed.length}，影响规则 ${item.affected_rules.length} 条。` +
+          (item.approvers.length > 0
+            ? `需 ${item.approval_threshold} 位会签人通过后才能应用；`
+            : "") +
           "条文库未改动，确认无误后点「应用」才会生效。",
       );
       setUpdateYaml("");
       setUpdateNote("");
+      setUpdateApprovers("");
+      setUpdateThreshold("");
       await refreshUpdates();
     } catch (err) {
       setUpdateError(err instanceof ApiError ? err.message : "提交语料失败，请稍后重试");
@@ -258,6 +308,65 @@ export default function LawPage() {
       await refreshUpdates();
     } catch (err) {
       setUpdateError(err instanceof ApiError ? err.message : "弃用失败，请稍后重试");
+    } finally {
+      setUpdateBusy("");
+    }
+  }
+
+  async function decideCorpusUpdate(item: LawCorpusUpdate, action: "approve" | "reject") {
+    const note = window.prompt(action === "approve" ? "会签意见（可留空）：" : "驳回理由：", "");
+    if (note === null) return;
+    if (action === "reject" && !note.trim()) {
+      setUpdateError("驳回需填写理由。");
+      return;
+    }
+    setUpdateBusy(item.id);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      const updated = await approveLawCorpusUpdate(item.id, action, note.trim());
+      if (action === "reject") {
+        setUpdateMessage(`已驳回并弃用更新单 ${item.id.slice(0, 8)}，条文库未改动。`);
+      } else {
+        const approved = updated.approvals.filter((row) => row.decision === "approved").length;
+        setUpdateMessage(
+          approved >= updated.approval_threshold
+            ? `会签已满足（${approved}/${updated.approval_threshold}），可以应用。`
+            : `已记录会签（${approved}/${updated.approval_threshold}），等待其他会签人。`,
+        );
+      }
+      await refreshUpdates();
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "会签失败，请稍后重试");
+    } finally {
+      setUpdateBusy("");
+    }
+  }
+
+  async function rollbackCorpusUpdate(item: LawCorpusUpdate) {
+    const confirmed = window.confirm(
+      `回滚 ${item.law_name} 到应用前的条文快照？仅当没有更晚的更新单生效时可回滚。`,
+    );
+    if (!confirmed) return;
+    setUpdateBusy(item.id);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      const result = await rollbackLawCorpusUpdate(item.id);
+      setUpdateMessage(
+        `已回滚：恢复 ${String(result.result.restored)} 条、删除新增 ${String(
+          result.result.deleted,
+        )} 条，语料版本回到 ${String(result.result.corpus_version) || "应用前"}。`,
+      );
+      await Promise.all([
+        refreshUpdates(),
+        listLaws()
+          .then(setLaws)
+          .catch(() => undefined),
+        refresh(),
+      ]);
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "回滚失败，请稍后重试");
     } finally {
       setUpdateBusy("");
     }
@@ -738,6 +847,27 @@ export default function LawPage() {
                       className="h-11 w-[320px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    会签人邮箱（可选，逗号分隔）
+                    <input
+                      value={updateApprovers}
+                      onChange={(event) => setUpdateApprovers(event.target.value)}
+                      placeholder="approver1@example.com, approver2@example.com"
+                      className="h-11 w-[320px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                    通过人数
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={updateThreshold}
+                      onChange={(event) => setUpdateThreshold(event.target.value)}
+                      placeholder="留空为全部通过"
+                      className="h-11 w-28 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => void submitCorpusUpdate()}
@@ -782,7 +912,9 @@ export default function LawPage() {
                                 ? "text-warn"
                                 : item.status === "applied"
                                   ? "text-ok"
-                                  : "text-ink-muted"
+                                  : item.status === "rolled_back"
+                                    ? "text-danger"
+                                    : "text-ink-muted"
                             }`}
                           >
                             {UPDATE_STATUS_LABELS[item.status] ?? item.status}
@@ -809,16 +941,99 @@ export default function LawPage() {
                             备注：{item.note}
                           </p>
                         ) : null}
+                        {item.approvers.length > 0 ? (
+                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                            {`会签 ${approvedCount(item)}/${item.approval_threshold}：`}
+                            {item.approvals
+                              .map(
+                                (row) =>
+                                  `${row.approver_email}（${DECISION_LABEL[row.decision] ?? row.decision}）`,
+                              )
+                              .join("；")}
+                          </p>
+                        ) : null}
+                        {item.diff.updated.some(
+                          (entry) => entry.content_diff && entry.content_diff.length > 0,
+                        ) ? (
+                          <details className="mt-2 text-[11px] text-ink-muted">
+                            <summary className="cursor-pointer select-none">
+                              正文差异预览（
+                              {
+                                item.diff.updated.filter(
+                                  (entry) => entry.content_diff && entry.content_diff.length > 0,
+                                ).length
+                              }
+                              {" 条）"}
+                            </summary>
+                            {item.diff.updated
+                              .filter(
+                                (entry) => entry.content_diff && entry.content_diff.length > 0,
+                              )
+                              .map((entry) => (
+                                <div
+                                  key={entry.article_no}
+                                  className="mt-2 border-l border-line pl-2"
+                                >
+                                  <p className="font-mono text-ink">第 {entry.article_no} 条</p>
+                                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono leading-5">
+                                    {entry.content_diff.map((line, index) => (
+                                      <span
+                                        key={index}
+                                        className={
+                                          line.startsWith("+") && !line.startsWith("+++")
+                                            ? "text-ok"
+                                            : line.startsWith("-") && !line.startsWith("---")
+                                              ? "text-danger"
+                                              : "text-ink-muted"
+                                        }
+                                      >
+                                        {line}
+                                        {"\n"}
+                                      </span>
+                                    ))}
+                                  </pre>
+                                </div>
+                              ))}
+                          </details>
+                        ) : null}
                         {item.status === "pending" ? (
-                          <div className="mt-2 flex items-center gap-4">
+                          <div className="mt-2 flex flex-wrap items-center gap-4">
+                            {item.approvers.length > 0 &&
+                            item.approvals.some(
+                              (row) =>
+                                row.approver_email === userEmail.toLowerCase() &&
+                                row.decision === "pending",
+                            ) ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void decideCorpusUpdate(item, "approve")}
+                                  disabled={updateBusy === item.id}
+                                  className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                                >
+                                  通过会签
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void decideCorpusUpdate(item, "reject")}
+                                  disabled={updateBusy === item.id}
+                                  className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                                >
+                                  驳回
+                                </button>
+                              </>
+                            ) : null}
                             <button
                               type="button"
                               onClick={() => void applyCorpusUpdate(item)}
-                              disabled={updateBusy === item.id}
+                              disabled={updateBusy === item.id || !canApply(item)}
                               className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
                             >
                               应用
                             </button>
+                            {!canApply(item) ? (
+                              <span className="text-[11px] text-warn">会签未满</span>
+                            ) : null}
                             <button
                               type="button"
                               onClick={() => void discardCorpusUpdate(item)}
@@ -826,6 +1041,18 @@ export default function LawPage() {
                               className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
                             >
                               弃用
+                            </button>
+                          </div>
+                        ) : null}
+                        {item.status === "applied" ? (
+                          <div className="mt-2 flex items-center gap-4">
+                            <button
+                              type="button"
+                              onClick={() => void rollbackCorpusUpdate(item)}
+                              disabled={updateBusy === item.id}
+                              className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                            >
+                              回滚到此单应用前
                             </button>
                           </div>
                         ) : null}

@@ -485,6 +485,8 @@ export type LawCorpusDiffItem = {
   article_no: string;
   topic: string;
   fields: string[];
+  changes: Record<string, { old: string; new: string }>;
+  content_diff: string[];
 };
 
 export type LawCorpusDiff = {
@@ -502,19 +504,32 @@ export type LawAffectedRule = {
   changed_articles: string[];
 };
 
+export type LawCorpusUpdateApproval = {
+  id: string;
+  approver_email: string;
+  decision: "pending" | "approved" | "rejected";
+  note: string;
+  decided_at: string | null;
+};
+
 export type LawCorpusUpdate = {
   id: string;
   law_code: string;
   law_name: string;
   corpus_version: string;
   previous_version: string;
-  status: "pending" | "applied" | "discarded";
+  status: "pending" | "applied" | "discarded" | "rolled_back";
   note: string;
   diff: LawCorpusDiff;
   affected_rules: LawAffectedRule[];
+  approvers: string[];
+  approval_threshold: number;
+  approvals: LawCorpusUpdateApproval[];
   created_by: string;
   applied_by: string;
   applied_at: string | null;
+  rolled_back_by: string;
+  rolled_back_at: string | null;
   created_at: string;
 };
 
@@ -528,6 +543,11 @@ export type LawCorpusUpdatePage = {
 export type LawCorpusApplyResult = {
   update: LawCorpusUpdate;
   index: Record<string, string | number>;
+};
+
+export type LawCorpusRollbackResult = {
+  update: LawCorpusUpdate;
+  result: Record<string, string | number>;
 };
 
 export type LawSource = {

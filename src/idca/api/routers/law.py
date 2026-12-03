@@ -12,7 +12,10 @@ from idca.api.schemas import (
     LawCatalogRead,
     LawCitationRead,
     LawCorpusApplyRead,
+    LawCorpusApprovalRead,
+    LawCorpusDecision,
     LawCorpusDiscard,
+    LawCorpusRollbackRead,
     LawCorpusUpdateCreate,
     LawCorpusUpdatePage,
     LawCorpusUpdateRead,
@@ -27,9 +30,25 @@ from idca.domains.law import updates as update_service
 from idca.domains.law import watch as watch_service
 from idca.llm import LAW_QA_PROMPT_VERSION, LawQaChannel, LLMError, build_llm_client
 from idca.platform.audit import record_audit
-from idca.platform.errors import InvalidPayloadError, ModelUnavailableError, NotFoundError
+from idca.platform.errors import (
+    ForbiddenError,
+    InvalidPayloadError,
+    ModelUnavailableError,
+    NotFoundError,
+)
 
 router = APIRouter(prefix="/law", tags=["law"])
+
+
+async def _update_read(
+    session, item, approvals: list | None = None
+) -> LawCorpusUpdateRead:
+    payload = LawCorpusUpdateRead.model_validate(item)
+    rows = approvals if approvals is not None else await update_service.list_approvals(
+        session, item.id
+    )
+    payload.approvals = [LawCorpusApprovalRead.model_validate(row) for row in rows]
+    return payload
 
 
 @router.get("/articles", response_model=ApiResponse[LawArticlePage])
@@ -187,7 +206,12 @@ async def create_corpus_update(
     try:
         corpus = update_service.parse_payload(payload.payload, payload.yaml)
         item = await update_service.create_update(
-            session, corpus, note=payload.note, created_by=user.email
+            session,
+            corpus,
+            note=payload.note,
+            created_by=user.email,
+            approvers=payload.approvers,
+            approval_threshold=payload.approval_threshold,
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
@@ -207,10 +231,12 @@ async def create_corpus_update(
             "updated": len(item.diff.get("updated", [])),
             "removed": len(item.diff.get("removed", [])),
             "affected_rules": [rule["rule_id"] for rule in item.affected_rules],
+            "approver_count": len(item.approvers or []),
+            "approval_threshold": item.approval_threshold,
         },
     )
     return ApiResponse(
-        data=LawCorpusUpdateRead.model_validate(item),
+        data=await _update_read(session, item),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -228,9 +254,13 @@ async def list_corpus_updates(
     items, total = await update_service.list_updates(
         session, status=status, law_code=law, limit=limit, offset=offset
     )
+    approvals = await update_service.approvals_map(session, [item.id for item in items])
     return ApiResponse(
         data=LawCorpusUpdatePage(
-            items=[LawCorpusUpdateRead.model_validate(item) for item in items],
+            items=[
+                await _update_read(session, item, approvals.get(item.id, []))
+                for item in items
+            ],
             total=total,
             limit=limit,
             offset=offset,
@@ -247,7 +277,7 @@ async def get_corpus_update(
     if item is None:
         raise NotFoundError("语料更新单不存在")
     return ApiResponse(
-        data=LawCorpusUpdateRead.model_validate(item),
+        data=await _update_read(session, item),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -280,7 +310,96 @@ async def apply_corpus_update(
     )
     return ApiResponse(
         data=LawCorpusApplyRead(
-            update=LawCorpusUpdateRead.model_validate(item), index=index
+            update=await _update_read(session, item), index=index
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/updates/{update_id}/approve", response_model=ApiResponse[LawCorpusUpdateRead]
+)
+async def approve_corpus_update(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    update_id: str,
+    payload: LawCorpusDecision,
+) -> ApiResponse[LawCorpusUpdateRead]:
+    """更新单会签：通过或驳回；驳回即弃用，需重新提交新语料。"""
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    try:
+        item = await update_service.decide_approval(
+            session,
+            item,
+            action=payload.action,
+            actor_email=user.email,
+            note=payload.note,
+        )
+    except update_service.NotUpdateApproverError as exc:
+        raise ForbiddenError(str(exc)) from exc
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event=(
+            "law_corpus_update_approved"
+            if payload.action == "approve"
+            else "law_corpus_update_rejected"
+        ),
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "update_id": item.id,
+            "law_code": item.law_code,
+            "corpus_version": item.corpus_version,
+            "status": item.status,
+            "note": payload.note[:100],
+        },
+    )
+    return ApiResponse(
+        data=await _update_read(session, item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/updates/{update_id}/rollback", response_model=ApiResponse[LawCorpusRollbackRead]
+)
+async def rollback_corpus_update(
+    request: Request, session: SessionDep, user: LawWriteUser, update_id: str
+) -> ApiResponse[LawCorpusRollbackRead]:
+    """把最近一次应用的更新单回滚到应用前的条文快照。"""
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    try:
+        result = await update_service.rollback_update(
+            session, item, actor_email=user.email
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_corpus_update_rolled_back",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "update_id": item.id,
+            "law_code": item.law_code,
+            "corpus_version": item.corpus_version,
+            **result,
+        },
+    )
+    return ApiResponse(
+        data=LawCorpusRollbackRead(
+            update=await _update_read(session, item), result=result
         ),
         trace_id=getattr(request.state, "trace_id", ""),
     )
@@ -311,7 +430,7 @@ async def discard_corpus_update(
         detail={"update_id": item.id, "law_code": item.law_code, "note": payload.note[:100]},
     )
     return ApiResponse(
-        data=LawCorpusUpdateRead.model_validate(item),
+        data=await _update_read(session, item),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

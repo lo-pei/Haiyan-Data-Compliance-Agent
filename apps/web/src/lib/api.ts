@@ -27,6 +27,7 @@ import type {
   LawAskResult,
   LawCatalogItem,
   LawCorpusApplyResult,
+  LawCorpusRollbackResult,
   LawCorpusUpdate,
   LawCorpusUpdatePage,
   LawSource,
@@ -623,6 +624,8 @@ export function listLawCorpusUpdates(params: {
 export function createLawCorpusUpdate(payload: {
   yaml?: string;
   note?: string;
+  approvers?: string[];
+  approval_threshold?: number | null;
 }): Promise<LawCorpusUpdate> {
   return request<LawCorpusUpdate>("/api/v1/law/updates", {
     method: "POST",
@@ -640,6 +643,25 @@ export function discardLawCorpusUpdate(updateId: string, note = ""): Promise<Law
   return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}/discard`, {
     method: "POST",
     body: JSON.stringify({ note }),
+  });
+}
+
+export function approveLawCorpusUpdate(
+  updateId: string,
+  action: "approve" | "reject",
+  note = "",
+): Promise<LawCorpusUpdate> {
+  return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ action, note }),
+  });
+}
+
+export function rollbackLawCorpusUpdate(
+  updateId: string,
+): Promise<LawCorpusRollbackResult> {
+  return request<LawCorpusRollbackResult>(`/api/v1/law/updates/${updateId}/rollback`, {
+    method: "POST",
   });
 }
 

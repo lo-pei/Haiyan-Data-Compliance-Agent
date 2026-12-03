@@ -4,14 +4,17 @@ from conftest import auth_header
 
 from idca.domains.law.service import import_corpus
 from idca.domains.law.updates import (
+    NotUpdateApproverError,
     affected_rules,
     apply_update,
     article_number,
     chinese_number,
     create_update,
+    decide_approval,
     diff_corpus,
     discard_update,
     referenced_numbers,
+    rollback_update,
 )
 from idca.platform.models import LawArticle
 
@@ -252,3 +255,201 @@ async def test_corpus_update_accepts_yaml_and_discard(client, tokens):
     )
     assert discarded.status_code == 200, discarded.text
     assert discarded.json()["data"]["status"] == "discarded"
+
+
+async def test_diff_reports_field_changes_and_text_diff(session):
+    from sqlalchemy import select
+
+    from idca.domains.law.service import normalize_corpus
+
+    await import_corpus(
+        session,
+        _corpus("TESTTEXT", "2026.12.1", [("第一条", "目的", "条文甲。")]),
+    )
+    current = list(
+        await session.scalars(select(LawArticle).where(LawArticle.law_code == "TESTTEXT"))
+    )
+    rows = normalize_corpus(
+        _corpus("TESTTEXT", "2026.12.2", [("第一条", "目的", "条文甲（修订）。")])
+    )
+    entry = diff_corpus(rows, current)["updated"][0]
+    assert entry["changes"]["content"]["old"].startswith("条文甲。")
+    assert entry["changes"]["content"]["new"].startswith("条文甲（修订）。")
+    assert "+条文甲（修订）。" in entry["content_diff"]
+    assert "-条文甲。" in entry["content_diff"]
+
+
+async def test_countersign_requires_threshold_before_apply(session):
+    await import_corpus(
+        session, _corpus("TESTAPPROVE", "2026.12.1", [("第一条", "甲", "条文甲。")])
+    )
+    item = await create_update(
+        session,
+        _corpus("TESTAPPROVE", "2026.12.2", [("第一条", "甲", "条文甲（新）。")]),
+        approvers=["a@example.com", "b@example.com"],
+        approval_threshold=2,
+    )
+    assert item.approval_threshold == 2
+    assert item.snapshot == {}
+
+    with pytest.raises(ValueError, match="会签"):
+        await apply_update(session, item)
+
+    item = await decide_approval(
+        session, item, action="approve", actor_email="a@example.com", note="材料齐全"
+    )
+    with pytest.raises(ValueError, match="会签"):
+        await apply_update(session, item)
+
+    with pytest.raises(NotUpdateApproverError):
+        await decide_approval(session, item, action="approve", actor_email="c@example.com")
+    with pytest.raises(ValueError, match="已通过"):
+        await decide_approval(session, item, action="approve", actor_email="a@example.com")
+
+    item = await decide_approval(session, item, action="approve", actor_email="b@example.com")
+    result = await apply_update(session, item, actor_email="b@example.com")
+    assert result["corpus_version"] == "2026.12.2"
+    assert item.status == "applied"
+
+
+async def test_reject_discards_update_with_reason(session):
+    await import_corpus(
+        session, _corpus("TESTREJECT", "2026.12.1", [("第一条", "甲", "条文甲。")])
+    )
+    item = await create_update(
+        session,
+        _corpus("TESTREJECT", "2026.12.2", [("第一条", "甲", "条文甲（新）。")]),
+        approvers=["a@example.com"],
+    )
+    item = await decide_approval(
+        session, item, action="reject", actor_email="a@example.com", note="来源不明"
+    )
+    assert item.status == "discarded"
+    assert "会签驳回：来源不明" in item.note
+    with pytest.raises(ValueError, match="不能应用"):
+        await apply_update(session, item)
+
+
+async def test_rollback_restores_previous_corpus(session):
+    from sqlalchemy import select
+
+    await import_corpus(
+        session,
+        _corpus(
+            "TESTROLLBACK",
+            "2026.12.1",
+            [("第一条", "甲", "条文甲。"), ("第二条", "乙", "条文乙。")],
+        ),
+    )
+    item = await create_update(
+        session,
+        _corpus(
+            "TESTROLLBACK",
+            "2026.12.2",
+            [("第一条", "甲", "条文甲（修订）。"), ("第三条", "丙", "条文丙。")],
+        ),
+    )
+    await apply_update(session, item, actor_email="admin@idca.local")
+    result = await rollback_update(session, item, actor_email="admin@idca.local")
+    assert result["restored"] == 2
+    assert result["deleted"] == 1
+    assert result["corpus_version"] == "2026.12.1"
+    assert item.status == "rolled_back"
+
+    rows = {
+        row.article_no: row
+        for row in await session.scalars(
+            select(LawArticle).where(LawArticle.law_code == "TESTROLLBACK")
+        )
+    }
+    assert set(rows) == {"第一条", "第二条"}
+    assert rows["第一条"].content == "条文甲。"
+    assert rows["第二条"].content == "条文乙。"
+    assert rows["第一条"].corpus_version == "2026.12.1"
+
+    with pytest.raises(ValueError, match="不能回滚"):
+        await rollback_update(session, item)
+
+
+async def test_rollback_rejects_when_later_update_applied(session):
+    await import_corpus(
+        session, _corpus("TESTGUARD", "2026.12.1", [("第一条", "甲", "条文甲。")])
+    )
+    first = await create_update(
+        session,
+        _corpus("TESTGUARD", "2026.12.2", [("第一条", "甲", "条文甲（二版）。")]),
+    )
+    await apply_update(session, first)
+    second = await create_update(
+        session,
+        _corpus("TESTGUARD", "2026.12.3", [("第一条", "甲", "条文甲（三版）。")]),
+    )
+    await apply_update(session, second)
+
+    with pytest.raises(ValueError, match="更晚"):
+        await rollback_update(session, first)
+    await rollback_update(session, second)
+
+
+async def test_corpus_update_countersign_and_rollback_api(client, tokens):
+    payload = _corpus("TESTAPI2", "2026.12.1", [("第一条", "甲", "条文甲。")])
+    created = await client.post(
+        UPDATES_PATH,
+        json={
+            "payload": payload,
+            "approvers": ["admin@idca.local"],
+            "approval_threshold": 1,
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    update_id = data["id"]
+    assert data["approvers"] == ["admin@idca.local"]
+    assert data["approvals"][0]["decision"] == "pending"
+
+    blocked = await client.post(
+        f"{UPDATES_PATH}/{update_id}/apply", headers=auth_header(tokens["admin"])
+    )
+    assert blocked.status_code == 422
+    assert "会签" in blocked.json()["message"]
+
+    approved = await client.post(
+        f"{UPDATES_PATH}/{update_id}/approve",
+        json={"action": "approve", "note": "同意"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["data"]["approvals"][0]["decision"] == "approved"
+
+    applied = await client.post(
+        f"{UPDATES_PATH}/{update_id}/apply", headers=auth_header(tokens["admin"])
+    )
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["data"]["update"]["status"] == "applied"
+
+    rolled = await client.post(
+        f"{UPDATES_PATH}/{update_id}/rollback", headers=auth_header(tokens["admin"])
+    )
+    assert rolled.status_code == 200, rolled.text
+    assert rolled.json()["data"]["update"]["status"] == "rolled_back"
+    assert rolled.json()["data"]["result"]["corpus_version"] == ""
+
+
+async def test_corpus_update_approval_rejects_non_approver(client, tokens):
+    payload = _corpus("TESTAPI3", "2026.12.1", [("第一条", "甲", "条文甲。")])
+    created = await client.post(
+        UPDATES_PATH,
+        json={"payload": payload, "approvers": ["other@example.com"]},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    update_id = created.json()["data"]["id"]
+
+    forbidden = await client.post(
+        f"{UPDATES_PATH}/{update_id}/approve",
+        json={"action": "approve"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert forbidden.status_code == 403
+
