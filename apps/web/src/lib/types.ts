@@ -491,6 +491,10 @@ export type LawQaRecord = {
   conclusion: string;
   created_by: string;
   created_at: string;
+  feedback: "" | "helpful" | "unhelpful";
+  feedback_note: string;
+  feedback_by: string;
+  feedback_at: string | null;
 };
 
 export type LawQaRecordPage = {

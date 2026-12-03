@@ -32,6 +32,7 @@ import type {
   LawCorpusRollbackResult,
   LawCorpusUpdate,
   LawCorpusUpdatePage,
+  LawQaRecord,
   LawQaRecordPage,
   LawSource,
   LawSourceCheckResult,
@@ -674,6 +675,16 @@ export function listLawQaRecords(
   const keyword = params.keyword?.trim();
   if (keyword) search.set("keyword", keyword);
   return request<LawQaRecordPage>(`/api/v1/law/qa-records?${search}`);
+}
+
+export function submitLawQaFeedback(
+  recordId: string,
+  params: { useful: boolean; note?: string },
+): Promise<LawQaRecord> {
+  return request<LawQaRecord>(`/api/v1/law/qa-records/${recordId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({ useful: params.useful, note: params.note ?? "" }),
+  });
 }
 
 export function downloadLawQaReport(recordId: string): Promise<void> {

@@ -381,6 +381,71 @@ async def test_purge_drops_expired_records(client, tokens, session, monkeypatch)
         await purge_records(session, days=0)
 
 
+async def test_qa_feedback_overwrites_and_audits(client, tokens, session, monkeypatch):
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    record_id = answered.json()["data"]["record_id"]
+    feedback_path = f"{HISTORY_PATH}/{record_id}/feedback"
+
+    first = await client.post(
+        feedback_path,
+        json={"useful": False, "note": "没有引用第四十六条"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    data = first.json()["data"]
+    assert data["feedback"] == "unhelpful"
+    assert data["feedback_note"] == "没有引用第四十六条"
+    assert data["feedback_by"] == "reviewer@idca.local"
+    assert data["feedback_at"]
+
+    again = await client.post(
+        feedback_path,
+        json={"useful": True, "note": ""},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert again.status_code == 200
+    assert again.json()["data"]["feedback"] == "helpful"
+    assert again.json()["data"]["feedback_note"] == ""
+
+    detail = await client.get(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert detail.json()["data"]["feedback"] == "helpful"
+
+    listing = await client.get(
+        f"{HISTORY_PATH}?limit=100", headers=auth_header(tokens["reviewer"])
+    )
+    item = next(row for row in listing.json()["data"]["items"] if row["id"] == record_id)
+    assert item["feedback"] == "helpful"
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_feedback_recorded", limit=5
+    )
+    assert total >= 2
+    assert rows[0].detail["record_id"] == record_id
+    assert rows[0].detail["feedback"] == "helpful"
+    assert rows[0].detail["note_chars"] == 0
+
+    missing = await client.post(
+        f"{HISTORY_PATH}/not-exists/feedback",
+        json={"useful": True},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert missing.status_code == 404
+
+    denied = await client.post(
+        feedback_path,
+        json={"useful": True},
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert denied.status_code == 404
+
+
 async def test_qa_history_is_tenant_scoped(client, tokens, monkeypatch):
     _use_client(monkeypatch, _payload())
     answered = await client.post(

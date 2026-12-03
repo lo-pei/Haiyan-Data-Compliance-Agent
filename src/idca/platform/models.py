@@ -610,6 +610,13 @@ class LawQaRecord(Base):
     conclusion: Mapped[str] = mapped_column(Text, default="")
     # 完整 LawAskRead 快照（依据、条件、例外、建议、召回条号与置信度）
     result: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 用户反馈：helpful / unhelpful，空表示未反馈；同一记录只保留最后一次
+    feedback: Mapped[str] = mapped_column(String(10), default="")
+    feedback_note: Mapped[str] = mapped_column(Text, default="")
+    feedback_by: Mapped[str] = mapped_column(String(255), default="")
+    feedback_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

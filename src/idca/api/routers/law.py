@@ -20,6 +20,7 @@ from idca.api.schemas import (
     LawCorpusUpdateCreate,
     LawCorpusUpdatePage,
     LawCorpusUpdateRead,
+    LawQaFeedbackRequest,
     LawQaRecordDetail,
     LawQaRecordPage,
     LawQaRecordRead,
@@ -240,6 +241,49 @@ async def list_qa_records(
             limit=limit,
             offset=offset,
         ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/qa-records/{record_id}/feedback",
+    response_model=ApiResponse[LawQaRecordDetail],
+)
+async def submit_qa_feedback(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    record_id: str,
+    payload: LawQaFeedbackRequest,
+) -> ApiResponse[LawQaRecordDetail]:
+    """记录用户对答案的评价（有用 / 没用），同一记录以最后一次为准。"""
+    item = await qa_history.record_feedback(
+        session,
+        user.tenant_id,
+        record_id,
+        useful=payload.useful,
+        note=payload.note,
+        actor=user.email,
+    )
+    if item is None:
+        raise NotFoundError("问答记录不存在")
+    await record_audit(
+        session,
+        event="law_qa_feedback_recorded",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "record_id": item.id,
+            "feedback": item.feedback,
+            # 反馈原文可能含业务信息，审计只留长度
+            "note_chars": len(item.feedback_note),
+            "status": item.status,
+        },
+    )
+    return ApiResponse(
+        data=LawQaRecordDetail.model_validate(item),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

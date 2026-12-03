@@ -765,10 +765,21 @@ class LawQaRecordRead(BaseModel):
     conclusion: str = ""
     created_by: str = ""
     created_at: datetime
+    feedback: str = ""
+    feedback_note: str = ""
+    feedback_by: str = ""
+    feedback_at: datetime | None = None
 
 
 class LawQaRecordDetail(LawQaRecordRead):
     result: dict = Field(default_factory=dict)
+
+
+class LawQaFeedbackRequest(BaseModel):
+    """问答记录反馈：有用 / 没用，可附原因，覆盖上一次反馈。"""
+
+    useful: bool
+    note: str = Field(default="", max_length=500)
 
 
 class LawQaRecordPage(BaseModel):

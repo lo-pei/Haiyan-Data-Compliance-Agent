@@ -100,7 +100,31 @@ async def purge_records(
     return int(result.rowcount or 0)
 
 
-async def get_record(session: AsyncSession, tenant_id: str, record_id: str
+async def record_feedback(
+    session: AsyncSession,
+    tenant_id: str,
+    record_id: str,
+    *,
+    useful: bool,
+    note: str = "",
+    actor: str = "",
+    now: datetime | None = None,
+) -> LawQaRecord | None:
+    """记录用户对答案的评价，同一记录以最后一次反馈为准。"""
+    item = await get_record(session, tenant_id, record_id)
+    if item is None:
+        return None
+    item.feedback = "helpful" if useful else "unhelpful"
+    item.feedback_note = note.strip()[:500]
+    item.feedback_by = actor[:255]
+    item.feedback_at = now or datetime.now(UTC)
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def get_record(
+    session: AsyncSession, tenant_id: str, record_id: str
 ) -> LawQaRecord | None:
     item = await session.get(LawQaRecord, record_id)
     if item is None or item.tenant_id != tenant_id:

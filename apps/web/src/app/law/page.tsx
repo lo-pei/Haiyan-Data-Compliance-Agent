@@ -21,6 +21,7 @@ import {
   listLawSources,
   listLaws,
   rollbackLawCorpusUpdate,
+  submitLawQaFeedback,
   updateLawSource,
 } from "@/lib/api";
 import type {
@@ -232,6 +233,32 @@ export default function LawPage() {
       }
     } finally {
       setAsking(false);
+    }
+  }
+
+  async function rateQaRecord(recordId: string, useful: boolean) {
+    let note = "";
+    if (!useful) {
+      const input = window.prompt("这个答案哪里没用？（可留空）", "");
+      if (input === null) return;
+      note = input;
+    }
+    setQaHistoryError("");
+    try {
+      await submitLawQaFeedback(recordId, { useful, note });
+      setQaRecords((rows) =>
+        rows.map((row) =>
+          row.id === recordId
+            ? {
+                ...row,
+                feedback: useful ? "helpful" : "unhelpful",
+                feedback_note: note,
+              }
+            : row,
+        ),
+      );
+    } catch (err) {
+      setQaHistoryError(err instanceof ApiError ? err.message : "提交反馈失败");
     }
   }
 
@@ -776,14 +803,44 @@ export default function LawPage() {
                           {record.refusal_reason}
                         </p>
                       ) : null}
+                      {record.feedback ? (
+                        <p className="mt-1 text-[11px] text-ink-muted">
+                          反馈：{record.feedback === "helpful" ? "有用" : "没用"}
+                          {record.feedback_note ? ` · ${record.feedback_note}` : ""}
+                        </p>
+                      ) : null}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void exportQaRecord(record.id)}
-                      className="shrink-0 text-xs text-ink underline underline-offset-4 hover:text-accent"
-                    >
-                      导出记录
-                    </button>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void rateQaRecord(record.id, true)}
+                        className={`text-xs underline underline-offset-4 ${
+                          record.feedback === "helpful"
+                            ? "text-ok"
+                            : "text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        有用
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void rateQaRecord(record.id, false)}
+                        className={`text-xs underline underline-offset-4 ${
+                          record.feedback === "unhelpful"
+                            ? "text-warn"
+                            : "text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        没用
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void exportQaRecord(record.id)}
+                        className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+                      >
+                        导出记录
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
