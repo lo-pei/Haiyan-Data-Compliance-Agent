@@ -529,3 +529,29 @@ class Classification(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class ArchiveDelivery(Base):
+    """归档投递记录：每个文件一行，成功与失败都落库，供对账与排障。"""
+
+    __tablename__ = "archive_deliveries"
+    __table_args__ = (
+        Index("ix_archive_deliveries_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # 归档文件所属租户；清单/签名等根目录文件为空串
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
+    # 相对归档根目录的路径，与清单里的 file 字段一致
+    archive_file: Mapped[str] = mapped_column(String(255), default="")
+    target_url: Mapped[str] = mapped_column(String(512), default="")
+    # http / s3
+    backend: Mapped[str] = mapped_column(String(10), default="http")
+    # success / failed
+    status: Mapped[str] = mapped_column(String(10), default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    bytes: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

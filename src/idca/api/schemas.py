@@ -145,6 +145,29 @@ class FindingDecisionPage(BaseModel):
     offset: int
 
 
+class ArchiveDeliveryRead(BaseModel):
+    """归档投递记录：一个文件一行，成功与失败都在内。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    archive_file: str
+    target_url: str
+    backend: str
+    status: str
+    attempts: int
+    bytes: int
+    error: str
+    created_at: datetime
+
+
+class ArchiveDeliveryPage(BaseModel):
+    items: list[ArchiveDeliveryRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class ReviewJobRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -11,22 +11,154 @@ import hashlib
 import hmac
 import json
 import os
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from idca.platform.models import Review, ReviewJob
 
-# 加密文件头：用于区分「加密归档」与历史明文 gzip
+# 加密文件头：IDCA1 为单密钥旧格式，IDCA2 带密钥 ID 便于轮换
 MAGIC = b"IDCA1"
+MAGIC_V2 = b"IDCA2"
 NONCE_SIZE = 12
 KEY_SIZE = 32
+# 密钥 ID 长度上限（1 字节存储）
+KEY_ID_MAX = 255
 
 
 class ArchiveDeliveryError(OSError):
-    """归档投递失败：调用方据此中止删除，避免「传丢了还删库」。"""
+    """归档投递失败：调用方据此中止删除，避免「传丢了还删库」。
+
+    `results` 保留已尝试文件的逐条结果，供调用方先落投递记录再抛出。
+    """
+
+    def __init__(self, message: str, results: list["DeliveryResult"] | None = None) -> None:
+        super().__init__(message)
+        self.results = results or []
+
+
+@dataclass(frozen=True)
+class KeyRing:
+    """一组归档密钥：加密用 active，解密按文件里的 key_id 选择。"""
+
+    active_id: str
+    keys: dict[str, bytes]
+
+    def active_key(self) -> tuple[str, bytes]:
+        return self.active_id, self.keys[self.active_id]
+
+    def resolve(self, key_id: str) -> bytes:
+        key = self.keys.get(key_id)
+        if key is None:
+            raise ValueError(f"归档密钥不存在：{key_id}")
+        return key
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    """单个归档文件的投递结果：成功与失败都返回，便于逐条落投递记录。"""
+
+    relative: str
+    url: str
+    backend: str
+    success: bool
+    attempts: int
+    bytes: int
+    error: str = ""
+
+
+def parse_key_ring(payload: dict) -> KeyRing:
+    """把 `{active, keys:{id: base64}}` 解析成密钥环；空表、坏密钥直接报错。"""
+    raw_keys = payload.get("keys")
+    if not isinstance(raw_keys, dict) or not raw_keys:
+        raise ValueError("归档密钥环必须包含非空的 keys")
+    keys = {
+        str(key_id): load_archive_key(str(raw))
+        for key_id, raw in raw_keys.items()
+    }
+    active = str(payload.get("active") or "").strip() or sorted(keys)[0]
+    if active not in keys:
+        raise ValueError(f"归档活动密钥不存在：{active}")
+    return KeyRing(active_id=active, keys=keys)
+
+
+def load_key_ring(
+    raw_json: str = "",
+    *,
+    path: str = "",
+    single: str = "",
+    active: str = "",
+) -> KeyRing | None:
+    """加载密钥环：优先 JSON 配置，其次密钥文件，最后单密钥环境变量。
+
+    密钥文件可由 KMS/Secret 挂载提供；单密钥按 ID `default` 处理，兼容旧配置。
+    """
+    if raw_json.strip():
+        try:
+            payload = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise ValueError("归档密钥环不是合法 JSON") from exc
+        if not isinstance(payload, dict):
+            raise ValueError("归档密钥环必须是 JSON 对象")
+        ring = parse_key_ring(payload)
+        if active.strip() and active.strip() != ring.active_id:
+            if active.strip() not in ring.keys:
+                raise ValueError(f"归档活动密钥不存在：{active.strip()}")
+            return KeyRing(active_id=active.strip(), keys=ring.keys)
+        return ring
+    if path.strip():
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ValueError(f"归档密钥文件不可读：{path}") from exc
+        except json.JSONDecodeError as exc:
+            raise ValueError("归档密钥文件不是合法 JSON") from exc
+        if not isinstance(payload, dict):
+            raise ValueError("归档密钥文件必须是 JSON 对象")
+        ring = parse_key_ring(payload)
+        target = active.strip() or ring.active_id
+        if target not in ring.keys:
+            raise ValueError(f"归档活动密钥不存在：{target}")
+        return KeyRing(active_id=target, keys=ring.keys)
+    if single.strip():
+        return KeyRing(active_id="default", keys={"default": load_archive_key(single)})
+    return None
+
+
+async def fetch_key_ring(
+    url: str,
+    *,
+    token: str = "",
+    timeout: float = 10.0,
+    client: httpx.AsyncClient | None = None,
+) -> KeyRing:
+    """从 KMS/密钥服务拉取密钥环，返回 `{active, keys}` 结构；失败直接报错。"""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    owned = client is None
+    http = client or httpx.AsyncClient(timeout=timeout)
+    try:
+        response = await http.get(url, headers=headers)
+    except httpx.HTTPError as exc:
+        raise ArchiveDeliveryError(f"归档密钥服务不可用：{exc}") from exc
+    finally:
+        if owned:
+            await http.aclose()
+    if response.status_code >= 400:
+        raise ArchiveDeliveryError(f"归档密钥服务返回 HTTP {response.status_code}")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ArchiveDeliveryError("归档密钥服务返回的不是 JSON") from exc
+    if not isinstance(payload, dict):
+        raise ArchiveDeliveryError("归档密钥服务返回格式不正确")
+    try:
+        return parse_key_ring(payload)
+    except ValueError as exc:
+        raise ArchiveDeliveryError(str(exc)) from exc
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -167,18 +299,27 @@ def load_archive_key(raw: str) -> bytes:
     return key
 
 
-def encrypt_file(source: Path, key: bytes) -> Path:
+def encrypt_file(source: Path, key: bytes, *, key_id: str = "") -> Path:
     """把 gzip 归档加密为 AES-256-GCM 文件并删除明文，返回密文路径。
 
-    文件格式：`IDCA1` + 12 字节 nonce + 密文 + 16 字节 tag。
+    `key_id` 非空时写 `IDCA2` 格式：`IDCA2` + 1 字节密钥 ID 长度 + 密钥 ID +
+    12 字节 nonce + 密文；为空保持 `IDCA1` 旧格式，便于单密钥部署与向后兼容。
     """
+    if len(key_id.encode("utf-8")) > KEY_ID_MAX:
+        raise ValueError("归档密钥 ID 过长")
     target = source.with_name(source.name + ".enc")
     temp = target.with_name(target.name + ".tmp")
     aes = AESGCM(key)
     nonce = os.urandom(NONCE_SIZE)
     ciphertext = aes.encrypt(nonce, source.read_bytes(), None)
     with temp.open("wb") as handle:
-        handle.write(MAGIC)
+        if key_id:
+            encoded = key_id.encode("utf-8")
+            handle.write(MAGIC_V2)
+            handle.write(bytes([len(encoded)]))
+            handle.write(encoded)
+        else:
+            handle.write(MAGIC)
         handle.write(nonce)
         handle.write(ciphertext)
         handle.flush()
@@ -188,13 +329,43 @@ def encrypt_file(source: Path, key: bytes) -> Path:
     return target
 
 
-def decrypt_file(source: Path, key: bytes) -> bytes:
-    """解密归档并返回 gzip 字节；供运维脚本与测试校验，密钥错误会抛异常。"""
-    data = source.read_bytes()
-    if not data.startswith(MAGIC):
-        raise ValueError("不是 IDCA 加密归档")
-    nonce = data[len(MAGIC) : len(MAGIC) + NONCE_SIZE]
-    return AESGCM(key).decrypt(nonce, data[len(MAGIC) + NONCE_SIZE :], None)
+def _split_encrypted(data: bytes) -> tuple[str, bytes]:
+    """解析加密文件头，返回 `(key_id, 密文段)`；IDCA1 的 key_id 为空串。"""
+    if data.startswith(MAGIC_V2):
+        offset = len(MAGIC_V2)
+        if len(data) <= offset:
+            raise ValueError("归档文件头不完整")
+        length = data[offset]
+        offset += 1
+        if len(data) < offset + length + NONCE_SIZE:
+            raise ValueError("归档文件头不完整")
+        key_id = data[offset : offset + length].decode("utf-8")
+        return key_id, data[offset + length :]
+    if data.startswith(MAGIC):
+        return "", data[len(MAGIC) :]
+    raise ValueError("不是 IDCA 加密归档")
+
+
+def key_id_of(source: Path) -> str:
+    """读取加密归档使用的密钥 ID；旧格式返回空串。"""
+    key_id, _ = _split_encrypted(source.read_bytes())
+    return key_id
+
+
+def decrypt_file(
+    source: Path, key: bytes | None = None, *, ring: KeyRing | None = None
+) -> bytes:
+    """解密归档并返回 gzip 字节；带密钥 ID 的文件优先用密钥环解析。"""
+    key_id, payload = _split_encrypted(source.read_bytes())
+    if key_id:
+        if ring is not None:
+            key = ring.resolve(key_id)
+        elif key is None:
+            raise ValueError("该归档带密钥 ID，解密需要密钥环或显式密钥")
+    if key is None:
+        raise ValueError("缺少解密密钥")
+    nonce = payload[:NONCE_SIZE]
+    return AESGCM(key).decrypt(nonce, payload[NONCE_SIZE:], None)
 
 
 def sign_manifest(path: Path, key: bytes) -> Path:
@@ -228,40 +399,214 @@ async def deliver_files(
     token: str = "",
     timeout: float = 10.0,
     client: httpx.AsyncClient | None = None,
-) -> int:
-    """把归档、清单与签名 PUT 到对象存储网关，返回成功上传的文件数。
+) -> list[DeliveryResult]:
+    """把归档、清单与签名 PUT 到对象存储网关，返回逐文件结果。
 
-    目标地址为 `{base_url}/{相对归档目录的路径}`；连续两次失败抛
-    `ArchiveDeliveryError`，调用方必须据此跳过删除。
+    目标地址为 `{base_url}/{相对归档目录的路径}`；单个文件连续两次失败抛
+    `ArchiveDeliveryError`（异常携带已尝试文件的结果），调用方必须据此跳过删除。
     """
     base = base_url.rstrip("/")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     root = archive_root.resolve()
     owned = client is None
     http = client or httpx.AsyncClient(timeout=timeout)
-    uploaded = 0
+    results: list[DeliveryResult] = []
     try:
         for path in paths:
             relative = path.resolve().relative_to(root).as_posix()
             url = f"{base}/{relative}"
+            payload = path.read_bytes()
             last_error = ""
-            for _ in range(2):
+            attempts = 0
+            for attempt in range(2):
+                attempts = attempt + 1
                 try:
                     response = await http.put(
                         url,
-                        content=path.read_bytes(),
+                        content=payload,
                         headers={**headers, "Content-Type": _content_type(path)},
                     )
                 except httpx.HTTPError as exc:
                     last_error = str(exc)
                     continue
                 if response.status_code < 400:
-                    uploaded += 1
+                    results.append(
+                        DeliveryResult(
+                            relative=relative,
+                            url=url,
+                            backend="http",
+                            success=True,
+                            attempts=attempts,
+                            bytes=len(payload),
+                        )
+                    )
                     break
                 last_error = f"HTTP {response.status_code}"
             else:
-                raise ArchiveDeliveryError(f"归档投递失败：{url}（{last_error}）")
+                results.append(
+                    DeliveryResult(
+                        relative=relative,
+                        url=url,
+                        backend="http",
+                        success=False,
+                        attempts=attempts,
+                        bytes=len(payload),
+                        error=last_error,
+                    )
+                )
+                raise ArchiveDeliveryError(f"归档投递失败：{url}（{last_error}）", results)
     finally:
         if owned:
             await http.aclose()
-    return uploaded
+    return results
+
+
+@dataclass(frozen=True)
+class S3Target:
+    """S3 兼容目标：留空 endpoint 走 AWS 虚拟主机，填了则按路径风格访问。"""
+
+    bucket: str
+    region: str = "us-east-1"
+    endpoint: str = ""
+    access_key: str = ""
+    secret_key: str = ""
+    session_token: str = ""
+    prefix: str = ""
+
+
+def _object_key(prefix: str, relative: str) -> str:
+    clean = prefix.strip("/")
+    return f"{clean}/{relative}" if clean else relative
+
+
+def _quote_key(key: str) -> str:
+    return "/".join(quote(part, safe="-_.~") for part in key.split("/"))
+
+
+def _s3_url(target: S3Target, key: str) -> tuple[str, str, str]:
+    quoted = _quote_key(key)
+    if target.endpoint.strip():
+        url = f"{target.endpoint.rstrip('/')}/{target.bucket}/{quoted}"
+    else:
+        url = f"https://{target.bucket}.s3.{target.region}.amazonaws.com/{quoted}"
+    parts = urlsplit(url)
+    return url, parts.netloc, parts.path
+
+
+def _sha256_hex(payload: bytes) -> str:
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _signing_key(secret: str, date: str, region: str) -> bytes:
+    key = hmac.new(("AWS4" + secret).encode(), date.encode(), hashlib.sha256).digest()
+    key = hmac.new(key, region.encode(), hashlib.sha256).digest()
+    key = hmac.new(key, b"s3", hashlib.sha256).digest()
+    return hmac.new(key, b"aws4_request", hashlib.sha256).digest()
+
+
+def sign_s3_request(
+    method: str,
+    host: str,
+    path: str,
+    payload: bytes,
+    target: S3Target,
+    amz_date: str,
+) -> dict[str, str]:
+    """按 AWS Signature V4 生成 S3 请求头（不依赖 boto3）。"""
+    date = amz_date[:8]
+    payload_hash = _sha256_hex(payload)
+    headers = {
+        "host": host,
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+    }
+    signed = ["host", "x-amz-content-sha256", "x-amz-date"]
+    if target.session_token:
+        headers["x-amz-security-token"] = target.session_token
+        signed.append("x-amz-security-token")
+    canonical_headers = "".join(f"{name}:{headers[name]}\n" for name in signed)
+    canonical_request = (
+        f"{method}\n{path}\n\n{canonical_headers}\n{';'.join(signed)}\n{payload_hash}"
+    )
+    scope = f"{date}/{target.region}/s3/aws4_request"
+    string_to_sign = (
+        f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{_sha256_hex(canonical_request.encode())}"
+    )
+    signature = hmac.new(
+        _signing_key(target.secret_key, date, target.region),
+        string_to_sign.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    headers["authorization"] = (
+        f"AWS4-HMAC-SHA256 Credential={target.access_key}/{scope}, "
+        f"SignedHeaders={';'.join(signed)}, Signature={signature}"
+    )
+    return headers
+
+
+async def deliver_s3(
+    target: S3Target,
+    *,
+    archive_root: Path,
+    paths: list[Path],
+    timeout: float = 10.0,
+    client: httpx.AsyncClient | None = None,
+) -> list[DeliveryResult]:
+    """把归档、清单与签名 PUT 到 S3 兼容存储（SigV4），返回逐文件结果。"""
+    if not target.access_key or not target.secret_key:
+        raise ArchiveDeliveryError("S3 投递缺少访问密钥")
+    root = archive_root.resolve()
+    owned = client is None
+    http = client or httpx.AsyncClient(timeout=timeout)
+    results: list[DeliveryResult] = []
+    try:
+        for path in paths:
+            relative = path.resolve().relative_to(root).as_posix()
+            payload = path.read_bytes()
+            url, host, canonical_path = _s3_url(
+                target, _object_key(target.prefix, relative)
+            )
+            last_error = ""
+            attempts = 0
+            for attempt in range(2):
+                attempts = attempt + 1
+                amz_date = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+                headers = sign_s3_request(
+                    "PUT", host, canonical_path, payload, target, amz_date
+                )
+                headers["Content-Type"] = _content_type(path)
+                try:
+                    response = await http.put(url, content=payload, headers=headers)
+                except httpx.HTTPError as exc:
+                    last_error = str(exc)
+                    continue
+                if response.status_code < 400:
+                    results.append(
+                        DeliveryResult(
+                            relative=relative,
+                            url=url,
+                            backend="s3",
+                            success=True,
+                            attempts=attempts,
+                            bytes=len(payload),
+                        )
+                    )
+                    break
+                last_error = f"HTTP {response.status_code}"
+            else:
+                results.append(
+                    DeliveryResult(
+                        relative=relative,
+                        url=url,
+                        backend="s3",
+                        success=False,
+                        attempts=attempts,
+                        bytes=len(payload),
+                        error=last_error,
+                    )
+                )
+                raise ArchiveDeliveryError(f"归档投递失败：{url}（{last_error}）", results)
+    finally:
+        if owned:
+            await http.aclose()
+    return results

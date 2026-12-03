@@ -68,12 +68,29 @@ class Settings(BaseSettings):
     review_archive_dir: str = "var/review-archives"
     # 归档加密：base64 编码的 32 字节 AES-256-GCM 密钥，留空不加密
     review_archive_key: str = ""
+    # 密钥环（JSON：{"active":"k2","keys":{"k1":"base64","k2":"base64"}}）：支持轮换，优先于单密钥
+    review_archive_keys: str = ""
+    # 密钥环文件（可由 KMS/Secret 挂载），与 review_archive_keys 二选一
+    review_archive_key_file: str = ""
+    # 密钥环中的活动密钥 ID；留空取 JSON 里的 active 或排序后的第一个
+    review_archive_active_key: str = ""
+    # KMS/密钥服务地址：GET 返回 {active, keys}，配置后优先于本地密钥环
+    review_archive_kms_url: str = ""
+    review_archive_kms_token: str = ""
     # 清单签名：HMAC-SHA256 密钥，留空不签名
     review_archive_signing_key: str = ""
     # 归档投递：HTTP PUT 基础地址（对象存储网关）与可选 Bearer 令牌，留空只留本地
     review_archive_upload_url: str = ""
     review_archive_upload_token: str = ""
     review_archive_upload_timeout_seconds: float = 10.0
+    # S3 原生投递（SigV4）：bucket 非空时优先于 HTTP 网关；endpoint 留空走 AWS
+    review_archive_s3_bucket: str = ""
+    review_archive_s3_region: str = "us-east-1"
+    review_archive_s3_endpoint: str = ""
+    review_archive_s3_access_key: str = ""
+    review_archive_s3_secret_key: str = ""
+    review_archive_s3_session_token: str = ""
+    review_archive_s3_prefix: str = ""
     # 审查清理自动调度间隔（小时），0 关闭；需同时配置 review_retention_days
     review_purge_interval_hours: float = 0.0
     # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP

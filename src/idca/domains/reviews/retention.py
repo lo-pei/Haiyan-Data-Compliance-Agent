@@ -17,9 +17,14 @@ from sqlalchemy.orm import selectinload
 
 from idca.domains.reviews.archive import (
     ArchiveDeliveryError,
+    DeliveryResult,
+    S3Target,
     deliver_files,
+    deliver_s3,
     encrypt_file,
+    fetch_key_ring,
     load_archive_key,
+    load_key_ring,
     review_record,
     sha256_file,
     sign_manifest,
@@ -27,8 +32,15 @@ from idca.domains.reviews.archive import (
     write_manifest,
 )
 from idca.platform.audit import record_audit
-from idca.platform.config import get_settings
-from idca.platform.models import Evidence, Finding, FindingDecision, Review, ReviewJob
+from idca.platform.config import Settings, get_settings
+from idca.platform.models import (
+    ArchiveDelivery,
+    Evidence,
+    Finding,
+    FindingDecision,
+    Review,
+    ReviewJob,
+)
 
 # 清理是运维动作，没有登录态；用固定操作者标识写审计，便于与真实用户区分
 PURGE_ACTOR = "ops-script"
@@ -36,7 +48,7 @@ PURGE_ACTOR = "ops-script"
 
 @dataclass(frozen=True)
 class PurgeReport:
-    """一次清理的结果：删除条数、归档条数、文件、清单、签名与投递数量。"""
+    """一次清理的结果：删除条数、归档条数、文件、清单、签名、密钥与投递数量。"""
 
     deleted: int = 0
     archived: int = 0
@@ -44,7 +56,63 @@ class PurgeReport:
     manifest_path: Path | None = None
     signature_path: Path | None = None
     delivered: int = 0
+    key_id: str = ""
     tenants: dict[str, int] = field(default_factory=dict)
+
+
+def _tenant_of(relative: str) -> str:
+    """归档文件的租户取相对路径第一段；根目录清单/签名为空串。"""
+    head, _, rest = relative.partition("/")
+    return head if rest and head != relative else ""
+
+
+def _record_deliveries(
+    session: AsyncSession, results: list[DeliveryResult]
+) -> None:
+    """把逐文件投递结果写入 archive_deliveries，成功与失败都留档。"""
+    for item in results:
+        session.add(
+            ArchiveDelivery(
+                tenant_id=_tenant_of(item.relative),
+                archive_file=item.relative,
+                target_url=item.url,
+                backend=item.backend,
+                status="success" if item.success else "failed",
+                attempts=item.attempts,
+                bytes=item.bytes,
+                error=item.error[:2000],
+            )
+        )
+
+
+async def _resolve_key_ring(settings: Settings):
+    """KMS 地址优先；否则密钥环 JSON、密钥文件、单密钥依次回落。"""
+    if settings.review_archive_kms_url.strip():
+        return await fetch_key_ring(
+            settings.review_archive_kms_url,
+            token=settings.review_archive_kms_token,
+            timeout=settings.review_archive_upload_timeout_seconds,
+        )
+    return load_key_ring(
+        settings.review_archive_keys,
+        path=settings.review_archive_key_file,
+        single=settings.review_archive_key,
+        active=settings.review_archive_active_key,
+    )
+
+
+def _s3_target(settings: Settings) -> S3Target | None:
+    if not settings.review_archive_s3_bucket.strip():
+        return None
+    return S3Target(
+        bucket=settings.review_archive_s3_bucket.strip(),
+        region=settings.review_archive_s3_region.strip() or "us-east-1",
+        endpoint=settings.review_archive_s3_endpoint.strip(),
+        access_key=settings.review_archive_s3_access_key.strip(),
+        secret_key=settings.review_archive_s3_secret_key.strip(),
+        session_token=settings.review_archive_s3_session_token.strip(),
+        prefix=settings.review_archive_s3_prefix.strip(),
+    )
 
 
 def _stamp(now: datetime) -> str:
@@ -102,19 +170,18 @@ async def purge_reviews(
     manifest_path: Path | None = None
     signature_path: Path | None = None
     delivered = 0
+    key_id = ""
     if archive_dir is not None:
         settings = get_settings()
         try:
-            archive_key = (
-                load_archive_key(settings.review_archive_key)
-                if settings.review_archive_key.strip()
-                else None
-            )
+            ring = await _resolve_key_ring(settings)
             signing_key = (
                 load_archive_key(settings.review_archive_signing_key)
                 if settings.review_archive_signing_key.strip()
                 else None
             )
+        except ArchiveDeliveryError:
+            raise
         except ValueError as exc:
             # 密钥不合法时按投递失败处理：宁可报错退出也不写明文归档
             raise ArchiveDeliveryError(str(exc)) from exc
@@ -127,8 +194,9 @@ async def purge_reviews(
             write_archive(
                 target, [review_record(review, review.job, now) for review in items]
             )
-            if archive_key is not None:
-                target = encrypt_file(target, archive_key)
+            if ring is not None:
+                key_id, active_key = ring.active_key()
+                target = encrypt_file(target, active_key, key_id=key_id)
             entries.append(
                 {
                     "tenant_id": tenant_id,
@@ -136,7 +204,8 @@ async def purge_reviews(
                     "records": len(items),
                     "bytes": target.stat().st_size,
                     "sha256": sha256_file(target),
-                    "encrypted": archive_key is not None,
+                    "encrypted": ring is not None,
+                    "key_id": key_id,
                 }
             )
             archive_paths.append(target)
@@ -145,17 +214,35 @@ async def purge_reviews(
         )
         if signing_key is not None:
             signature_path = sign_manifest(manifest_path, signing_key)
-        if settings.review_archive_upload_url.strip():
-            files = list(archive_paths) + [manifest_path]
-            if signature_path is not None:
-                files.append(signature_path)
-            delivered = await deliver_files(
-                settings.review_archive_upload_url,
-                archive_root=archive_dir,
-                paths=files,
-                token=settings.review_archive_upload_token,
-                timeout=settings.review_archive_upload_timeout_seconds,
-            )
+        files = list(archive_paths) + [manifest_path]
+        if signature_path is not None:
+            files.append(signature_path)
+        s3_target = _s3_target(settings)
+        delivery_results: list[DeliveryResult] = []
+        try:
+            if s3_target is not None:
+                delivery_results = await deliver_s3(
+                    s3_target,
+                    archive_root=archive_dir,
+                    paths=files,
+                    timeout=settings.review_archive_upload_timeout_seconds,
+                )
+            elif settings.review_archive_upload_url.strip():
+                delivery_results = await deliver_files(
+                    settings.review_archive_upload_url,
+                    archive_root=archive_dir,
+                    paths=files,
+                    token=settings.review_archive_upload_token,
+                    timeout=settings.review_archive_upload_timeout_seconds,
+                )
+        except ArchiveDeliveryError as exc:
+            # 失败也必须留档：先落投递记录再抛错，数据库一行不删
+            _record_deliveries(session, exc.results)
+            await session.commit()
+            raise
+        if delivery_results:
+            _record_deliveries(session, delivery_results)
+            delivered = sum(1 for item in delivery_results if item.success)
 
     review_ids = [review.id for review in reviews]
     finding_ids = select(Finding.id).where(Finding.review_id.in_(review_ids))
@@ -201,8 +288,8 @@ async def purge_reviews(
                 "retention_days": retention_days,
                 "archived": count if archive_dir is not None else 0,
                 "delivered": delivered,
-                "encrypted": archive_dir is not None
-                and bool(get_settings().review_archive_key.strip()),
+                "encrypted": bool(key_id),
+                "key_id": key_id,
                 "manifest": manifest_path.name if manifest_path is not None else "",
                 "signature": signature_path.name if signature_path is not None else "",
             },
@@ -215,5 +302,6 @@ async def purge_reviews(
         manifest_path=manifest_path,
         signature_path=signature_path,
         delivered=delivered,
+        key_id=key_id,
         tenants=tenants,
     )

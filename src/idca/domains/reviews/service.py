@@ -14,6 +14,7 @@ from idca.llm.semantic import SemanticChannel, SemanticVerdict
 from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import (
+    ArchiveDelivery,
     AuditLog,
     Document,
     Evidence,
@@ -327,6 +328,30 @@ class ReviewService:
 
     async def get(self, tenant_id: str, review_id: str) -> Review:
         return await self._load(tenant_id, review_id)
+
+    async def list_archive_deliveries(
+        self,
+        tenant_id: str,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+        status: str | None = None,
+    ) -> tuple[list[ArchiveDelivery], int]:
+        """按租户查归档投递记录，时间倒序；`status` 可筛 success/failed。"""
+        conditions = [ArchiveDelivery.tenant_id == tenant_id]
+        if status:
+            conditions.append(ArchiveDelivery.status == status)
+        total = await self.session.scalar(
+            select(func.count()).select_from(ArchiveDelivery).where(*conditions)
+        )
+        rows = await self.session.scalars(
+            select(ArchiveDelivery)
+            .where(*conditions)
+            .order_by(ArchiveDelivery.created_at.desc(), ArchiveDelivery.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), int(total or 0)
 
     async def stats(self, tenant_id: str) -> dict:
         """工作台进度看板：状态汇总、队列等待与近 1 小时吞吐。"""

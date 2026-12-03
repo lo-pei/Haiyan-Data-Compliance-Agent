@@ -4,6 +4,7 @@ import base64
 import gzip
 import hashlib
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -15,14 +16,17 @@ from sqlalchemy import select
 import idca.domains.reviews.retention as retention_module
 from idca.domains.reviews.archive import (
     ArchiveDeliveryError,
+    DeliveryResult,
     decrypt_file,
     load_archive_key,
+    load_key_ring,
     verify_manifest,
 )
 from idca.domains.reviews.retention import purge_reviews
 from idca.domains.reviews.retention_worker import ReviewRetentionWorker
 from idca.platform.config import get_settings
 from idca.platform.models import (
+    ArchiveDelivery,
     AuditLog,
     Evidence,
     Finding,
@@ -327,14 +331,23 @@ async def test_delivery_failure_keeps_rows(db, tmp_path, monkeypatch):
 
 
 async def test_delivery_counts_files(db, tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        get_settings(), "review_archive_upload_url", "https://oss.example.com"
-    )
+    base = f"https://oss.example.com/{uuid.uuid4().hex}"
+    monkeypatch.setattr(get_settings(), "review_archive_upload_url", base)
     delivered: list[int] = []
 
     async def fake(url, *, paths, **kwargs):
         delivered.append(len(paths))
-        return len(paths)
+        return [
+            DeliveryResult(
+                relative=path.name,
+                url=f"{url}/{path.name}",
+                backend="http",
+                success=True,
+                attempts=1,
+                bytes=path.stat().st_size,
+            )
+            for path in paths
+        ]
 
     monkeypatch.setattr(retention_module, "deliver_files", fake)
     await _review_with_finding(db, status="completed", days_ago=90)
@@ -342,6 +355,78 @@ async def test_delivery_counts_files(db, tmp_path, monkeypatch):
     report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
     assert report.delivered == 2  # 归档文件 + 清单
     assert delivered == [2]
+
+    rows = list(
+        await db.scalars(
+            select(ArchiveDelivery).where(
+                ArchiveDelivery.target_url.like(f"{base}/%")
+            )
+        )
+    )
+    assert len(rows) == 2
+    assert {row.status for row in rows} == {"success"}
+    assert all(row.backend == "http" for row in rows)
+
+
+async def test_delivery_failure_records_rows(db, tmp_path, monkeypatch):
+    base = f"https://oss.example.com/{uuid.uuid4().hex}"
+    monkeypatch.setattr(get_settings(), "review_archive_upload_url", base)
+
+    async def fail(*args, **kwargs):
+        raise ArchiveDeliveryError(
+            "投递失败",
+            [
+                DeliveryResult(
+                    relative="tenant-a/reviews.ndjson.gz.enc",
+                    url=f"{base}/tenant-a/reviews.ndjson.gz.enc",
+                    backend="http",
+                    success=False,
+                    attempts=2,
+                    bytes=10,
+                    error="HTTP 503",
+                )
+            ],
+        )
+
+    monkeypatch.setattr(retention_module, "deliver_files", fail)
+    await _review_with_finding(db, status="completed", days_ago=90)
+
+    with pytest.raises(ArchiveDeliveryError):
+        await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+
+    rows = list(
+        await db.scalars(
+            select(ArchiveDelivery).where(
+                ArchiveDelivery.target_url.like(f"{base}/%")
+            )
+        )
+    )
+    assert len(rows) == 1
+    assert rows[0].status == "failed"
+    assert rows[0].attempts == 2
+    assert rows[0].error == "HTTP 503"
+
+
+async def test_archive_uses_key_ring_active_key(db, tmp_path, monkeypatch):
+    key_b64 = base64.b64encode(bytes(range(32))).decode()
+    rotated_b64 = base64.b64encode(bytes(range(1, 33))).decode()
+    monkeypatch.setattr(
+        get_settings(),
+        "review_archive_keys",
+        json.dumps({"active": "k2", "keys": {"k1": key_b64, "k2": rotated_b64}}),
+    )
+    await _review_with_finding(db, status="completed", days_ago=90)
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert report.key_id == "k2"
+    entry = json.loads(report.manifest_path.read_text(encoding="utf-8"))["files"][0]
+    assert entry["key_id"] == "k2"
+
+    ring = load_key_ring(
+        json.dumps({"active": "k2", "keys": {"k1": key_b64, "k2": rotated_b64}})
+    )
+    plain = decrypt_file(report.archive_paths[0], ring=ring)
+    assert gzip.decompress(plain)
 
 
 async def test_retention_worker_runs_once(db, tmp_path, monkeypatch):

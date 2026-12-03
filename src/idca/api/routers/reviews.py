@@ -13,6 +13,8 @@ from idca.api.deps import (
 )
 from idca.api.schemas import (
     ApiResponse,
+    ArchiveDeliveryPage,
+    ArchiveDeliveryRead,
     BatchDecisionRequest,
     BatchReviewCreate,
     BatchReviewItem,
@@ -120,6 +122,29 @@ async def review_stats(
 ) -> ApiResponse[ReviewStatsRead]:
     data = await ReviewService(session).stats(user.tenant_id)
     return ApiResponse(data=ReviewStatsRead(**data), trace_id=_trace(request))
+
+
+@router.get("/archive-deliveries", response_model=ApiResponse[ArchiveDeliveryPage])
+async def list_archive_deliveries(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    status: str | None = Query(default=None, pattern="^(success|failed)$"),
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[ArchiveDeliveryPage]:
+    items, total = await ReviewService(session).list_archive_deliveries(
+        user.tenant_id, limit=limit, offset=offset, status=status
+    )
+    return ApiResponse(
+        data=ArchiveDeliveryPage(
+            items=[ArchiveDeliveryRead.model_validate(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=_trace(request),
+    )
 
 
 @router.post("/batch", response_model=ApiResponse[BatchReviewResult])

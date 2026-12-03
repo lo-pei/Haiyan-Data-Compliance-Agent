@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.59.0` · 对应 CR [CR-20261203-094](2026/CR-20261203-094-classification-rule-toggle-test-restore.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.60.0` · 对应 CR [CR-20261203-095](2026/CR-20261203-095-archive-kms-delivery-s3.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.59.0` |
+| 当前版本 | `v0.60.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0026，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0027，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.16（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -65,7 +65,8 @@
 | 报告导出审计与分模板抬头 | 迁移 0016 给 `tenant_settings` 加 `report_template_branding`（JSON）；三套模板可分别覆盖标题/保密声明，空值回落租户通用与全局配置；导出写审计 `report_exported`（审查 ID、格式、模板、操作者）；设置页新增分模板输入，审计页补事件筛选 |
 | 导出指标与审查留存 | `GET /reviews/stats` 新增近 24 小时导出次数与模板分布（取自 `report_exported` 审计）；工作台指标条展示导出次数；新增 `IDCA_REVIEW_RETENTION_DAYS`（默认 0 长期保留）与 `scripts/purge_reviews.py`，按保留期删除终态审查及其风险项/证据/任务行，不删原始文档 |
 | 导出趋势与导出量告警 | `GET /reviews/stats` 新增 `report_exports_trend`（近 7 个本地自然日、升序、缺日补 0）与 `report_export_alert`（阈值/近 24 小时次数/是否触发）；阈值取 `IDCA_REPORT_EXPORT_ALERT_THRESHOLD`（默认 0 关闭）；工作台指标行加 7 根竖条趋势与红色告警条，读取处走可选链以兼容旧后端响应；无新表、无迁移 |
-| 审查清理前归档 | 新增 `domains/reviews/archive.py`：把审查、风险项、证据、复核结果与任务行展开为 gzip NDJSON，按租户拆到 `<目录>/<tenant_id>/reviews-<UTC 时间戳>-<pid>.ndjson.gz`，根目录写 `manifest-*.json`（条数、字节数、SHA-256）；可选 AES-256-GCM 加密（`.enc`，明文即删）与 HMAC-SHA256 清单签名（`.sig`）；`purge_reviews` 先归档→加密→清单→签名→HTTP 投递，全部成功才删除，任一失败抛 `ArchiveDeliveryError` 且一行不删；清理按租户写审计 `reviews_purged`（`ops-script`，含 encrypted/delivered/signature）；`ReviewRetentionWorker` 按 `IDCA_REVIEW_PURGE_INTERVAL_HOURS` 调度（默认 0 关闭）；无新表、无迁移 |
+| 审查清理前归档 | 新增 `domains/reviews/archive.py`：把审查、风险项、证据、复核结果与任务行展开为 gzip NDJSON，按租户拆到 `<目录>/<tenant_id>/reviews-<UTC 时间戳>-<pid>.ndjson.gz`，根目录写 `manifest-*.json`（条数、字节数、SHA-256）；可选 AES-256-GCM 加密（`.enc`，明文即删）与 HMAC-SHA256 清单签名（`.sig`）；`purge_reviews` 先归档→加密→清单→签名→投递，全部成功才删除，任一失败抛 `ArchiveDeliveryError` 且一行不删；清理按租户写审计 `reviews_purged`（`ops-script`，含 encrypted/delivered/signature/key_id）；`ReviewRetentionWorker` 按 `IDCA_REVIEW_PURGE_INTERVAL_HOURS` 调度（默认 0 关闭） |
+| 归档密钥与投递记录 | 密钥环支持轮换：KMS 地址 / 密钥环 JSON / 密钥文件（KMS/Secret 挂载）/ 旧单密钥依次回落，`IDCA2` 文件头带 `key_id`，旧 `IDCA1` 仍可解，清单记录 `key_id`；迁移 0027 新建 `archive_deliveries`（逐文件、成功失败都落库、backend/attempts/bytes/error），失败先提交记录再中止删除；`GET /reviews/archive-deliveries` 租户内分页与状态筛选；S3 原生投递按 SigV4 签名（不引入 boto3），配置 bucket 时优先于 HTTP 网关 |
 | 数据资产分类分级 | 迁移 0017 新建 `datasources` / `data_assets` / `data_fields` / `classifications`；CSV 导入字段元数据，13 条规则按「样例优先、字段名其次」识别，五档分级（公开/内部/个人信息/敏感个人信息/待确认）；人工确认不回退，重导不覆盖；`GET/POST /assets/*` 六个接口与「数据资产」页；审计新增 `data_source_created` / `data_fields_imported` / `data_field_reclassified` |
 | 数据源连接器与地图 | 迁移 0018 给 `datasources` 加 `config/status/last_synced_at/last_error`；PostgreSQL / MySQL / SQLite 连接器从环境变量取 DSN（凭据不落库），Inspector 内省表/字段/注释并限量采样，只读且禁读系统 schema；`POST /assets/sources/{id}/test·sync` 与 `GET /assets/map`，同步写审计 `data_source_synced`；前端数据地图按级别占比着色、点资产下钻台账；MySQL 由 CI `mysql:8.0` 任务验证 |
 | 台账导出与批量确认 | `GET /assets/fields/export` 按数据源/级别/状态导出 CSV（14 列、BOM、上限 1 万条，写审计 `data_fields_exported`）；`POST /assets/fields/decisions` 批量确认 1–100 个字段（同一级别/类别、整批事务、任一条越权整批拒绝，写审计 `data_fields_reclassified_batch`）；前端台账支持勾选/全选、批量改级与导出 |
@@ -110,6 +111,7 @@
 | POST | `/api/v1/reviews/batch` | `review:write`，`document_ids` 1–50 个去重入队，单条失败进 `skipped` |
 | GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings，含 `gap_count`、`error`、`job` |
 | GET | `/api/v1/reviews/stats` | `review:read`，租户内审查总数/进行中/排队中/已完成/失败/文档数 + 平均等待、近 1 小时完成数、队首等待秒数、近 24 小时导出次数与模板分布 + 近 7 天导出趋势（`report_exports_trend`）与导出量告警（`report_export_alert`） |
+| GET | `/api/v1/reviews/archive-deliveries` | `review:read`，归档投递记录分页 `{items,total,limit,offset}`，按时间倒序，`status=success|failed` 可筛；每条含文件、目标 URL、后端（http/s3）、尝试次数、字节数与错误 |
 | GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`、`job`，每条 finding 带 `is_gap`；`status` 为 `running/completed/failed` |
 | POST | `/api/v1/reviews/{id}/retry` | `review:write`，仅 `failed` 可重试；清空错误、任务重新入队 |
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
@@ -177,7 +179,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 259 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 266 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -211,7 +213,7 @@ docker compose up -d --build
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
 - `__version__` 与 `pyproject.toml` 的版本号两处手工维护，发版时需同步；`eval/run_eval.py` 与 `scripts/check_changelog.py` 依赖 PATH 中的 git，容器/CI 无 git 时前者回落包版本、后者不可用。
-- 报告导出指标覆盖近 24 小时总量/模板分布与近 7 天趋势，依赖审计流水存在；趋势窗口固定 7 天（`EXPORT_TREND_DAYS` 常量）且按服务器本地时区分桶，多时区租户会看到同一口径；告警阈值是全局配置（默认 0 关闭），只做页面提示，不写审计、不推 Webhook、不支持确认/静默；审查留存默认关闭，清理链路为「按租户 gzip → 可选 AES-256-GCM 加密 → SHA-256 清单 → 可选 HMAC 签名 → 可选 HTTP 投递 → 删除」，任一环节失败都不删；但仍无密钥托管/轮换（KMS）、无投递历史表、不支持 S3 SigV4 与断点续传，进程内调度多副本会各跑一次，归档留存期管理未做。
+- 报告导出指标覆盖近 24 小时总量/模板分布与近 7 天趋势，依赖审计流水存在；趋势窗口固定 7 天（`EXPORT_TREND_DAYS` 常量）且按服务器本地时区分桶，多时区租户会看到同一口径；告警阈值是全局配置（默认 0 关闭），只做页面提示，不写审计、不推 Webhook、不支持确认/静默；审查留存默认关闭，清理链路为「按租户 gzip → 密钥环/KMS 加密 → SHA-256 清单 → HMAC 签名 → S3 SigV4 或 HTTP 投递 → 删除」，逐文件写 `archive_deliveries`，任一环节失败都不删；仍无云 KMS SDK 与密钥吊销、无信封加密（DEK/KEK）、投递记录无留存清理与失败重投、S3 不支持分片/断点续传/SSE-KMS/对象锁，进程内调度多副本会各跑一次，归档留存期管理未做。
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
 - 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
@@ -242,7 +244,7 @@ docker compose up -d --build
 
 1. 人工复核 dev-3 语义运行的 4 条冲突项（44-001 / 17-001 / 29-001），如需收敛另建 dev-4 新样本验证；换用其它模型后重跑 23-001 语义复测。
 2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
-3. 归档密钥托管与投递历史：KMS/密钥轮换、投递记录表、S3 原生签名（加密、签名、HTTP 投递与进程内调度已完成）。
+3. 归档留存期与对象存储生命周期：归档文件清理、S3 生命周期策略、投递记录留存与失败重投（KMS/轮换、投递记录与 S3 SigV4 已完成）。
 
 ## 9. 关键文件索引
 
@@ -291,7 +293,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0026 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0027 |
 
 ## 10. 协作约定摘要
 

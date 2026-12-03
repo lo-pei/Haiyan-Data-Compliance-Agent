@@ -9,7 +9,9 @@
 
 默认归档到 IDCA_REVIEW_ARCHIVE_DIR（默认 var/review-archives）：每个租户一份
 gzip NDJSON，根目录写 `manifest-*.json`（条数、字节数、SHA-256 清单）。
-归档写入失败则不删除任何记录。删除按租户写审计 `reviews_purged`（操作者 ops-script）。
+加密支持密钥环/密钥文件/KMS 地址，投递支持 HTTP 网关或 S3 SigV4，逐文件写
+`archive_deliveries` 记录；归档或投递失败则不删除任何记录。
+删除按租户写审计 `reviews_purged`（操作者 ops-script）。
 只删 completed/failed 的审查及其风险项、证据、复核历史、任务行；原始文档与进行中审查不受影响。
 """
 
@@ -47,8 +49,10 @@ async def main(
         )
         if report.signature_path is not None:
             print(f"清单签名 {report.signature_path}")
+        if report.key_id:
+            print(f"归档加密密钥 {report.key_id}")
         if report.delivered:
-            print(f"已投递 {report.delivered} 个文件到对象存储网关")
+            print(f"已投递 {report.delivered} 个文件到对象存储（HTTP / S3）")
     elif no_archive and report.deleted:
         print("已按 --no-archive 跳过归档，以下记录不可恢复。")
     print(f"保留 {retention} 天：删除 {report.deleted} 条审查记录。")
@@ -76,6 +80,6 @@ if __name__ == "__main__":
         print(f"[错误] {exc}", file=sys.stderr)
         sys.exit(2)
     except OSError as exc:
-        # 归档失败时不删任何行：保留数据比完成清理更重要
-        print(f"[错误] 归档写入失败，未删除任何记录：{exc}", file=sys.stderr)
+        # 归档或投递失败时不删任何行：保留数据比完成清理更重要
+        print(f"[错误] 归档或投递失败，未删除任何记录：{exc}", file=sys.stderr)
         sys.exit(2)
