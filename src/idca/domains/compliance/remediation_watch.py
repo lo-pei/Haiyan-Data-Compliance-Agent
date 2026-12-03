@@ -1,7 +1,8 @@
 """整改提醒与超期升级：临近到期写一次提醒，逾期写一次升级。
 
-两类动作都只置位一次（`reminder_sent_at` / `escalated_at`），巡检重复执行不会重复写审计。
-升级与提醒只写审计，不发送邮件/短信：通知通道与部署形态相关，先用审计作为可追溯出口。
+两类动作都只置位一次（`reminder_sent_at` / `escalated_at`），巡检重复执行不会重复写审计，
+也不会重复推送通知。通知走 Webhook（`IDCA_REMEDIATION_ALERT_WEBHOOK_URL`，留空只写审计）；
+推送失败只记日志与失败审计，不回滚已置位的提醒/升级状态。
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.compliance import remediation_alerts
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -56,16 +58,59 @@ async def _audit(
     )
 
 
+async def _notify(
+    session: AsyncSession,
+    event: str,
+    item: RemediationTask,
+    *,
+    now: datetime,
+    detail: dict,
+    summary: dict[str, int],
+) -> None:
+    """未配置 Webhook 时静默跳过；推送结果无论成败都补写一条审计。"""
+    settings = get_settings()
+    if not settings.remediation_alert_webhook_url.strip():
+        return
+    recipients = remediation_alerts.parse_recipients(settings.remediation_alert_recipients)
+    payload = remediation_alerts.build_payload(
+        event=event,
+        tenant_id=item.tenant_id,
+        task_id=item.id,
+        title=item.title,
+        status=item.status,
+        severity=item.severity,
+        owner_email=item.owner_email,
+        due_at=_aware(item.due_at),
+        checked_at=now,
+        recipients=recipients,
+        hours_left=detail.get("hours_left"),
+        overdue_hours=detail.get("overdue_hours"),
+    )
+    delivered = await remediation_alerts.send_alert(payload)
+    await _audit(
+        session,
+        "remediation_task_notified" if delivered else "remediation_task_notify_failed",
+        item,
+        now=now,
+        detail={
+            "notify_event": event,
+            "channel": "webhook",
+            "recipients": recipients,
+        },
+    )
+    summary["notified" if delivered else "notify_failed"] += 1
+
+
 async def run_remediation_watch(
     *, now: datetime | None = None, reminder_hours: int | None = None
 ) -> dict[str, int]:
-    """扫描未关闭任务：临近到期提醒、逾期升级；单任务异常不影响其它任务。"""
+    """扫描未关闭任务：临近到期提醒、逾期升级，并推送通知；单任务异常不影响其它任务。"""
     now = now or datetime.now(UTC)
     hours = (
         get_settings().remediation_reminder_hours if reminder_hours is None else reminder_hours
     )
     window_end = now + timedelta(hours=max(hours, 0))
-    summary = {"reminded": 0, "escalated": 0}
+    summary = {"reminded": 0, "escalated": 0, "notified": 0, "notify_failed": 0}
 
     async with get_session_factory()() as session:
         rows = list(
@@ -90,14 +135,19 @@ async def run_remediation_watch(
                     item.escalated_at = now
                     await session.commit()
                     await session.refresh(item)
+                    detail = {"overdue_hours": round((now - due).total_seconds() / 3600, 1)}
                     await _audit(
+                        session, "remediation_task_escalated", item, now=now, detail=detail
+                    )
+                    summary["escalated"] += 1
+                    await _notify(
                         session,
                         "remediation_task_escalated",
                         item,
                         now=now,
-                        detail={"overdue_hours": round((now - due).total_seconds() / 3600, 1)},
+                        detail=detail,
+                        summary=summary,
                     )
-                    summary["escalated"] += 1
                 elif (
                     now <= due <= window_end
                     and item.reminder_sent_at is None
@@ -106,14 +156,19 @@ async def run_remediation_watch(
                     item.reminder_sent_at = now
                     await session.commit()
                     await session.refresh(item)
+                    detail = {"hours_left": round((due - now).total_seconds() / 3600, 1)}
                     await _audit(
+                        session, "remediation_task_reminded", item, now=now, detail=detail
+                    )
+                    summary["reminded"] += 1
+                    await _notify(
                         session,
                         "remediation_task_reminded",
                         item,
                         now=now,
-                        detail={"hours_left": round((due - now).total_seconds() / 3600, 1)},
+                        detail=detail,
+                        summary=summary,
                     )
-                    summary["reminded"] += 1
             except Exception:  # noqa: BLE001 单任务失败不应中断整轮巡检
                 logger.warning("整改提醒巡检失败：task=%s", task_id, exc_info=True)
     return summary
@@ -155,9 +210,11 @@ class RemediationWatchWorker:
                 summary = await run_remediation_watch()
                 if summary["reminded"] or summary["escalated"]:
                     logger.info(
-                        "整改提醒巡检：提醒 %s 个，升级 %s 个",
+                        "整改提醒巡检：提醒 %s 个，升级 %s 个，通知成功 %s 条，失败 %s 条",
                         summary["reminded"],
                         summary["escalated"],
+                        summary["notified"],
+                        summary["notify_failed"],
                     )
             except Exception:  # noqa: BLE001 巡检失败不应让 worker 退出
                 logger.warning("整改提醒巡检失败", exc_info=True)

@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     remediation_watch_interval_minutes: int = 60
     # 到期前多少小时写一次提醒；逾期后写一次升级，均只写一次
     remediation_reminder_hours: int = 24
+    # 提醒/升级通知 Webhook：留空只写审计；配置后 POST JSON，失败只记日志与失败审计
+    remediation_alert_webhook_url: str = ""
+    remediation_alert_webhook_timeout_seconds: float = 5.0
+    # 通知接收人（逗号分隔），仅随载荷下发，由接收方决定路由
+    remediation_alert_recipients: str = ""
 
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
