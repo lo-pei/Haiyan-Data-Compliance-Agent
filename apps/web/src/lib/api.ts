@@ -29,6 +29,9 @@ import type {
   LawCorpusApplyResult,
   LawCorpusUpdate,
   LawCorpusUpdatePage,
+  LawSource,
+  LawSourceCheckResult,
+  LawSourcePage,
   Review,
   ReviewPage,
   ReviewStats,
@@ -637,6 +640,59 @@ export function discardLawCorpusUpdate(updateId: string, note = ""): Promise<Law
   return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}/discard`, {
     method: "POST",
     body: JSON.stringify({ note }),
+  });
+}
+
+export function listLawSources(params: {
+  status?: string;
+  law?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<LawSourcePage> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.law) query.set("law", params.law);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<LawSourcePage>(`/api/v1/law/sources?${query.toString()}`);
+}
+
+export function createLawSource(payload: {
+  law_code: string;
+  law_name?: string;
+  url: string;
+  check_interval_minutes?: number;
+}): Promise<LawSource> {
+  return request<LawSource>("/api/v1/law/sources", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateLawSource(
+  sourceId: string,
+  payload: {
+    law_name?: string;
+    url?: string;
+    check_interval_minutes?: number;
+    enabled?: boolean;
+  },
+): Promise<LawSource> {
+  return request<LawSource>(`/api/v1/law/sources/${sourceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function checkLawSource(sourceId: string): Promise<LawSourceCheckResult> {
+  return request<LawSourceCheckResult>(`/api/v1/law/sources/${sourceId}/check`, {
+    method: "POST",
+  });
+}
+
+export function acknowledgeLawSource(sourceId: string): Promise<LawSource> {
+  return request<LawSource>(`/api/v1/law/sources/${sourceId}/ack`, {
+    method: "POST",
   });
 }
 

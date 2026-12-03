@@ -626,6 +626,42 @@ class LawCorpusUpdate(Base):
     )
 
 
+class LawSourceWatch(Base):
+    """法规来源监听：定时抓取来源页，按归一化正文的 SHA-256 指纹判断是否变化。
+
+    与 `law_articles` 一致全租户共享。`status=changed` 表示自上次人工确认以来内容
+    变过，巡检不会把标记自动清掉，避免一次变化在下一轮被「未变化」覆盖。
+    """
+
+    __tablename__ = "law_source_watches"
+    __table_args__ = (
+        UniqueConstraint("law_code", "url", name="uq_law_source_watches_law_url"),
+        Index("ix_law_source_watches_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    law_code: Mapped[str] = mapped_column(String(32), index=True)
+    law_name: Mapped[str] = mapped_column(String(128), default="")
+    url: Mapped[str] = mapped_column(String(1024))
+    # 归一化正文的指纹；空表示尚未建立基线
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    # ok / changed / error
+    status: Mapped[str] = mapped_column(String(20), default="ok")
+    error: Mapped[str] = mapped_column(Text, default="")
+    check_interval_minutes: Mapped[int] = mapped_column(Integer, default=1440)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DpiaAssessment(Base):
     """个人信息保护影响评估：问卷答案、评分与结论快照。"""
 

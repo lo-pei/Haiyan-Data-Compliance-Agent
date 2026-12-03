@@ -816,6 +816,53 @@ class LawCorpusApplyRead(BaseModel):
     index: dict = Field(default_factory=dict)
 
 
+class LawSourceCreate(BaseModel):
+    """新增法规来源监听：地址需为 http(s)，间隔 15 分钟~7 天。"""
+
+    law_code: str = Field(min_length=1, max_length=32)
+    law_name: str = Field(default="", max_length=128)
+    url: str = Field(min_length=8, max_length=1024)
+    check_interval_minutes: int = Field(default=1440, ge=15, le=10080)
+
+
+class LawSourceUpdate(BaseModel):
+    law_name: str | None = Field(default=None, max_length=128)
+    url: str | None = Field(default=None, min_length=8, max_length=1024)
+    check_interval_minutes: int | None = Field(default=None, ge=15, le=10080)
+    enabled: bool | None = None
+
+
+class LawSourceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    law_code: str
+    law_name: str = ""
+    url: str
+    status: str
+    error: str = ""
+    check_interval_minutes: int
+    consecutive_failures: int = 0
+    enabled: bool = True
+    last_checked_at: datetime | None = None
+    last_changed_at: datetime | None = None
+    created_at: datetime
+
+
+class LawSourcePage(BaseModel):
+    items: list[LawSourceRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int
+
+
+class LawSourceCheckRead(BaseModel):
+    source: LawSourceRead
+    changed: bool
+    first_baseline: bool
+    previous_status: str
+
+
 class DpiaOptionRead(BaseModel):
     key: str
     label: str

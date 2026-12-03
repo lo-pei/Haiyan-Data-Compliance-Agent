@@ -5,16 +5,27 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  acknowledgeLawSource,
   applyLawCorpusUpdate,
   askLaw,
+  checkLawSource,
   createLawCorpusUpdate,
+  createLawSource,
   discardLawCorpusUpdate,
   getUser,
   listLawArticles,
   listLawCorpusUpdates,
+  listLawSources,
   listLaws,
+  updateLawSource,
 } from "@/lib/api";
-import type { LawArticle, LawAskResult, LawCatalogItem, LawCorpusUpdate } from "@/lib/types";
+import type {
+  LawArticle,
+  LawAskResult,
+  LawCatalogItem,
+  LawCorpusUpdate,
+  LawSource,
+} from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -25,6 +36,17 @@ const UPDATE_STATUS_LABELS: Record<string, string> = {
   applied: "已应用",
   discarded: "已弃用",
 };
+const SOURCE_STATUS_LABELS: Record<string, string> = {
+  ok: "正常",
+  changed: "有变化",
+  error: "抓取失败",
+};
+const EMPTY_SOURCE_FORM = { law_code: "PIPL", law_name: "", url: "", interval: "1440" };
+
+function formatTime(value: string | null): string {
+  if (!value) return "—";
+  return new Date(value).toLocaleString("zh-CN", { hour12: false });
+}
 
 const EMPTY_FILTERS = { q: "", law: "", article: "" };
 
@@ -61,6 +83,13 @@ export default function LawPage() {
   const [updateBusy, setUpdateBusy] = useState("");
   const [updateError, setUpdateError] = useState("");
   const [updateMessage, setUpdateMessage] = useState("");
+
+  // 来源监听区（仅 law:write）
+  const [sources, setSources] = useState<LawSource[]>([]);
+  const [sourceForm, setSourceForm] = useState(EMPTY_SOURCE_FORM);
+  const [sourceBusy, setSourceBusy] = useState("");
+  const [sourceError, setSourceError] = useState("");
+  const [sourceMessage, setSourceMessage] = useState("");
 
   useEffect(() => {
     const user = getUser();
@@ -234,8 +263,98 @@ export default function LawPage() {
     }
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const refreshSources = useCallback(async () => {
+    if (!canWrite) return;
+    try {
+      const page = await listLawSources({ limit: 20 });
+      setSources(page.items);
+    } catch {
+      // 无权或后端未就绪时静默，避免干扰检索主流程
+    }
+  }, [canWrite]);
 
+  useEffect(() => {
+    if (canWrite) void refreshSources();
+  }, [canWrite, refreshSources]);
+
+  async function addSource() {
+    const url = sourceForm.url.trim();
+    if (!url) {
+      setSourceError("请先填写来源地址，再登记。");
+      return;
+    }
+    setSourceBusy("create");
+    setSourceError("");
+    setSourceMessage("");
+    try {
+      const item = await createLawSource({
+        law_code: sourceForm.law_code.trim(),
+        law_name: sourceForm.law_name.trim(),
+        url,
+        check_interval_minutes: Number(sourceForm.interval) || 1440,
+      });
+      setSourceMessage(`已登记来源 ${item.law_code}，首次检查会建立内容基线。`);
+      setSourceForm(EMPTY_SOURCE_FORM);
+      await refreshSources();
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "新增来源失败，请稍后重试");
+    } finally {
+      setSourceBusy("");
+    }
+  }
+
+  async function runSourceCheck(item: LawSource) {
+    setSourceBusy(item.id);
+    setSourceError("");
+    setSourceMessage("");
+    try {
+      const result = await checkLawSource(item.id);
+      setSourceMessage(
+        result.first_baseline
+          ? `已建立 ${item.law_code} 的内容基线，后续检查才能判断变化。`
+          : result.changed
+            ? `${item.law_code} 来源内容有变化，请下载官方文本后提交语料更新单。`
+            : `${item.law_code} 来源内容与基线一致。`,
+      );
+      await refreshSources();
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "检查失败，请稍后重试");
+    } finally {
+      setSourceBusy("");
+    }
+  }
+
+  async function ackSource(item: LawSource) {
+    setSourceBusy(item.id);
+    setSourceError("");
+    setSourceMessage("");
+    try {
+      await acknowledgeLawSource(item.id);
+      setSourceMessage(`已确认 ${item.law_code} 的变更，状态回到正常。`);
+      await refreshSources();
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "确认失败，请稍后重试");
+    } finally {
+      setSourceBusy("");
+    }
+  }
+
+  async function toggleSource(item: LawSource) {
+    setSourceBusy(item.id);
+    setSourceError("");
+    setSourceMessage("");
+    try {
+      await updateLawSource(item.id, { enabled: !item.enabled });
+      setSourceMessage(item.enabled ? "已停用该来源的定时检查。" : "已恢复该来源的定时检查。");
+      await refreshSources();
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "更新失败，请稍后重试");
+    } finally {
+      setSourceBusy("");
+    }
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return (
     <AppShell active="law">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -587,6 +706,7 @@ export default function LawPage() {
           </section>
 
           {canWrite ? (
+            <>
             <section className="mt-8 border border-line bg-surface px-5 py-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
                 <h2 className="font-serif text-lg text-ink">语料更新</h2>
@@ -715,6 +835,174 @@ export default function LawPage() {
                 )}
               </div>
             </section>
+            <section className="mt-8 border border-line bg-surface px-5 py-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+                <h2 className="font-serif text-lg text-ink">来源监听</h2>
+                <span className="text-xs text-ink-muted">
+                  定时抓取来源页 · 指纹变化后提醒人工确认
+                </span>
+              </div>
+              <p className="mt-3 text-xs leading-5 text-ink-muted">
+                登记官方发布页与检查间隔，后台按间隔抓取正文并比对指纹；只提示「是否变化」，
+                不改动条文库。发现变化后请下载官方文本，走上方「语料更新」流程确认后生效。
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  法规代号
+                  <input
+                    value={sourceForm.law_code}
+                    onChange={(event) =>
+                      setSourceForm({ ...sourceForm, law_code: event.target.value })
+                    }
+                    className="h-11 w-[120px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  法规名称
+                  <input
+                    value={sourceForm.law_name}
+                    onChange={(event) =>
+                      setSourceForm({ ...sourceForm, law_name: event.target.value })
+                    }
+                    placeholder="选填"
+                    className="h-11 w-[180px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  来源地址
+                  <input
+                    value={sourceForm.url}
+                    onChange={(event) =>
+                      setSourceForm({ ...sourceForm, url: event.target.value })
+                    }
+                    placeholder="https://www.gov.cn/…"
+                    className="h-11 w-[320px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  间隔（分钟）
+                  <input
+                    value={sourceForm.interval}
+                    onChange={(event) =>
+                      setSourceForm({ ...sourceForm, interval: event.target.value })
+                    }
+                    inputMode="numeric"
+                    className="h-11 w-[120px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void addSource()}
+                  disabled={sourceBusy === "create"}
+                  className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  {sourceBusy === "create" ? "正在登记…" : "登记来源"}
+                </button>
+              </div>
+
+              {sourceError ? (
+                <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                  {sourceError}
+                </p>
+              ) : null}
+              {sourceMessage ? (
+                <p className="mt-4 border-l-2 border-ok pl-3 text-xs leading-5 text-ink">
+                  {sourceMessage}
+                </p>
+              ) : null}
+
+              <div className="mt-6 border-t border-line pt-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs tracking-wider text-ink-muted">已登记来源</h3>
+                  <span className="font-mono text-[11px] text-ink-muted">{sources.length} 个</span>
+                </div>
+                {sources.length === 0 ? (
+                  <p className="py-6 text-xs text-ink-muted">暂无监听来源。</p>
+                ) : (
+                  <ul className="mt-3 flex flex-col gap-3">
+                    {sources.map((item) => (
+                      <li key={item.id} className="border-l-2 border-line pl-3">
+                        <div className="flex flex-wrap items-baseline gap-3">
+                          <span className="font-mono text-xs text-ink">{item.law_code}</span>
+                          <span className="text-xs text-ink">{item.law_name || "未命名来源"}</span>
+                          <span
+                            className={`text-[11px] ${
+                              !item.enabled
+                                ? "text-ink-muted"
+                                : item.status === "changed"
+                                  ? "text-warn"
+                                  : item.status === "error"
+                                    ? "text-danger"
+                                    : "text-ok"
+                            }`}
+                          >
+                            {item.enabled
+                              ? (SOURCE_STATUS_LABELS[item.status] ?? item.status)
+                              : "已停用"}
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            间隔 {item.check_interval_minutes} 分钟
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            最近检查 {formatTime(item.last_checked_at)}
+                          </span>
+                          {item.consecutive_failures > 0 ? (
+                            <span className="text-[11px] text-danger">
+                              连续失败 {item.consecutive_failures} 次
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 break-all font-mono text-[11px] text-ink-muted">
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline underline-offset-4 hover:text-ink"
+                          >
+                            {item.url}
+                          </a>
+                        </p>
+                        {item.error ? (
+                          <p className="mt-1 text-[11px] leading-5 text-danger">
+                            最近错误：{item.error}
+                          </p>
+                        ) : null}
+                        <div className="mt-2 flex flex-wrap items-center gap-4">
+                          <button
+                            type="button"
+                            onClick={() => void runSourceCheck(item)}
+                            disabled={sourceBusy === item.id}
+                            className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                          >
+                            立即检查
+                          </button>
+                          {item.status === "changed" ? (
+                            <button
+                              type="button"
+                              onClick={() => void ackSource(item)}
+                              disabled={sourceBusy === item.id}
+                              className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                            >
+                              确认已阅
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => void toggleSource(item)}
+                            disabled={sourceBusy === item.id}
+                            className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                          >
+                            {item.enabled ? "停用" : "启用"}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+            </>
           ) : null}
         </>
       )}

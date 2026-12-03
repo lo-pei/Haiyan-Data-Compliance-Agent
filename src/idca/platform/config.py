@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     # 同步历史保留天数：超过该天数的记录由 scripts/purge_sync_history.py 清理，0 表示长期保留
     asset_sync_history_retention_days: int = 90
 
+    # 法规来源变更监听：进程内巡检间隔（分钟），0 关闭；也可用 scripts/check_law_sources.py 定时触发
+    law_watch_interval_minutes: int = 0
+    # 单次抓取超时（秒）
+    law_watch_timeout_seconds: float = 10.0
+
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
     # 审查留存：超过该天数的终态审查由 scripts/purge_reviews.py 清理，0 表示长期保留（默认）

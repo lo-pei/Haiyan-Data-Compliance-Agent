@@ -16,9 +16,15 @@ from idca.api.schemas import (
     LawCorpusUpdateCreate,
     LawCorpusUpdatePage,
     LawCorpusUpdateRead,
+    LawSourceCheckRead,
+    LawSourceCreate,
+    LawSourcePage,
+    LawSourceRead,
+    LawSourceUpdate,
 )
 from idca.domains.law import service
 from idca.domains.law import updates as update_service
+from idca.domains.law import watch as watch_service
 from idca.llm import LAW_QA_PROMPT_VERSION, LawQaChannel, LLMError, build_llm_client
 from idca.platform.audit import record_audit
 from idca.platform.errors import InvalidPayloadError, ModelUnavailableError, NotFoundError
@@ -306,5 +312,168 @@ async def discard_corpus_update(
     )
     return ApiResponse(
         data=LawCorpusUpdateRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/sources", response_model=ApiResponse[LawSourcePage])
+async def list_law_sources(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    status: str = "",
+    law: str = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[LawSourcePage]:
+    """法规来源监听清单：状态、最近检查与连续失败次数。"""
+    items, total = await watch_service.list_sources(
+        session, status=status, law_code=law, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=LawSourcePage(
+            items=[LawSourceRead.model_validate(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post("/sources", response_model=ApiResponse[LawSourceRead], status_code=201)
+async def create_law_source(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    payload: LawSourceCreate,
+) -> ApiResponse[LawSourceRead]:
+    """登记一个法规来源；只建配置，不立即抓取，避免保存动作阻塞在远端。"""
+    try:
+        item = await watch_service.create_source(
+            session,
+            law_code=payload.law_code,
+            law_name=payload.law_name,
+            url=payload.url,
+            check_interval_minutes=payload.check_interval_minutes,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_source_created",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": item.id,
+            "law_code": item.law_code,
+            "url": item.url,
+            "check_interval_minutes": item.check_interval_minutes,
+        },
+    )
+    return ApiResponse(
+        data=LawSourceRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/sources/{source_id}", response_model=ApiResponse[LawSourceRead])
+async def get_law_source(
+    request: Request, session: SessionDep, user: LawReadUser, source_id: str
+) -> ApiResponse[LawSourceRead]:
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    return ApiResponse(
+        data=LawSourceRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.patch("/sources/{source_id}", response_model=ApiResponse[LawSourceRead])
+async def update_law_source(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    source_id: str,
+    payload: LawSourceUpdate,
+) -> ApiResponse[LawSourceRead]:
+    """改地址/间隔或停用；换地址会清空指纹，下次检查重新建立基线。"""
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    fields = payload.model_dump(exclude_unset=True)
+    try:
+        item = await watch_service.update_source(session, item, **fields)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_source_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": item.id,
+            "law_code": item.law_code,
+            "fields": sorted(fields),
+            "enabled": item.enabled,
+        },
+    )
+    return ApiResponse(
+        data=LawSourceRead.model_validate(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post("/sources/{source_id}/check", response_model=ApiResponse[LawSourceCheckRead])
+async def check_law_source(
+    request: Request, session: SessionDep, user: LawWriteUser, source_id: str
+) -> ApiResponse[LawSourceCheckRead]:
+    """立即抓取一次：首次只建立基线，指纹变化置 changed 并写审计。"""
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    result = await watch_service.check_source(session, item)
+    await watch_service.audit_check_result(
+        session, item, result, context=audit_context(request), actor_email=user.email
+    )
+    return ApiResponse(
+        data=LawSourceCheckRead(
+            source=LawSourceRead.model_validate(item),
+            changed=result["changed"],
+            first_baseline=result["first_baseline"],
+            previous_status=result["previous_status"],
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post("/sources/{source_id}/ack", response_model=ApiResponse[LawSourceRead])
+async def acknowledge_law_source(
+    request: Request, session: SessionDep, user: LawWriteUser, source_id: str
+) -> ApiResponse[LawSourceRead]:
+    """确认已处理来源变化：状态回到 ok，等下一次指纹变化再提醒。"""
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    try:
+        item = await watch_service.acknowledge_source(session, item)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_source_acknowledged",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"source_id": item.id, "law_code": item.law_code},
+    )
+    return ApiResponse(
+        data=LawSourceRead.model_validate(item),
         trace_id=getattr(request.state, "trace_id", ""),
     )

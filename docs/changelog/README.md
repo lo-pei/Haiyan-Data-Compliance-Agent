@@ -250,6 +250,7 @@ docs/changelog/
 | [CR-20261203-105](2026/CR-20261203-105-c4-pages.md) | 2026-12-03 | v0.67.0 → v0.68.0 | feat | C4 影响评估与安全事件页面；修复 DPIA 问卷重复选项键 | apps/web、knowledge/dpia | A | 生效 |
 | [CR-20261203-106](2026/CR-20261203-106-c4-remediation.md) | 2026-12-03 | v0.68.0 → v0.69.0 | feat | C4 整改闭环：五状态流转、复验意见、逾期统计与页面；迁移 0031 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261203-107](2026/CR-20261203-107-law-corpus-updates.md) | 2026-12-03 | v0.69.0 → v0.70.0 | feat | 法规语料更新流水线：差异比对、影响规则提示、提交/应用分离与 `/law` 区块；迁移 0032 | src/idca、alembic、apps/web、scripts、tests | A | 生效 |
+| [CR-20261203-108](2026/CR-20261203-108-law-source-watch.md) | 2026-12-03 | v0.70.0 → v0.71.0 | feat | 法规来源变更监听：定时抓取、指纹比对、变化/失败状态与确认，进程内巡检与脚本；迁移 0033 | src/idca、alembic、apps/web、scripts、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

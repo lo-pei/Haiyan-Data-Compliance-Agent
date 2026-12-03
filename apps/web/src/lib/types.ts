@@ -530,6 +530,35 @@ export type LawCorpusApplyResult = {
   index: Record<string, string | number>;
 };
 
+export type LawSource = {
+  id: string;
+  law_code: string;
+  law_name: string;
+  url: string;
+  status: "ok" | "changed" | "error";
+  error: string;
+  check_interval_minutes: number;
+  consecutive_failures: number;
+  enabled: boolean;
+  last_checked_at: string | null;
+  last_changed_at: string | null;
+  created_at: string;
+};
+
+export type LawSourcePage = {
+  items: LawSource[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type LawSourceCheckResult = {
+  source: LawSource;
+  changed: boolean;
+  first_baseline: boolean;
+  previous_status: string;
+};
+
 export type DpiaOption = {
   key: string;
   label: string;

@@ -47,6 +47,11 @@ const EVENT_OPTIONS = [
   { value: "law_corpus_update_created", label: "语料更新提交" },
   { value: "law_corpus_update_applied", label: "语料更新应用" },
   { value: "law_corpus_update_discarded", label: "语料更新弃用" },
+  { value: "law_source_created", label: "法规来源登记" },
+  { value: "law_source_updated", label: "法规来源更新" },
+  { value: "law_source_changed", label: "法规来源变化" },
+  { value: "law_source_check_failed", label: "法规来源抓取失败" },
+  { value: "law_source_acknowledged", label: "法规来源确认" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -91,6 +96,11 @@ const EVENT_COLOR: Record<string, string> = {
   law_corpus_update_created: "text-accent",
   law_corpus_update_applied: "text-warn",
   law_corpus_update_discarded: "text-ink-muted",
+  law_source_created: "text-ink",
+  law_source_updated: "text-ink-muted",
+  law_source_changed: "text-warn",
+  law_source_check_failed: "text-danger",
+  law_source_acknowledged: "text-ok",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];
