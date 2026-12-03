@@ -504,7 +504,18 @@ async def add_attachment(
     if not data:
         raise ValueError("附件内容为空")
 
-    quota_mb = get_settings().remediation_attachment_quota_mb
+    settings = get_settings()
+    limit_count = settings.remediation_attachment_limit
+    if limit_count > 0:
+        existing = await session.scalar(
+            select(func.count())
+            .select_from(RemediationAttachment)
+            .where(RemediationAttachment.task_id == item.id)
+        )
+        if int(existing or 0) >= limit_count:
+            raise ValueError(f"单个任务附件已达上限 {limit_count} 个，请先删除不再需要的附件")
+
+    quota_mb = settings.remediation_attachment_quota_mb
     if quota_mb > 0:
         used = await session.scalar(
             select(func.coalesce(func.sum(RemediationAttachment.size_bytes), 0)).where(

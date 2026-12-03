@@ -135,7 +135,9 @@ async def test_enforces_tenant_attachment_quota(client, tokens, monkeypatch):
     task_id = await _create_task(client, tokens)
     monkeypatch.setattr(
         "idca.domains.compliance.remediation.get_settings",
-        lambda: types.SimpleNamespace(remediation_attachment_quota_mb=1),
+        lambda: types.SimpleNamespace(
+            remediation_attachment_quota_mb=1, remediation_attachment_limit=0
+        ),
     )
     chunk = b"x" * (700 * 1024)
     first = await _upload(client, tokens, task_id, content=chunk)
@@ -149,6 +151,28 @@ async def test_enforces_tenant_attachment_quota(client, tokens, monkeypatch):
         f"{TASK_PATH}/{task_id}/attachments", headers=auth_header(tokens["reviewer"])
     )
     assert len(listing.json()["data"]) == 1
+
+
+async def test_enforces_task_attachment_limit(client, tokens, monkeypatch):
+    task_id = await _create_task(client, tokens)
+    monkeypatch.setattr(
+        "idca.domains.compliance.remediation.get_settings",
+        lambda: types.SimpleNamespace(
+            remediation_attachment_quota_mb=0, remediation_attachment_limit=2
+        ),
+    )
+    for index in range(2):
+        uploaded = await _upload(client, tokens, task_id, filename=f"evidence-{index}.txt")
+        assert uploaded.status_code == 201, uploaded.text
+
+    third = await _upload(client, tokens, task_id, filename="evidence-2.txt")
+    assert third.status_code == 422
+    assert "单个任务附件已达上限 2 个" in third.json()["message"]
+
+    listing = await client.get(
+        f"{TASK_PATH}/{task_id}/attachments", headers=auth_header(tokens["reviewer"])
+    )
+    assert len(listing.json()["data"]) == 2
 
 
 async def test_attachment_is_tenant_scoped(client, tokens):
