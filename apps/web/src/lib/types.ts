@@ -654,6 +654,14 @@ export type RemediationEvent = {
   created_at: string;
 };
 
+export type RemediationApproval = {
+  id: string;
+  approver_email: string;
+  decision: "pending" | "approved" | "rejected";
+  note: string;
+  decided_at: string | null;
+};
+
 export type RemediationTask = {
   id: string;
   title: string;
@@ -667,11 +675,16 @@ export type RemediationTask = {
   verification_note: string;
   verified_by: string;
   verified_at: string | null;
+  approvers: string[];
+  approval_threshold: number;
+  reminder_sent_at: string | null;
+  escalated_at: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
   overdue: boolean;
   events: RemediationEvent[];
+  approvals: RemediationApproval[];
 };
 
 export type RemediationPage = {
@@ -688,4 +701,6 @@ export type RemediationStats = {
   verified: number;
   closed: number;
   overdue: number;
+  due_soon: number;
+  escalated: number;
 };

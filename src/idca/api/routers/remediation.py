@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Request
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
     ApiResponse,
+    RemediationApprovalRead,
     RemediationCreate,
     RemediationEventRead,
     RemediationPage,
@@ -14,16 +15,21 @@ from idca.api.schemas import (
 )
 from idca.domains.compliance import remediation as service
 from idca.platform.audit import record_audit
-from idca.platform.errors import InvalidPayloadError, NotFoundError
+from idca.platform.errors import ForbiddenError, InvalidPayloadError, NotFoundError
 from idca.platform.models import RemediationTask
 
 router = APIRouter(prefix="/remediation", tags=["remediation"])
 
 
-def _read(item: RemediationTask, events: list | None = None) -> RemediationRead:
+def _read(
+    item: RemediationTask, events: list | None = None, approvals: list | None = None
+) -> RemediationRead:
     payload = RemediationRead.model_validate(item)
     payload.overdue = service.is_overdue(item)
     payload.events = [RemediationEventRead.model_validate(event) for event in events or []]
+    payload.approvals = [
+        RemediationApprovalRead.model_validate(approval) for approval in approvals or []
+    ]
     return payload
 
 
@@ -46,6 +52,8 @@ async def create_task(
         owner_email=payload.owner_email,
         due_at=payload.due_at,
         description=payload.description,
+        approvers=payload.approvers,
+        approval_threshold=payload.approval_threshold,
     )
     await record_audit(
         session,
@@ -60,10 +68,16 @@ async def create_task(
             "source_id": item.source_id,
             "severity": item.severity,
             "owner_email": item.owner_email,
+            "approver_count": len(item.approvers or []),
+            "approval_threshold": item.approval_threshold,
         },
     )
     events = await service.list_events(session, user.tenant_id, item.id)
-    return ApiResponse(data=_read(item, events), trace_id=getattr(request.state, "trace_id", ""))
+    approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    return ApiResponse(
+        data=_read(item, events, approvals),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
 
 
 @router.get("/tasks/stats", response_model=ApiResponse[RemediationStatsRead])
@@ -116,7 +130,11 @@ async def get_task(
     if item is None:
         raise NotFoundError("整改任务不存在")
     events = await service.list_events(session, user.tenant_id, item.id)
-    return ApiResponse(data=_read(item, events), trace_id=getattr(request.state, "trace_id", ""))
+    approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    return ApiResponse(
+        data=_read(item, events, approvals),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
 
 
 @router.post(
@@ -142,6 +160,8 @@ async def transition_task(
             actor_email=user.email,
             note=payload.note,
         )
+    except service.NotApproverError as exc:
+        raise ForbiddenError(str(exc)) from exc
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
     await record_audit(
@@ -156,7 +176,12 @@ async def transition_task(
             "action": payload.action,
             "from_status": previous,
             "to_status": item.status,
+            "approval_threshold": item.approval_threshold,
         },
     )
     events = await service.list_events(session, user.tenant_id, item.id)
-    return ApiResponse(data=_read(item, events), trace_id=getattr(request.state, "trace_id", ""))
+    approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    return ApiResponse(
+        data=_read(item, events, approvals),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )

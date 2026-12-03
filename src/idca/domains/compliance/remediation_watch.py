@@ -1,0 +1,165 @@
+"""整改提醒与超期升级：临近到期写一次提醒，逾期写一次升级。
+
+两类动作都只置位一次（`reminder_sent_at` / `escalated_at`），巡检重复执行不会重复写审计。
+升级与提醒只写审计，不发送邮件/短信：通知通道与部署形态相关，先用审计作为可追溯出口。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.platform.audit import AuditContext, record_audit
+from idca.platform.config import get_settings
+from idca.platform.db import get_session_factory
+from idca.platform.models import RemediationTask
+
+logger = logging.getLogger(__name__)
+STOP_GRACE_SECONDS = 5.0
+OPEN_STATUSES = ("open", "in_progress", "pending_review")
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+async def _audit(
+    session: AsyncSession,
+    event: str,
+    item: RemediationTask,
+    *,
+    now: datetime,
+    detail: dict | None = None,
+) -> None:
+    await record_audit(
+        session,
+        event=event,
+        context=AuditContext(trace_id="remediation-watch-worker"),
+        tenant_id=item.tenant_id,
+        actor_email="remediation-watch",
+        detail={
+            "task_id": item.id,
+            "title": item.title,
+            "status": item.status,
+            "owner_email": item.owner_email,
+            "due_at": _aware(item.due_at).isoformat() if item.due_at else "",
+            "checked_at": now.isoformat(),
+            **(detail or {}),
+        },
+    )
+
+
+async def run_remediation_watch(
+    *, now: datetime | None = None, reminder_hours: int | None = None
+) -> dict[str, int]:
+    """扫描未关闭任务：临近到期提醒、逾期升级；单任务异常不影响其它任务。"""
+    now = now or datetime.now(UTC)
+    hours = (
+        get_settings().remediation_reminder_hours if reminder_hours is None else reminder_hours
+    )
+    window_end = now + timedelta(hours=max(hours, 0))
+    summary = {"reminded": 0, "escalated": 0}
+
+    async with get_session_factory()() as session:
+        rows = list(
+            await session.scalars(
+                select(RemediationTask).where(
+                    RemediationTask.status.in_(OPEN_STATUSES),
+                    RemediationTask.due_at.is_not(None),
+                )
+            )
+        )
+
+    for task_id in [item.id for item in rows]:
+        async with get_session_factory()() as session:
+            item = await session.get(RemediationTask, task_id)
+            if item is None or item.due_at is None:
+                continue
+            due = _aware(item.due_at)
+            if due is None:
+                continue
+            try:
+                if due < now and item.escalated_at is None:
+                    item.escalated_at = now
+                    await session.commit()
+                    await session.refresh(item)
+                    await _audit(
+                        session,
+                        "remediation_task_escalated",
+                        item,
+                        now=now,
+                        detail={"overdue_hours": round((now - due).total_seconds() / 3600, 1)},
+                    )
+                    summary["escalated"] += 1
+                elif (
+                    now <= due <= window_end
+                    and item.reminder_sent_at is None
+                    and item.escalated_at is None
+                ):
+                    item.reminder_sent_at = now
+                    await session.commit()
+                    await session.refresh(item)
+                    await _audit(
+                        session,
+                        "remediation_task_reminded",
+                        item,
+                        now=now,
+                        detail={"hours_left": round((due - now).total_seconds() / 3600, 1)},
+                    )
+                    summary["reminded"] += 1
+            except Exception:  # noqa: BLE001 单任务失败不应中断整轮巡检
+                logger.warning("整改提醒巡检失败：task=%s", task_id, exc_info=True)
+    return summary
+
+
+class RemediationWatchWorker:
+    """进程内巡检；`IDCA_REMEDIATION_WATCH_INTERVAL_MINUTES` 为 0 时不启动。"""
+
+    def __init__(self) -> None:
+        self._task: asyncio.Task[None] | None = None
+        self._stopping = asyncio.Event()
+
+    async def start(self) -> None:
+        if get_settings().remediation_watch_interval_minutes <= 0:
+            return
+        self._stopping.clear()
+        self._task = asyncio.create_task(
+            self._loop(), name="idca-remediation-watch-worker"
+        )
+
+    async def stop(self) -> None:
+        task, self._task = self._task, None
+        if task is None:
+            return
+        self._stopping.set()
+        try:
+            await asyncio.wait_for(task, timeout=STOP_GRACE_SECONDS)
+        except TimeoutError:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    async def _loop(self) -> None:
+        poll = max(get_settings().remediation_watch_interval_minutes * 60, 30.0)
+        while not self._stopping.is_set():
+            try:
+                summary = await run_remediation_watch()
+                if summary["reminded"] or summary["escalated"]:
+                    logger.info(
+                        "整改提醒巡检：提醒 %s 个，升级 %s 个",
+                        summary["reminded"],
+                        summary["escalated"],
+                    )
+            except Exception:  # noqa: BLE001 巡检失败不应让 worker 退出
+                logger.warning("整改提醒巡检失败", exc_info=True)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), timeout=poll)

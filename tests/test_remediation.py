@@ -178,3 +178,170 @@ async def test_tenant_isolation(client, tokens):
         f"{TASK_PATH}/{task_id}", headers=auth_header(tokens["outsider"])
     )
     assert other.status_code == 404
+
+
+async def _create_countersign_task(client, tokens, **overrides):
+    payload = _payload(
+        approvers=["reviewer@idca.local", "admin@idca.local"],
+        approval_threshold=2,
+        **overrides,
+    )
+    created = await client.post(TASK_PATH, json=payload, headers=auth_header(tokens["reviewer"]))
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["approvers"] == ["reviewer@idca.local", "admin@idca.local"]
+    assert data["approval_threshold"] == 2
+    assert all(item["decision"] == "pending" for item in data["approvals"])
+    task_id = data["id"]
+    for action in ("start", "submit"):
+        response = await client.post(
+            f"{TASK_PATH}/{task_id}/transition",
+            json={"action": action},
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert response.status_code == 200, response.text
+    return task_id
+
+
+async def test_countersign_requires_threshold(client, tokens):
+    task_id = await _create_countersign_task(client, tokens)
+
+    first = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "approve", "note": "材料齐全"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    data = first.json()["data"]
+    assert data["status"] == "pending_review"
+    assert data["events"][-1]["action"] == "countersign"
+    assert "会签 1/2 通过" in data["events"][-1]["note"]
+    decisions = {item["approver_email"]: item["decision"] for item in data["approvals"]}
+    assert decisions["reviewer@idca.local"] == "approved"
+    assert decisions["admin@idca.local"] == "pending"
+
+    duplicate = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "approve"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert duplicate.status_code == 422
+
+    second = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "approve", "note": "同意关闭"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert second.status_code == 200, second.text
+    data = second.json()["data"]
+    assert data["status"] == "verified"
+    assert data["events"][-1]["action"] == "approve"
+    assert "会签 2/2 通过" in data["verification_note"]
+    assert data["verified_by"] == "admin@idca.local"
+
+
+async def test_countersign_rejects_non_approver(client, tokens):
+    created = await client.post(
+        TASK_PATH,
+        json=_payload(approvers=["admin@idca.local"]),
+        headers=auth_header(tokens["reviewer"]),
+    )
+    task_id = created.json()["data"]["id"]
+    assert created.json()["data"]["approval_threshold"] == 1
+    for action in ("start", "submit"):
+        await client.post(
+            f"{TASK_PATH}/{task_id}/transition",
+            json={"action": action},
+            headers=auth_header(tokens["reviewer"]),
+        )
+
+    forbidden = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "approve"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert forbidden.status_code == 403
+
+    approved = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "approve", "note": "通过"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert approved.status_code == 200
+    assert approved.json()["data"]["status"] == "verified"
+
+
+async def test_countersign_reject_resets_on_resubmit(client, tokens):
+    task_id = await _create_countersign_task(client, tokens)
+
+    rejected = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "reject", "note": "证据不足"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert rejected.status_code == 200
+    data = rejected.json()["data"]
+    assert data["status"] == "in_progress"
+    decisions = {item["approver_email"]: item["decision"] for item in data["approvals"]}
+    assert decisions["reviewer@idca.local"] == "rejected"
+
+    resubmitted = await client.post(
+        f"{TASK_PATH}/{task_id}/transition",
+        json={"action": "submit"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert resubmitted.status_code == 200
+    assert all(
+        item["decision"] == "pending" and item["decided_at"] is None
+        for item in resubmitted.json()["data"]["approvals"]
+    )
+
+
+async def test_reminder_and_escalation_are_idempotent(client, tokens, session):
+    from idca.domains.compliance.remediation_watch import run_remediation_watch
+    from idca.platform.db import get_session_factory
+    from idca.platform.models import RemediationTask
+
+    soon = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    overdue = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
+    soon_task = await client.post(
+        TASK_PATH,
+        json=_payload(title="临近到期", due_at=soon),
+        headers=auth_header(tokens["reviewer"]),
+    )
+    overdue_task = await client.post(
+        TASK_PATH,
+        json=_payload(title="已逾期", due_at=overdue),
+        headers=auth_header(tokens["reviewer"]),
+    )
+    soon_id = soon_task.json()["data"]["id"]
+    overdue_id = overdue_task.json()["data"]["id"]
+
+    summary = await run_remediation_watch(reminder_hours=24)
+    assert summary["reminded"] >= 1
+    assert summary["escalated"] >= 1
+
+    async with get_session_factory()() as db:
+        soon_row = await db.get(RemediationTask, soon_id)
+        overdue_row = await db.get(RemediationTask, overdue_id)
+        assert soon_row.reminder_sent_at is not None
+        assert soon_row.escalated_at is None
+        assert overdue_row.escalated_at is not None
+
+    again = await run_remediation_watch(reminder_hours=24)
+    assert again["reminded"] == 0
+    assert again["escalated"] == 0
+
+    _, total = await list_audit_logs(
+        session, TENANT_A, event="remediation_task_reminded", limit=5
+    )
+    assert total >= 1
+    _, escalated_total = await list_audit_logs(
+        session, TENANT_A, event="remediation_task_escalated", limit=5
+    )
+    assert escalated_total >= 1
+
+    stats = await client.get(f"{TASK_PATH}/stats", headers=auth_header(tokens["reviewer"]))
+    assert stats.json()["data"]["escalated"] >= 1
+    assert stats.json()["data"]["due_soon"] >= 1
+

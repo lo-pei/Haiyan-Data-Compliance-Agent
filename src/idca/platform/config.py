@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     # 单次抓取超时（秒）
     law_watch_timeout_seconds: float = 10.0
 
+    # 整改提醒与超期升级：进程内巡检间隔（分钟），0 关闭
+    remediation_watch_interval_minutes: int = 60
+    # 到期前多少小时写一次提醒；逾期后写一次升级，均只写一次
+    remediation_reminder_hours: int = 24
+
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
     # 审查留存：超过该天数的终态审查由 scripts/purge_reviews.py 清理，0 表示长期保留（默认）

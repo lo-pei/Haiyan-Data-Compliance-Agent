@@ -1,17 +1,21 @@
-"""整改闭环：任务创建、状态机流转、复验与逾期统计。
+"""整改闭环：任务创建、状态机流转、会签、复验与逾期统计。
 
 状态机只允许固定的五步：open → in_progress → pending_review → verified → closed，
 驳回从 pending_review 退回 in_progress。每次流转都追加一条事件，不覆盖历史。
+
+会签为可选能力：创建任务时可指定若干审批人与通过人数。配置了审批人后，
+approve 不再直接复验通过，而是逐个记录审批意见，达到阈值才置为 verified。
+未指定审批人时保持原「单人复验」语义，兼容既有调用方。
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.platform.models import RemediationEvent, RemediationTask
+from idca.platform.models import RemediationApproval, RemediationEvent, RemediationTask
 
 STATUSES = ("open", "in_progress", "pending_review", "verified", "closed")
 # action -> (允许的起始状态, 目标状态)
@@ -27,9 +31,20 @@ ACTION_LABEL = {
     "start": "开始处理",
     "submit": "提交复验",
     "approve": "复验通过",
+    "countersign": "会签通过",
     "reject": "驳回整改",
     "close": "关闭任务",
 }
+DECISION_LABEL = {
+    "pending": "待审批",
+    "approved": "已通过",
+    "rejected": "已驳回",
+}
+MAX_APPROVERS = 10
+
+
+class NotApproverError(ValueError):
+    """当前用户不在任务会签名单内。"""
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -38,11 +53,63 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+def _email(value: str) -> str:
+    return (value or "").strip().lower()
+
+
+def normalize_approvers(approvers: list[str] | None) -> list[str]:
+    """去空、去重并统一小写；保持输入顺序，超过上限直接报错。"""
+    result: list[str] = []
+    for raw in approvers or []:
+        value = _email(raw)
+        if value and value not in result:
+            result.append(value)
+    if len(result) > MAX_APPROVERS:
+        raise ValueError(f"会签人最多 {MAX_APPROVERS} 位")
+    return result
+
+
+def normalize_threshold(approvers: list[str], threshold: int | None) -> int:
+    """通过人数默认等于会签人数；有会签人时不得超出人数范围。"""
+    if not approvers:
+        return 1
+    value = len(approvers) if threshold is None else int(threshold)
+    if value < 1 or value > len(approvers):
+        raise ValueError(f"通过人数需在 1~{len(approvers)} 之间")
+    return value
+
+
 def is_overdue(item: RemediationTask, now: datetime | None = None) -> bool:
     """已复验/关闭的任务不再算逾期。"""
     if item.due_at is None or item.status in {"verified", "closed"}:
         return False
     return _aware(item.due_at) < (now or datetime.now(UTC))
+
+
+def _build_approval_rows(item: RemediationTask) -> list[RemediationApproval]:
+    return [
+        RemediationApproval(
+            tenant_id=item.tenant_id,
+            task_id=item.id,
+            approver_email=email,
+            decision="pending",
+        )
+        for email in normalize_approvers(item.approvers)
+    ]
+
+
+async def list_approvals(
+    session: AsyncSession, tenant_id: str, task_id: str
+) -> list[RemediationApproval]:
+    rows = await session.scalars(
+        select(RemediationApproval)
+        .where(
+            RemediationApproval.tenant_id == tenant_id,
+            RemediationApproval.task_id == task_id,
+        )
+        .order_by(RemediationApproval.created_at.asc(), RemediationApproval.id.asc())
+    )
+    return list(rows)
 
 
 async def create_task(
@@ -57,7 +124,11 @@ async def create_task(
     owner_email: str = "",
     due_at: datetime | None = None,
     description: str = "",
+    approvers: list[str] | None = None,
+    approval_threshold: int | None = None,
 ) -> RemediationTask:
+    emails = normalize_approvers(approvers)
+    threshold = normalize_threshold(emails, approval_threshold)
     item = RemediationTask(
         tenant_id=tenant_id,
         title=title.strip()[:200],
@@ -67,11 +138,18 @@ async def create_task(
         owner_email=owner_email.strip(),
         due_at=_aware(due_at),
         description=description.strip(),
+        approvers=emails,
+        approval_threshold=threshold,
         status="open",
         created_by=created_by,
     )
     session.add(item)
     await session.flush()
+    if emails:
+        session.add_all(_build_approval_rows(item))
+    event_note = ""
+    if emails:
+        event_note = f"会签人 {len(emails)} 位，需 {threshold} 位通过"
     session.add(
         RemediationEvent(
             tenant_id=tenant_id,
@@ -80,7 +158,7 @@ async def create_task(
             from_status="",
             to_status="open",
             actor_email=created_by,
-            note="",
+            note=event_note,
             # SQLite 的 CURRENT_TIMESTAMP 只到秒，显式写微秒，避免同一秒内的事件乱序
             created_at=datetime.now(UTC),
         )
@@ -88,6 +166,84 @@ async def create_task(
     await session.commit()
     await session.refresh(item)
     return item
+
+
+async def _reset_approvals(session: AsyncSession, item: RemediationTask) -> None:
+    """重新提交复验时把会签结论清回待审批；驳回理由仍留在事件日志里。"""
+    rows = await list_approvals(session, item.tenant_id, item.id)
+    existing = {row.approver_email: row for row in rows}
+    for email in normalize_approvers(item.approvers):
+        row = existing.get(email)
+        if row is None:
+            session.add(
+                RemediationApproval(
+                    tenant_id=item.tenant_id,
+                    task_id=item.id,
+                    approver_email=email,
+                    decision="pending",
+                )
+            )
+            continue
+        row.decision = "pending"
+        row.note = ""
+        row.decided_at = None
+
+
+def _ensure_approvers(item: RemediationTask) -> list[str]:
+    return normalize_approvers(item.approvers)
+
+
+async def _count_approved(session: AsyncSession, item: RemediationTask) -> int:
+    value = await session.scalar(
+        select(func.count(RemediationApproval.id)).where(
+            RemediationApproval.tenant_id == item.tenant_id,
+            RemediationApproval.task_id == item.id,
+            RemediationApproval.decision == "approved",
+        )
+    )
+    return int(value or 0)
+
+
+async def _apply_countersign(
+    session: AsyncSession,
+    item: RemediationTask,
+    *,
+    action: str,
+    actor_email: str,
+    note: str,
+) -> tuple[str, str, str]:
+    """记录一次会签；返回（事件动作、目标状态、事件说明）。"""
+    approvers = _ensure_approvers(item)
+    actor = _email(actor_email)
+    if actor not in approvers:
+        raise NotApproverError("仅会签人可执行该操作")
+    expected = "pending_review"
+    if item.status != expected:
+        raise ValueError(f"当前状态为 {item.status}，不能执行 {ACTION_LABEL[action]}")
+
+    rows = await list_approvals(session, item.tenant_id, item.id)
+    current = next((row for row in rows if row.approver_email == actor), None)
+    if current is None:
+        raise NotApproverError("会签人名单已变更，请刷新后重试")
+
+    threshold = max(1, min(item.approval_threshold or 1, len(approvers)))
+    if action == "approve" and current.decision == "approved":
+        raise ValueError("您已通过会签，请等待其他审批人")
+
+    now = datetime.now(UTC)
+    current.note = note.strip()
+    current.decided_at = now
+    if action == "reject":
+        current.decision = "rejected"
+        return "reject", "in_progress", note.strip()
+
+    current.decision = "approved"
+    approved = await _count_approved(session, item)
+    summary = f"会签 {approved}/{threshold} 通过"
+    event_note = summary if not note.strip() else f"{summary}；{note.strip()}"
+    if approved >= threshold:
+        return "approve", "verified", event_note
+    return "countersign", "pending_review", event_note
 
 
 async def list_tasks(
@@ -163,26 +319,36 @@ async def transition(
     if rule is None:
         raise ValueError(f"未知操作：{action}")
     expected, target = rule
-    if item.status != expected:
-        raise ValueError(f"当前状态为 {item.status}，不能执行 {ACTION_LABEL[action]}")
     if action == "reject" and not note.strip():
         raise ValueError("驳回必须填写理由")
 
+    event_action = action
+    if action in {"approve", "reject"} and _ensure_approvers(item):
+        event_action, target, event_note = await _apply_countersign(
+            session, item, action=action, actor_email=actor_email, note=note
+        )
+    else:
+        if item.status != expected:
+            raise ValueError(f"当前状态为 {item.status}，不能执行 {ACTION_LABEL[action]}")
+        event_note = note.strip()
+
     previous = item.status
     item.status = target
-    if action == "approve":
-        item.verification_note = note.strip()
+    if action == "submit":
+        await _reset_approvals(session, item)
+    if event_action == "approve":
+        item.verification_note = event_note.strip()
         item.verified_by = actor_email
         item.verified_at = datetime.now(UTC)
     session.add(
         RemediationEvent(
             tenant_id=item.tenant_id,
             task_id=item.id,
-            action=action,
+            action=event_action,
             from_status=previous,
             to_status=target,
             actor_email=actor_email,
-            note=note.strip(),
+            note=event_note.strip(),
             created_at=datetime.now(UTC),
         )
     )
@@ -200,14 +366,41 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
     counts = {status: 0 for status in STATUSES}
     for status, count in rows:
         counts[status] = int(count)
+    now = datetime.now(UTC)
+    open_status = RemediationTask.status.not_in(("verified", "closed"))
     overdue = await session.scalar(
         select(func.count())
         .select_from(RemediationTask)
         .where(
             RemediationTask.tenant_id == tenant_id,
             RemediationTask.due_at.is_not(None),
-            RemediationTask.due_at < datetime.now(UTC),
-            RemediationTask.status.not_in(("verified", "closed")),
+            RemediationTask.due_at < now,
+            open_status,
         )
     )
-    return {**counts, "overdue": int(overdue or 0)}
+    due_soon = await session.scalar(
+        select(func.count())
+        .select_from(RemediationTask)
+        .where(
+            RemediationTask.tenant_id == tenant_id,
+            RemediationTask.due_at.is_not(None),
+            RemediationTask.due_at >= now,
+            RemediationTask.due_at <= now + timedelta(hours=24),
+            open_status,
+        )
+    )
+    escalated = await session.scalar(
+        select(func.count())
+        .select_from(RemediationTask)
+        .where(
+            RemediationTask.tenant_id == tenant_id,
+            RemediationTask.escalated_at.is_not(None),
+            open_status,
+        )
+    )
+    return {
+        **counts,
+        "overdue": int(overdue or 0),
+        "due_soon": int(due_soon or 0),
+        "escalated": int(escalated or 0),
+    }

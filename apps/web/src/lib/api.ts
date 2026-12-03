@@ -827,6 +827,8 @@ export function createRemediationTask(payload: {
   owner_email: string;
   due_at?: string | null;
   description: string;
+  approvers?: string[];
+  approval_threshold?: number | null;
 }): Promise<RemediationTask> {
   return request<RemediationTask>("/api/v1/remediation/tasks", {
     method: "POST",

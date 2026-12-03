@@ -978,11 +978,24 @@ class RemediationCreate(BaseModel):
     owner_email: str = Field(default="", max_length=255)
     due_at: datetime | None = None
     description: str = Field(default="", max_length=4000)
+    # 可选会签：留空时保持原「单人复验」语义
+    approvers: list[str] = Field(default_factory=list, max_length=10)
+    approval_threshold: int | None = Field(default=None, ge=1, le=10)
 
 
 class RemediationTransition(BaseModel):
     action: Literal["start", "submit", "approve", "reject", "close"]
     note: str = Field(default="", max_length=2000)
+
+
+class RemediationApprovalRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    approver_email: str
+    decision: str
+    note: str = ""
+    decided_at: datetime | None = None
 
 
 class RemediationEventRead(BaseModel):
@@ -1012,11 +1025,16 @@ class RemediationRead(BaseModel):
     verification_note: str = ""
     verified_by: str = ""
     verified_at: datetime | None = None
+    approvers: list[str] = Field(default_factory=list)
+    approval_threshold: int = 1
+    reminder_sent_at: datetime | None = None
+    escalated_at: datetime | None = None
     created_by: str = ""
     created_at: datetime
     updated_at: datetime
     overdue: bool = False
     events: list[RemediationEventRead] = Field(default_factory=list)
+    approvals: list[RemediationApprovalRead] = Field(default_factory=list)
 
 
 class RemediationPage(BaseModel):
@@ -1033,3 +1051,5 @@ class RemediationStatsRead(BaseModel):
     verified: int = 0
     closed: int = 0
     overdue: int = 0
+    due_soon: int = 0
+    escalated: int = 0

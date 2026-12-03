@@ -755,11 +755,22 @@ class RemediationTask(Base):
     owner_email: Mapped[str] = mapped_column(String(255), default="")
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
+    # 会签人邮箱列表；为空时保持原「单人复验」语义
+    approvers: Mapped[list] = mapped_column(JSON, default=list)
+    # 通过会签所需人数，默认 1；有会签人时不得超过人数
+    approval_threshold: Mapped[int] = mapped_column(Integer, default=1)
     # open / in_progress / pending_review / verified / closed
     status: Mapped[str] = mapped_column(String(20), default="open")
     verification_note: Mapped[str] = mapped_column(Text, default="")
     verified_by: Mapped[str] = mapped_column(String(255), default="")
     verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # 临近到期提醒与超期升级各写一次，由巡检任务置位
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    escalated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     created_by: Mapped[str] = mapped_column(String(255), default="")
@@ -789,6 +800,34 @@ class RemediationEvent(Base):
     to_status: Mapped[str] = mapped_column(String(20), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
     note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class RemediationApproval(Base):
+    """整改会签：每位审批人一行，记录当前结论与意见，不覆盖历史（历史见事件表）。"""
+
+    __tablename__ = "remediation_approvals"
+    __table_args__ = (
+        UniqueConstraint(
+            "task_id", "approver_email", name="uq_remediation_approvals_task_approver"
+        ),
+        Index("ix_remediation_approvals_tenant_decision", "tenant_id", "decision"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("remediation_tasks.id", ondelete="CASCADE"), index=True
+    )
+    approver_email: Mapped[str] = mapped_column(String(255))
+    # pending / approved / rejected
+    decision: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

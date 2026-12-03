@@ -41,8 +41,19 @@ const ACTION_LABEL: Record<string, string> = {
   start: "开始处理",
   submit: "提交复验",
   approve: "复验通过",
+  countersign: "会签通过",
   reject: "驳回整改",
   close: "关闭任务",
+};
+const DECISION_LABEL: Record<string, string> = {
+  pending: "待审批",
+  approved: "已通过",
+  rejected: "已驳回",
+};
+const DECISION_COLOR: Record<string, string> = {
+  pending: "text-ink-muted",
+  approved: "text-ok",
+  rejected: "text-danger",
 };
 
 function pad(value: number): string {
@@ -79,6 +90,8 @@ export default function RemediationPage() {
   const [ownerEmail, setOwnerEmail] = useState("");
   const [dueAt, setDueAt] = useState(toLocalInput(new Date(Date.now() + 7 * 86400000)));
   const [description, setDescription] = useState("");
+  const [approverInput, setApproverInput] = useState("");
+  const [thresholdInput, setThresholdInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const [selected, setSelected] = useState<RemediationTask | null>(null);
@@ -127,6 +140,19 @@ export default function RemediationPage() {
       setError("请先填写整改任务标题。");
       return;
     }
+    const approvers = approverInput
+      .split(/[,，\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const threshold = thresholdInput.trim() ? Number(thresholdInput) : null;
+    if (approvers.length > 0 && threshold !== null && !Number.isInteger(threshold)) {
+      setError("通过人数必须是整数。");
+      return;
+    }
+    if (approvers.length > 0 && threshold !== null && (threshold < 1 || threshold > approvers.length)) {
+      setError(`通过人数需在 1~${approvers.length} 之间。`);
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
@@ -137,10 +163,14 @@ export default function RemediationPage() {
         owner_email: ownerEmail.trim(),
         due_at: dueAt ? new Date(dueAt).toISOString() : null,
         description: description.trim(),
+        approvers,
+        approval_threshold: threshold,
       });
       setSelected(created);
       setTitle("");
       setDescription("");
+      setApproverInput("");
+      setThresholdInput("");
       setPageIndex(0);
       await refresh();
     } catch (err) {
@@ -192,7 +222,9 @@ export default function RemediationPage() {
             <span>整改中 {stats.in_progress}</span>
             <span>待复验 {stats.pending_review}</span>
             <span>已复验 {stats.verified}</span>
+            <span className={stats.due_soon > 0 ? "text-warn" : ""}>临近到期 {stats.due_soon}</span>
             <span className={stats.overdue > 0 ? "text-danger" : ""}>逾期 {stats.overdue}</span>
+            <span className={stats.escalated > 0 ? "text-danger" : ""}>已升级 {stats.escalated}</span>
           </div>
         ) : null}
       </div>
@@ -272,6 +304,30 @@ export default function RemediationPage() {
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
+                会签人邮箱（可选，逗号分隔）
+                <input
+                  value={approverInput}
+                  onChange={(event) => setApproverInput(event.target.value)}
+                  placeholder="approver1@example.com, approver2@example.com"
+                  className="h-11 w-full border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                通过人数
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={thresholdInput}
+                  onChange={(event) => setThresholdInput(event.target.value)}
+                  placeholder="留空为全部通过"
+                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <p className="self-end text-[11px] leading-5 text-ink-muted">
+                留空会签人时为单人复验；填写后需达到通过人数才置为已复验。
+              </p>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
                 整改要求
                 <textarea
                   value={description}
@@ -330,7 +386,42 @@ export default function RemediationPage() {
                     责任人 {selected.owner_email || "未指定"}
                   </span>
                   <span className="font-mono text-ink-muted">来源 {selected.source}</span>
+                  {selected.approvers.length > 0 ? (
+                    <span className="font-mono text-ink-muted">
+                      {`会签 ${
+                        selected.approvals.filter((item) => item.decision === "approved").length
+                      }/${selected.approval_threshold}`}
+                    </span>
+                  ) : null}
+                  {selected.reminder_sent_at ? (
+                    <span className="text-warn">已提醒</span>
+                  ) : null}
+                  {selected.escalated_at ? <span className="text-danger">已升级</span> : null}
                 </div>
+
+                {selected.approvers.length > 0 ? (
+                  <div className="mt-3 border-t border-line pt-3">
+                    <h3 className="text-xs tracking-wider text-ink-muted">会签进度</h3>
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {selected.approvals.map((approval) => (
+                        <li
+                          key={approval.id}
+                          className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                        >
+                          <span className="font-mono text-ink">{approval.approver_email}</span>
+                          <span className="flex items-center gap-3">
+                            {approval.note ? (
+                              <span className="text-ink-muted">{approval.note}</span>
+                            ) : null}
+                            <span className={DECISION_COLOR[approval.decision]}>
+                              {DECISION_LABEL[approval.decision] ?? approval.decision}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
 
                 {selected.description ? (
                   <p className="mt-3 whitespace-pre-line border-t border-line pt-3 text-sm leading-6 text-ink">
@@ -347,7 +438,7 @@ export default function RemediationPage() {
                       onChange={(event) => setNote(event.target.value)}
                       rows={2}
                       maxLength={2000}
-                      placeholder="复验意见 / 驳回理由（驳回必填）"
+                      placeholder="会签意见 / 复验意见 / 驳回理由（驳回必填）"
                       className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                     />
                   ) : null}
@@ -380,7 +471,7 @@ export default function RemediationPage() {
                           disabled={working}
                           className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
                         >
-                          复验通过
+                          {selected.approvers.length > 0 ? "通过会签" : "复验通过"}
                         </button>
                         <button
                           type="button"
@@ -504,6 +595,11 @@ export default function RemediationPage() {
                         >
                           {item.overdue ? "已逾期" : formatTime(item.due_at)}
                         </span>
+                        {item.escalated_at ? (
+                          <span className="text-[11px] text-danger">已升级</span>
+                        ) : item.reminder_sent_at ? (
+                          <span className="text-[11px] text-warn">已提醒</span>
+                        ) : null}
                       </span>
                     </button>
                   </li>
