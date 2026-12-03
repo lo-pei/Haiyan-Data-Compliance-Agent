@@ -26,6 +26,19 @@ function formatTime(value: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+/** 日期输入按本地时区取当天起止，再转成接口需要的 UTC 时间戳。 */
+function dayStart(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function dayEnd(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T23:59:59.999`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 export default function DeliveriesPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<AlertDelivery[]>([]);
@@ -33,6 +46,8 @@ export default function DeliveriesPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [status, setStatus] = useState("");
   const [event, setEvent] = useState("");
+  const [since, setSince] = useState("");
+  const [until, setUntil] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retrying, setRetrying] = useState("");
@@ -54,6 +69,8 @@ export default function DeliveriesPage() {
       const page = await listAlertDeliveries({
         status: status || undefined,
         event: event.trim() || undefined,
+        since: dayStart(since),
+        until: dayEnd(until),
         limit: PAGE_SIZE,
         offset: pageIndex * PAGE_SIZE,
       });
@@ -68,7 +85,7 @@ export default function DeliveriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [pageIndex, status, event]);
+  }, [pageIndex, status, event, since, until]);
 
   useEffect(() => {
     if (allowed) void refresh();
@@ -137,6 +154,32 @@ export default function DeliveriesPage() {
                   }}
                   placeholder="如 remediation_task_escalated"
                   className="h-9 w-72 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                开始日期
+                <input
+                  type="date"
+                  value={since}
+                  max={until || undefined}
+                  onChange={(input) => {
+                    setSince(input.target.value);
+                    setPageIndex(0);
+                  }}
+                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                结束日期
+                <input
+                  type="date"
+                  value={until}
+                  min={since || undefined}
+                  onChange={(input) => {
+                    setUntil(input.target.value);
+                    setPageIndex(0);
+                  }}
+                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
             </section>

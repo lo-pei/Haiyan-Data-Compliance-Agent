@@ -201,15 +201,21 @@ async def list_records(
     *,
     status: str | None = None,
     event: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[AlertDelivery], int]:
-    """租户内的投递记录分页，按创建时间倒序。"""
+    """租户内的投递记录分页，按创建时间倒序；可按状态、事件与时间范围过滤。"""
     conditions = [AlertDelivery.tenant_id == tenant_id]
     if status:
         conditions.append(AlertDelivery.status == status)
     if event:
         conditions.append(AlertDelivery.event == event)
+    if since is not None:
+        conditions.append(AlertDelivery.created_at >= since)
+    if until is not None:
+        conditions.append(AlertDelivery.created_at <= until)
     total = await session.scalar(
         select(func.count()).select_from(AlertDelivery).where(*conditions)
     )

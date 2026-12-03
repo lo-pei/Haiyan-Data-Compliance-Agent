@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest_asyncio
 from conftest import TENANT_A, auth_header
 
@@ -11,6 +13,11 @@ PATH = "/api/v1/alert-deliveries"
 @pytest_asyncio.fixture(autouse=True)
 async def _schema_ready():
     await init_db()
+
+
+def _iso(value: datetime) -> str:
+    """查询串用 Z 表示 UTC，避免 `+00:00` 里的加号被解码成空格。"""
+    return value.isoformat().replace("+00:00", "Z")
 
 
 async def _record(session, **overrides):
@@ -106,3 +113,36 @@ async def test_auditor_can_read_but_not_retry(client, tokens, session):
         f"{PATH}/{item.id}/retry", headers=auth_header(tokens["auditor"])
     )
     assert retry.status_code == 403
+
+
+async def test_filters_by_time_range(client, tokens, session):
+    old = await _record(session, now=datetime.now(UTC) - timedelta(days=10))
+    recent = await _record(session, now=datetime.now(UTC))
+
+    since = _iso(datetime.now(UTC) - timedelta(days=3))
+    within = await client.get(
+        f"{PATH}?since={since}", headers=auth_header(tokens["reviewer"])
+    )
+    ids = {row["id"] for row in within.json()["data"]["items"]}
+    assert recent.id in ids
+    assert old.id not in ids
+
+    until = _iso(datetime.now(UTC) - timedelta(days=5))
+    older = await client.get(
+        f"{PATH}?until={until}", headers=auth_header(tokens["reviewer"])
+    )
+    ids = {row["id"] for row in older.json()["data"]["items"]}
+    assert old.id in ids
+    assert recent.id not in ids
+
+
+async def test_rejects_reversed_time_range(client, tokens):
+    since = _iso(datetime.now(UTC))
+    until = _iso(datetime.now(UTC) - timedelta(days=1))
+
+    response = await client.get(
+        f"{PATH}?since={since}&until={until}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 422
+    assert "开始时间不能晚于结束时间" in response.json()["message"]

@@ -614,12 +614,16 @@ export function askLaw(payload: {
 export function listAlertDeliveries(params: {
   status?: string;
   event?: string;
+  since?: string;
+  until?: string;
   limit?: number;
   offset?: number;
 } = {}): Promise<AlertDeliveryPage> {
   const search = new URLSearchParams();
   if (params.status) search.set("status", params.status);
   if (params.event) search.set("event", params.event);
+  if (params.since) search.set("since", params.since);
+  if (params.until) search.set("until", params.until);
   search.set("limit", String(params.limit ?? 15));
   search.set("offset", String(params.offset ?? 0));
   return request<AlertDeliveryPage>(`/api/v1/alert-deliveries?${search}`);

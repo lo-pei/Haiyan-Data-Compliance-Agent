@@ -1,5 +1,6 @@
 """通知投递记录查询与手动重投。"""
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
@@ -14,6 +15,13 @@ from idca.platform.models import AlertDelivery
 router = APIRouter(prefix="/alert-deliveries", tags=["alert-deliveries"])
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    """不带时区的时间按 UTC 处理，与记录里的 `created_at` 可直接比较。"""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 @router.get("", response_model=ApiResponse[AlertDeliveryPage])
 async def list_deliveries(
     request: Request,
@@ -21,14 +29,22 @@ async def list_deliveries(
     user: WorkflowReadUser,
     status: Annotated[str | None, Query(pattern="^(sent|failed)$")] = None,
     event: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[AlertDeliveryPage]:
+    since = _as_utc(since)
+    until = _as_utc(until)
+    if since and until and since > until:
+        raise InvalidPayloadError("开始时间不能晚于结束时间")
     items, total = await service.list_records(
         session,
         user.tenant_id,
         status=status,
         event=event or None,
+        since=since,
+        until=until,
         limit=limit,
         offset=offset,
     )
