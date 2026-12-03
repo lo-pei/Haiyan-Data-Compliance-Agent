@@ -1,8 +1,9 @@
 import uuid
 
-from conftest import TENANT_B, auth_header
+from conftest import TENANT_A, TENANT_B, auth_header
 
 from idca.domains.auth.service import AuthService
+from idca.platform.audit import list_audit_logs, record_audit
 
 AUDIT_PATH = "/api/v1/audit-logs"
 
@@ -145,6 +146,26 @@ async def test_audit_export_writes_event(client, tokens):
     assert items, "审计导出未写入流水"
     assert items[0]["detail"]["event"] == "login_success"
     assert items[0]["detail"]["count"] >= 1
+
+
+async def test_same_second_audit_ordering(session):
+    """同一秒内连续写入两条流水，最新一条必须排在最前。
+
+    回归：SQLite 的 CURRENT_TIMESTAMP 只到秒，早前靠随机 UUID 兜底排序，
+    「取最新一条审计」的用例会在同一秒内偶发取错。
+    """
+    email = "order-test@idca.local"
+    await record_audit(
+        session, event="order_first", tenant_id=TENANT_A, actor_email=email
+    )
+    await record_audit(
+        session, event="order_second", tenant_id=TENANT_A, actor_email=email
+    )
+    rows, total = await list_audit_logs(
+        session, TENANT_A, actor_email=email, limit=10
+    )
+    assert total == 2
+    assert [row.event for row in rows] == ["order_second", "order_first"]
 
 
 async def test_rejects_invalid_pagination(client, tokens):

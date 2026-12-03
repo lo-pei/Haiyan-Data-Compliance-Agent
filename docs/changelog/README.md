@@ -233,6 +233,7 @@ docs/changelog/
 | [CR-20261203-088](2026/CR-20261203-088-archive-crypto-sign-deliver.md) | 2026-12-03 | v0.55.0 → v0.56.0 | feat | 归档 AES 加密、清单 HMAC 签名、HTTP 投递与进程内清理调度 | src/idca/domains/reviews、platform、api、scripts、tests | A | 生效 |
 | [CR-20261203-089](2026/CR-20261203-089-decision-history-restore.md) | 2026-12-03 | v0.56.0 → v0.57.0 | feat | 复核历史服务端分页与恢复到某条历史结论，追加恢复记录并写审计；迁移 0025 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261203-090](2026/CR-20261203-090-classification-rule-form-history.md) | 2026-12-03 | v0.57.0 → v0.58.0 | feat | 自定义分级规则改表单化编辑，保存时按变更追加版本快照；迁移 0026 | src/idca、alembic、apps/web、tests | A | 生效 |
+| [CR-20261203-091](2026/CR-20261203-091-audit-same-second-order.md) | 2026-12-03 | v0.58.0 → v0.58.1 | fix | 审计流水写入补微秒时间戳，修复同一秒内排序不稳定 | src/idca/platform、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -51,6 +51,9 @@ async def record_audit(
                 ip=ctx.ip,
                 user_agent=ctx.user_agent[:USER_AGENT_MAX],
                 detail=payload,
+                # SQLite 的 CURRENT_TIMESTAMP 只到秒，显式写微秒，避免同一秒内的流水
+                # 靠随机 UUID 兜底排序，把「最新一条」判错
+                created_at=datetime.now(UTC),
             )
         )
         await session.commit()
