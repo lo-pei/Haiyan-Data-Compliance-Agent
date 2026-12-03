@@ -42,6 +42,8 @@ const EVENT_OPTIONS = [
   { value: "incident_created", label: "安全事件登记" },
   { value: "incident_updated", label: "安全事件更新" },
   { value: "incident_report_exported", label: "事件报告导出" },
+  { value: "remediation_task_created", label: "整改任务创建" },
+  { value: "remediation_task_transitioned", label: "整改任务流转" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -81,6 +83,8 @@ const EVENT_COLOR: Record<string, string> = {
   incident_created: "text-danger",
   incident_updated: "text-warn",
   incident_report_exported: "text-accent",
+  remediation_task_created: "text-accent",
+  remediation_task_transitioned: "text-warn",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

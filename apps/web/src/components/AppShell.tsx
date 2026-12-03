@@ -12,6 +12,7 @@ const NAV = [
   { key: "law", label: "法规检索", href: "/law" },
   { key: "dpia", label: "影响评估", href: "/dpia" },
   { key: "incidents", label: "安全事件", href: "/incidents" },
+  { key: "remediation", label: "整改闭环", href: "/remediation" },
   { key: "rules", label: "规则库", href: null },
   { key: "assets", label: "数据资产", href: "/assets" },
   { key: "audit", label: "审计日志", href: "/audit" },
@@ -60,7 +61,8 @@ export default function AppShell({
     if (item.key === "settings") return canManage;
     if (item.key === "assets") return canReadAssets;
     if (item.key === "law") return canAskLaw;
-    if (item.key === "dpia" || item.key === "incidents") return canUseWorkflow;
+    if (item.key === "dpia" || item.key === "incidents" || item.key === "remediation")
+      return canUseWorkflow;
     return true;
   });
 

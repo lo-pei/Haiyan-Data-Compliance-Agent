@@ -565,3 +565,49 @@ export type IncidentPage = {
   limit: number;
   offset: number;
 };
+
+export type RemediationEvent = {
+  id: string;
+  action: string;
+  from_status: string;
+  to_status: string;
+  actor_email: string;
+  note: string;
+  created_at: string;
+};
+
+export type RemediationTask = {
+  id: string;
+  title: string;
+  source: string;
+  source_id: string;
+  severity: "high" | "medium" | "low";
+  owner_email: string;
+  due_at: string | null;
+  description: string;
+  status: "open" | "in_progress" | "pending_review" | "verified" | "closed";
+  verification_note: string;
+  verified_by: string;
+  verified_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  overdue: boolean;
+  events: RemediationEvent[];
+};
+
+export type RemediationPage = {
+  items: RemediationTask[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type RemediationStats = {
+  open: number;
+  in_progress: number;
+  pending_review: number;
+  verified: number;
+  closed: number;
+  overdue: number;
+};

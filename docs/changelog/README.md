@@ -248,6 +248,7 @@ docs/changelog/
 | [CR-20261203-103](2026/CR-20261203-103-c4-incident-response.md) | 2026-12-03 | v0.65.0 → v0.66.0 | feat | C4 事件响应：登记、通知义务判定、72h 时限与报送草稿；迁移 0030 | src/idca、alembic、tests | A | 生效 |
 | [CR-20261203-104](2026/CR-20261203-104-c2-law-ui.md) | 2026-12-03 | v0.66.0 → v0.67.0 | feat | C2 法规检索与问答页面；修复问句召回被高频词主导的排序缺陷 | apps/web、src/idca/domains/law、tests | A | 生效 |
 | [CR-20261203-105](2026/CR-20261203-105-c4-pages.md) | 2026-12-03 | v0.67.0 → v0.68.0 | feat | C4 影响评估与安全事件页面；修复 DPIA 问卷重复选项键 | apps/web、knowledge/dpia | A | 生效 |
+| [CR-20261203-106](2026/CR-20261203-106-c4-remediation.md) | 2026-12-03 | v0.68.0 → v0.69.0 | feat | C4 整改闭环：五状态流转、复验意见、逾期统计与页面；迁移 0031 | src/idca、alembic、apps/web、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

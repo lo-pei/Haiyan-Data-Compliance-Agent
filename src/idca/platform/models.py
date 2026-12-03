@@ -660,3 +660,61 @@ class DataIncident(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class RemediationTask(Base):
+    """整改任务：风险 → 责任人 → 期限 → 复验 → 关闭 的轻量闭环。"""
+
+    __tablename__ = "remediation_tasks"
+    __table_args__ = (
+        Index("ix_remediation_tasks_tenant_status", "tenant_id", "status"),
+        Index("ix_remediation_tasks_tenant_due", "tenant_id", "due_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    # 来源：manual / review / dpia / incident，可挂来源单号便于回溯
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+    source_id: Mapped[str] = mapped_column(String(36), default="")
+    severity: Mapped[str] = mapped_column(String(10), default="medium")
+    owner_email: Mapped[str] = mapped_column(String(255), default="")
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    # open / in_progress / pending_review / verified / closed
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    verification_note: Mapped[str] = mapped_column(Text, default="")
+    verified_by: Mapped[str] = mapped_column(String(255), default="")
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class RemediationEvent(Base):
+    """整改流转记录：每次创建、提交、复验、驳回、关闭追加一行，不覆盖历史。"""
+
+    __tablename__ = "remediation_events"
+    __table_args__ = (
+        Index("ix_remediation_events_task_created", "task_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("remediation_tasks.id", ondelete="CASCADE"), index=True
+    )
+    action: Mapped[str] = mapped_column(String(20))
+    from_status: Mapped[str] = mapped_column(String(20), default="")
+    to_status: Mapped[str] = mapped_column(String(20), default="")
+    actor_email: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

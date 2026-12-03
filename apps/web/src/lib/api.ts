@@ -30,6 +30,9 @@ import type {
   ReviewPage,
   ReviewStats,
   ReportSettings,
+  RemediationPage,
+  RemediationStats,
+  RemediationTask,
   Segment,
   SourceSyncPage,
   SyncAlert,
@@ -694,4 +697,54 @@ export function updateIncident(
 
 export function downloadIncidentReport(incidentId: string, title: string): Promise<void> {
   return downloadMarkdown(`/api/v1/incidents/${incidentId}/report`, `事件报告-${title}.md`);
+}
+
+export function listRemediationTasks(params: {
+  status?: string;
+  ownerEmail?: string;
+  overdue?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<RemediationPage> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.ownerEmail) query.set("owner_email", params.ownerEmail);
+  if (params.overdue) query.set("overdue", "true");
+  query.set("limit", String(params.limit ?? 10));
+  query.set("offset", String(params.offset ?? 0));
+  return request<RemediationPage>(`/api/v1/remediation/tasks?${query.toString()}`);
+}
+
+export function getRemediationStats(): Promise<RemediationStats> {
+  return request<RemediationStats>("/api/v1/remediation/tasks/stats");
+}
+
+export function getRemediationTask(taskId: string): Promise<RemediationTask> {
+  return request<RemediationTask>(`/api/v1/remediation/tasks/${taskId}`);
+}
+
+export function createRemediationTask(payload: {
+  title: string;
+  source: "manual" | "review" | "dpia" | "incident";
+  source_id?: string;
+  severity: "high" | "medium" | "low";
+  owner_email: string;
+  due_at?: string | null;
+  description: string;
+}): Promise<RemediationTask> {
+  return request<RemediationTask>("/api/v1/remediation/tasks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function transitionRemediationTask(
+  taskId: string,
+  action: "start" | "submit" | "approve" | "reject" | "close",
+  note = "",
+): Promise<RemediationTask> {
+  return request<RemediationTask>(`/api/v1/remediation/tasks/${taskId}/transition`, {
+    method: "POST",
+    body: JSON.stringify({ action, note }),
+  });
 }

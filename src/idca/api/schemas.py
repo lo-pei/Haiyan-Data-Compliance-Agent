@@ -857,3 +857,68 @@ class IncidentPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RemediationCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    source: Literal["manual", "review", "dpia", "incident"] = "manual"
+    source_id: str = Field(default="", max_length=36)
+    severity: Literal["high", "medium", "low"] = "medium"
+    owner_email: str = Field(default="", max_length=255)
+    due_at: datetime | None = None
+    description: str = Field(default="", max_length=4000)
+
+
+class RemediationTransition(BaseModel):
+    action: Literal["start", "submit", "approve", "reject", "close"]
+    note: str = Field(default="", max_length=2000)
+
+
+class RemediationEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    action: str
+    from_status: str
+    to_status: str
+    actor_email: str
+    note: str
+    created_at: datetime
+
+
+class RemediationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    source: str
+    source_id: str = ""
+    severity: str
+    owner_email: str = ""
+    due_at: datetime | None = None
+    description: str = ""
+    status: str
+    verification_note: str = ""
+    verified_by: str = ""
+    verified_at: datetime | None = None
+    created_by: str = ""
+    created_at: datetime
+    updated_at: datetime
+    overdue: bool = False
+    events: list[RemediationEventRead] = Field(default_factory=list)
+
+
+class RemediationPage(BaseModel):
+    items: list[RemediationRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int
+
+
+class RemediationStatsRead(BaseModel):
+    open: int = 0
+    in_progress: int = 0
+    pending_review: int = 0
+    verified: int = 0
+    closed: int = 0
+    overdue: int = 0

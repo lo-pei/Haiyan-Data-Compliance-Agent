@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.68.0` · 对应 CR [CR-20261203-105](2026/CR-20261203-105-c4-pages.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.69.0` · 对应 CR [CR-20261203-106](2026/CR-20261203-106-c4-remediation.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.68.0` |
+| 当前版本 | `v0.69.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -60,6 +60,7 @@
 | 事件响应 | 迁移 0030 新建 `data_incidents`；登记时按「高危 / 敏感类别 / 人数阈值（监管 100、个人 1000）」判定通知义务并给出理由；`sla` 按「发现时间 + 72 小时」计算剩余与逾期，标记已上报即记录首次时间；`POST/GET/PATCH /incidents`、`GET /incidents/{id}/report`（Markdown 报送草稿）；审计 `incident_created` / `incident_updated` / `incident_report_exported`；无通知通道与前端 |
 | 法规问答页面 | `/law`：提问（问题 / 法规 / 召回条数）→ 结论、适用条件、例外、建议、引用原文与召回条号；检索（关键词 / 条文号 / 法规）+ 条文详情（施行日期、语料版本、官方链接）+ 分页；按 `law:read` 过滤；审计页补「法规问答」筛选；问句召回改为按词稀有度加权（修复高频词挤出第四十五条的缺陷） |
 | C4 页面 | `/dpia`：场景问卷 → 风险等级、得分与结论，评估记录与 Markdown 报告；`/incidents`：登记 → 通知义务与 72h 时限、标记上报/通知、报送草稿；导航按 `workflow:*` 过滤，审计补 DPIA 与事件 5 个筛选项；问卷「第三方」题选项键去重（`not_applicable` / `none`） |
+| 整改闭环 | 迁移 0031 新建 `remediation_tasks` / `remediation_events`；五状态机 open→in_progress→pending_review→verified→closed（驳回退回 in_progress 且必填理由，复验记录复验人/时间/意见）；逾期排除已复验与已关闭；`/remediation/tasks` 创建/列表/统计/详情/流转 5 个接口，审计 `remediation_task_created` / `remediation_task_transitioned`；页面 `/remediation` 含指标、新建、详情动作与流转时间线 |
 | 文档画像 | 11 个场景特征，词表由规则 `provides` 反向推导，已消除画像与规则漂移 |
 | 文档完整性 | 11 个章节识别；上传时可声明全文/片段，声明优先于自动推断，缺口结论据此区分「仅供参考」与「确实缺失」 |
 | 结论分组 | 判定口径收敛到 `is_coverage_gap`；接口输出 `is_gap` / `gap_count`；工作台与复核页按证据类、缺口分组 |
@@ -166,13 +167,18 @@
 | GET | `/api/v1/incidents/{id}` | `workflow:read`，详情含 `sla`（截止时间、剩余小时、是否逾期） |
 | PATCH | `/api/v1/incidents/{id}` | `workflow:write`，更新状态/措施或标记已通知（记录首次时间）；写审计 `incident_updated` |
 | GET | `/api/v1/incidents/{id}/report` | `workflow:read`，导出监管报送材料草稿（Markdown）；写审计 `incident_report_exported` |
+| POST | `/api/v1/remediation/tasks` | `workflow:write`，创建整改任务（初始 open）并写创建事件；审计 `remediation_task_created` |
+| GET | `/api/v1/remediation/tasks` | `workflow:read`，分页，支持 `status` / `owner_email` / `overdue` |
+| GET | `/api/v1/remediation/tasks/stats` | `workflow:read`，各状态数量与逾期数 |
+| GET | `/api/v1/remediation/tasks/{id}` | `workflow:read`，详情 + 流转记录，跨租户 404 |
+| POST | `/api/v1/remediation/tasks/{id}/transition` | `workflow:write`，按状态机流转（start/submit/approve/reject/close），非法流转 422；审计 `remediation_task_transitioned` |
 | GET | `/api/v1/audit-logs` | `audit:read`，租户内分页 `{items,total,limit,offset}`，按 `created_at` 倒序，支持 `event` / `actor_email` / `since` / `until` |
 | GET | `/api/v1/audit-logs/export` | `audit:read`，按同一组筛选导出 CSV（上限 5000 条，带 BOM） |
 
 ## 4. 未开始
 
 - C2 知识更新流水线：法规变更监听、差异比对、影响条款提示
-- C4 整改闭环（风险 → 任务 → 复验 → 关闭）与审批流
+- C4 审批流增强：审批人会签与角色配置、提醒与超期升级
 - DPIA / 法规问答的 Word/PDF 报告
 
 ## 5. 阻塞项 / 待确认
@@ -202,7 +208,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 322 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 328 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -242,6 +248,7 @@ docker compose up -d --build
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
+- 整改闭环为固定五状态：无审批人会签与角色配置、无附件与提醒/超期升级、无批量操作与导出、无重开与转派；不与审查风险项/事件自动建单。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告只有 Markdown，无 Word/PDF；页面已提供（`/dpia`）。
 - 法规库语料是人工录入的条文摘录（个保法 30 条），用于检索定位与引用溯源，对外引用须以官方发布文本为准；尚未收录数据安全法、网络安全法、行政法规与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；无更新监听与差异比对；前端检索与问答页面已提供（`/law`），仍无会话历史、条款内高亮与审查页反向跳转。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），但无独立字段热力图页与地图导出；资产/字段无改名接口。
@@ -268,8 +275,8 @@ docker compose up -d --build
 
 ## 8. 下一步（按优先级）
 
-1. C4 整改闭环最小切片（风险 → 整改任务 → 责任人 → 期限 → 复验 → 关闭）与审批流。
-2. 法规更新流水线：法规变更监听 → 差异比对 → 影响条款提示 → 重建索引。
+1. 法规更新流水线：法规变更监听 → 差异比对 → 影响条款提示 → 重建索引。
+2. 审批流增强：审批人会签与角色配置、整改提醒与超期升级。
 3. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 4. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 
