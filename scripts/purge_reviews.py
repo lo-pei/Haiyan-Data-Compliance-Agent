@@ -1,4 +1,4 @@
-"""按保留期清理已结束的审查记录，删除前先归档。
+"""按保留期清理已结束的审查记录，删除前先按租户归档。
 
 用法：
     python scripts/purge_reviews.py                 # 保留天数取 IDCA_REVIEW_RETENTION_DAYS
@@ -7,9 +7,10 @@
     python scripts/purge_reviews.py --archive-dir var/archives/reviews
     python scripts/purge_reviews.py --no-archive    # 显式跳过归档（不可恢复，慎用）
 
-默认归档到 IDCA_REVIEW_ARCHIVE_DIR（默认 var/review-archives），每个文件为 NDJSON，
-一行一条审查，含风险项、证据、复核结果与任务状态。归档写入失败则不删除任何记录。
-只删 completed/failed 的审查及其风险项、证据、任务行；原始文档与进行中审查不受影响。
+默认归档到 IDCA_REVIEW_ARCHIVE_DIR（默认 var/review-archives）：每个租户一份
+gzip NDJSON，根目录写 `manifest-*.json`（条数、字节数、SHA-256 清单）。
+归档写入失败则不删除任何记录。删除按租户写审计 `reviews_purged`（操作者 ops-script）。
+只删 completed/failed 的审查及其风险项、证据、复核历史、任务行；原始文档与进行中审查不受影响。
 """
 
 import argparse
@@ -40,7 +41,10 @@ async def main(
         print(f"保留 {retention} 天：命中 {report.deleted} 条审查记录（dry-run 不归档）。")
         return
     if report.archived:
-        print(f"已归档 {report.archived} 条至 {report.archive_path}")
+        print(
+            f"已归档 {report.archived} 条至 {len(report.archive_paths)} 个租户文件，"
+            f"清单 {report.manifest_path}"
+        )
     elif no_archive and report.deleted:
         print("已按 --no-archive 跳过归档，以下记录不可恢复。")
     print(f"保留 {retention} 天：删除 {report.deleted} 条审查记录。")

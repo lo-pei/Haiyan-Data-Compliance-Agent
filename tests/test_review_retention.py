@@ -1,16 +1,25 @@
-"""审查留存清理：删除前归档、归档失败不删、dry-run 不落文件。"""
+"""审查留存清理：按租户 gzip 归档、清单校验、归档失败不删、审计与 dry-run。"""
 
+import gzip
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from conftest import TENANT_A
+from conftest import TENANT_A, TENANT_B
 from sqlalchemy import select
 
 from idca.domains.reviews.retention import purge_reviews
-from idca.platform.models import Evidence, Finding, FindingDecision, Review, ReviewJob
+from idca.platform.models import (
+    AuditLog,
+    Evidence,
+    Finding,
+    FindingDecision,
+    Review,
+    ReviewJob,
+)
 
 
 @pytest_asyncio.fixture
@@ -22,9 +31,11 @@ async def db():
         yield session
 
 
-async def _review_with_finding(session, *, status: str, days_ago: int) -> tuple:
+async def _review_with_finding(
+    session, *, status: str, days_ago: int, tenant_id: str = TENANT_A
+) -> tuple:
     review = Review(
-        tenant_id=TENANT_A,
+        tenant_id=tenant_id,
         document_id="not-exist",
         document_filename="retention.txt",
         status=status,
@@ -33,7 +44,7 @@ async def _review_with_finding(session, *, status: str, days_ago: int) -> tuple:
     session.add(review)
     await session.flush()
     finding = Finding(
-        tenant_id=TENANT_A,
+        tenant_id=tenant_id,
         review_id=review.id,
         rule_id="CN-PIPL-01-001",
         rule_name="测试风险",
@@ -46,14 +57,14 @@ async def _review_with_finding(session, *, status: str, days_ago: int) -> tuple:
     session.add(finding)
     await session.flush()
     evidence = Evidence(
-        tenant_id=TENANT_A,
+        tenant_id=tenant_id,
         finding_id=finding.id,
         quote="原文引用",
         char_start=0,
         char_end=4,
     )
     job = ReviewJob(
-        tenant_id=TENANT_A,
+        tenant_id=tenant_id,
         review_id=review.id,
         status="done" if status == "completed" else status,
         finished_at=datetime.now(UTC),
@@ -69,7 +80,12 @@ async def _exists(session, model, row_id: str) -> bool:
 
 
 def _archive_files(directory: Path) -> list[Path]:
-    return sorted(directory.glob("reviews-*.ndjson"))
+    return sorted(directory.glob("*/reviews-*.ndjson.gz"))
+
+
+def _read_records(path: Path) -> list[dict]:
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
 
 
 async def test_purge_removes_expired_terminal_reviews(db, tmp_path):
@@ -99,7 +115,9 @@ async def test_purge_removes_expired_terminal_reviews(db, tmp_path):
     report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
     assert report.deleted >= 2
     assert report.archived == report.deleted
-    assert report.archive_path is not None and report.archive_path.exists()
+    assert report.archive_paths
+    assert all(path.exists() for path in report.archive_paths)
+    assert report.manifest_path is not None and report.manifest_path.exists()
 
     assert not await _exists(db, Review, ids["old_review"])
     assert not await _exists(db, Finding, ids["old_finding"])
@@ -108,6 +126,19 @@ async def test_purge_removes_expired_terminal_reviews(db, tmp_path):
     assert not await _exists(db, Review, ids["old_failed"])
     assert await _exists(db, Review, ids["recent"])
     assert await _exists(db, Review, ids["running"])
+
+    # 清理本身写审计：按租户一行，操作者固定为 ops-script
+    audit = list(
+        await db.scalars(
+            select(AuditLog).where(
+                AuditLog.event == "reviews_purged", AuditLog.tenant_id == TENANT_A
+            )
+        )
+    )
+    assert audit
+    assert audit[-1].actor_email == "ops-script"
+    assert audit[-1].detail["count"] >= 1
+    assert audit[-1].detail["retention_days"] == 30
 
 
 async def test_archive_contains_findings_evidence_and_job(db, tmp_path):
@@ -118,12 +149,9 @@ async def test_archive_contains_findings_evidence_and_job(db, tmp_path):
     report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
     assert report.deleted == 1
 
-    lines = [
-        json.loads(line)
-        for line in report.archive_path.read_text(encoding="utf-8").splitlines()
-    ]
-    assert len(lines) == 1
-    record = lines[0]
+    records = _read_records(report.archive_paths[0])
+    assert len(records) == 1
+    record = records[0]
     assert record["review"]["id"] == review.id
     assert record["review"]["document_filename"] == "retention.txt"
     assert record["job"]["id"] == job.id
@@ -152,11 +180,31 @@ async def test_archive_contains_decision_history(db, tmp_path):
     decision_id = decision.id
 
     report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
-    record = json.loads(report.archive_path.read_text(encoding="utf-8"))
+    record = _read_records(report.archive_paths[0])[0]
     assert record["decisions"][0]["decision"] == "accepted"
     assert record["decisions"][0]["note"] == "归档前确认"
     assert record["decisions"][0]["actor_email"] == "reviewer@idca.local"
     assert not await _exists(db, FindingDecision, decision_id)
+
+
+async def test_archive_splits_by_tenant_with_manifest(db, tmp_path):
+    """两个租户各一份 gzip 文件，清单逐份记录条数、字节数与 SHA-256。"""
+    await _review_with_finding(db, status="completed", days_ago=90, tenant_id=TENANT_A)
+    await _review_with_finding(db, status="completed", days_ago=90, tenant_id=TENANT_B)
+
+    report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path)
+    assert report.deleted == 2
+    assert len(report.archive_paths) == 2
+    assert {path.parent.name for path in report.archive_paths} == {TENANT_A, TENANT_B}
+
+    manifest = json.loads(report.manifest_path.read_text(encoding="utf-8"))
+    assert len(manifest["files"]) == 2
+    for entry in manifest["files"]:
+        target = tmp_path / entry["file"]
+        assert target.exists()
+        assert entry["records"] == 1
+        assert entry["bytes"] == target.stat().st_size
+        assert entry["sha256"] == hashlib.sha256(target.read_bytes()).hexdigest()
 
 
 async def test_archive_failure_keeps_rows(db, tmp_path):
@@ -179,7 +227,8 @@ async def test_explicit_no_archive_deletes_without_file(db, tmp_path):
     report = await purge_reviews(db, retention_days=30, archive_dir=None)
     assert report.deleted >= 1
     assert report.archived == 0
-    assert report.archive_path is None
+    assert report.archive_paths == ()
+    assert report.manifest_path is None
     assert list(tmp_path.iterdir()) == []
     assert not await _exists(db, Review, review_id)
 
@@ -189,6 +238,7 @@ async def test_dry_run_keeps_rows_and_writes_nothing(db, tmp_path):
     report = await purge_reviews(db, retention_days=30, archive_dir=tmp_path, dry_run=True)
     assert report.deleted >= 1
     assert _archive_files(tmp_path) == []
+    assert not list(tmp_path.glob("manifest-*.json"))
     assert await _exists(db, Review, review.id)
 
 

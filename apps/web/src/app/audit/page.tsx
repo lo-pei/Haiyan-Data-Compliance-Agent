@@ -34,6 +34,7 @@ const EVENT_OPTIONS = [
   { value: "data_source_alert_silenced", label: "告警静默" },
   { value: "audit_logs_read", label: "审计查询" },
   { value: "audit_logs_exported", label: "审计导出" },
+  { value: "reviews_purged", label: "审查留存清理" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -65,6 +66,7 @@ const EVENT_COLOR: Record<string, string> = {
   data_source_alert_silenced: "text-ink-muted",
   audit_logs_read: "text-ink-muted",
   audit_logs_exported: "text-warn",
+  reviews_purged: "text-danger",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

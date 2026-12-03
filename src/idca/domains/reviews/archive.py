@@ -1,9 +1,11 @@
-"""审查归档：删除前把审查、风险项、证据与任务行落成 NDJSON，保证可追溯。
+"""审查归档：删除前把审查、风险项、证据、复核历史与任务行落成 gzip NDJSON。
 
-归档是平台级运维动作：单个文件可能包含多个租户的记录，按敏感文件保管。
+归档是平台级运维动作，按租户拆文件，根目录附 SHA-256 清单，便于交付与冷备校验。
 写入走「临时文件 + 原子替换」，中途失败不会留下半截文件冒充完整归档。
 """
 
+import gzip
+import hashlib
 import json
 import os
 from datetime import UTC, datetime
@@ -100,13 +102,39 @@ def review_record(review: Review, job: ReviewJob | None, archived_at: datetime) 
 
 
 def write_archive(path: Path, records: list[dict]) -> Path:
-    """按行写 NDJSON 并原子替换目标文件；目录不存在时自动创建。"""
+    """按行写 gzip NDJSON 并原子替换目标文件；目录不存在时自动创建。
+
+    压缩后单份归档通常只有原文件的 1/5 左右，便于搬到冷备；
+    `.tmp` + `fsync` + 原子替换保证不会留下截断文件冒充完整归档。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
-    with temp.open("w", encoding="utf-8", newline="\n") as handle:
+    with gzip.open(temp, "wt", encoding="utf-8", newline="\n") as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
+    temp.replace(path)
+    return path
+
+
+def sha256_file(path: Path) -> str:
+    """归档文件校验和：清单用它证明搬运前后内容一致。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(path: Path, entries: list[dict]) -> Path:
+    """写归档清单：每份文件一行哈希与条数，供冷备校验与对账。"""
+    payload = {
+        "created_at": datetime.now(UTC).isoformat(),
+        "files": entries,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     temp.replace(path)
     return path

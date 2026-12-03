@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-03 · 对应版本 `v0.53.0` · 对应 CR [CR-20261203-085](2026/CR-20261203-085-finding-decision-history.md)
+> 最后更新：2026-12-03 · 对应版本 `v0.54.0` · 对应 CR [CR-20261203-086](2026/CR-20261203-086-review-archive-gzip-manifest-audit.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.53.0` |
+| 当前版本 | `v0.54.0` |
 | 当前里程碑 | M1 内测（进行中） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -63,7 +63,7 @@
 | 报告导出审计与分模板抬头 | 迁移 0016 给 `tenant_settings` 加 `report_template_branding`（JSON）；三套模板可分别覆盖标题/保密声明，空值回落租户通用与全局配置；导出写审计 `report_exported`（审查 ID、格式、模板、操作者）；设置页新增分模板输入，审计页补事件筛选 |
 | 导出指标与审查留存 | `GET /reviews/stats` 新增近 24 小时导出次数与模板分布（取自 `report_exported` 审计）；工作台指标条展示导出次数；新增 `IDCA_REVIEW_RETENTION_DAYS`（默认 0 长期保留）与 `scripts/purge_reviews.py`，按保留期删除终态审查及其风险项/证据/任务行，不删原始文档 |
 | 导出趋势与导出量告警 | `GET /reviews/stats` 新增 `report_exports_trend`（近 7 个本地自然日、升序、缺日补 0）与 `report_export_alert`（阈值/近 24 小时次数/是否触发）；阈值取 `IDCA_REPORT_EXPORT_ALERT_THRESHOLD`（默认 0 关闭）；工作台指标行加 7 根竖条趋势与红色告警条，读取处走可选链以兼容旧后端响应；无新表、无迁移 |
-| 审查清理前归档 | 新增 `domains/reviews/archive.py`：把审查、风险项、证据、复核结果与任务行展开为 NDJSON（`reviews-<UTC 时间戳>-<pid>.ndjson`，临时文件 + fsync + 原子替换）；`purge_reviews` 改为先归档后删除，归档写入失败抛错且一行不删；`IDCA_REVIEW_ARCHIVE_DIR`（默认 `var/review-archives`）+ 脚本 `--archive-dir` / `--no-archive`；无新表、无迁移 |
+| 审查清理前归档 | 新增 `domains/reviews/archive.py`：把审查、风险项、证据、复核结果与任务行展开为 gzip NDJSON，按租户拆到 `<目录>/<tenant_id>/reviews-<UTC 时间戳>-<pid>.ndjson.gz`，根目录写 `manifest-*.json`（条数、字节数、SHA-256）；`purge_reviews` 先归档后删除，归档写入失败抛错且一行不删；清理按租户写审计 `reviews_purged`（`ops-script`）；`IDCA_REVIEW_ARCHIVE_DIR`（默认 `var/review-archives`）+ 脚本 `--archive-dir` / `--no-archive`；无新表、无迁移 |
 | 数据资产分类分级 | 迁移 0017 新建 `datasources` / `data_assets` / `data_fields` / `classifications`；CSV 导入字段元数据，13 条规则按「样例优先、字段名其次」识别，五档分级（公开/内部/个人信息/敏感个人信息/待确认）；人工确认不回退，重导不覆盖；`GET/POST /assets/*` 六个接口与「数据资产」页；审计新增 `data_source_created` / `data_fields_imported` / `data_field_reclassified` |
 | 数据源连接器与地图 | 迁移 0018 给 `datasources` 加 `config/status/last_synced_at/last_error`；PostgreSQL / MySQL / SQLite 连接器从环境变量取 DSN（凭据不落库），Inspector 内省表/字段/注释并限量采样，只读且禁读系统 schema；`POST /assets/sources/{id}/test·sync` 与 `GET /assets/map`，同步写审计 `data_source_synced`；前端数据地图按级别占比着色、点资产下钻台账；MySQL 由 CI `mysql:8.0` 任务验证 |
 | 台账导出与批量确认 | `GET /assets/fields/export` 按数据源/级别/状态导出 CSV（14 列、BOM、上限 1 万条，写审计 `data_fields_exported`）；`POST /assets/fields/decisions` 批量确认 1–100 个字段（同一级别/类别、整批事务、任一条越权整批拒绝，写审计 `data_fields_reclassified_batch`）；前端台账支持勾选/全选、批量改级与导出 |
@@ -201,7 +201,7 @@ docker compose up -d --build
 - 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
-- 报告导出指标覆盖近 24 小时总量/模板分布与近 7 天趋势，依赖审计流水存在；趋势窗口固定 7 天（`EXPORT_TREND_DAYS` 常量）且按服务器本地时区分桶，多时区租户会看到同一口径；告警阈值是全局配置（默认 0 关闭），只做页面提示，不写审计、不推 Webhook、不支持确认/静默；审查留存默认关闭，清理改为先归档 NDJSON 再删除、归档失败不删，但归档落在本地目录、跨租户单文件、无压缩/加密/对象存储投递与留存期管理，清理仍不自动调度、不写审计。
+- 报告导出指标覆盖近 24 小时总量/模板分布与近 7 天趋势，依赖审计流水存在；趋势窗口固定 7 天（`EXPORT_TREND_DAYS` 常量）且按服务器本地时区分桶，多时区租户会看到同一口径；告警阈值是全局配置（默认 0 关闭），只做页面提示，不写审计、不推 Webhook、不支持确认/静默；审查留存默认关闭，清理改为先按租户归档 gzip NDJSON 再删除、归档失败不删、写 `reviews_purged` 审计，但归档仍落本地目录，无对象存储投递、服务端加密、清单签名与归档留存期管理，清理仍不自动调度（需部署侧 cron）。
 - 数据资产连接器支持 PostgreSQL / MySQL / SQLite，Oracle / ClickHouse / S3 未接入；MySQL 路径仅 CI 验证（推送后确认）；一次只读一个 schema/数据库，超 `max_tables` 会静默截断；采样入库前已掩码，但识别时平台仍短暂持有原始值，生产仍需脱敏视图或最小权限账号。
 - 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步；失败按连续次数 2 的幂退避（上限可配、无抖动），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
@@ -233,7 +233,7 @@ docker compose up -d --build
 1. 注入模型密钥并开启语义通道，对 dev-3 跑一次语义评测，确认 23-001 在 d3-06 不再误报、d3-08/d3-09 仍判违反；若仍不收敛则新建 Prompt v5。
 2. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 3. 分类分级后续：矩阵版本化与自定义规则。
-4. 归档投递与留存：归档文件上传对象存储/冷备、压缩与加密、按租户拆分，清理接 cron 并写审计。
+4. 归档加固：对象存储投递、服务端加密与清单签名（压缩、按租户拆分、SHA-256 清单与清理审计已完成）。
 
 ## 9. 关键文件索引
 
@@ -268,7 +268,7 @@ docker compose up -d --build
 | [src/idca/domains/reviews/service.py](../../src/idca/domains/reviews/service.py) | 审查创建、执行、复核与统计 |
 | [src/idca/domains/reviews/worker.py](../../src/idca/domains/reviews/worker.py) | 任务领取、执行、超时与中断回收 |
 | [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
-| [src/idca/domains/reviews/archive.py](../../src/idca/domains/reviews/archive.py) | 审查归档：删除前写 NDJSON，临时文件 + fsync + 原子替换 |
+| [src/idca/domains/reviews/archive.py](../../src/idca/domains/reviews/archive.py) | 审查归档：按租户 gzip NDJSON + SHA-256 清单，临时文件 + fsync + 原子替换 |
 | [scripts/purge_reviews.py](../../scripts/purge_reviews.py) | 审查留存清理：默认先归档，失败不删（`--archive-dir` / `--no-archive` / `--dry-run`） |
 | [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板：租户覆盖与全局回落 |
 | [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告设置读写接口与审计落点 |
