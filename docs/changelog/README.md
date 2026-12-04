@@ -309,6 +309,7 @@ docs/changelog/
 | [CR-20261204-164](2026/CR-20261204-164-tenant-attachment-limits.md) | 2026-12-04 | v0.123.0 → v0.124.0 | feat | 租户级整改附件上限：tenant_settings 新增 attachment_quota_mb/attachment_limit（NULL 回落全局、0 不限制），GET/PUT /settings/attachments，上传链路租户覆盖优先，设置页「附件存储上限」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 | [CR-20261204-165](2026/CR-20261204-165-tenant-remediation-approvers.md) | 2026-12-04 | v0.124.0 → v0.125.0 | feat | 租户级自动会签人：tenant_settings 新增 remediation_approvers_by_severity（NULL 回落全局、非空整表替换），GET/PUT /settings/remediation-approvers，创建任务按租户覆盖优先，设置页「自动会签人」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 | [CR-20261204-166](2026/CR-20261204-166-remediation-transfer-notify.md) | 2026-12-04 | v0.125.0 → v0.126.0 | feat | 整改转派通知：转派成功后经 Webhook/邮件告知新责任人（邮件收件人固定新责任人），按通道落投递记录可重试，失败不影响转派 | src/idca、tests | A | 生效 |
+| [CR-20261204-167](2026/CR-20261204-167-remediation-alert-recipients.md) | 2026-12-04 | v0.126.0 → v0.127.0 | feat | 按严重度配置整改告警接收人：tenant_settings 新增 remediation_alert_recipients_by_severity（NULL 回落全局、非空整表替换），GET/PUT /settings/remediation-alert-recipients，提醒/升级与转派载荷按任务严重度解析接收人，设置页「整改告警接收人」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

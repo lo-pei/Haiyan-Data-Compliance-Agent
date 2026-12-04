@@ -47,6 +47,7 @@ import type {
   ReviewPage,
   ReviewStats,
   ReportSettings,
+  RemediationAlertRecipients,
   RemediationApprovers,
   RemediationAttachment,
   RemediationPage,
@@ -285,6 +286,24 @@ export function updateRemediationApprovers(payload: {
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export function getRemediationAlertRecipients(): Promise<RemediationAlertRecipients> {
+  return request<RemediationAlertRecipients>(
+    "/api/v1/settings/remediation-alert-recipients",
+  );
+}
+
+export function updateRemediationAlertRecipients(payload: {
+  by_severity: Record<string, string[]> | null;
+}): Promise<RemediationAlertRecipients> {
+  return request<RemediationAlertRecipients>(
+    "/api/v1/settings/remediation-alert-recipients",
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function listAuditLogs(params: {

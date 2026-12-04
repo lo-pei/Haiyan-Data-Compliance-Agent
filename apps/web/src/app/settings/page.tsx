@@ -7,6 +7,7 @@ import {
   ApiError,
   getAttachmentLimits,
   getClassificationSettings,
+  getRemediationAlertRecipients,
   getRemediationApprovers,
   getReportSettings,
   listClassificationRuleVersions,
@@ -14,6 +15,7 @@ import {
   testClassificationRule,
   updateAttachmentLimits,
   updateClassificationSettings,
+  updateRemediationAlertRecipients,
   updateRemediationApprovers,
   updateReportSettings,
 } from "@/lib/api";
@@ -24,6 +26,7 @@ import type {
   ClassificationRuleTestResult,
   ClassificationRuleVersion,
   ClassificationSettings,
+  RemediationAlertRecipients,
   RemediationApprovers,
   ReportSettings,
 } from "@/lib/types";
@@ -212,7 +215,10 @@ function parseLimitInput(text: string): number | null | undefined {
   return Number(trimmed);
 }
 
-function approversToText(data: RemediationApprovers): Record<string, string> {
+/** 会签人与告警接收人共用：租户覆盖值 ↔ 按档位的逗号分隔文本。 */
+function severityEmailsToText(data: {
+  by_severity: Partial<Record<string, string[]>> | null;
+}): Record<string, string> {
   const text: Record<string, string> = {};
   for (const item of APPROVER_SEVERITIES) {
     text[item.value] = (data.by_severity?.[item.value] ?? []).join(", ");
@@ -268,17 +274,32 @@ export default function ReportSettingsPage() {
   const [approversBusy, setApproversBusy] = useState(false);
   const [approversNotice, setApproversNotice] = useState("");
   const [approversError, setApproversError] = useState("");
+  const [alertRecipients, setAlertRecipients] =
+    useState<RemediationAlertRecipients | null>(null);
+  const [alertRecipientText, setAlertRecipientText] = useState<
+    Record<string, string>
+  >({ high: "", medium: "", low: "" });
+  const [alertRecipientsBusy, setAlertRecipientsBusy] = useState(false);
+  const [alertRecipientsNotice, setAlertRecipientsNotice] = useState("");
+  const [alertRecipientsError, setAlertRecipientsError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [report, classification, history, limitsData, approversData] =
-        await Promise.all([
-          getReportSettings(),
-          getClassificationSettings(),
-          listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
-          getAttachmentLimits(),
-          getRemediationApprovers(),
-        ]);
+      const [
+        report,
+        classification,
+        history,
+        limitsData,
+        approversData,
+        alertRecipientsData,
+      ] = await Promise.all([
+        getReportSettings(),
+        getClassificationSettings(),
+        listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
+        getAttachmentLimits(),
+        getRemediationApprovers(),
+        getRemediationAlertRecipients(),
+      ]);
       setSaved(report);
       setForm(brandingForm(report));
       setMatrixData(classification);
@@ -288,7 +309,9 @@ export default function ReportSettingsPage() {
       setQuotaText(limitsToText(limitsData.quota_mb));
       setLimitText(limitsToText(limitsData.limit));
       setApprovers(approversData);
-      setApproverText(approversToText(approversData));
+      setApproverText(severityEmailsToText(approversData));
+      setAlertRecipients(alertRecipientsData);
+      setAlertRecipientText(severityEmailsToText(alertRecipientsData));
       if (history) {
         setRuleHistory(history.items);
         setRuleHistoryTotal(history.total);
@@ -386,7 +409,7 @@ export default function ReportSettingsPage() {
     try {
       const data = await updateRemediationApprovers({ by_severity: bySeverity });
       setApprovers(data);
-      setApproverText(approversToText(data));
+      setApproverText(severityEmailsToText(data));
       setApproversNotice("已保存，之后创建的整改任务按租户配置自动带出会签人");
     } catch (err) {
       setApproversError(err instanceof ApiError ? err.message : "保存自动会签人失败");
@@ -402,12 +425,68 @@ export default function ReportSettingsPage() {
     try {
       const data = await updateRemediationApprovers({ by_severity: null });
       setApprovers(data);
-      setApproverText(approversToText(data));
+      setApproverText(severityEmailsToText(data));
       setApproversNotice("已清空覆盖，自动会签人回落部署全局配置");
     } catch (err) {
       setApproversError(err instanceof ApiError ? err.message : "清空自动会签人覆盖失败");
     } finally {
       setApproversBusy(false);
+    }
+  }
+
+  async function submitAlertRecipients() {
+    setAlertRecipientsNotice("");
+    setAlertRecipientsError("");
+    const max = alertRecipients?.max_recipients ?? 10;
+    const bySeverity: Record<string, string[]> = {};
+    for (const item of APPROVER_SEVERITIES) {
+      const emails = splitApprovers(alertRecipientText[item.value] ?? "");
+      if (emails.length > max) {
+        setAlertRecipientsError(
+          `${item.label}最多填写 ${max} 位接收人（当前 ${emails.length} 位）`,
+        );
+        return;
+      }
+      if (emails.length > 0) bySeverity[item.value] = emails;
+    }
+    if (Object.keys(bySeverity).length === 0) {
+      setAlertRecipientsError(
+        "请至少为一个严重程度填写接收人；全部留空会关闭该档通知，如需回落全局配置请点击「清空覆盖」",
+      );
+      return;
+    }
+    setAlertRecipientsBusy(true);
+    try {
+      const data = await updateRemediationAlertRecipients({
+        by_severity: bySeverity,
+      });
+      setAlertRecipients(data);
+      setAlertRecipientText(severityEmailsToText(data));
+      setAlertRecipientsNotice("已保存，之后发出的整改通知按任务严重度使用租户接收人");
+    } catch (err) {
+      setAlertRecipientsError(
+        err instanceof ApiError ? err.message : "保存告警接收人失败",
+      );
+    } finally {
+      setAlertRecipientsBusy(false);
+    }
+  }
+
+  async function clearAlertRecipients() {
+    setAlertRecipientsNotice("");
+    setAlertRecipientsError("");
+    setAlertRecipientsBusy(true);
+    try {
+      const data = await updateRemediationAlertRecipients({ by_severity: null });
+      setAlertRecipients(data);
+      setAlertRecipientText(severityEmailsToText(data));
+      setAlertRecipientsNotice("已清空覆盖，整改告警接收人回落部署全局配置");
+    } catch (err) {
+      setAlertRecipientsError(
+        err instanceof ApiError ? err.message : "清空告警接收人覆盖失败",
+      );
+    } finally {
+      setAlertRecipientsBusy(false);
     }
   }
 
@@ -885,6 +964,94 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {approvers?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">整改告警接收人</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {alertRecipients
+              ? alertRecipients.by_severity === null
+                ? "跟随部署全局配置"
+                : "租户覆盖"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          整改任务的提醒、逾期升级与转派通知按任务严重程度带出接收人：Webhook 载荷的
+          recipients 与邮件收件人都优先使用这里的配置。租户配置整表替换部署全局配置：留空的档位不接收通知，该档邮件回落任务责任人；每档最多{" "}
+          {alertRecipients?.max_recipients ?? 10}{" "}
+          位，多个邮箱用逗号或顿号分隔。转派邮件固定发给新责任人，不受此处影响。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {APPROVER_SEVERITIES.map((item) => (
+                <label key={item.value} className="block text-xs text-ink-muted">
+                  {item.label}
+                  <input
+                    aria-label={`${item.label}告警接收人`}
+                    value={alertRecipientText[item.value] ?? ""}
+                    onChange={(event) =>
+                      setAlertRecipientText((current) => ({
+                        ...current,
+                        [item.value]: event.target.value,
+                      }))
+                    }
+                    placeholder={
+                      alertRecipients &&
+                      alertRecipients.global_by_severity[item.value].length > 0
+                        ? `全局默认：${alertRecipients.global_by_severity[item.value].join("、")}`
+                        : "全局未配置；留空则不作为接收人"
+                    }
+                    className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+              生效：高危{" "}
+              {alertRecipients?.effective_by_severity.high.join("、") || "空（邮件回落责任人）"}{" "}
+              · 中危{" "}
+              {alertRecipients?.effective_by_severity.medium.join("、") || "空（邮件回落责任人）"}{" "}
+              · 低危{" "}
+              {alertRecipients?.effective_by_severity.low.join("、") || "空（邮件回落责任人）"}
+            </p>
+            {alertRecipientsError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {alertRecipientsError}
+              </p>
+            ) : null}
+            {alertRecipientsNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {alertRecipientsNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={alertRecipientsBusy}
+                onClick={() => void submitAlertRecipients()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {alertRecipientsBusy ? "保存中…" : "保存接收人"}
+              </button>
+              <button
+                type="button"
+                disabled={alertRecipientsBusy}
+                onClick={() => void clearAlertRecipients()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空覆盖（回落全局）
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {alertRecipients?.updated_by || "—"}
               </span>
             </div>
           </div>

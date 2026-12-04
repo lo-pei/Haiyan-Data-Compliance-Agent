@@ -1,8 +1,9 @@
 """整改任务事件的主动通知：目前用于转派时告知新责任人。
 
 复用整改告警的 Webhook（`IDCA_REMEDIATION_ALERT_WEBHOOK_URL`）与邮件（`IDCA_SMTP_HOST`）通道；
-Webhook 载荷的 `recipients` 仍取全局接收人配置供接收方路由，邮件收件人固定为新责任人——
-转派通知的意图就是让接手人知道任务已转给自己，不受全局接收人配置影响。
+Webhook 载荷的 `recipients` 按任务严重度取租户配置的接收人（未覆盖回落全局，
+CR-167 `SettingsService.alert_recipients_for`）供接收方路由；邮件收件人固定为新责任人——
+转派通知的意图就是让接手人知道任务已转给自己，不受接收人配置影响。
 每次发送按通道写投递记录（失败进入既有重试脚本），并写通知成功/失败审计；
 发送全程 best-effort，失败不影响转派本身。
 """
@@ -15,6 +16,7 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance import remediation_alerts
+from idca.domains.settings.service import SettingsService
 from idca.platform import alert_delivery
 from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
@@ -77,7 +79,10 @@ async def notify_transfer(
         return {}
 
     now = now or datetime.now(UTC)
-    recipients = remediation_alerts.parse_recipients(settings.remediation_alert_recipients)
+    # 接收人按任务严重度取租户配置，未覆盖时回落全局（CR-167）
+    recipients = await SettingsService(session).alert_recipients_for(
+        item.tenant_id, item.severity
+    )
     payload = remediation_alerts.build_payload(
         event=TRANSFER_EVENT,
         tenant_id=item.tenant_id,

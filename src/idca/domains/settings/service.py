@@ -1,4 +1,5 @@
-"""租户级平台配置：报告抬头与默认模板、分级矩阵与自定义规则、附件上限与自动会签人。
+"""租户级平台配置：报告抬头与默认模板、分级矩阵与自定义规则、附件上限、
+自动会签人与整改告警接收人。
 
 读取时缺省回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_*` 配置，写入只保存租户覆盖值；
 `report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
@@ -14,6 +15,10 @@ from idca.domains.compliance.remediation import (
     APPROVER_SEVERITIES,
     default_approvers,
     normalize_approvers,
+)
+from idca.domains.compliance.remediation_alerts import (
+    ALERT_SEVERITIES,
+    parse_recipients,
 )
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
@@ -247,6 +252,82 @@ class SettingsService:
         await self.session.commit()
         await self.session.refresh(row)
         return row
+
+    async def remediation_alert_recipients(
+        self, tenant_id: str
+    ) -> tuple[dict | None, dict, dict]:
+        """整改告警接收人：返回租户覆盖原始值、生效映射与全局映射（按 high/medium/low）。
+
+        覆盖值为 `None` 表示未配置、回落全局 `IDCA_REMEDIATION_ALERT_RECIPIENTS`
+        （全局配置不分档，三档相同）；非 `None`（含空对象）时整表替换全局：
+        缺失的严重度没有接收人、不回落。
+        """
+        row = await self._row(tenant_id)
+        global_list = parse_recipients(get_settings().remediation_alert_recipients)
+        global_map = {severity: list(global_list) for severity in ALERT_SEVERITIES}
+        raw = row.remediation_alert_recipients_by_severity if row is not None else None
+        if not isinstance(raw, dict):
+            return (None, global_map, global_map)
+        effective: dict[str, list[str]] = {}
+        for severity in ALERT_SEVERITIES:
+            value = raw.get(severity) or []
+            # 与自动会签人相同的宽容解析：单字符串按逗号分隔
+            if isinstance(value, str):
+                value = value.split(",")
+            if not isinstance(value, list):
+                logger.warning("租户整改告警接收人的 %s 取值需为数组", severity)
+                effective[severity] = []
+                continue
+            try:
+                effective[severity] = normalize_approvers(
+                    [str(item) for item in value]
+                )
+            except ValueError as exc:
+                logger.warning("租户整改告警接收人配置无效：%s", exc)
+                effective[severity] = []
+        override = {
+            severity: emails for severity, emails in effective.items() if emails
+        }
+        return (override, effective, global_map)
+
+    async def update_remediation_alert_recipients(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        *,
+        by_severity: dict | None,
+    ) -> TenantSettings:
+        """保存租户级整改告警接收人；`None` 表示清除覆盖、回落全局配置。
+
+        非 `None` 时整表替换：只保留非空列表，缺失的严重度不回落全局。
+        """
+        if by_severity is not None:
+            cleaned: dict[str, list[str]] = {}
+            for severity in ALERT_SEVERITIES:
+                emails = normalize_approvers(
+                    [str(item) for item in by_severity.get(severity) or []]
+                )
+                if emails:
+                    cleaned[severity] = emails
+            by_severity = cleaned
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.remediation_alert_recipients_by_severity = by_severity
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def alert_recipients_for(self, tenant_id: str, severity: str) -> list[str]:
+        """该任务严重度下生效的整改告警接收人：租户覆盖优先，未覆盖回落全局。"""
+        override, effective, global_map = await self.remediation_alert_recipients(
+            tenant_id
+        )
+        if override is None:
+            return list(global_map.get(severity) or [])
+        return list(effective.get(severity) or [])
 
     async def default_template(self, tenant_id: str) -> str:
         row = await self._row(tenant_id)

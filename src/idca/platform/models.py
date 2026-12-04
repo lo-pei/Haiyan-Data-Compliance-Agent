@@ -383,9 +383,10 @@ class FindingDecision(Base):
 class TenantSettings(Base):
     """租户级配置。
 
-    承载报告抬头与默认模板、分级矩阵与自定义规则、整改附件上限与自动会签人：
-    字段为空表示回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_ATTACHMENT_*` /
-    `IDCA_REMEDIATION_APPROVERS_BY_SEVERITY` 配置，因此新租户不配置也能正常使用。
+    承载报告抬头与默认模板、分级矩阵与自定义规则、整改附件上限、自动会签人与
+    整改告警接收人：字段为空表示回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_ATTACHMENT_*` /
+    `IDCA_REMEDIATION_APPROVERS_BY_SEVERITY` / `IDCA_REMEDIATION_ALERT_RECIPIENTS` 配置，
+    因此新租户不配置也能正常使用。
     """
 
     __tablename__ = "tenant_settings"
@@ -409,6 +410,11 @@ class TenantSettings(Base):
     # 按严重程度（high/medium/low）自动带出的整改会签人：
     # NULL 表示回落全局 IDCA_REMEDIATION_APPROVERS_BY_SEVERITY，非 NULL 时整表替换
     remediation_approvers_by_severity: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True
+    )
+    # 按严重程度（high/medium/low）覆盖整改告警接收人：
+    # NULL 表示回落全局 IDCA_REMEDIATION_ALERT_RECIPIENTS，非 NULL 时整表替换
+    remediation_alert_recipients_by_severity: Mapped[dict | None] = mapped_column(
         JSON, nullable=True
     )
     updated_by: Mapped[str] = mapped_column(String(120), default="")

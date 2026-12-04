@@ -18,12 +18,15 @@ from idca.api.schemas import (
     ClassificationRuleVersionRead,
     ClassificationSettingsRead,
     ClassificationSettingsUpdate,
+    RemediationAlertRecipientsRead,
+    RemediationAlertRecipientsUpdate,
     RemediationApproversRead,
     RemediationApproversUpdate,
     ReportSettingsRead,
     ReportSettingsUpdate,
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
+from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
 from idca.domains.settings.service import SettingsService
 from idca.knowledge.classification import (
     available_matrices,
@@ -400,6 +403,73 @@ async def update_remediation_approvers(
         actor_email=user.email,
         detail={
             "section": "remediation_approvers",
+            "overridden": payload.by_severity is not None,
+            "counts": {
+                severity: len(emails)
+                for severity, emails in (data.by_severity or {}).items()
+            },
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _alert_recipients_read(
+    service: SettingsService, tenant_id: str
+) -> RemediationAlertRecipientsRead:
+    row = await service.get_report(tenant_id)
+    override, effective, global_map = await service.remediation_alert_recipients(
+        tenant_id
+    )
+    return RemediationAlertRecipientsRead(
+        by_severity=override,
+        effective_by_severity=effective,
+        global_by_severity=global_map,
+        max_recipients=MAX_ALERT_RECIPIENTS,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/remediation-alert-recipients",
+    response_model=ApiResponse[RemediationAlertRecipientsRead],
+)
+async def read_remediation_alert_recipients(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[RemediationAlertRecipientsRead]:
+    """读取整改告警接收人：`by_severity` 为空表示未覆盖、通知时回落全局配置。"""
+    service = SettingsService(session)
+    data = await _alert_recipients_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/remediation-alert-recipients",
+    response_model=ApiResponse[RemediationAlertRecipientsRead],
+)
+async def update_remediation_alert_recipients(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: RemediationAlertRecipientsUpdate,
+) -> ApiResponse[RemediationAlertRecipientsRead]:
+    """保存整改告警接收人；整表替换，留空档位（或整体空值）表示该档不接收通知、不回落全局。"""
+    service = SettingsService(session)
+    await service.update_remediation_alert_recipients(
+        user.tenant_id,
+        user.email,
+        by_severity=payload.by_severity,
+    )
+    data = await _alert_recipients_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "remediation_alert_recipients",
             "overridden": payload.by_severity is not None,
             "counts": {
                 severity: len(emails)

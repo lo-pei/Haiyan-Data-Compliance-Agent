@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance import remediation_alerts
 from idca.domains.compliance.remediation_notify import record_delivery_safely
+from idca.domains.settings.service import SettingsService
 from idca.platform import alert_delivery
 from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
@@ -75,8 +76,11 @@ async def _notify(
     """Webhook 与邮件各自独立发送：任一通道成功即算通知成功，全部失败才算失败。"""
     settings = get_settings()
     webhook_url = settings.remediation_alert_webhook_url.strip()
-    recipients = remediation_alerts.parse_recipients(settings.remediation_alert_recipients)
-    email_targets = remediation_alerts.email_recipients(item.owner_email)
+    # 接收人按任务严重度取租户配置，未覆盖时回落全局（CR-167）
+    recipients = await SettingsService(session).alert_recipients_for(
+        item.tenant_id, item.severity
+    )
+    email_targets = remediation_alerts.email_recipients(item.owner_email, recipients)
     use_email = bool(email_targets) and email_channel.smtp_configured()
     if not webhook_url and not use_email:
         return

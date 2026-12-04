@@ -218,6 +218,15 @@ export type RemediationApprovers = {
   updated_at: string | null;
 };
 
+export type RemediationAlertRecipients = {
+  by_severity: Partial<Record<RemediationApproverSeverity, string[]>> | null;
+  effective_by_severity: Record<RemediationApproverSeverity, string[]>;
+  global_by_severity: Record<RemediationApproverSeverity, string[]>;
+  max_recipients: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"

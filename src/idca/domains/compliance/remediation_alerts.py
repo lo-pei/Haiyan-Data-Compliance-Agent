@@ -1,7 +1,9 @@
 """整改提醒/升级的 Webhook 通知。
 
 `IDCA_REMEDIATION_ALERT_WEBHOOK_URL` 留空即关闭；配置后把提醒与升级打成 JSON POST 出去，
-接收人由 `IDCA_REMEDIATION_ALERT_RECIPIENTS`（逗号分隔）随载荷下发，怎么路由由接收方决定。
+接收人随载荷下发，怎么路由由接收方决定：默认取全局 `IDCA_REMEDIATION_ALERT_RECIPIENTS`
+（逗号分隔），租户可在设置里按严重程度（high/medium/low）覆盖（CR-167，
+`SettingsService.alert_recipients_for`）。
 发送是 best-effort：失败只记日志，由调用方补写审计，不回滚提醒/升级状态；
 同一任务同一动作只发一次，幂等由 `reminder_sent_at` / `escalated_at` 保证。
 """
@@ -18,6 +20,10 @@ from idca.platform.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+# 与自动会签人（remediation.MAX_APPROVERS）同口径的按严重度分档与单档上限
+ALERT_SEVERITIES = ("high", "medium", "low")
+MAX_ALERT_RECIPIENTS = 10
+
 
 def parse_recipients(raw: str) -> list[str]:
     """逗号或分号分隔，去空去重、保持原顺序。"""
@@ -25,11 +31,20 @@ def parse_recipients(raw: str) -> list[str]:
     return list(dict.fromkeys(item for item in items if item))
 
 
-def email_recipients(owner_email: str) -> list[str]:
-    """邮件收件人：配置的接收人优先，为空时回落任务责任人。"""
-    configured = parse_recipients(get_settings().remediation_alert_recipients)
-    if configured:
-        return configured
+def email_recipients(
+    owner_email: str, configured: list[str] | None = None
+) -> list[str]:
+    """邮件收件人：配置的接收人优先，为空时回落任务责任人。
+
+    `configured` 为调用方已按租户/严重度解析好的接收人；缺省时取全局配置。
+    """
+    targets = (
+        parse_recipients(get_settings().remediation_alert_recipients)
+        if configured is None
+        else configured
+    )
+    if targets:
+        return list(targets)
     owner = (owner_email or "").strip()
     return [owner] if owner else []
 
