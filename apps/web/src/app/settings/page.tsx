@@ -9,6 +9,7 @@ import {
   getClassificationSettings,
   getRemediationAlertRecipients,
   getRemediationApprovers,
+  getRemediationReopenApproval,
   getRemediationReopenLimit,
   getReportSettings,
   listClassificationRuleVersions,
@@ -18,6 +19,7 @@ import {
   updateClassificationSettings,
   updateRemediationAlertRecipients,
   updateRemediationApprovers,
+  updateRemediationReopenApproval,
   updateRemediationReopenLimit,
   updateReportSettings,
 } from "@/lib/api";
@@ -30,9 +32,17 @@ import type {
   ClassificationSettings,
   RemediationAlertRecipients,
   RemediationApprovers,
+  RemediationReopenApproval,
   RemediationReopenLimit,
   ReportSettings,
 } from "@/lib/types";
+
+type ReopenApprovalChoice = "inherit" | "on" | "off";
+
+function reopenApprovalChoiceOf(value: boolean | null): ReopenApprovalChoice {
+  if (value === null) return "inherit";
+  return value ? "on" : "off";
+}
 
 const TEMPLATES = [
   { value: "standard", label: "标准报告" },
@@ -273,6 +283,13 @@ export default function ReportSettingsPage() {
   const [reopenLimitBusy, setReopenLimitBusy] = useState(false);
   const [reopenLimitNotice, setReopenLimitNotice] = useState("");
   const [reopenLimitError, setReopenLimitError] = useState("");
+  const [reopenApproval, setReopenApproval] =
+    useState<RemediationReopenApproval | null>(null);
+  const [reopenApprovalChoice, setReopenApprovalChoice] =
+    useState<ReopenApprovalChoice>("inherit");
+  const [reopenApprovalBusy, setReopenApprovalBusy] = useState(false);
+  const [reopenApprovalNotice, setReopenApprovalNotice] = useState("");
+  const [reopenApprovalError, setReopenApprovalError] = useState("");
   const [approvers, setApprovers] = useState<RemediationApprovers | null>(null);
   const [approverText, setApproverText] = useState<Record<string, string>>({
     high: "",
@@ -299,6 +316,7 @@ export default function ReportSettingsPage() {
         history,
         limitsData,
         reopenLimitData,
+        reopenApprovalData,
         approversData,
         alertRecipientsData,
       ] = await Promise.all([
@@ -307,6 +325,7 @@ export default function ReportSettingsPage() {
         listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
         getAttachmentLimits(),
         getRemediationReopenLimit(),
+        getRemediationReopenApproval(),
         getRemediationApprovers(),
         getRemediationAlertRecipients(),
       ]);
@@ -320,6 +339,8 @@ export default function ReportSettingsPage() {
       setLimitText(limitsToText(limitsData.limit));
       setReopenLimit(reopenLimitData);
       setReopenLimitText(limitsToText(reopenLimitData.limit));
+      setReopenApproval(reopenApprovalData);
+      setReopenApprovalChoice(reopenApprovalChoiceOf(reopenApprovalData.required));
       setApprovers(approversData);
       setApproverText(severityEmailsToText(approversData));
       setAlertRecipients(alertRecipientsData);
@@ -434,6 +455,32 @@ export default function ReportSettingsPage() {
       setReopenLimitError(err instanceof ApiError ? err.message : "保存重开上限失败");
     } finally {
       setReopenLimitBusy(false);
+    }
+  }
+
+  async function submitReopenApproval() {
+    setReopenApprovalNotice("");
+    setReopenApprovalError("");
+    const required =
+      reopenApprovalChoice === "inherit" ? null : reopenApprovalChoice === "on";
+    setReopenApprovalBusy(true);
+    try {
+      const data = await updateRemediationReopenApproval({ required });
+      setReopenApproval(data);
+      setReopenApprovalChoice(reopenApprovalChoiceOf(data.required));
+      setReopenApprovalNotice(
+        required === null
+          ? "已保存：跟随部署全局配置"
+          : required
+            ? "已保存：关闭任务重开需其他成员审批"
+            : "已保存：关闭任务可直接重开",
+      );
+    } catch (err) {
+      setReopenApprovalError(
+        err instanceof ApiError ? err.message : "保存重开审批开关失败",
+      );
+    } finally {
+      setReopenApprovalBusy(false);
     }
   }
 
@@ -1004,6 +1051,68 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {reopenLimit?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">重开审批</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {reopenApproval
+              ? reopenApproval.required === null
+                ? `跟随全局（${reopenApproval.global_required ? "需审批" : "直接重开"}）`
+                : `租户覆盖：${reopenApproval.effective ? "需审批" : "直接重开"}`
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          开启后，重开已关闭的整改任务只登记待审批申请，需由其他成员审批通过后才真正重开并累计重开次数；申请人不能审批自己的申请。留空表示跟随部署全局配置，修改后对重开行为立即生效。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <label className="block max-w-[320px] text-xs text-ink-muted">
+              重开审批要求
+              <select
+                aria-label="整改任务重开审批要求"
+                value={reopenApprovalChoice}
+                onChange={(event) =>
+                  setReopenApprovalChoice(event.target.value as ReopenApprovalChoice)
+                }
+                className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+              >
+                <option value="inherit">
+                  跟随全局（{reopenApproval?.global_required ? "需审批" : "直接重开"}）
+                </option>
+                <option value="on">开启：重开需他人审批</option>
+                <option value="off">关闭：可直接重开</option>
+              </select>
+            </label>
+            {reopenApprovalError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {reopenApprovalError}
+              </p>
+            ) : null}
+            {reopenApprovalNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {reopenApprovalNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={reopenApprovalBusy}
+                onClick={() => void submitReopenApproval()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {reopenApprovalBusy ? "保存中…" : "保存重开审批"}
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {reopenApproval?.updated_by || "—"}
               </span>
             </div>
           </div>

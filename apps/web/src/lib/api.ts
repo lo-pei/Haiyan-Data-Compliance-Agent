@@ -52,7 +52,9 @@ import type {
   RemediationAttachment,
   RemediationBatchTransferResult,
   RemediationPage,
+  RemediationReopenApproval,
   RemediationReopenLimit,
+  RemediationReopenRequest,
   RemediationStats,
   RemediationTask,
   Segment,
@@ -288,6 +290,24 @@ export function updateRemediationReopenLimit(payload: {
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export function getRemediationReopenApproval(): Promise<RemediationReopenApproval> {
+  return request<RemediationReopenApproval>(
+    "/api/v1/settings/remediation-reopen-approval",
+  );
+}
+
+export function updateRemediationReopenApproval(payload: {
+  required: boolean | null;
+}): Promise<RemediationReopenApproval> {
+  return request<RemediationReopenApproval>(
+    "/api/v1/settings/remediation-reopen-approval",
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function getRemediationApprovers(): Promise<RemediationApprovers> {
@@ -1057,6 +1077,7 @@ export function listRemediationTasks(params: {
   status?: string;
   ownerEmail?: string;
   overdue?: boolean;
+  reopenPending?: boolean;
   limit?: number;
   offset?: number;
 }): Promise<RemediationPage> {
@@ -1064,6 +1085,7 @@ export function listRemediationTasks(params: {
   if (params.status) query.set("status", params.status);
   if (params.ownerEmail) query.set("owner_email", params.ownerEmail);
   if (params.overdue) query.set("overdue", "true");
+  if (params.reopenPending) query.set("reopen_pending", "true");
   query.set("limit", String(params.limit ?? 10));
   query.set("offset", String(params.offset ?? 0));
   return request<RemediationPage>(`/api/v1/remediation/tasks?${query.toString()}`);
@@ -1103,6 +1125,32 @@ export function transitionRemediationTask(
     method: "POST",
     body: JSON.stringify({ action, note }),
   });
+}
+
+export function approveRemediationReopenRequest(
+  requestId: string,
+  note = "",
+): Promise<RemediationTask> {
+  return request<RemediationTask>(
+    `/api/v1/remediation/reopen-requests/${requestId}/approve`,
+    {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    },
+  );
+}
+
+export function rejectRemediationReopenRequest(
+  requestId: string,
+  note: string,
+): Promise<RemediationTask> {
+  return request<RemediationTask>(
+    `/api/v1/remediation/reopen-requests/${requestId}/reject`,
+    {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    },
+  );
 }
 
 export function updateRemediationTask(

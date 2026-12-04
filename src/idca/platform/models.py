@@ -422,6 +422,11 @@ class TenantSettings(Base):
     remediation_reopen_limit: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )
+    # 重开审批：NULL 表示回落全局 IDCA_REMEDIATION_REOPEN_APPROVAL，
+    # True 表示关闭任务重开需他人审批，False 表示直接重开
+    remediation_reopen_approval: Mapped[bool | None] = mapped_column(
+        Boolean, nullable=True
+    )
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -1001,6 +1006,40 @@ class RemediationEvent(Base):
     to_status: Mapped[str] = mapped_column(String(20), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
     note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class RemediationReopenRequest(Base):
+    """整改任务重开申请：开启重开审批后，关闭任务的重开先落一条待审批申请。
+
+    同一任务同一时刻最多一条 pending；通过后任务回到 open 并累计重开次数，
+    驳回则任务保持 closed。申请与审批结果只增不改（决策写回同一行）。
+    """
+
+    __tablename__ = "remediation_reopen_requests"
+    __table_args__ = (
+        Index(
+            "ix_remediation_reopen_requests_tenant_status", "tenant_id", "status"
+        ),
+        Index("ix_remediation_reopen_requests_task_status", "task_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("remediation_tasks.id", ondelete="CASCADE"), index=True
+    )
+    requested_by: Mapped[str] = mapped_column(String(255), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    # pending / approved / rejected
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    decided_by: Mapped[str] = mapped_column(String(255), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decision_note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

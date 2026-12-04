@@ -215,6 +215,14 @@ export type RemediationReopenLimit = {
   updated_at: string | null;
 };
 
+export type RemediationReopenApproval = {
+  required: boolean | null;
+  effective: boolean;
+  global_required: boolean;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type RemediationApproverSeverity = "high" | "medium" | "low";
 
 export type RemediationApprovers = {
@@ -893,6 +901,18 @@ export type RemediationAttachment = {
   created_at: string;
 };
 
+export type RemediationReopenRequest = {
+  id: string;
+  task_id: string;
+  requested_by: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  decided_by: string;
+  decided_at: string | null;
+  decision_note: string;
+  created_at: string;
+};
+
 export type RemediationTask = {
   id: string;
   title: string;
@@ -911,6 +931,8 @@ export type RemediationTask = {
   reminder_sent_at: string | null;
   escalated_at: string | null;
   reopen_count: number;
+  pending_reopen: boolean;
+  pending_reopen_request: RemediationReopenRequest | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -953,4 +975,5 @@ export type RemediationStats = {
   escalated: number;
   reopened: number;
   reopen_total: number;
+  reopen_pending: number;
 };

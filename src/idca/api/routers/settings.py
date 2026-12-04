@@ -22,6 +22,8 @@ from idca.api.schemas import (
     RemediationAlertRecipientsUpdate,
     RemediationApproversRead,
     RemediationApproversUpdate,
+    RemediationReopenApprovalRead,
+    RemediationReopenApprovalUpdate,
     RemediationReopenLimitRead,
     RemediationReopenLimitUpdate,
     ReportSettingsRead,
@@ -534,6 +536,67 @@ async def update_remediation_reopen_limit(
             "section": "remediation_reopen",
             "limit": payload.limit,
             "overridden": payload.limit is not None,
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _reopen_approval_read(
+    service: SettingsService, tenant_id: str
+) -> RemediationReopenApprovalRead:
+    row = await service.get_report(tenant_id)
+    required, effective, global_required = await service.remediation_reopen_approval(
+        tenant_id
+    )
+    return RemediationReopenApprovalRead(
+        required=required,
+        effective=effective,
+        global_required=global_required,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/remediation-reopen-approval",
+    response_model=ApiResponse[RemediationReopenApprovalRead],
+)
+async def read_remediation_reopen_approval(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[RemediationReopenApprovalRead]:
+    """读取重开审批开关：`required` 为空表示未覆盖、回落全局配置。"""
+    service = SettingsService(session)
+    data = await _reopen_approval_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/remediation-reopen-approval",
+    response_model=ApiResponse[RemediationReopenApprovalRead],
+)
+async def update_remediation_reopen_approval(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: RemediationReopenApprovalUpdate,
+) -> ApiResponse[RemediationReopenApprovalRead]:
+    """保存重开审批开关；留空表示清除覆盖、回落全局配置。"""
+    service = SettingsService(session)
+    await service.update_remediation_reopen_approval(
+        user.tenant_id, user.email, required=payload.required
+    )
+    data = await _reopen_approval_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "remediation_reopen_approval",
+            "required": payload.required,
+            "overridden": payload.required is not None,
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

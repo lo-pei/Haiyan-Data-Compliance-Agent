@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  approveRemediationReopenRequest,
   batchTransferRemediationTasks,
   createRemediationTask,
   deleteRemediationAttachment,
@@ -13,6 +14,7 @@ import {
   getRemediationTask,
   getUser,
   listRemediationTasks,
+  rejectRemediationReopenRequest,
   transitionRemediationTask,
   updateRemediationTask,
   uploadRemediationAttachment,
@@ -51,6 +53,8 @@ const ACTION_LABEL: Record<string, string> = {
   reject: "驳回整改",
   close: "关闭任务",
   reopen: "重开任务",
+  reopen_request: "申请重开",
+  reopen_rejected: "驳回重开申请",
 };
 const DECISION_LABEL: Record<string, string> = {
   pending: "待审批",
@@ -102,6 +106,8 @@ export default function RemediationPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [status, setStatus] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [reopenPendingOnly, setReopenPendingOnly] = useState(false);
+  const [selfEmail, setSelfEmail] = useState("");
   const [stats, setStats] = useState<RemediationStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -131,6 +137,7 @@ export default function RemediationPage() {
 
   useEffect(() => {
     const user = getUser();
+    setSelfEmail(user?.email ?? "");
     setAllowed(
       Boolean(
         user &&
@@ -146,6 +153,7 @@ export default function RemediationPage() {
         listRemediationTasks({
           status: status || undefined,
           overdue: overdueOnly,
+          reopenPending: reopenPendingOnly,
           limit: PAGE_SIZE,
           offset: pageIndex * PAGE_SIZE,
         }),
@@ -160,7 +168,7 @@ export default function RemediationPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, overdueOnly, pageIndex]);
+  }, [status, overdueOnly, reopenPendingOnly, pageIndex]);
 
   useEffect(() => {
     if (allowed) void refresh();
@@ -170,7 +178,7 @@ export default function RemediationPage() {
   useEffect(() => {
     setBatchSelected([]);
     setBatchNotice("");
-  }, [status, overdueOnly, pageIndex]);
+  }, [status, overdueOnly, reopenPendingOnly, pageIndex]);
 
   async function submit() {
     if (title.trim().length === 0) {
@@ -252,6 +260,30 @@ export default function RemediationPage() {
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "流转失败");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function decide(action: "approve" | "reject") {
+    if (!selected?.pending_reopen_request) return;
+    if (action === "reject" && !note.trim()) {
+      setError("驳回重开申请必须填写理由。");
+      return;
+    }
+    setWorking(true);
+    setError("");
+    try {
+      const requestId = selected.pending_reopen_request.id;
+      const updated =
+        action === "approve"
+          ? await approveRemediationReopenRequest(requestId, note)
+          : await rejectRemediationReopenRequest(requestId, note);
+      setSelected(updated);
+      setNote("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "处理重开申请失败");
     } finally {
       setWorking(false);
     }
@@ -388,6 +420,9 @@ export default function RemediationPage() {
             <span className={stats.overdue > 0 ? "text-danger" : ""}>逾期 {stats.overdue}</span>
             <span className={stats.escalated > 0 ? "text-danger" : ""}>已升级 {stats.escalated}</span>
             <span className={stats.reopened > 0 ? "text-warn" : ""}>已重开 {stats.reopened}</span>
+            <span className={stats.reopen_pending > 0 ? "text-warn" : ""}>
+              重开待审 {stats.reopen_pending}
+            </span>
           </div>
         ) : null}
       </div>
@@ -595,6 +630,24 @@ export default function RemediationPage() {
                   </p>
                 ) : null}
 
+                {selected.pending_reopen_request ? (
+                  <div className="mt-3 border-l-2 border-warn pl-3">
+                    <h3 className="text-xs tracking-wider text-warn">重开申请（待审批）</h3>
+                    <p className="mt-1 text-xs text-ink">
+                      <span className="font-mono">
+                        {selected.pending_reopen_request.requested_by}
+                      </span>{" "}
+                      申请重开：{selected.pending_reopen_request.reason}
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                      申请时间 {formatTime(selected.pending_reopen_request.created_at)}
+                      {selected.pending_reopen_request.requested_by === selfEmail
+                        ? " · 申请人不能审批自己的申请，请由其他成员处理"
+                        : ""}
+                    </p>
+                  </div>
+                ) : null}
+
                 <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-end">
                   <label className="flex flex-col gap-1 text-xs text-ink-muted">
                     责任人邮箱
@@ -693,7 +746,7 @@ export default function RemediationPage() {
                 </div>
 
                 <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
-                  {["open", "in_progress", "pending_review", "verified"].includes(
+                  {["open", "in_progress", "pending_review", "verified", "closed"].includes(
                     selected.status,
                   ) ? (
                     <textarea
@@ -701,7 +754,11 @@ export default function RemediationPage() {
                       onChange={(event) => setNote(event.target.value)}
                       rows={2}
                       maxLength={2000}
-                      placeholder="会签意见 / 复验意见 / 驳回理由（驳回必填）"
+                      placeholder={
+                        selected.pending_reopen
+                          ? "审批意见（驳回重开申请必填）"
+                          : "会签意见 / 复验意见 / 驳回理由（驳回必填） / 重开理由（重开必填）"
+                      }
                       className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                     />
                   ) : null}
@@ -756,7 +813,7 @@ export default function RemediationPage() {
                         关闭任务
                       </button>
                     ) : null}
-                    {selected.status === "closed" ? (
+                    {selected.status === "closed" && !selected.pending_reopen ? (
                       <button
                         type="button"
                         onClick={() => void act("reopen")}
@@ -765,6 +822,32 @@ export default function RemediationPage() {
                       >
                         重开任务
                       </button>
+                    ) : null}
+                    {selected.status === "closed" && selected.pending_reopen ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void decide("approve")}
+                          disabled={
+                            working ||
+                            selected.pending_reopen_request?.requested_by === selfEmail
+                          }
+                          className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                        >
+                          通过重开
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void decide("reject")}
+                          disabled={
+                            working ||
+                            selected.pending_reopen_request?.requested_by === selfEmail
+                          }
+                          className="text-xs text-danger underline underline-offset-4 disabled:opacity-40"
+                        >
+                          驳回重开申请
+                        </button>
+                      </>
                     ) : null}
                   </div>
                 </div>
@@ -810,6 +893,17 @@ export default function RemediationPage() {
                     }}
                   />
                   仅看逾期
+                </label>
+                <label className="flex items-center gap-2 text-xs text-ink-muted">
+                  <input
+                    type="checkbox"
+                    checked={reopenPendingOnly}
+                    onChange={(event) => {
+                      setReopenPendingOnly(event.target.checked);
+                      setPageIndex(0);
+                    }}
+                  />
+                  仅看待审重开
                 </label>
                 <label className="flex items-center gap-2 text-xs text-ink-muted">
                   状态
@@ -912,6 +1006,9 @@ export default function RemediationPage() {
                           <span className="text-[11px] text-danger">已升级</span>
                         ) : item.reminder_sent_at ? (
                           <span className="text-[11px] text-warn">已提醒</span>
+                        ) : null}
+                        {item.pending_reopen ? (
+                          <span className="text-[11px] text-warn">重开待审</span>
                         ) : null}
                       </span>
                     </button>

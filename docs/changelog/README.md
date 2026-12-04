@@ -312,6 +312,7 @@ docs/changelog/
 | [CR-20261204-167](2026/CR-20261204-167-remediation-alert-recipients.md) | 2026-12-04 | v0.126.0 → v0.127.0 | feat | 按严重度配置整改告警接收人：tenant_settings 新增 remediation_alert_recipients_by_severity（NULL 回落全局、非空整表替换），GET/PUT /settings/remediation-alert-recipients，提醒/升级与转派载荷按任务严重度解析接收人，设置页「整改告警接收人」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 | [CR-20261204-168](2026/CR-20261204-168-remediation-batch-transfer.md) | 2026-12-04 | v0.127.0 → v0.128.0 | feat | 批量转派整改任务：POST /remediation/tasks/batch-transfer（1~50 个去重，逐项 updated/skipped 部分成功，跳过原因含不存在/已完成关闭/责任人未变化），复用转派通知与汇总审计，整改页勾选 + 批量转派工具条 | src/idca、apps/web、tests、docs | A | 生效 |
 | [CR-20261204-169](2026/CR-20261204-169-remediation-reopen-limit.md) | 2026-12-04 | v0.128.0 → v0.129.0 | feat | 整改任务重开次数统计与租户级上限：remediation_tasks 新增 reopen_count 与迁移 0050、tenant_settings 新增 remediation_reopen_limit（NULL 回落全局、0 不限制、上限 100），GET/PUT /settings/remediation-reopen，重开超限 422，stats 增 reopened/reopen_total，设置页「重开次数上限」区块与整改页重开次数展示 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
+| [CR-20261204-170](2026/CR-20261204-170-remediation-reopen-approval.md) | 2026-12-04 | v0.129.0 → v0.130.0 | feat | 整改任务重开审批：迁移 0051 新建 remediation_reopen_requests 表、tenant_settings 新增 remediation_reopen_approval（NULL 回落全局、默认关闭），GET/PUT /settings/remediation-reopen-approval，开启后 reopen 只登记待审批申请（任务保持 closed、不计数），POST /remediation/reopen-requests/{id}/approve|reject（申请人不能自审、通过前重新校验上限、驳回必填理由），列表 reopen_pending 过滤与 stats reopen_pending，设置页三态开关与整改页待审展示/审批按钮 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

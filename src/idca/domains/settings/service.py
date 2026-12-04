@@ -355,6 +355,36 @@ class SettingsService:
         await self.session.refresh(row)
         return row
 
+    async def remediation_reopen_approval(
+        self, tenant_id: str
+    ) -> tuple[bool | None, bool, bool]:
+        """重开审批开关：返回租户覆盖原始值、生效值与全局值。
+
+        覆盖值为 `None` 表示未配置、回落全局；True 需审批，False 直接重开。
+        """
+        row = await self._row(tenant_id)
+        global_required = get_settings().remediation_reopen_approval
+        required = row.remediation_reopen_approval if row is not None else None
+        return (
+            required,
+            required if required is not None else global_required,
+            global_required,
+        )
+
+    async def update_remediation_reopen_approval(
+        self, tenant_id: str, actor_email: str, *, required: bool | None
+    ) -> TenantSettings:
+        """保存租户级重开审批开关；`None` 表示清除覆盖、回落全局配置。"""
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.remediation_reopen_approval = required
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
     async def default_template(self, tenant_id: str) -> str:
         row = await self._row(tenant_id)
         template = (row.default_template if row else "") or "standard"

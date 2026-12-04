@@ -459,6 +459,22 @@ class RemediationReopenLimitUpdate(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=100)
 
 
+class RemediationReopenApprovalRead(BaseModel):
+    """重开审批开关：`required` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
+
+    required: bool | None = None
+    effective: bool
+    global_required: bool
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class RemediationReopenApprovalUpdate(BaseModel):
+    """留空（null）表示清除覆盖、回落全局配置。"""
+
+    required: bool | None = None
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 
@@ -1300,6 +1316,26 @@ class RemediationApprovalRead(BaseModel):
     decided_at: datetime | None = None
 
 
+class RemediationReopenRequestRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    task_id: str
+    requested_by: str
+    reason: str
+    status: Literal["pending", "approved", "rejected"]
+    decided_by: str = ""
+    decided_at: datetime | None = None
+    decision_note: str = ""
+    created_at: datetime
+
+
+class RemediationReopenDecision(BaseModel):
+    """重开申请审批意见：通过可留空，驳回必须填写理由（服务层校验）。"""
+
+    note: str = Field(default="", max_length=2000)
+
+
 class RemediationEventRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -1394,6 +1430,9 @@ class RemediationRead(BaseModel):
     reminder_sent_at: datetime | None = None
     escalated_at: datetime | None = None
     reopen_count: int = 0
+    # 是否存在待审批的重开申请；详情同时返回申请内容，列表只带布尔标记
+    pending_reopen: bool = False
+    pending_reopen_request: RemediationReopenRequestRead | None = None
     created_by: str = ""
     created_at: datetime
     updated_at: datetime
@@ -1419,9 +1458,11 @@ class RemediationStatsRead(BaseModel):
     overdue: int = 0
     due_soon: int = 0
     escalated: int = 0
-    # 重开统计：reopened 为曾重开过的任务数，reopen_total 为累计重开次数
+    # 重开统计：reopened 为曾重开过的任务数，reopen_total 为累计重开次数，
+    # reopen_pending 为待审批的重开申请数
     reopened: int = 0
     reopen_total: int = 0
+    reopen_pending: int = 0
 
 
 class ApiKeyCreate(BaseModel):

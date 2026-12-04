@@ -17,6 +17,8 @@ from idca.api.schemas import (
     RemediationEventRead,
     RemediationPage,
     RemediationRead,
+    RemediationReopenDecision,
+    RemediationReopenRequestRead,
     RemediationStatsRead,
     RemediationTransition,
     RemediationUpdate,
@@ -42,6 +44,7 @@ def _read(
     events: list | None = None,
     approvals: list | None = None,
     attachments: list | None = None,
+    pending_reopen=None,
 ) -> RemediationRead:
     payload = RemediationRead.model_validate(item)
     payload.overdue = service.is_overdue(item)
@@ -53,6 +56,11 @@ def _read(
         RemediationAttachmentRead.model_validate(attachment)
         for attachment in attachments or []
     ]
+    if pending_reopen is not None:
+        payload.pending_reopen = True
+        payload.pending_reopen_request = RemediationReopenRequestRead.model_validate(
+            pending_reopen
+        )
     return payload
 
 
@@ -123,6 +131,7 @@ async def list_tasks(
     status: str | None = None,
     owner_email: str | None = None,
     overdue: bool = False,
+    reopen_pending: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[RemediationPage]:
@@ -132,12 +141,21 @@ async def list_tasks(
         status=status,
         owner_email=owner_email,
         overdue=overdue,
+        reopen_pending=reopen_pending,
         limit=limit,
         offset=offset,
     )
+    pending_ids = await service.pending_reopen_task_ids(
+        session, user.tenant_id, [item.id for item in items]
+    )
+    payloads = []
+    for item in items:
+        payload = _read(item)
+        payload.pending_reopen = item.id in pending_ids
+        payloads.append(payload)
     return ApiResponse(
         data=RemediationPage(
-            items=[_read(item) for item in items],
+            items=payloads,
             total=total,
             limit=limit,
             offset=offset,
@@ -156,8 +174,9 @@ async def get_task(
     events = await service.list_events(session, user.tenant_id, item.id)
     approvals = await service.list_approvals(session, user.tenant_id, item.id)
     attachments = await service.list_attachments(session, user.tenant_id, item.id)
+    pending = await service.pending_reopen_request(session, user.tenant_id, item.id)
     return ApiResponse(
-        data=_read(item, events, approvals, attachments),
+        data=_read(item, events, approvals, attachments, pending),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -476,7 +495,10 @@ async def transition_task(
     task_id: str,
     payload: RemediationTransition,
 ) -> ApiResponse[RemediationRead]:
-    """按状态机流转：开始 → 提交复验 → 通过/驳回 → 关闭。"""
+    """按状态机流转：开始 → 提交复验 → 通过/驳回 → 关闭。
+
+    开启重开审批时，reopen 只登记待审批申请，任务保持已关闭；通过后另行重开。
+    """
     item = await service.get_task(session, user.tenant_id, task_id)
     if item is None:
         raise NotFoundError("整改任务不存在")
@@ -493,19 +515,88 @@ async def transition_task(
         raise ForbiddenError(str(exc)) from exc
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    pending = None
+    reopen_requested = payload.action == "reopen" and item.status == "closed"
+    if reopen_requested:
+        pending = await service.pending_reopen_request(
+            session, user.tenant_id, item.id
+        )
+    detail = {
+        "task_id": item.id,
+        "action": payload.action,
+        "from_status": previous,
+        "to_status": item.status,
+        "approval_threshold": item.approval_threshold,
+    }
+    if reopen_requested:
+        detail["reopen_requested"] = True
+        detail["request_id"] = pending.id if pending else None
     await record_audit(
         session,
-        event="remediation_task_transitioned",
+        event=(
+            "remediation_reopen_requested"
+            if reopen_requested
+            else "remediation_task_transitioned"
+        ),
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail=detail,
+    )
+    events = await service.list_events(session, user.tenant_id, item.id)
+    approvals = await service.list_approvals(session, user.tenant_id, item.id)
+    attachments = await service.list_attachments(session, user.tenant_id, item.id)
+    return ApiResponse(
+        data=_read(item, events, approvals, attachments, pending),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+async def _reopen_decision(
+    request: Request,
+    session,
+    user,
+    request_id: str,
+    payload: RemediationReopenDecision,
+    *,
+    approve: bool,
+) -> ApiResponse[RemediationRead]:
+    row = await service.get_reopen_request(session, user.tenant_id, request_id)
+    if row is None:
+        raise NotFoundError("重开申请不存在")
+    item = await service.get_task(session, user.tenant_id, row.task_id)
+    if item is None:
+        raise NotFoundError("整改任务不存在")
+    try:
+        if approve:
+            item = await service.approve_reopen_request(
+                session, item, row, actor_email=user.email, note=payload.note
+            )
+        else:
+            item = await service.reject_reopen_request(
+                session, item, row, actor_email=user.email, note=payload.note
+            )
+    except service.NotApproverError as exc:
+        raise ForbiddenError(str(exc)) from exc
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event=(
+            "remediation_reopen_request_approved"
+            if approve
+            else "remediation_reopen_request_rejected"
+        ),
         context=audit_context(request),
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
         detail={
             "task_id": item.id,
-            "action": payload.action,
-            "from_status": previous,
-            "to_status": item.status,
-            "approval_threshold": item.approval_threshold,
+            "request_id": row.id,
+            "reopen_count": item.reopen_count,
+            "note": payload.note[:200],
         },
     )
     events = await service.list_events(session, user.tenant_id, item.id)
@@ -514,4 +605,38 @@ async def transition_task(
     return ApiResponse(
         data=_read(item, events, approvals, attachments),
         trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/reopen-requests/{request_id}/approve",
+    response_model=ApiResponse[RemediationRead],
+)
+async def approve_reopen_request(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    request_id: str,
+    payload: RemediationReopenDecision,
+) -> ApiResponse[RemediationRead]:
+    """通过重开申请：任务回到 open 并累计重开次数；申请人不能审批自己的申请。"""
+    return await _reopen_decision(
+        request, session, user, request_id, payload, approve=True
+    )
+
+
+@router.post(
+    "/reopen-requests/{request_id}/reject",
+    response_model=ApiResponse[RemediationRead],
+)
+async def reject_reopen_request(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    request_id: str,
+    payload: RemediationReopenDecision,
+) -> ApiResponse[RemediationRead]:
+    """驳回重开申请：任务保持已关闭，驳回理由必填。"""
+    return await _reopen_decision(
+        request, session, user, request_id, payload, approve=False
     )

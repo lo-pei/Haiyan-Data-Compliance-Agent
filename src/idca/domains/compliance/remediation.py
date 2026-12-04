@@ -23,6 +23,7 @@ from idca.platform.models import (
     RemediationApproval,
     RemediationAttachment,
     RemediationEvent,
+    RemediationReopenRequest,
     RemediationTask,
     TenantSettings,
 )
@@ -330,6 +331,7 @@ async def list_tasks(
     status: str | None = None,
     owner_email: str | None = None,
     overdue: bool = False,
+    reopen_pending: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[RemediationTask], int]:
@@ -338,6 +340,15 @@ async def list_tasks(
         conditions.append(RemediationTask.status == status)
     if owner_email:
         conditions.append(RemediationTask.owner_email == owner_email)
+    if reopen_pending:
+        conditions.append(
+            RemediationTask.id.in_(
+                select(RemediationReopenRequest.task_id).where(
+                    RemediationReopenRequest.tenant_id == tenant_id,
+                    RemediationReopenRequest.status == "pending",
+                )
+            )
+        )
     if overdue:
         conditions.append(RemediationTask.due_at.is_not(None))
         conditions.append(RemediationTask.due_at < datetime.now(UTC))
@@ -383,6 +394,146 @@ async def list_events(
     return list(rows)
 
 
+async def pending_reopen_request(
+    session: AsyncSession, tenant_id: str, task_id: str
+) -> RemediationReopenRequest | None:
+    """该任务当前的待审批重开申请；同一任务最多一条。"""
+    return await session.scalar(
+        select(RemediationReopenRequest)
+        .where(
+            RemediationReopenRequest.tenant_id == tenant_id,
+            RemediationReopenRequest.task_id == task_id,
+            RemediationReopenRequest.status == "pending",
+        )
+        .order_by(RemediationReopenRequest.created_at.desc())
+    )
+
+
+async def get_reopen_request(
+    session: AsyncSession, tenant_id: str, request_id: str
+) -> RemediationReopenRequest | None:
+    row = await session.get(RemediationReopenRequest, request_id)
+    if row is None or row.tenant_id != tenant_id:
+        return None
+    return row
+
+
+async def pending_reopen_task_ids(
+    session: AsyncSession, tenant_id: str, task_ids: list[str]
+) -> set[str]:
+    """给定任务中处于待审批重开状态的任务 ID，供列表页标记。"""
+    if not task_ids:
+        return set()
+    rows = await session.scalars(
+        select(RemediationReopenRequest.task_id).where(
+            RemediationReopenRequest.tenant_id == tenant_id,
+            RemediationReopenRequest.task_id.in_(task_ids),
+            RemediationReopenRequest.status == "pending",
+        )
+    )
+    return set(rows)
+
+
+def _ensure_decision_actor(
+    request: RemediationReopenRequest, actor_email: str
+) -> None:
+    """申请人与审批人必须是不同的人；审批权限由接口层的 workflow:write 保证。"""
+    actor = _email(actor_email)
+    if not actor:
+        raise NotApproverError("缺少审批人")
+    if actor == _email(request.requested_by):
+        raise NotApproverError("申请人不能审批自己的重开申请")
+
+
+async def approve_reopen_request(
+    session: AsyncSession,
+    item: RemediationTask,
+    request: RemediationReopenRequest,
+    *,
+    actor_email: str,
+    note: str = "",
+) -> RemediationTask:
+    """通过重开申请：再次校验状态与上限后把任务置回 open，并累计重开次数。"""
+    if request.status != "pending":
+        raise ValueError("该重开申请已处理")
+    if item.status != "closed":
+        raise ValueError(f"任务当前状态为 {item.status}，不能重开")
+    _ensure_decision_actor(request, actor_email)
+    limit = await _reopen_limit(session, item.tenant_id)
+    if limit > 0 and (item.reopen_count or 0) >= limit:
+        raise ValueError(f"重开次数已达上限 {limit} 次")
+
+    now = datetime.now(UTC)
+    request.status = "approved"
+    request.decided_by = _email(actor_email)
+    request.decided_at = now
+    request.decision_note = note.strip()
+
+    previous = item.status
+    item.status = "open"
+    # 与直接重开一致：重新纳入提醒/升级巡检，累计次数供上限校验与统计
+    item.reopen_count = (item.reopen_count or 0) + 1
+    item.reminder_sent_at = None
+    item.escalated_at = None
+    event_note = request.reason
+    if note.strip():
+        event_note = f"{event_note}；审批意见：{note.strip()}"
+    session.add(
+        RemediationEvent(
+            tenant_id=item.tenant_id,
+            task_id=item.id,
+            action="reopen",
+            from_status=previous,
+            to_status="open",
+            actor_email=actor_email,
+            note=event_note.strip(),
+            created_at=now,
+        )
+    )
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def reject_reopen_request(
+    session: AsyncSession,
+    item: RemediationTask,
+    request: RemediationReopenRequest,
+    *,
+    actor_email: str,
+    note: str,
+) -> RemediationTask:
+    """驳回重开申请：任务保持 closed，仅记录决策与事件。"""
+    if not note.strip():
+        raise ValueError("驳回重开申请必须填写理由")
+    if request.status != "pending":
+        raise ValueError("该重开申请已处理")
+    if item.status != "closed":
+        raise ValueError(f"任务当前状态为 {item.status}，不能处理重开申请")
+    _ensure_decision_actor(request, actor_email)
+
+    now = datetime.now(UTC)
+    request.status = "rejected"
+    request.decided_by = _email(actor_email)
+    request.decided_at = now
+    request.decision_note = note.strip()
+    session.add(
+        RemediationEvent(
+            tenant_id=item.tenant_id,
+            task_id=item.id,
+            action="reopen_rejected",
+            from_status=item.status,
+            to_status=item.status,
+            actor_email=actor_email,
+            note=note.strip(),
+            created_at=now,
+        )
+    )
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
 async def transition(
     session: AsyncSession,
     item: RemediationTask,
@@ -410,9 +561,41 @@ async def transition(
         if item.status != expected:
             raise ValueError(f"当前状态为 {item.status}，不能执行 {ACTION_LABEL[action]}")
         if action == "reopen":
+            # 待审批期间不允许再次申请或直接重开，避免同一任务出现多条并行申请
+            if (
+                await pending_reopen_request(session, item.tenant_id, item.id)
+                is not None
+            ):
+                raise ValueError("该任务已有待审批的重开申请")
             limit = await _reopen_limit(session, item.tenant_id)
             if limit > 0 and (item.reopen_count or 0) >= limit:
                 raise ValueError(f"重开次数已达上限 {limit} 次")
+            if await reopen_approval_required(session, item.tenant_id):
+                # 开启审批时只登记申请：任务保持 closed，通过后才真正重开并累计次数
+                session.add(
+                    RemediationReopenRequest(
+                        tenant_id=item.tenant_id,
+                        task_id=item.id,
+                        requested_by=_email(actor_email),
+                        reason=note.strip(),
+                        status="pending",
+                    )
+                )
+                session.add(
+                    RemediationEvent(
+                        tenant_id=item.tenant_id,
+                        task_id=item.id,
+                        action="reopen_request",
+                        from_status=item.status,
+                        to_status=item.status,
+                        actor_email=actor_email,
+                        note=note.strip(),
+                        created_at=datetime.now(UTC),
+                    )
+                )
+                await session.commit()
+                await session.refresh(item)
+                return item
         event_note = note.strip()
 
     previous = item.status
@@ -550,6 +733,14 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
         )
     ).one()
     reopened, reopen_total = reopened_row
+    reopen_pending = await session.scalar(
+        select(func.count())
+        .select_from(RemediationReopenRequest)
+        .where(
+            RemediationReopenRequest.tenant_id == tenant_id,
+            RemediationReopenRequest.status == "pending",
+        )
+    )
     return {
         **counts,
         "overdue": int(overdue or 0),
@@ -557,6 +748,7 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
         "escalated": int(escalated or 0),
         "reopened": int(reopened or 0),
         "reopen_total": int(reopen_total or 0),
+        "reopen_pending": int(reopen_pending or 0),
     }
 
 
@@ -569,6 +761,17 @@ async def _reopen_limit(session: AsyncSession, tenant_id: str) -> int:
     if row is not None and row.remediation_reopen_limit is not None:
         limit = row.remediation_reopen_limit
     return max(0, int(limit))
+
+
+async def reopen_approval_required(session: AsyncSession, tenant_id: str) -> bool:
+    """是否要求重开审批：租户级覆盖优先，否则回落全局配置；默认关闭。"""
+    required = get_settings().remediation_reopen_approval
+    row = await session.scalar(
+        select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)
+    )
+    if row is not None and row.remediation_reopen_approval is not None:
+        required = row.remediation_reopen_approval
+    return bool(required)
 
 
 def _attachment_name(filename: str) -> str:
