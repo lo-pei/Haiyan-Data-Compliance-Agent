@@ -4,6 +4,11 @@ from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from idca.platform.email import (
+    MAX_TEMPLATE_BODY_LENGTH,
+    MAX_TEMPLATE_SUBJECT_LENGTH,
+    validate_email_template,
+)
 from idca.platform.models import User
 
 T = TypeVar("T")
@@ -473,6 +478,56 @@ class RemediationReopenApprovalUpdate(BaseModel):
     """留空（null）表示清除覆盖、回落全局配置。"""
 
     required: bool | None = None
+
+
+class RemediationEmailTemplate(BaseModel):
+    """单个通知事件的邮件模板：`{{placeholder}}` 渲染，可用占位符按事件白名单校验。"""
+
+    subject: str = Field(min_length=1, max_length=MAX_TEMPLATE_SUBJECT_LENGTH)
+    body: str = Field(min_length=1, max_length=MAX_TEMPLATE_BODY_LENGTH)
+
+    @model_validator(mode="after")
+    def _check_text(self) -> "RemediationEmailTemplate":
+        self.subject = self.subject.strip()
+        self.body = self.body.strip()
+        if not self.subject or not self.body:
+            raise ValueError("邮件主题与正文不能为空")
+        return self
+
+
+class RemediationEmailTemplatesRead(BaseModel):
+    """整改通知邮件模板：`templates` 为租户覆盖原始值（`None` 表示未覆盖、回落内置默认）。"""
+
+    templates: dict[str, RemediationEmailTemplate] | None = None
+    # 生效模板与内置默认模板固定包含 reminded/escalated/transferred 三个事件
+    effective: dict[str, RemediationEmailTemplate]
+    defaults: dict[str, RemediationEmailTemplate]
+    events: list[str]
+    placeholders: dict[str, list[str]]
+    max_subject_length: int
+    max_body_length: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class RemediationEmailTemplatesUpdate(BaseModel):
+    """整改通知邮件模板（按事件）；整体 `None` 表示清除覆盖、回落内置默认模板。"""
+
+    templates: dict[
+        Literal[
+            "remediation_task_reminded",
+            "remediation_task_escalated",
+            "remediation_task_transferred",
+        ],
+        RemediationEmailTemplate,
+    ] | None = None
+
+    @model_validator(mode="after")
+    def _check_placeholders(self) -> "RemediationEmailTemplatesUpdate":
+        for event, template in (self.templates or {}).items():
+            # 占位符白名单按事件校验，不合法由 pydantic 统一转为 422
+            validate_email_template(event, template.subject, template.body)
+        return self
 
 
 class ClassificationCustomRule(BaseModel):

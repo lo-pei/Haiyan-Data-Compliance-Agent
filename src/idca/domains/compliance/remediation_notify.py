@@ -79,10 +79,10 @@ async def notify_transfer(
         return {}
 
     now = now or datetime.now(UTC)
-    # 接收人按任务严重度取租户配置，未覆盖时回落全局（CR-167）
-    recipients = await SettingsService(session).alert_recipients_for(
-        item.tenant_id, item.severity
-    )
+    # 接收人与邮件模板按租户配置取，未覆盖时回落全局/内置默认（CR-167、CR-171）
+    service = SettingsService(session)
+    recipients = await service.alert_recipients_for(item.tenant_id, item.severity)
+    _, templates, _ = await service.remediation_email_templates(item.tenant_id)
     payload = remediation_alerts.build_payload(
         event=TRANSFER_EVENT,
         tenant_id=item.tenant_id,
@@ -110,7 +110,7 @@ async def notify_transfer(
             delivered=results["webhook"],
         )
     if use_email:
-        subject, body = email_channel.payload_email(payload)
+        subject, body = email_channel.email_content(payload, templates)
         delivered, error = await email_channel.send_email([owner], subject, body)
         results["email"] = delivered
         await record_delivery_safely(

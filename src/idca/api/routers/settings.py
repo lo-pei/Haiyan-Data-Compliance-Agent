@@ -22,6 +22,8 @@ from idca.api.schemas import (
     RemediationAlertRecipientsUpdate,
     RemediationApproversRead,
     RemediationApproversUpdate,
+    RemediationEmailTemplatesRead,
+    RemediationEmailTemplatesUpdate,
     RemediationReopenApprovalRead,
     RemediationReopenApprovalUpdate,
     RemediationReopenLimitRead,
@@ -39,6 +41,12 @@ from idca.knowledge.classification import (
 )
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
+from idca.platform.email import (
+    MAX_TEMPLATE_BODY_LENGTH,
+    MAX_TEMPLATE_SUBJECT_LENGTH,
+    TEMPLATE_EVENTS,
+    TEMPLATE_PLACEHOLDERS,
+)
 from idca.platform.models import TenantSettings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -597,6 +605,81 @@ async def update_remediation_reopen_approval(
             "section": "remediation_reopen_approval",
             "required": payload.required,
             "overridden": payload.required is not None,
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _email_templates_read(
+    service: SettingsService, tenant_id: str
+) -> RemediationEmailTemplatesRead:
+    row = await service.get_report(tenant_id)
+    templates, effective, defaults = await service.remediation_email_templates(
+        tenant_id
+    )
+    return RemediationEmailTemplatesRead(
+        templates=templates,
+        effective=effective,
+        defaults=defaults,
+        events=list(TEMPLATE_EVENTS),
+        placeholders={
+            event: list(items) for event, items in TEMPLATE_PLACEHOLDERS.items()
+        },
+        max_subject_length=MAX_TEMPLATE_SUBJECT_LENGTH,
+        max_body_length=MAX_TEMPLATE_BODY_LENGTH,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/remediation-email-templates",
+    response_model=ApiResponse[RemediationEmailTemplatesRead],
+)
+async def read_remediation_email_templates(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[RemediationEmailTemplatesRead]:
+    """读取整改通知邮件模板：`templates` 为空表示未覆盖、邮件按内置默认模板渲染。"""
+    service = SettingsService(session)
+    data = await _email_templates_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/remediation-email-templates",
+    response_model=ApiResponse[RemediationEmailTemplatesRead],
+)
+async def update_remediation_email_templates(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: RemediationEmailTemplatesUpdate,
+) -> ApiResponse[RemediationEmailTemplatesRead]:
+    """保存整改通知邮件模板；整体留空（null）表示清除覆盖、回落内置默认模板。"""
+    service = SettingsService(session)
+    templates = (
+        None
+        if payload.templates is None
+        else {
+            event: {"subject": template.subject, "body": template.body}
+            for event, template in payload.templates.items()
+        }
+    )
+    await service.update_remediation_email_templates(
+        user.tenant_id, user.email, templates=templates
+    )
+    data = await _email_templates_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "remediation_email_templates",
+            "overridden": templates is not None,
+            "events": sorted(templates or {}),
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

@@ -9,6 +9,7 @@ import {
   getClassificationSettings,
   getRemediationAlertRecipients,
   getRemediationApprovers,
+  getRemediationEmailTemplates,
   getRemediationReopenApproval,
   getRemediationReopenLimit,
   getReportSettings,
@@ -19,6 +20,7 @@ import {
   updateClassificationSettings,
   updateRemediationAlertRecipients,
   updateRemediationApprovers,
+  updateRemediationEmailTemplates,
   updateRemediationReopenApproval,
   updateRemediationReopenLimit,
   updateReportSettings,
@@ -32,6 +34,7 @@ import type {
   ClassificationSettings,
   RemediationAlertRecipients,
   RemediationApprovers,
+  RemediationEmailTemplates,
   RemediationReopenApproval,
   RemediationReopenLimit,
   ReportSettings,
@@ -42,6 +45,26 @@ type ReopenApprovalChoice = "inherit" | "on" | "off";
 function reopenApprovalChoiceOf(value: boolean | null): ReopenApprovalChoice {
   if (value === null) return "inherit";
   return value ? "on" : "off";
+}
+
+const EMAIL_TEMPLATE_EVENTS = [
+  { value: "remediation_task_reminded", label: "到期提醒" },
+  { value: "remediation_task_escalated", label: "逾期升级" },
+  { value: "remediation_task_transferred", label: "任务转派" },
+] as const;
+
+type EmailTemplateForm = Record<string, { subject: string; body: string }>;
+
+/** 生效模板（租户覆盖或内置默认）↔ 编辑表单。 */
+function emailTemplateFormOf(data: RemediationEmailTemplates): EmailTemplateForm {
+  const form: EmailTemplateForm = {};
+  for (const { value } of EMAIL_TEMPLATE_EVENTS) {
+    form[value] = {
+      subject: data.effective[value]?.subject ?? "",
+      body: data.effective[value]?.body ?? "",
+    };
+  }
+  return form;
 }
 
 const TEMPLATES = [
@@ -307,6 +330,12 @@ export default function ReportSettingsPage() {
   const [alertRecipientsBusy, setAlertRecipientsBusy] = useState(false);
   const [alertRecipientsNotice, setAlertRecipientsNotice] = useState("");
   const [alertRecipientsError, setAlertRecipientsError] = useState("");
+  const [emailTemplates, setEmailTemplates] =
+    useState<RemediationEmailTemplates | null>(null);
+  const [emailTemplateForm, setEmailTemplateForm] = useState<EmailTemplateForm>({});
+  const [emailTemplatesBusy, setEmailTemplatesBusy] = useState(false);
+  const [emailTemplatesNotice, setEmailTemplatesNotice] = useState("");
+  const [emailTemplatesError, setEmailTemplatesError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -319,6 +348,7 @@ export default function ReportSettingsPage() {
         reopenApprovalData,
         approversData,
         alertRecipientsData,
+        emailTemplatesData,
       ] = await Promise.all([
         getReportSettings(),
         getClassificationSettings(),
@@ -328,6 +358,7 @@ export default function ReportSettingsPage() {
         getRemediationReopenApproval(),
         getRemediationApprovers(),
         getRemediationAlertRecipients(),
+        getRemediationEmailTemplates(),
       ]);
       setSaved(report);
       setForm(brandingForm(report));
@@ -345,6 +376,8 @@ export default function ReportSettingsPage() {
       setApproverText(severityEmailsToText(approversData));
       setAlertRecipients(alertRecipientsData);
       setAlertRecipientText(severityEmailsToText(alertRecipientsData));
+      setEmailTemplates(emailTemplatesData);
+      setEmailTemplateForm(emailTemplateFormOf(emailTemplatesData));
       if (history) {
         setRuleHistory(history.items);
         setRuleHistoryTotal(history.total);
@@ -587,6 +620,53 @@ export default function ReportSettingsPage() {
       );
     } finally {
       setAlertRecipientsBusy(false);
+    }
+  }
+
+  async function submitEmailTemplates() {
+    setEmailTemplatesNotice("");
+    setEmailTemplatesError("");
+    const templates: Record<string, { subject: string; body: string }> = {};
+    for (const item of EMAIL_TEMPLATE_EVENTS) {
+      const entry = emailTemplateForm[item.value];
+      const subject = entry?.subject.trim() ?? "";
+      const body = entry?.body.trim() ?? "";
+      if (!subject || !body) {
+        setEmailTemplatesError(`${item.label}邮件模板的主题与正文不能为空`);
+        return;
+      }
+      templates[item.value] = { subject, body };
+    }
+    setEmailTemplatesBusy(true);
+    try {
+      const data = await updateRemediationEmailTemplates({ templates });
+      setEmailTemplates(data);
+      setEmailTemplateForm(emailTemplateFormOf(data));
+      setEmailTemplatesNotice("已保存，之后发出的整改通知邮件按租户模板渲染");
+    } catch (err) {
+      setEmailTemplatesError(
+        err instanceof ApiError ? err.message : "保存邮件模板失败",
+      );
+    } finally {
+      setEmailTemplatesBusy(false);
+    }
+  }
+
+  async function clearEmailTemplates() {
+    setEmailTemplatesNotice("");
+    setEmailTemplatesError("");
+    setEmailTemplatesBusy(true);
+    try {
+      const data = await updateRemediationEmailTemplates({ templates: null });
+      setEmailTemplates(data);
+      setEmailTemplateForm(emailTemplateFormOf(data));
+      setEmailTemplatesNotice("已清空覆盖，整改通知邮件回落内置默认模板");
+    } catch (err) {
+      setEmailTemplatesError(
+        err instanceof ApiError ? err.message : "清空邮件模板覆盖失败",
+      );
+    } finally {
+      setEmailTemplatesBusy(false);
     }
   }
 
@@ -1285,6 +1365,107 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {alertRecipients?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">整改通知邮件模板</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {emailTemplates
+              ? emailTemplates.templates === null
+                ? "跟随内置默认模板"
+                : "租户覆盖"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          到期提醒、逾期升级与任务转派三类邮件按此处模板渲染主题与正文：占位符用双花括号包裹（如{" "}
+          {"{{task_id}}"}），保存时按事件校验可用占位符；未覆盖的事件使用内置默认模板，Webhook
+          载荷不受影响。留空的整体覆盖表示跟随内置默认。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-5">
+            {EMAIL_TEMPLATE_EVENTS.map((item) => (
+              <div key={item.value} className="border border-line bg-paper px-4 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-ink">{item.label}</span>
+                  <span className="font-mono text-[11px] text-ink-muted">
+                    可用占位符：
+                    {(emailTemplates?.placeholders[item.value] ?? []).join("、") || "—"}
+                  </span>
+                </div>
+                <label className="mt-3 block text-xs text-ink-muted">
+                  邮件主题
+                  <input
+                    aria-label={`${item.label}邮件主题`}
+                    value={emailTemplateForm[item.value]?.subject ?? ""}
+                    onChange={(event) =>
+                      setEmailTemplateForm((current) => ({
+                        ...current,
+                        [item.value]: {
+                          subject: event.target.value,
+                          body: current[item.value]?.body ?? "",
+                        },
+                      }))
+                    }
+                    className="mt-1.5 h-10 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="mt-3 block text-xs text-ink-muted">
+                  邮件正文
+                  <textarea
+                    aria-label={`${item.label}邮件正文`}
+                    value={emailTemplateForm[item.value]?.body ?? ""}
+                    rows={5}
+                    onChange={(event) =>
+                      setEmailTemplateForm((current) => ({
+                        ...current,
+                        [item.value]: {
+                          subject: current[item.value]?.subject ?? "",
+                          body: event.target.value,
+                        },
+                      }))
+                    }
+                    className="mt-1.5 w-full border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+                  />
+                </label>
+              </div>
+            ))}
+            {emailTemplatesError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {emailTemplatesError}
+              </p>
+            ) : null}
+            {emailTemplatesNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {emailTemplatesNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={emailTemplatesBusy}
+                onClick={() => void submitEmailTemplates()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {emailTemplatesBusy ? "保存中…" : "保存模板"}
+              </button>
+              <button
+                type="button"
+                disabled={emailTemplatesBusy}
+                onClick={() => void clearEmailTemplates()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空覆盖（回落默认）
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {emailTemplates?.updated_by || "—"}
               </span>
             </div>
           </div>

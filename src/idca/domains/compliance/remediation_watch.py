@@ -76,10 +76,10 @@ async def _notify(
     """Webhook 与邮件各自独立发送：任一通道成功即算通知成功，全部失败才算失败。"""
     settings = get_settings()
     webhook_url = settings.remediation_alert_webhook_url.strip()
-    # 接收人按任务严重度取租户配置，未覆盖时回落全局（CR-167）
-    recipients = await SettingsService(session).alert_recipients_for(
-        item.tenant_id, item.severity
-    )
+    # 接收人与邮件模板按租户配置取，未覆盖时回落全局/内置默认（CR-167、CR-171）
+    service = SettingsService(session)
+    recipients = await service.alert_recipients_for(item.tenant_id, item.severity)
+    _, templates, _ = await service.remediation_email_templates(item.tenant_id)
     email_targets = remediation_alerts.email_recipients(item.owner_email, recipients)
     use_email = bool(email_targets) and email_channel.smtp_configured()
     if not webhook_url and not use_email:
@@ -111,7 +111,12 @@ async def _notify(
             delivered=results["webhook"],
         )
     if use_email:
-        delivered, error = await remediation_alerts.send_email_alert(payload, item.owner_email)
+        delivered, error = await remediation_alerts.send_email_alert(
+            payload,
+            item.owner_email,
+            recipients=email_targets,
+            templates=templates,
+        )
         results["email"] = delivered
         await record_delivery_safely(
             session,

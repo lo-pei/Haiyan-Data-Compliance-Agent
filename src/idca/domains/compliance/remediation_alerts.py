@@ -118,11 +118,21 @@ async def send_alert(payload: dict) -> bool:
     return True
 
 
-async def send_email_alert(payload: dict, owner_email: str) -> tuple[bool, str]:
-    """best-effort 邮件通知：SMTP 未配置或收件人为空时直接返回失败。"""
-    recipients = email_recipients(owner_email)
-    subject, body = email_channel.payload_email(payload)
-    delivered, error = await email_channel.send_email(recipients, subject, body)
+async def send_email_alert(
+    payload: dict,
+    owner_email: str,
+    *,
+    recipients: list[str] | None = None,
+    templates: dict | None = None,
+) -> tuple[bool, str]:
+    """best-effort 邮件通知：SMTP 未配置或收件人为空时直接返回失败。
+
+    `recipients` 为调用方按租户/严重度解析好的接收人（缺省回落全局配置再回落责任人）；
+    `templates` 为生效中的租户邮件模板，未传时按内置默认模板渲染（CR-171）。
+    """
+    targets = email_recipients(owner_email, recipients)
+    subject, body = email_channel.email_content(payload, templates)
+    delivered, error = await email_channel.send_email(targets, subject, body)
     if not delivered:
         logger.warning(
             "整改邮件通知失败：event=%s task=%s error=%s",

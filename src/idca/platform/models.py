@@ -383,9 +383,10 @@ class FindingDecision(Base):
 class TenantSettings(Base):
     """租户级配置。
 
-    承载报告抬头与默认模板、分级矩阵与自定义规则、整改附件上限、自动会签人与
-    整改告警接收人：字段为空表示回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_ATTACHMENT_*` /
-    `IDCA_REMEDIATION_APPROVERS_BY_SEVERITY` / `IDCA_REMEDIATION_ALERT_RECIPIENTS` 配置，
+    承载报告抬头与默认模板、分级矩阵与自定义规则、整改附件上限、自动会签人、
+    整改告警接收人与整改通知邮件模板：字段为空表示回落全局 `IDCA_REPORT_*` /
+    `IDCA_REMEDIATION_ATTACHMENT_*` / `IDCA_REMEDIATION_APPROVERS_BY_SEVERITY` /
+    `IDCA_REMEDIATION_ALERT_RECIPIENTS` 配置与内置默认邮件模板，
     因此新租户不配置也能正常使用。
     """
 
@@ -426,6 +427,11 @@ class TenantSettings(Base):
     # True 表示关闭任务重开需他人审批，False 表示直接重开
     remediation_reopen_approval: Mapped[bool | None] = mapped_column(
         Boolean, nullable=True
+    )
+    # 整改通知邮件模板：NULL 表示回落内置默认模板，非 NULL 为按事件的
+    # {"subject": "...", "body": "..."} 覆盖，未列出的事件仍按内置默认渲染
+    remediation_email_templates: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True
     )
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(

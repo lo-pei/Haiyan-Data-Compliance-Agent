@@ -1,9 +1,10 @@
 """租户级平台配置：报告抬头与默认模板、分级矩阵与自定义规则、附件上限、
-自动会签人与整改告警接收人。
+自动会签人、整改告警接收人与整改通知邮件模板。
 
 读取时缺省回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_*` 配置，写入只保存租户覆盖值；
 `report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
 分模板覆盖只作用于对应模板，空值仍回落到租户通用配置。
+整改通知邮件模板未覆盖时回落平台内置模板（`platform/email.DEFAULT_EMAIL_TEMPLATES`）。
 """
 
 import logging
@@ -23,6 +24,7 @@ from idca.domains.compliance.remediation_alerts import (
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
 from idca.platform.config import get_settings
+from idca.platform.email import DEFAULT_EMAIL_TEMPLATES, TEMPLATE_EVENTS
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import ClassificationRuleVersion, TenantSettings
 
@@ -380,6 +382,54 @@ class SettingsService:
             row = TenantSettings(tenant_id=tenant_id)
             self.session.add(row)
         row.remediation_reopen_approval = required
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def remediation_email_templates(
+        self, tenant_id: str
+    ) -> tuple[dict | None, dict, dict]:
+        """整改通知邮件模板：返回租户覆盖原始值、生效模板与内置默认模板。
+
+        覆盖值为 `None` 表示未配置、整体回落内置默认；非 `None` 时按事件合并：
+        列出的事件用租户模板，未列出的事件（或历史脏数据）仍按内置默认。
+        """
+        row = await self._row(tenant_id)
+        defaults = {
+            event: dict(DEFAULT_EMAIL_TEMPLATES[event]) for event in TEMPLATE_EVENTS
+        }
+        raw = row.remediation_email_templates if row is not None else None
+        if not isinstance(raw, dict):
+            return (None, defaults, defaults)
+        effective = {event: dict(template) for event, template in defaults.items()}
+        override: dict[str, dict[str, str]] = {}
+        for event in TEMPLATE_EVENTS:
+            value = raw.get(event)
+            if not isinstance(value, dict):
+                continue
+            subject = str(value.get("subject") or "").strip()
+            body = str(value.get("body") or "").strip()
+            if not subject or not body:
+                logger.warning(
+                    "租户整改邮件模板 %s 缺少主题或正文，按默认模板处理", event
+                )
+                continue
+            override[event] = {"subject": subject, "body": body}
+            effective[event] = {"subject": subject, "body": body}
+        if not override:
+            return (None, effective, defaults)
+        return (override, effective, defaults)
+
+    async def update_remediation_email_templates(
+        self, tenant_id: str, actor_email: str, *, templates: dict | None
+    ) -> TenantSettings:
+        """保存租户级整改通知邮件模板；`None` 表示清除覆盖、整体回落内置默认。"""
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.remediation_email_templates = templates
         row.updated_by = actor_email
         await self.session.commit()
         await self.session.refresh(row)

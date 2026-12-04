@@ -243,6 +243,23 @@ export type RemediationAlertRecipients = {
   updated_at: string | null;
 };
 
+export type RemediationEmailTemplate = {
+  subject: string;
+  body: string;
+};
+
+export type RemediationEmailTemplates = {
+  templates: Record<string, RemediationEmailTemplate> | null;
+  effective: Record<string, RemediationEmailTemplate>;
+  defaults: Record<string, RemediationEmailTemplate>;
+  events: string[];
+  placeholders: Record<string, string[]>;
+  max_subject_length: number;
+  max_body_length: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"

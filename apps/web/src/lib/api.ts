@@ -51,6 +51,7 @@ import type {
   RemediationApprovers,
   RemediationAttachment,
   RemediationBatchTransferResult,
+  RemediationEmailTemplates,
   RemediationPage,
   RemediationReopenApproval,
   RemediationReopenLimit,
@@ -334,6 +335,24 @@ export function updateRemediationAlertRecipients(payload: {
 }): Promise<RemediationAlertRecipients> {
   return request<RemediationAlertRecipients>(
     "/api/v1/settings/remediation-alert-recipients",
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function getRemediationEmailTemplates(): Promise<RemediationEmailTemplates> {
+  return request<RemediationEmailTemplates>(
+    "/api/v1/settings/remediation-email-templates",
+  );
+}
+
+export function updateRemediationEmailTemplates(payload: {
+  templates: Record<string, { subject: string; body: string }> | null;
+}): Promise<RemediationEmailTemplates> {
+  return request<RemediationEmailTemplates>(
+    "/api/v1/settings/remediation-email-templates",
     {
       method: "PUT",
       body: JSON.stringify(payload),
