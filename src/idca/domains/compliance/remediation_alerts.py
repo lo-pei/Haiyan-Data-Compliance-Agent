@@ -48,8 +48,10 @@ def build_payload(
     recipients: list[str],
     hours_left: float | None = None,
     overdue_hours: float | None = None,
+    previous_owner: str = "",
+    actor_email: str = "",
 ) -> dict:
-    return {
+    payload = {
         "event": event,
         "tenant_id": tenant_id,
         "task_id": task_id,
@@ -64,6 +66,12 @@ def build_payload(
         "recipients": recipients,
         "occurred_at": datetime.now(UTC).isoformat(),
     }
+    # 转派事件附带的来源信息；提醒/升级载荷保持原有键集不变
+    if previous_owner:
+        payload["previous_owner"] = previous_owner
+    if actor_email:
+        payload["actor_email"] = actor_email
+    return payload
 
 
 async def send_alert(payload: dict) -> bool:

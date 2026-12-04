@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import Annotated
 
@@ -18,6 +19,7 @@ from idca.api.schemas import (
     RemediationUpdate,
 )
 from idca.domains.compliance import remediation as service
+from idca.domains.compliance import remediation_notify
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.errors import (
@@ -29,6 +31,7 @@ from idca.platform.errors import (
 from idca.platform.models import RemediationTask
 
 router = APIRouter(prefix="/remediation", tags=["remediation"])
+logger = logging.getLogger(__name__)
 
 
 def _read(
@@ -164,10 +167,11 @@ async def update_task(
     task_id: str,
     payload: RemediationUpdate,
 ) -> ApiResponse[RemediationRead]:
-    """转派责任人或调整期限；只处理显式传入的字段。"""
+    """转派责任人或调整期限；只处理显式传入的字段。转派成功后会通知新责任人。"""
     item = await service.get_task(session, user.tenant_id, task_id)
     if item is None:
         raise NotFoundError("整改任务不存在")
+    previous_owner = item.owner_email
     fields = payload.model_fields_set
     try:
         item = await service.update_task(
@@ -196,6 +200,19 @@ async def update_task(
             "note": payload.note[:200],
         },
     )
+
+    if previous_owner and item.owner_email != previous_owner:
+        try:
+            await remediation_notify.notify_transfer(
+                session,
+                item,
+                previous_owner=previous_owner,
+                actor_email=user.email,
+                trace_id=getattr(request.state, "trace_id", ""),
+            )
+        except Exception:  # noqa: BLE001 通知失败不影响转派结果
+            logger.warning("整改转派通知失败：task=%s", item.id, exc_info=True)
+
     events = await service.list_events(session, user.tenant_id, item.id)
     approvals = await service.list_approvals(session, user.tenant_id, item.id)
     attachments = await service.list_attachments(session, user.tenant_id, item.id)

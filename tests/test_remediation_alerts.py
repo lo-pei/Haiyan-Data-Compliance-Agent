@@ -48,7 +48,7 @@ async def _create_task(client, tokens, **overrides) -> str:
 
 async def test_webhook_disabled_only_writes_audit(client, tokens, session, monkeypatch):
     monkeypatch.setattr(get_settings(), "remediation_alert_webhook_url", "")
-    await _create_task(
+    task_id = await _create_task(
         client,
         tokens,
         title="未配置通知",
@@ -60,10 +60,11 @@ async def test_webhook_disabled_only_writes_audit(client, tokens, session, monke
     assert summary["notified"] == 0
     assert summary["notify_failed"] == 0
 
-    _, notified_total = await list_audit_logs(
-        session, TENANT_A, event="remediation_task_notified", limit=10
+    # 共享测试库中其他用例可能写通知审计，这里只看本任务
+    rows, _ = await list_audit_logs(
+        session, TENANT_A, event="remediation_task_notified", limit=50
     )
-    assert notified_total == 0
+    assert all(row.detail.get("task_id") != task_id for row in rows)
 
 
 async def test_webhook_notifies_reminder_and_escalation_once(

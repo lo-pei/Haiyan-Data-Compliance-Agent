@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance import remediation_alerts
+from idca.domains.compliance.remediation_notify import record_delivery_safely
 from idca.platform import alert_delivery
 from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
@@ -96,7 +97,7 @@ async def _notify(
     results: dict[str, bool] = {}
     if webhook_url:
         results["webhook"] = await remediation_alerts.send_alert(payload)
-        await _record_delivery(
+        await record_delivery_safely(
             session,
             item=item,
             event=event,
@@ -108,7 +109,7 @@ async def _notify(
     if use_email:
         delivered, error = await remediation_alerts.send_email_alert(payload, item.owner_email)
         results["email"] = delivered
-        await _record_delivery(
+        await record_delivery_safely(
             session,
             item=item,
             event=event,
@@ -134,34 +135,6 @@ async def _notify(
         },
     )
     summary["notified" if delivered_any else "notify_failed"] += 1
-
-
-async def _record_delivery(
-    session: AsyncSession,
-    *,
-    item: RemediationTask,
-    event: str,
-    channel: str,
-    target: str,
-    payload: dict,
-    delivered: bool,
-    error: str = "",
-) -> None:
-    """投递记录失败不影响提醒/升级与审计。"""
-    try:
-        await alert_delivery.record_delivery(
-            session,
-            tenant_id=item.tenant_id,
-            event=event,
-            target=target,
-            payload=payload,
-            delivered=delivered,
-            related_id=item.id,
-            channel=channel,
-            error=error,
-        )
-    except Exception:  # noqa: BLE001 投递记录失败不影响提醒/升级与审计
-        logger.warning("整改通知投递记录写入失败：task=%s", item.id, exc_info=True)
 
 
 async def run_remediation_watch(
