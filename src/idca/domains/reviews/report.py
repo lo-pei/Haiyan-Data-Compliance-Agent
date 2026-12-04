@@ -1,4 +1,4 @@
-"""审查报告生成：Markdown 与 DOCX，内置三套模板。
+"""审查报告生成：Markdown、DOCX 与 PDF，内置三套模板。
 
 - standard：完整明细，含原文引用与复核状态；
 - executive：管理层摘要，只保留结论、高风险清单与整改建议；
@@ -673,3 +673,270 @@ def _docx_audit(review: Review, brand: ReportBranding) -> bytes:
     buffer = BytesIO()
     document.save(buffer)
     return buffer.getvalue()
+
+
+def build_pdf(
+    review: Review,
+    *,
+    template: str = "standard",
+    branding: ReportBranding | None = None,
+) -> bytes:
+    if template not in TEMPLATES:
+        raise ValueError(f"未知报告模板：{template}")
+    brand = branding or branding_from_settings()
+    if template == "executive":
+        return _pdf_executive(review, brand)
+    if template == "audit":
+        return _pdf_audit(review, brand)
+    return _pdf_standard(review, brand)
+
+
+def _pdf_new(review: Review, brand: ReportBranding, *, title: str | None = None):
+    """封面 + 正文开始：封面不写页脚，正文页页脚带抬头与页码。"""
+    from idca.platform.pdf import add_pdf_cover, make_pdf
+
+    pdf = make_pdf(brand.footer, cover=True)
+    add_pdf_cover(
+        pdf,
+        org_name=brand.org_name,
+        title=title or brand.title,
+        subtitle=review.document_filename,
+        meta_lines=[f"审查编号：{review.id}", f"规则集版本：{review.rule_set_version}"],
+        confidential=brand.confidential,
+    )
+    pdf.add_page()
+    return pdf
+
+
+def _pdf_heading(pdf, text: str, *, size: int = 12) -> None:
+    pdf.ln(2)
+    pdf.set_font("cjk", size=size)
+    pdf.multi_cell(0, 7, text, new_x="LMARGIN", new_y="NEXT")
+
+
+def _pdf_text(pdf, text: str, *, size: int = 9, height: float = 6) -> None:
+    pdf.set_font("cjk", size=size)
+    pdf.multi_cell(0, height, text, new_x="LMARGIN", new_y="NEXT")
+
+
+def _pdf_kv_table(pdf, rows: list[tuple[str, str]]) -> None:
+    pdf.set_font("cjk", size=9)
+    with pdf.table(col_widths=(1, 3), first_row_as_headings=False) as table:
+        for key, value in rows:
+            row = table.row()
+            row.cell(key)
+            row.cell(value)
+    pdf.ln(2)
+
+
+def _pdf_quote(pdf, quote: str) -> None:
+    pdf.set_font("cjk", size=9)
+    pdf.set_text_color(90, 90, 90)
+    pdf.multi_cell(0, 6, f"原文引用：{quote}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(20, 20, 20)
+
+
+def _pdf_gap_section(pdf, review: Review, data: dict, gaps: list) -> str:
+    """覆盖缺口小节（表格），返回紧随其后的章节序号。"""
+    gap_title = (
+        "四、覆盖缺口（片段审查，仅供参考）"
+        if data["fragment"]
+        else "四、覆盖缺口（确实缺失）"
+    )
+    _pdf_heading(pdf, gap_title)
+    _pdf_text(pdf, _gap_note(review.document_profile))
+    pdf.set_font("cjk", size=8)
+    with pdf.table(col_widths=(1, 5, 1, 2, 5), first_row_as_headings=False) as table:
+        header = table.row()
+        for cell in ("#", "规则", "严重度", "分类", "整改建议"):
+            header.cell(cell)
+        for index, finding in enumerate(gaps, start=1):
+            row = table.row()
+            row.cell(str(index))
+            row.cell(f"{finding.rule_id} {finding.rule_name}")
+            row.cell(SEVERITY_LABEL.get(finding.severity, finding.severity))
+            row.cell(finding.category)
+            row.cell(finding.suggestion)
+    pdf.ln(2)
+    return "五"
+
+
+def _pdf_standard(review: Review, brand: ReportBranding) -> bytes:
+    data = summarize(review)
+    evidence, gaps = split_findings(review)
+    pdf = _pdf_new(review, brand)
+
+    _pdf_heading(pdf, brand.title, size=16)
+
+    _pdf_heading(pdf, "一、基本信息")
+    _pdf_kv_table(pdf, _meta_rows(review))
+
+    _pdf_heading(pdf, "二、结论摘要")
+    for sentence in _summary_sentences(data):
+        _pdf_text(pdf, sentence)
+    if data["fragment"]:
+        _pdf_text(
+            pdf,
+            "本文档未覆盖全部核心章节，按片段审查处理；覆盖缺口类结论仅供参考，"
+            "请结合完整政策确认。",
+        )
+
+    _pdf_heading(pdf, "三、风险明细" if not gaps else "三、证据类风险")
+    if not evidence:
+        _pdf_text(pdf, "未在文档已覆盖的章节中发现风险项。")
+    for index, finding in enumerate(evidence, start=1):
+        _pdf_heading(pdf, f"{index}. {finding.rule_name}", size=10)
+        _pdf_text(
+            pdf,
+            f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
+            f"分类：{finding.category}　"
+            f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
+            f"复核状态：{STATUS_LABEL.get(finding.status, finding.status)}",
+        )
+        _pdf_text(pdf, f"依据：{finding.law} {finding.article}（{finding.rule_id}）")
+        if finding.conflict:
+            _pdf_text(pdf, "通道冲突：规则与语义结论不一致，需人工判断。")
+        if finding.semantic_reason:
+            _pdf_text(pdf, f"语义判断：{finding.semantic_reason}")
+        quote = finding.evidences[0].quote if finding.evidences else ""
+        if quote:
+            _pdf_quote(pdf, quote)
+        _pdf_text(pdf, f"整改建议：{finding.suggestion}")
+        if finding.decision_note:
+            _pdf_text(pdf, f"复核意见：{finding.decision_note}")
+
+    note_index = "四"
+    if gaps:
+        note_index = _pdf_gap_section(pdf, review, data, gaps)
+
+    _pdf_heading(pdf, f"{note_index}、说明")
+    _pdf_text(
+        pdf,
+        "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。",
+    )
+    _pdf_text(pdf, "未命中的条款不代表不存在风险；人工复核结论以复核状态为准。")
+    _pdf_text(pdf, brand.footer)
+
+    return bytes(pdf.output())
+
+
+def _pdf_executive(review: Review, brand: ReportBranding) -> bytes:
+    data = summarize(review)
+    evidence, _ = split_findings(review)
+    high = [item for item in evidence if item.severity == "high"]
+    title = f"{brand.title}（管理层摘要）"
+    pdf = _pdf_new(review, brand, title=title)
+
+    _pdf_heading(pdf, title, size=16)
+
+    _pdf_heading(pdf, "一、审查对象")
+    _pdf_kv_table(
+        pdf,
+        [
+            (key, value)
+            for key, value in _meta_rows(review)
+            if key not in ("租户", "文档画像")
+        ],
+    )
+
+    _pdf_heading(pdf, "二、结论摘要")
+    for sentence in _summary_sentences(data):
+        _pdf_text(pdf, sentence)
+    if data["fragment"]:
+        _pdf_text(pdf, "文档按片段审查处理，覆盖缺口结论仅供参考。")
+
+    _pdf_heading(pdf, "三、高风险清单")
+    if high:
+        pdf.set_font("cjk", size=8)
+        with pdf.table(
+            col_widths=(1, 5, 2, 3, 2), first_row_as_headings=False
+        ) as table:
+            header = table.row()
+            for cell in ("#", "规则", "分类", "依据", "复核状态"):
+                header.cell(cell)
+            for index, finding in enumerate(high, start=1):
+                row = table.row()
+                row.cell(str(index))
+                row.cell(f"{finding.rule_id} {finding.rule_name}")
+                row.cell(finding.category)
+                row.cell(f"{finding.law} {finding.article}")
+                row.cell(STATUS_LABEL.get(finding.status, finding.status))
+        pdf.ln(2)
+    else:
+        _pdf_text(pdf, "本次审查没有高风险结论。")
+
+    _pdf_heading(pdf, "四、优先整改建议")
+    if high:
+        for finding in high:
+            _pdf_text(pdf, f"· {finding.rule_name}：{finding.suggestion}")
+    else:
+        _pdf_text(pdf, "无需优先整改的高风险项，按常规节奏处理中低风险即可。")
+
+    _pdf_heading(pdf, "五、说明")
+    _pdf_text(pdf, "本摘要由规则引擎自动生成，完整证据与逐条依据见标准报告或监管举证报告。")
+    _pdf_text(pdf, brand.footer)
+
+    return bytes(pdf.output())
+
+
+def _pdf_audit(review: Review, brand: ReportBranding) -> bytes:
+    data = summarize(review)
+    evidence, gaps = split_findings(review)
+    title = f"{brand.title}（监管举证）"
+    pdf = _pdf_new(review, brand, title=title)
+
+    _pdf_heading(pdf, title, size=16)
+    _pdf_text(pdf, brand.confidential)
+
+    _pdf_heading(pdf, "一、审查基本信息")
+    _pdf_kv_table(pdf, _meta_rows(review))
+
+    _pdf_heading(pdf, "二、结论摘要")
+    for sentence in _summary_sentences(data):
+        _pdf_text(pdf, sentence)
+
+    _pdf_heading(pdf, "三、逐条证据")
+    if not evidence:
+        _pdf_text(pdf, "未在文档已覆盖的章节中发现风险项。")
+    for index, finding in enumerate(evidence, start=1):
+        _pdf_heading(pdf, f"证据 {index}：{finding.rule_name}", size=10)
+        _pdf_text(
+            pdf,
+            f"规则编号：{finding.rule_id}　"
+            f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
+            f"分类：{finding.category}",
+        )
+        _pdf_text(pdf, f"法条依据：{finding.law} {finding.article}")
+        _pdf_text(
+            pdf,
+            f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
+            f"复核状态：{STATUS_LABEL.get(finding.status, finding.status)}",
+        )
+        if finding.decided_by:
+            _pdf_text(pdf, f"复核人：{finding.decided_by}")
+        if finding.decision_note:
+            _pdf_text(pdf, f"复核意见：{finding.decision_note}")
+        if finding.conflict:
+            _pdf_text(pdf, "通道冲突：规则与语义结论不一致，已交人工判断。")
+        quote = finding.evidences[0].quote if finding.evidences else ""
+        if quote:
+            _pdf_quote(pdf, quote)
+        _pdf_text(pdf, f"整改建议：{finding.suggestion}")
+
+    if gaps:
+        _pdf_gap_section(pdf, review, data, gaps)
+
+    _pdf_heading(pdf, "五、追溯与声明")
+    _pdf_text(
+        pdf,
+        f"审查编号：{review.id}；规则集版本：{review.rule_set_version}；"
+        f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}。",
+    )
+    _pdf_text(
+        pdf,
+        "本报告由确定性规则引擎自动生成，逐条结论可回溯至审查记录与原文偏移；"
+        "未命中的条款不代表不存在风险。",
+    )
+    _pdf_text(pdf, brand.footer)
+
+    return bytes(pdf.output())

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.121.0` · 对应 CR [CR-20261204-161](2026/CR-20261204-161-review-docx-cover-footer.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.122.0` · 对应 CR [CR-20261204-162](2026/CR-20261204-162-review-pdf-export.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.121.0` |
+| 当前版本 | `v0.122.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.113.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -44,7 +44,7 @@
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
 | 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持类别/严重度/状态组合筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
 | 复核历史 | 迁移 0023 新建 `finding_decisions`：每次采纳/驳回追加一行（规则与名称快照、结论、意见、操作者邮箱、时间），重跑审查重建风险项也不覆盖；`GET /reviews/{id}/decisions`（`review:read`）时间倒序分页，迁移 0025 加 `restored_from`；审查页「复核记录」服务端分页（每页 10 条），`POST /reviews/{id}/decisions/{decision_id}/restore` 按历史结论重写当前风险项并追加恢复记录（风险项已被重跑重建时 400），写审计 `finding_decision_restored`；归档一并写入 `decisions`（含 `restored_from`），清理时随审查删除 |
-| 报告导出 | Markdown 与 Word 两种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明按租户配置并可按模板覆盖，默认值开箱可用 |
+| 报告导出 | Markdown、Word 与 PDF 三种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明按租户配置并可按模板覆盖，默认值开箱可用 |
 | 报告 Word 封面与页码 | 审查报告三模板 DOCX 均带封面（机构名/标题/受审文档名/审查编号/规则集版本/日期/保密声明）、页眉与 PAGE 页码页脚，首页封面不继承页眉页脚；共享助手 `add_docx_cover` / `add_docx_page_footer` 沉淀于 `reviews/report.py`，DPIA 同步复用去重（无迁移、无接口变化，CR-161） |
 | 批量审查与看板 | `POST /reviews/batch`（1–50 份、去重、单条失败跳过）+ `GET /reviews/stats`；工作台四格进度看板、文档多选与批量发起，进行中自动刷新 |
 | 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级；`semantic-v4` 按「动作 + 业务对象」判定目的具体性；23-001 判据补充「承诺告知接收方即算满足」后，2026-12-03 在 dev-3 用 `deepseek-v4.1-flash` 真机复测：23-001 TP=2 / FP=0 / FN=0（d3-06 不再误报、d3-08/d3-09 仍判违反），10 份 `semantic_status` 全部 ok；同日冲突复核后 17-001 判据认「服务级目的算具体」、29-001 补「体检」，dev-3 冲突 4 → 2（只剩 44-001 规则偏宽），dev-4 / semantic-1 复跑 P/R 1.000；CR-098 用 dev-5 证明 44-001 语义过严（四项齐全口径），改为「任一可执行途径即达标」后 dev-5 P/R 1.000、dev-3 冲突 2 → 1；test-v9 复核 P=0.875 / R=1.000 / 高风险 1.000、17-001 TP=3 / FP=0 |
@@ -135,6 +135,7 @@
 | 问答差评原因分类 | 迁移 0046 给 `law_qa_records` 加 `feedback_reason`（`String(32)`，默认空串）：6 类固定原因代码 → 中文标签定义在 `qa_history.FEEDBACK_REASONS`；反馈接口 `reason` 非空且不在枚举内 422、好评清空、审计记代码；`feedback-stats` 增 `by_reason[]`（只统计差评、含「未注明原因」桶、标签由后端返回、计数降序）；`/law` 页差评后行内原因下拉、统计区原因分布（CR-158） |
 | DPIA 报告 PDF 导出 | 引入 `fpdf2` 2.9：`report_pdf` 内嵌中文字体生成 A4 报告（概览 / 答案明细 / 待补充项 / 结论，页脚含机构名、保密声明与页码）；字体由 `IDCA_PDF_FONT_PATH` 指定，未设置时按候选表探测（Windows 黑体/雅黑/宋体、Linux 文泉驿/Noto），全部缺失返回 503（`code=1009`）而不生成乱码文件；`GET /dpia/{id}/report?format=pdf`、审计 `dpia_report_exported` 记 `format=pdf`；`/dpia` 页加「导出 PDF」；API 镜像安装 fonts-wqy-microhei（CR-159） |
 | DPIA Word 封面与页脚 | 报告正文前新增封面页（机构名 / 报告标题 / 评估信息 / 保密声明）；`different_first_page_header_footer` 使首页不继承页眉页脚；页脚居中「机构名 · 保密声明 · 第 N 页」，页码为 PAGE 域（Word 打开时计算）；`branding=None` 回落默认抬头；无迁移、无接口变化（CR-160） |
+| 审查报告 PDF 导出 | 新建 `platform/pdf.py` 共享 PDF 基建（字体定位 `IDCA_PDF_FONT_PATH` + 候选表、缺字体 503 `code=1009`；`make_pdf` 页脚「抬头 · 第 N 页」，封面首页不写页脚；`add_pdf_cover` 居中封面）；审查报告三模板新增 `build_pdf`，字段与 Markdown 同构；DPIA PDF 改复用共享基建并补封面；`GET /reviews/{id}/report?format=pdf`、审计记 `format=pdf`、前端「导出 PDF」按钮（CR-162） |
 
 ## 3. 接口清单
 
@@ -159,7 +160,7 @@
 | GET | `/api/v1/reviews/{id}/findings` | `review:read` |
 | GET | `/api/v1/reviews/{id}/decisions` | `review:read`，复核历史分页 `{items,total,limit,offset}`，时间倒序；每条含规则快照、结论、意见、操作者、时间与 `restored_from` |
 | POST | `/api/v1/reviews/{id}/decisions/{decision_id}/restore` | `review:decide`，按历史结论重写风险项并追加恢复记录（`restored_from` 指向原历史行），返回刷新后的审查详情；风险项已被重跑重建时 400，写审计 `finding_decision_restored` |
-| GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported` |
+| GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx|pdf`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported`；PDF 缺中文字体时 503（`code=1009`） |
 | GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值与分模板覆盖原始值（空值回落全局） |
 | PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板/分模板覆盖，写审计 `settings_updated` |
 | GET | `/api/v1/settings/classification` | `settings:read`，当前租户分级矩阵、三套内置模板元数据与自定义规则 |
@@ -278,7 +279,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 489 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 491 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -310,7 +311,7 @@ docker compose up -d --build
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核历史已按次追加（`finding_decisions`）并支持服务端分页与「恢复到某条历史结论」，但只能逐条恢复：无批量恢复、无恢复预览（差异对比）；风险项被重跑重建后旧历史不可恢复（`finding_id` 不重映射）；历史无按结论/操作者/时间筛选，页大小固定 10 条、无页码跳转；恢复不校验规则集版本变化；`Finding` 上只有最后一次状态，无「当前结论来自哪条历史」的反向指针；批量复核对选中项各写一行，意见相同；历史随审查留存清理删除（仅归档文件保留）。
 - 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文查看、单条审查读取与报告正文查看不留痕；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索只支持事件/操作者/时间，不能按 IP 或 trace_id 查；`actor_email` 仅精确匹配，时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警；新写入行时间戳带微秒，历史行仅到秒，同秒并列仍靠 UUID 兜底，极端并发下不保证严格写入顺序。
-- 报告正文结构固定，无客户模板编辑、签章与目录；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖，但封面文案不可配置、仍无历史版本、无预览对比；Markdown 无页码（纯文本），DOCX 三模板均带封面、页眉与 PAGE 页码页脚（CR-161），审查报告仍无 PDF 导出；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；字段级差异如实列入 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md) §4.4（DOCX 监管举证缺「判定来源/复核人/通道冲突」、DOCX 标准缺「判定来源」，Markdown 齐全；生成时间为服务器本地时区、无时区标识）。
+- 报告正文结构固定，无客户模板编辑、签章与目录；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖，但封面文案不可配置、仍无历史版本、无预览对比；Markdown 无页码（纯文本），DOCX 三模板均带封面、页眉与 PAGE 页码页脚（CR-161），PDF 三模板均带封面与「第 N 页」页码页脚并与 Markdown 字段同构（CR-162；依赖中文字体，缺失时 503，无目录与 PDF/A）；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；字段级差异如实列入 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md) §4.4（DOCX 监管举证缺「判定来源/复核人/通道冲突」、DOCX 标准缺「判定来源」，Markdown 齐全；生成时间为服务器本地时区、无时区标识）。
 - 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
@@ -324,7 +325,7 @@ docker compose up -d --build
 - 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook（默认关闭、单 URL 全局配置、无签名/自定义 Header/投递记录，接收人只是载荷字段不按租户分流），推送失败不重试也不补发，只留 `remediation_task_notify_failed` 审计；任务在未复验/未关闭前可转派与调整期限，但无转派通知/审批、批量转派与按组织选人，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照、不要求审批、无次数限制）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；仍无批量操作、导出，也不与审查风险项/事件自动建单。
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；未限制单任务附件数量；租户总量有配额（默认 500 MB）但按全局配置、无租户级设置与使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）、无成功率统计，批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
-- DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域），仍无模板切换；页面已提供（`/dpia`）。
+- DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域）；PDF 已带封面与页脚页码（共享 `platform/pdf.py` 基建，CR-162），仍无模板切换；页面已提供（`/dpia`）。
 - 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人按更新单手填（≤10 位），无租户级审批组或按法规自动选人；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文，回滚也需 `law:write` 且不再走会签；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文引用检查已补（CR-150：更新单标注仍被内置规则引用的删除条文，详情按租户现算问答引用、只扫描最近 5000 条、条号粒度、不逐条定位失效答案）；更新单与语料全租户共享、无留存清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天；抖动为确定性偏移、比例由 `IDCA_LAW_WATCH_BACKOFF_JITTER_RATIO` 配置，默认 0.1、上限 1/3、越界启动报错，只打散失败后的重试时刻（未到封顶时上下浮动，到封顶后自封顶值向下偏移；间隔本身等于封顶的源不打散，保证不早于来源间隔），正常巡检间隔不抖动，多副本巡检轮次已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动（尽力而为，不保证只跑一次）），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化默认不自动生成更新单（`IDCA_LAW_WATCH_AUTO_DRAFT` 开启后自动建待审单，同法规未动过会签的草稿会跨来源合并：草稿里仍是现行原文的条号换用新修订、两边修订不一致时保留先到版本并把冲突条号写进备注，人工更新单不参与；建单失败按同一告警通道推一次 `law_source_draft_failed` 并落投递记录）；变化判定时保存条文正文快照并生成条级字符级差异（CR-144：快照上限 200 KB、最多 10 条/段 60 段/段 300 字符/总 12000 字符，超限只给 `truncated`；快照超限即无 diff），多来源一致性只按条号先到先得、其余条号不交叉校验；来源只能停用不能删除，无租户隔离（变化历史由 CR-137 的脚本按保留期清理已确认记录）；进程内巡检（默认关闭）多副本会各跑一次（已支持启动错峰），仍需单副本或改用 cron 脚本保证严格只跑一次。
@@ -363,7 +364,7 @@ docker compose up -d --build
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；后续可选：结构化款/项对齐、快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道（投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
-6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出未做；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）。
+6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出已完成，CR-162：三模板封面 + 页码页脚、与 Markdown 字段同构；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）；剩余：Word 模板切换、封面文案按租户配置、DOCX 与 Markdown 的字段缺口补齐（PDF 已同构）。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
 ## 9. 关键文件索引
@@ -401,7 +402,7 @@ docker compose up -d --build
 | [tests/test_law_source_changes_purge.py](../../tests/test_law_source_changes_purge.py) | 留存清理范围、预演、保留期边界与非法天数用例 |
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
-| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 封面与页脚复用 `reviews.report` 共享助手，PDF 内嵌中文字体） |
+| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 封面与页脚复用 `reviews.report` 共享助手；PDF 复用 `platform/pdf.py` 基建并带封面） |
 | [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
 | [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签、逾期统计、转派/期限、重开与附件上传/下载/删除 |
 | [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派、重开、会签与附件接口及审计落点 |
@@ -435,7 +436,9 @@ docker compose up -d --build
 | [src/idca/domains/assets/connectors.py](../../src/idca/domains/assets/connectors.py) | 连接器：DSN 解析、内省、表结构指纹与限量采样 |
 | [src/idca/domains/reviews/service.py](../../src/idca/domains/reviews/service.py) | 审查创建、执行、复核与统计 |
 | [src/idca/domains/reviews/worker.py](../../src/idca/domains/reviews/worker.py) | 任务领取、执行、超时与中断回收 |
-| [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成；共享 DOCX 封面、页脚页码与抬头助手（DPIA 复用） |
+| [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX / PDF 报告生成（PDF 三模板与 Markdown 字段同构）；共享 DOCX 封面、页脚页码与抬头助手（DPIA 复用） |
+| [src/idca/platform/pdf.py](../../src/idca/platform/pdf.py) | PDF 共享基建：中文字体定位（`IDCA_PDF_FONT_PATH` + 候选表，缺失抛 503）、带页码页脚的文档与封面页助手 |
+| [tests/test_report_pdf.py](../../tests/test_report_pdf.py) | 审查报告 PDF：文件头/文本提取、封面首页无页脚、页码、审计、缺字体 503、三模板差异用例 |
 | [src/idca/domains/reviews/archive.py](../../src/idca/domains/reviews/archive.py) | 审查归档：按租户 gzip NDJSON + SHA-256 清单，临时文件 + fsync + 原子替换 |
 | [src/idca/domains/reviews/archive_retention.py](../../src/idca/domains/reviews/archive_retention.py) | 归档文件/投递记录留存清理与失败投递重试 |
 | [scripts/purge_archives.py](../../scripts/purge_archives.py) | 本地归档留存清理（`--days` / `--dry-run` / `--archive-dir`） |

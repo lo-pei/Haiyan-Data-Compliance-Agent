@@ -311,7 +311,7 @@ export default function ReviewPage() {
     }
   }
 
-  async function exportReport(format: "md" | "docx") {
+  async function exportReport(format: "md" | "docx" | "pdf") {
     setExporting(format);
     setError("");
     try {
@@ -441,6 +441,14 @@ export default function ReviewPage() {
               className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
             >
               {exporting === "docx" ? "导出中…" : "导出 Word"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void exportReport("pdf")}
+              disabled={Boolean(exporting) || loading || !completed}
+              className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+            >
+              {exporting === "pdf" ? "导出中…" : "导出 PDF"}
             </button>
           </div>
         </div>

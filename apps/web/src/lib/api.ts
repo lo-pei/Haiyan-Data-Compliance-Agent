@@ -342,7 +342,7 @@ const REPORT_TEMPLATE_LABEL: Record<string, string> = {
 
 export async function downloadReport(
   reviewId: string,
-  format: "md" | "docx",
+  format: "md" | "docx" | "pdf",
   template = "standard",
 ): Promise<void> {
   const url = `${baseUrl()}/api/v1/reviews/${reviewId}/report?format=${format}&template=${template}`;

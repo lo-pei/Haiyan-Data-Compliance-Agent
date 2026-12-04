@@ -96,7 +96,7 @@ async def test_docx_report(client, tokens):
 async def test_report_rejects_unknown_format(client, tokens):
     review_id = await _review_id(client, tokens["reviewer"])
     response = await client.get(
-        f"/api/v1/reviews/{review_id}/report?format=pdf",
+        f"/api/v1/reviews/{review_id}/report?format=txt",
         headers=auth_header(tokens["reviewer"]),
     )
     assert response.status_code == 400

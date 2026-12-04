@@ -304,6 +304,7 @@ docs/changelog/
 | [CR-20261204-159](2026/CR-20261204-159-dpia-pdf-export.md) | 2026-12-04 | v0.118.0 → v0.119.0 | feat | DPIA 报告 PDF 导出：fpdf2 内嵌中文字体、`IDCA_PDF_FONT_PATH` 与系统字体探测、缺字体 503（1009）、`format=pdf` 与审计、`/dpia` 导出按钮、镜像内置文泉驿微米黑 | src/idca、deploy、tests、apps/web | A | 生效 |
 | [CR-20261204-160](2026/CR-20261204-160-dpia-word-cover-footer.md) | 2026-12-04 | v0.119.0 → v0.120.0 | feat | DPIA Word 报告封面与页脚：封面页（机构名/标题/评估信息/保密声明）、首页不继承页眉页脚（titlePg）、页脚含 PAGE 页码域、`branding=None` 回落默认抬头 | src/idca、tests | A | 生效 |
 | [CR-20261204-161](2026/CR-20261204-161-review-docx-cover-footer.md) | 2026-12-04 | v0.120.0 → v0.121.0 | feat | 审查报告 Word 封面与页码：共享 DOCX 助手（封面 + PAGE 页脚 + titlePg 抬头）接入三模板，DPIA 去重复用同一助手 | src/idca、tests | A | 生效 |
+| [CR-20261204-162](2026/CR-20261204-162-review-pdf-export.md) | 2026-12-04 | v0.121.0 → v0.122.0 | feat | 审查报告 PDF 导出：共享 PDF 基建（字体定位/页码页脚/封面）沉淀 `platform/pdf.py`，三模板 PDF 与 Markdown 字段同构，DPIA 复用并补封面，接口 `format=pdf` + 前端导出按钮 | src/idca、apps/web、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -215,11 +215,11 @@ async def test_dpia_report_pdf_export(client, tokens, session, monkeypatch):
 
     from pypdf import PdfReader
 
-    from idca.domains.compliance import dpia as dpia_service
+    from idca.platform import pdf as pdf_service
     from idca.platform.errors import PdfRenderUnavailableError
 
     try:
-        dpia_service.resolve_pdf_font()
+        pdf_service.resolve_pdf_font()
     except PdfRenderUnavailableError:
         pytest.skip("测试环境没有可用的中文字体")
 
@@ -252,6 +252,7 @@ async def test_dpia_report_pdf_export(client, tokens, session, monkeypatch):
     assert "application/pdf" in pdf.headers["content-type"]
     text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
     assert "PDF 导出评估" in text
+    assert "个人信息保护影响评估报告" in text
     assert "风险等级" in text
     assert "结论" in text
 
@@ -261,8 +262,8 @@ async def test_dpia_report_pdf_export(client, tokens, session, monkeypatch):
     assert exports[0].detail["format"] == "pdf"
 
     # 字体不可用时明确 503（code 1009），不生成乱码文件
-    monkeypatch.setattr(dpia_service, "PDF_FONT_CANDIDATES", ())
-    monkeypatch.delenv(dpia_service.PDF_FONT_ENV, raising=False)
+    monkeypatch.setattr(pdf_service, "PDF_FONT_CANDIDATES", ())
+    monkeypatch.delenv(pdf_service.PDF_FONT_ENV, raising=False)
     missing = await client.get(
         f"{DPIA_PATH}/{assessment_id}/report?format=pdf",
         headers=auth_header(tokens["reviewer"]),

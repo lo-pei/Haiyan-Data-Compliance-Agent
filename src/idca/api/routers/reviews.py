@@ -31,7 +31,7 @@ from idca.api.schemas import (
     ReviewStatsRead,
     ReviewSummary,
 )
-from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown
+from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown, build_pdf
 from idca.domains.reviews.service import ReviewService
 from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
@@ -318,8 +318,12 @@ async def download_report(
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
         suffix = "docx"
+    elif format == "pdf":
+        content = build_pdf(review, template=template, branding=branding)
+        media_type = "application/pdf"
+        suffix = "pdf"
     else:
-        raise AppError("不支持的报告格式，可选 md 或 docx")
+        raise AppError("不支持的报告格式，可选 md、docx 或 pdf")
 
     await record_audit(
         session,
