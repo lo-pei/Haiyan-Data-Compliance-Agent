@@ -458,6 +458,37 @@ class LawApproversUpdate(BaseModel):
         return self
 
 
+class ApprovalGroupItem(BaseModel):
+    """审批组：命名的一组会签人，创建更新单/整改任务时可整体带出。"""
+
+    name: str = Field(min_length=1, max_length=60)
+    members: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ApprovalGroupsRead(BaseModel):
+    """审批组：`groups` 为租户配置（`None` 表示未配置、无审批组可用）。"""
+
+    groups: list[ApprovalGroupItem] | None = None
+    effective_groups: list[ApprovalGroupItem] = Field(default_factory=list)
+    max_groups: int
+    max_members: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class ApprovalGroupsUpdate(BaseModel):
+    """审批组整表替换；`None` 表示清空、不配置审批组。"""
+
+    groups: list[ApprovalGroupItem] | None = None
+
+    @model_validator(mode="after")
+    def _check_groups(self) -> "ApprovalGroupsUpdate":
+        # 与服务层 MAX_APPROVAL_GROUPS 保持一致；重名与成员归一再服务层校验
+        if self.groups is not None and len(self.groups) > 20:
+            raise ValueError("最多配置 20 个审批组")
+        return self
+
+
 class RemediationAlertRecipientsRead(BaseModel):
     """整改告警接收人：`by_severity` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
 
@@ -1042,6 +1073,8 @@ class LawCorpusUpdateCreate(BaseModel):
     # 可选会签：不传时按租户「法规更新会签人」配置自动带出（未配置则无会签）；
     # 显式传空列表表示本次不需要会签
     approvers: list[str] | None = Field(default=None, max_length=10)
+    # 可选审批组：按名称整体带出会签人，与手填 approvers 互斥
+    approver_group: str | None = Field(default=None, max_length=60)
     approval_threshold: int | None = Field(default=None, ge=1, le=10)
 
 
@@ -1365,6 +1398,8 @@ class RemediationCreate(BaseModel):
     description: str = Field(default="", max_length=4000)
     # 可选会签：留空时保持原「单人复验」语义
     approvers: list[str] = Field(default_factory=list, max_length=10)
+    # 可选审批组：按名称整体带出会签人，与手填 approvers 互斥
+    approver_group: str | None = Field(default=None, max_length=60)
     approval_threshold: int | None = Field(default=None, ge=1, le=10)
 
 

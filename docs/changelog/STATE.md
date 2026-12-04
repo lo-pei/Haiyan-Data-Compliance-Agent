@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.133.0` · 对应 CR [CR-20261204-173](2026/CR-20261204-173-law-rollback-approvals.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.134.0` · 对应 CR [CR-20261204-174](2026/CR-20261204-174-approval-groups.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.133.0` |
+| 当前版本 | `v0.134.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.113.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0054，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0055，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -147,6 +147,7 @@
 | 租户级整改通知邮件模板 | 迁移 0052 给 `tenant_settings` 加 `remediation_email_templates`（JSON，NULL 回落内置默认、非 NULL 按事件合并覆盖）；`platform/email.py` 定义三个模板事件（reminded/escalated/transferred）、按事件白名单的占位符、内置中文默认模板（主题保持 `[IDCA] {{event}}：{{title}}`）与 `email_content`（租户模板优先、未覆盖或脏数据回落默认、未模板化事件仍回落载荷 JSON）；`GET/PUT /settings/remediation-email-templates`（`settings:read` / `settings:write`）读写覆盖/生效/默认模板、事件与占位符清单，PUT 校验（非空、主题 ≤200、正文 ≤4000、未知事件或占位符 422），null 清除覆盖，写审计 `settings_updated`（`section=remediation_email_templates`）；提醒/升级与转派邮件按租户模板渲染，并修复告警邮件收件人未按租户接收人配置发送的缺陷；设置页新增「整改通知邮件模板」区块（CR-171） |
 | 租户级法规更新会签人 | 迁移 0053 给 `tenant_settings` 加 `law_approvers_by_code`（JSON，NULL = 未配置、提交更新单不自动带出；非 NULL 整表替换、键为法规代码大写、特殊键 `*` 为默认组）；`GET/PUT /settings/law-approvers`（`settings:read` / `settings:write`）读写覆盖、生效映射、单法规 10 位与法规数 20 个上限，PUT 校验非法键/超限 422，null 清除覆盖，写审计 `settings_updated`（`section=law_approvers`）；创建更新单省略 `approvers` 时按「精确法规代码 → `*` 默认组」自动带出，显式 `[]` 表示本次不会签、手填优先，审计 detail 带 `approvers_source`；watch 自动草稿按部署默认租户配置带出（CR-172） |
 | 法规更新回滚走会签 | 迁移 0054 给 `law_corpus_updates` 加 `rollback_requested_by` / `rollback_requested_at`，新建 `law_corpus_rollback_approvals`（逐人 pending/approved/rejected、意见与时间，`(update_id, approver_email)` 唯一）；配置了会签人的更新单回滚不再立即执行，而是登记回滚申请（`pending=true`、result 为空），由同一批会签人按同一阈值会签，达阈值时先重新校验前置条件（已应用、无更晚应用、有快照）再自动执行（status→rolled_back）；任一驳回即取消本次申请并在备注追加理由，任何人可撤回（`/rollback/cancel`）与重新申请（上一轮会签行重置 pending）；未配置会签人的更新单保持立即回滚；审计 `law_corpus_update_rollback_requested/approved/rejected/cancelled`，回滚事件 detail 带 `via=direct|countersign`；`/law` 页面展示回滚会签进度 x/y、逐人结论、申请人与时间，会签人可通过/驳回、任何人可撤回（CR-173） |
+| 审批组成员管理 | 迁移 0055 给 `tenant_settings` 加 `approval_groups`（JSON，NULL = 未配置；非 NULL 为 `[{name, members}]` 整表替换，最多 20 组、组名 1~60 字符且忽略大小写唯一、每组 1~10 位成员，成员复用 `normalize_approvers` 去空去重小写）；`GET/PUT /settings/approval-groups`（`settings:read` / `settings:write`）读写覆盖、生效组、组数/成员数上限，null 清空，脏数据逐组告警跳过，写审计 `settings_updated`（`section=approval_groups`）；创建法规更新单与整改任务新增可选 `approver_group`，服务端按名称大小写不敏感解析并整体带出会签人（与手填 `approvers` 互斥 422、未知组 422，审计 detail 带 `approver_group` 与 `approvers_source`）；审批组只是模板，修改不影响已建单据；设置页新增「审批组」区块，`/law` 与 `/remediation` 创建表单新增「从审批组填入」下拉（读取失败静默隐藏，提交仍走手填 approvers）（CR-174） |
 
 ## 3. 接口清单
 
@@ -193,6 +194,8 @@
 | PUT | `/api/v1/settings/remediation-email-templates` | `settings:write`，按事件保存模板 `{templates: {event: {subject, body}}\|null}`（null = 清除覆盖回落默认；未列出事件沿用默认；未知事件或占位符、空白、主题 > 200 或正文 > 4000 字 422），写审计 `settings_updated`（`section=remediation_email_templates`） |
 | GET | `/api/v1/settings/law-approvers` | `settings:read`，法规更新会签人：覆盖原始值（null = 未配置）、按法规代码的生效映射（含 `*` 默认组）、单法规人数上限 10 与法规数上限 20、最近操作人 |
 | PUT | `/api/v1/settings/law-approvers` | `settings:write`，整表替换法规 → 会签人映射（null = 清除覆盖；空对象 = 显式关闭；非法法规代码、单法规 > 10 位或 > 20 个法规 422），写审计 `settings_updated`（`section=law_approvers`） |
+| GET | `/api/v1/settings/approval-groups` | `settings:read`，审批组：覆盖原始值（`groups`，null = 未配置）、生效组列表（脏数据逐组跳过）、组数上限 20 与每组人数上限 10、最近操作人 |
+| PUT | `/api/v1/settings/approval-groups` | `settings:write`，整表替换审批组 `{groups: [{name, members}]\|null}`（null = 清空；组名 1~60 字符且忽略大小写唯一、每组 1~10 位成员、最多 20 组，超限或非法 422），写审计 `settings_updated`（`section=approval_groups`） |
 | GET | `/api/v1/assets/stats` | `asset:read`，数据源/资产/字段数量、各级别分布与矩阵版本 |
 | GET | `/api/v1/assets/sources` | `asset:read`，数据源列表（含资产/字段计数） |
 | POST | `/api/v1/assets/sources` | `asset:write`，新建数据源（csv/manual），写审计 `data_source_created` |
@@ -280,7 +283,7 @@
 
 - 法规问答记录无归档式清理
 - 按严重程度自动选会签人已支持（全局 JSON 配置 + 租户级覆盖）；整改通知邮件模板已支持（CR-171：内置中文默认 + 租户按事件覆盖）；短信通道仍未做（依赖外部服务商账号，外部阻塞）
-- 法规更新会签人已支持按租户「法规代码 → 会签人」配置自动带出（CR-172）；回滚已支持走会签（CR-173：配置会签人的更新单回滚登记为申请、同一批会签人同一阈值、达阈值先复检再执行、驳回即取消、可撤回）；审批组成员管理、结构化款/项 diff 与并排视图仍未做，未配置会签人的租户仍需手填
+- 法规更新会签人已支持按租户「法规代码 → 会签人」配置自动带出（CR-172）；回滚已支持走会签（CR-173：配置会签人的更新单回滚登记为申请、同一批会签人同一阈值、达阈值先复检再执行、驳回即取消、可撤回）；审批组已支持租户级「组名 + 成员」模板（CR-174：最多 20 组、创建更新单/整改任务时可按组整体带出会签人、与手填互斥）；**结构化款/项 diff 与并排视图仍未做**，未配置会签人的租户仍需手填
 
 ## 5. 阻塞项 / 待确认
 
@@ -309,7 +312,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 584 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 590 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -352,12 +355,12 @@ docker compose up -d --build
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步（进程内巡检已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，减少同时争抢但不保证只跑一次）；失败按连续次数 2 的幂退避（上限可配、确定性抖动，封顶后向下打散），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
-- 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、按组织选人转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook/邮件（默认关闭、单 URL 全局配置、无签名/自定义 Header；接收人可按租户+严重度覆盖，未覆盖回落全局，CR-167），按通道落投递记录、失败进指数退避重试并可在 `/deliveries` 手动重投（CR-114/133/149）；提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户按事件覆盖、占位符按事件白名单校验，主题保持旧格式），但无 HTML 正文、发送预览与测试发送；任务在未复验/未关闭前可转派与调整期限，转派成功后已通知新责任人（CR-166：Webhook/邮件、按通道落投递记录失败可重试、双通道未配置时静默、通知失败不影响转派），但仍无转派审批与按组织选人（批量转派已支持，CR-168：1~50 个逐项 updated/skipped、跳过原因三态、复用转派通知），不校验新责任人是否为本租户成员，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照；每次重开累计 `reopen_count`，租户可配重开次数上限、超限 422，CR-169，默认不限制；可开启重开审批（CR-170：reopen 先登记待审批申请，由其他 `workflow:write` 成员通过才重开，申请人不能自审，无审批组/名单与申请通知，驳回后可无限次重新申请）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；除批量转派（CR-168）外仍无其他批量操作与导出，也不与审查风险项/事件自动建单。
+- 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色，审批组已支持作为创建时的会签人模板（CR-174：创建任务可传 `approver_group` 整体带出、与手填互斥，审批组本身无任务级语义），不能加签、按组织选人转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook/邮件（默认关闭、单 URL 全局配置、无签名/自定义 Header；接收人可按租户+严重度覆盖，未覆盖回落全局，CR-167），按通道落投递记录、失败进指数退避重试并可在 `/deliveries` 手动重投（CR-114/133/149）；提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户按事件覆盖、占位符按事件白名单校验，主题保持旧格式），但无 HTML 正文、发送预览与测试发送；任务在未复验/未关闭前可转派与调整期限，转派成功后已通知新责任人（CR-166：Webhook/邮件、按通道落投递记录失败可重试、双通道未配置时静默、通知失败不影响转派），但仍无转派审批与按组织选人（批量转派已支持，CR-168：1~50 个逐项 updated/skipped、跳过原因三态、复用转派通知），不校验新责任人是否为本租户成员，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照；每次重开累计 `reopen_count`，租户可配重开次数上限、超限 422，CR-169，默认不限制；可开启重开审批（CR-170：reopen 先登记待审批申请，由其他 `workflow:write` 成员通过才重开，申请人不能自审，无审批组/名单与申请通知，驳回后可无限次重新申请）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；除批量转派（CR-168）外仍无其他批量操作与导出，也不与审查风险项/事件自动建单。
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），但仍无使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）、无成功率统计，批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域）；PDF 已带封面与页脚页码（共享 `platform/pdf.py` 基建，CR-162），仍无模板切换；页面已提供（`/dpia`）。
 - 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
-- 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人可按租户「法规代码 → 会签人」配置自动带出（CR-172：精确代码 → `*` 默认组、无全局回落、未配置仍需手填；仍无审批组成员管理/组织架构选人，也不校验邮箱是否为本租户成员）；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文；回滚需 `law:write`，配置了会签人的更新单回滚须经同一批会签人按同一阈值通过（CR-173：登记为申请可撤回、驳回即取消可重新申请、达阈值先复检再执行、未配置会签人的仍立即执行），会签人不发通知；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文引用检查已补（CR-150：更新单标注仍被内置规则引用的删除条文，详情按租户现算问答引用、只扫描最近 5000 条、条号粒度、不逐条定位失效答案）；更新单与语料全租户共享、无留存清理。
+- 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人可按租户「法规代码 → 会签人」配置自动带出（CR-172：精确代码 → `*` 默认组、无全局回落、未配置仍需手填），也可在创建时按租户审批组整体带出（CR-174：组名 + 成员模板、与手填互斥、未知组 422；仍无组织架构选人，也不校验邮箱是否为本租户成员）；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文；回滚需 `law:write`，配置了会签人的更新单回滚须经同一批会签人按同一阈值通过（CR-173：登记为申请可撤回、驳回即取消可重新申请、达阈值先复检再执行、未配置会签人的仍立即执行），会签人不发通知；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文引用检查已补（CR-150：更新单标注仍被内置规则引用的删除条文，详情按租户现算问答引用、只扫描最近 5000 条、条号粒度、不逐条定位失效答案）；更新单与语料全租户共享、无留存清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天；抖动为确定性偏移、比例由 `IDCA_LAW_WATCH_BACKOFF_JITTER_RATIO` 配置，默认 0.1、上限 1/3、越界启动报错，只打散失败后的重试时刻（未到封顶时上下浮动，到封顶后自封顶值向下偏移；间隔本身等于封顶的源不打散，保证不早于来源间隔），正常巡检间隔不抖动，多副本巡检轮次已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动（尽力而为，不保证只跑一次）），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化默认不自动生成更新单（`IDCA_LAW_WATCH_AUTO_DRAFT` 开启后自动建待审单，同法规未动过会签的草稿会跨来源合并：草稿里仍是现行原文的条号换用新修订、两边修订不一致时保留先到版本并把冲突条号写进备注，人工更新单不参与；建单失败按同一告警通道推一次 `law_source_draft_failed` 并落投递记录）；变化判定时保存条文正文快照并生成条级字符级差异（CR-144：快照上限 200 KB、最多 10 条/段 60 段/段 300 字符/总 12000 字符，超限只给 `truncated`；快照超限即无 diff），多来源一致性只按条号先到先得、其余条号不交叉校验；来源只能停用不能删除，无租户隔离（变化历史由 CR-137 的脚本按保留期清理已确认记录）；进程内巡检（默认关闭）多副本会各跑一次（已支持启动错峰），仍需单副本或改用 cron 脚本保证严格只跑一次。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），字段热力无独立页面；地图可导出 CSV / Excel，但只到资产粒度；资产/字段无改名接口。
 - 分级矩阵提供三套内置模板（个人信息、GB/T 43697、金融 JR/T 0197），可租户切换；自定义规则已支持表单化、单条启停、命中测试、变更历史与版本恢复，但最多 20 条、无排序优先级、无批量启停；命中测试只按已保存配置跑且一次一个样例；恢复无预览/差异对比，也不重算历史字段；变更摘要只到「哪条规则被改」不展示字段级差异；历史无留存清理与筛选，并发保存会撞 `(tenant_id, version)` 唯一约束（未做重试）；规则按租户全局生效，不按资产/数据源限定；矩阵升级不提示「哪些字段按旧版本识别」，切换也不自动重算历史字段，需数据库源全量同步或 CSV 重新导入；三套模板是起步口径，不等同监管完整映射。
@@ -382,7 +385,7 @@ docker compose up -d --build
 - 批量审查上限 50 份、逐条事务提交，单条失败只跳过不重试；只写一条 `reviews_batch_created` 审计，不为每条审查补 `review_created`；进度看板只有当前快照，无历史趋势与预计完成时间。
 - 严重度/状态筛选只在前端生效、不入 URL；勾选与筛选刷新后重置。
 - 问答反馈统计已支持按法规 / Prompt 版本分组、提问时间范围（CR-148，前端有日期控件与 `by_prompt` 明细）与差评原因分类（CR-158：6 类固定枚举、`by_reason` 含「未注明」桶、页面行内下拉与分布展示）；原因不可租户自定义、未与法规/版本交叉分组；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
-- 整改自动会签人可按租户配置三档（CR-165：整表替换、空对象显式关闭、无覆盖回落全局 JSON 配置），但仍无审批角色/审批组与组织架构选人，也不校验邮箱是否为本租户成员；自动模式通过人数固定为全员通过；配置非法只在读取/创建任务时告警并退回空或单人复验；自动带出的会签人不发通知。
+- 整改自动会签人可按租户配置三档（CR-165：整表替换、空对象显式关闭、无覆盖回落全局 JSON 配置），创建任务也可按审批组整体带出会签人（CR-174：租户级组名 + 成员模板、与手填互斥），但仍无审批角色与组织架构选人，也不校验邮箱是否为本租户成员；自动模式通过人数固定为全员通过；配置非法只在读取/创建任务时告警并退回空或单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级、法规来源失败/恢复与自动建单失败；同步告警仍只有 Webhook；整改提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户可按事件覆盖、占位符按事件白名单校验、主题保持 `[IDCA] <事件>：<标题>`），其它事件（法规来源告警等）仍为载荷 JSON 正文；无 HTML 模板、发送预览与测试发送，占位符不做转义（纯文本邮件）；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
 - 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff，款/项级结构化对齐未做）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条、无页码跳转；批量确认只覆盖当前页已勾选），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
 - 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；无按 Key 限流（QPS/日配额与 429）、无请求级审计（只审计 Key 生命周期）、无版本化弃用策略与面向集成方的 OpenAPI 子集；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口暂无前端页面。
@@ -393,7 +396,7 @@ docker compose up -d --build
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；后续可选：结构化款/项对齐、快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
 4. 整改补充：~~按严重度/租户配置接收人~~（已完成，CR-167）、~~转派通知~~（已完成，CR-166）、~~批量转派~~（已完成，CR-168）、~~租户级配额与单任务附件上限的设置界面~~（已完成，CR-164）、~~重开次数统计与上限~~（已完成，CR-169）、~~重开审批~~（已完成，CR-170）、~~自动会签人的租户级配置与页面维护~~（已完成，CR-165）、~~告警邮件模板化~~（已完成，CR-171：整改提醒/升级/转派邮件按事件模板渲染、内置中文默认、租户可覆盖）、短信通道（外部阻塞，需服务商账号；投递详情与批量重投已完成，CR-149）。
-5. 法规更新补充：~~会签人按法规自动带出~~（已完成，CR-172：租户级按法规代码配置、`*` 默认组兜底、显式 `[]` 关闭、无全局回落）、~~回滚走会签~~（已完成，CR-173：同一批会签人同一阈值、达阈值先重校验再执行、驳回即取消可重新申请、可撤回）、审批组成员管理、结构化款/项 diff 与并排视图（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
+5. 法规更新补充：~~会签人按法规自动带出~~（已完成，CR-172：租户级按法规代码配置、`*` 默认组兜底、显式 `[]` 关闭、无全局回落）、~~回滚走会签~~（已完成，CR-173：同一批会签人同一阈值、达阈值先重校验再执行、驳回即取消可重新申请、可撤回）、~~审批组成员管理~~（已完成，CR-174：租户级「组名 + 成员」模板、创建更新单/整改任务可按组整体带出、与手填互斥）、结构化款/项 diff 与并排视图（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
 6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出已完成，CR-162：三模板封面 + 页码页脚、与 Markdown 字段同构；DOCX 与 Markdown 的字段缺口已补齐，CR-163：标准补判定来源、监管举证补判定来源/复核人/通道冲突，三格式逐条字段同构；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）；剩余：Word 模板切换、封面文案按租户配置。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
@@ -449,6 +452,7 @@ docker compose up -d --build
 | [tests/test_settings_remediation_email_templates.py](../../tests/test_settings_remediation_email_templates.py) | 整改通知邮件模板：默认回落、按事件部分覆盖、隔离、占位符/长度校验、权限、审计、默认与自定义渲染、巡检与转派邮件的模板生效用例 |
 | [tests/test_settings_law_approvers.py](../../tests/test_settings_law_approvers.py) | 租户级法规更新会签人：键归一化、精确法规代码与 `*` 默认组、显式关闭、整表替换与清除、隔离、校验、权限、审计与创建更新单自动带出用例 |
 | [tests/test_law_rollback_approval.py](../../tests/test_law_rollback_approval.py) | 回滚走会签：无会签人立即回滚、申请与重复申请、达阈值执行与重复通过、驳回后可重新申请、无申请/非会签人拦截、撤回、更晚应用生效与快照缺失的复检、接口 403 与撤回用例 |
+| [tests/test_approval_groups.py](../../tests/test_approval_groups.py) | 审批组：归一化规则、设置往返与校验 422、脏数据逐组跳过、租户隔离、创建法规更新单/整改任务按组带出会签人与互斥/未知组 422 用例 |
 | [src/idca/domains/compliance/remediation_watch.py](../../src/idca/domains/compliance/remediation_watch.py) | 整改到期提醒与超期升级巡检（投递记录复用 `remediation_notify.record_delivery_safely`） |
 | [src/idca/domains/compliance/remediation_alerts.py](../../src/idca/domains/compliance/remediation_alerts.py) | 整改提醒/升级通知：接收人解析、载荷构造（支持转派来源字段）、Webhook 与邮件发送 |
 | [src/idca/domains/compliance/remediation_notify.py](../../src/idca/domains/compliance/remediation_notify.py) | 整改转派通知：新责任人 Webhook/邮件发送、投递记录（共享 best-effort 写入）与通知审计 |
@@ -487,9 +491,9 @@ docker compose up -d --build
 | [scripts/purge_archive_deliveries.py](../../scripts/purge_archive_deliveries.py) | 投递记录留存清理（`--days` / `--dry-run`） |
 | [scripts/retry_archive_deliveries.py](../../scripts/retry_archive_deliveries.py) | 失败投递重试（`--limit` / `--dry-run`） |
 | [scripts/purge_reviews.py](../../scripts/purge_reviews.py) | 审查留存清理：默认先归档，失败不删（`--archive-dir` / `--no-archive` / `--dry-run`） |
-| [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板、附件上限、自动会签人、整改告警接收人、整改重开次数上限与重开审批开关、法规更新会签人（按法规代码，无全局回落，CR-172）、整改邮件模板：租户覆盖与生效值解析 |
-| [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告配置、分级矩阵、附件上限、自动会签人、告警接收人、重开次数上限与重开审批开关、法规更新会签人、整改邮件模板的读写接口及审计落点 |
-| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 平台设置页（报告配置、分级规则、附件上限、自动会签人、重开次数上限、重开审批、法规更新会签人、整改邮件模板） |
+| [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板、附件上限、自动会签人、整改告警接收人、整改重开次数上限与重开审批开关、法规更新会签人（按法规代码，无全局回落，CR-172）、整改邮件模板、审批组（组名 + 成员模板，CR-174）：租户覆盖与生效值解析 |
+| [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告配置、分级矩阵、附件上限、自动会签人、告警接收人、重开次数上限与重开审批开关、法规更新会签人、整改邮件模板、审批组的读写接口及审计落点 |
+| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 平台设置页（报告配置、分级规则、附件上限、自动会签人、重开次数上限、重开审批、法规更新会签人、整改邮件模板、审批组） |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |
@@ -499,14 +503,14 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0054 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0055 |
 | [alembic/env.py](../../alembic/env.py) | 迁移入口：PostgreSQL 上预建/加宽版本表到 VARCHAR(255) 后再执行迁移（CR-146） |
 | [scripts/check_compose.py](../../scripts/check_compose.py) | compose 编排静态校验：context/dockerfile、端口 vs EXPOSE、健康依赖、命名卷、NEXT_PUBLIC_* 构建参数 |
 | [deploy/vllm/docker-compose.vllm.yml](../../deploy/vllm/docker-compose.vllm.yml) | vLLM 私有化推理叠加编排：GPU 预留、权重只读挂载、`/health` 健康检查与 api 接入（`service_healthy` 依赖） |
 | [deploy/vllm/README.md](../../deploy/vllm/README.md) | vLLM 部署手册：14B/32B 档位、模型获取、启动验证、D2 回归流程与排障 |
 | [src/idca/llm/probe.py](../../src/idca/llm/probe.py) | 端点自检逻辑：模型列表、首条语义规则、semantic-v4 单规则判定 |
 | [scripts/check_vllm_endpoint.py](../../scripts/check_vllm_endpoint.py) | vLLM 端点自检 CLI（模型名核对 + 语义冒烟，退出码 0/1/2） |
-| [apps/web/src/app/law/page.tsx](../../apps/web/src/app/law/page.tsx) | 法规页：检索、问答与反馈统计（时间范围 / Prompt 版本 / 差评原因）、更新单（删除条文引用检查；会签人留空按租户配置自动带出）、来源监听与变化历史（逐字差异展开、分页与批量确认） |
+| [apps/web/src/app/law/page.tsx](../../apps/web/src/app/law/page.tsx) | 法规页：检索、问答与反馈统计（时间范围 / Prompt 版本 / 差评原因）、更新单（删除条文引用检查；会签人留空按租户配置自动带出、可从审批组填入）、来源监听与变化历史（逐字差异展开、分页与批量确认） |
 | [src/idca/domains/open_api/service.py](../../src/idca/domains/open_api/service.py) | 开放接口 API Key：签发、哈希校验、只读范围白名单、上限、吊销与使用时间节流回填 |
 | [src/idca/api/routers/api_keys.py](../../src/idca/api/routers/api_keys.py) | API Key 管理接口（签发/列表/吊销）与审计落点 |
 | [src/idca/api/routers/open_api.py](../../src/idca/api/routers/open_api.py) | 开放只读接口（`/open/v1`）：审查列表/详情、统计、归档投递状态 |

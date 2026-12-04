@@ -437,6 +437,9 @@ class TenantSettings(Base):
     # NULL 表示未覆盖、提交更新单时不自动带出；非 NULL 时整表替换，
     # 特殊键 "*" 为未命中法规时使用的默认组
     law_approvers_by_code: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # 审批组：创建法规更新单/整改任务时可整体带出会签人的命名模板。
+    # NULL 表示未配置；非 NULL 时为 [{"name": "...", "members": [...]}]
+    approval_groups: Mapped[list | None] = mapped_column(JSON, nullable=True)
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

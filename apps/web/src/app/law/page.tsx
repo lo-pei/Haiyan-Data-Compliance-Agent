@@ -17,6 +17,7 @@ import {
   decideLawCorpusRollback,
   discardLawCorpusUpdate,
   downloadLawQaReport,
+  getApprovalGroups,
   getLawCorpusUpdate,
   getLawQaFeedbackStats,
   getUser,
@@ -31,6 +32,7 @@ import {
   updateLawSource,
 } from "@/lib/api";
 import type {
+  ApprovalGroup,
   LawArticle,
   LawAskResult,
   LawCatalogItem,
@@ -219,6 +221,7 @@ export default function LawPage() {
   const [updateNote, setUpdateNote] = useState("");
   const [updateApprovers, setUpdateApprovers] = useState("");
   const [updateThreshold, setUpdateThreshold] = useState("");
+  const [approvalGroups, setApprovalGroups] = useState<ApprovalGroup[]>([]);
   const [userEmail, setUserEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [updateBusy, setUpdateBusy] = useState("");
@@ -426,6 +429,13 @@ export default function LawPage() {
   useEffect(() => {
     if (canWrite) void refreshUpdates();
   }, [canWrite, refreshUpdates]);
+
+  // 审批组只是填写辅助：读取失败（无权或未配置）时静默隐藏下拉
+  useEffect(() => {
+    getApprovalGroups()
+      .then((data) => setApprovalGroups(data.effective_groups))
+      .catch(() => setApprovalGroups([]));
+  }, []);
 
   async function submitCorpusUpdate() {
     const text = updateYaml.trim();
@@ -1474,6 +1484,28 @@ export default function LawPage() {
                       className="h-11 w-[320px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
+                  {approvalGroups.length > 0 ? (
+                    <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                      审批组
+                      <select
+                        value=""
+                        onChange={(event) => {
+                          const group = approvalGroups.find(
+                            (item) => item.name === event.target.value,
+                          );
+                          if (group) setUpdateApprovers(group.members.join(", "));
+                        }}
+                        className="h-11 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                      >
+                        <option value="">从审批组填入…</option>
+                        {approvalGroups.map((group) => (
+                          <option key={group.name} value={group.name}>
+                            {group.name}（{group.members.length} 人）
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                   <label className="flex flex-col gap-1 text-xs text-ink-muted">
                     会签人邮箱（可选；留空按租户配置带出）
                     <input

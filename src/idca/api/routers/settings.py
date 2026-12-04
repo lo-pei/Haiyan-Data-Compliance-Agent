@@ -8,6 +8,9 @@ from idca.api.deps import (
 )
 from idca.api.schemas import (
     ApiResponse,
+    ApprovalGroupItem,
+    ApprovalGroupsRead,
+    ApprovalGroupsUpdate,
     AttachmentLimitsRead,
     AttachmentLimitsUpdate,
     ClassificationMatrixRead,
@@ -36,7 +39,7 @@ from idca.api.schemas import (
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
 from idca.domains.law.updates import MAX_LAW_APPROVER_CODES
-from idca.domains.settings.service import SettingsService
+from idca.domains.settings.service import MAX_APPROVAL_GROUPS, SettingsService
 from idca.knowledge.classification import (
     available_matrices,
     classify_preview,
@@ -483,6 +486,73 @@ async def update_law_approvers(
             "counts": {
                 code: len(emails)
                 for code, emails in (data.by_law or {}).items()
+            },
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _approval_groups_read(
+    service: SettingsService, tenant_id: str
+) -> ApprovalGroupsRead:
+    row = await service.get_report(tenant_id)
+    override, effective = await service.approval_groups(tenant_id)
+    return ApprovalGroupsRead(
+        groups=None
+        if override is None
+        else [ApprovalGroupItem(**group) for group in override],
+        effective_groups=[ApprovalGroupItem(**group) for group in effective],
+        max_groups=MAX_APPROVAL_GROUPS,
+        max_members=MAX_APPROVERS,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/approval-groups", response_model=ApiResponse[ApprovalGroupsRead])
+async def read_approval_groups(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[ApprovalGroupsRead]:
+    """读取审批组：`groups` 为空表示未配置，创建单据时继续手填会签人即可。"""
+    service = SettingsService(session)
+    data = await _approval_groups_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put("/approval-groups", response_model=ApiResponse[ApprovalGroupsRead])
+async def update_approval_groups(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: ApprovalGroupsUpdate,
+) -> ApiResponse[ApprovalGroupsRead]:
+    """保存审批组；整表替换，`null` 表示清空。审批组只是模板，不影响已创建的单据。"""
+    service = SettingsService(session)
+    groups = (
+        None
+        if payload.groups is None
+        else [group.model_dump() for group in payload.groups]
+    )
+    try:
+        await service.update_approval_groups(
+            user.tenant_id, user.email, groups=groups
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    data = await _approval_groups_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "approval_groups",
+            "overridden": groups is not None,
+            "groups": [group.name for group in data.groups or []],
+            "counts": {
+                group.name: len(group.members) for group in data.groups or []
             },
         },
     )

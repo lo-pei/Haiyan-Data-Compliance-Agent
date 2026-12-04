@@ -40,6 +40,7 @@ from idca.api.schemas import (
 from idca.domains.law import qa_history, service
 from idca.domains.law import updates as update_service
 from idca.domains.law import watch as watch_service
+from idca.domains.settings.service import SettingsService
 from idca.llm import LAW_QA_PROMPT_VERSION, LawQaChannel, LLMError, build_llm_client
 from idca.platform.audit import record_audit
 from idca.platform.errors import (
@@ -406,6 +407,17 @@ async def create_corpus_update(
     payload: LawCorpusUpdateCreate,
 ) -> ApiResponse[LawCorpusUpdateRead]:
     """提交一份新语料：与现行条文比对后生成待审更新单，不动条文表。"""
+    approvers = payload.approvers
+    group_name = (payload.approver_group or "").strip()
+    if group_name:
+        if payload.approvers is not None:
+            raise InvalidPayloadError("不能同时指定审批组与手填会签人")
+        members = await SettingsService(session).approval_group_members(
+            user.tenant_id, group_name
+        )
+        if members is None:
+            raise InvalidPayloadError(f"审批组不存在：{group_name}")
+        approvers = members
     try:
         corpus = update_service.parse_payload(payload.payload, payload.yaml)
         item = await update_service.create_update(
@@ -414,12 +426,14 @@ async def create_corpus_update(
             note=payload.note,
             created_by=user.email,
             tenant_id=user.tenant_id,
-            approvers=payload.approvers,
+            approvers=approvers,
             approval_threshold=payload.approval_threshold,
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
-    if payload.approvers is None:
+    if group_name:
+        approvers_source = "group"
+    elif payload.approvers is None:
         approvers_source = "tenant_config" if item.approvers else "none"
     elif payload.approvers:
         approvers_source = "manual"
@@ -443,6 +457,7 @@ async def create_corpus_update(
             "affected_rules": [rule["rule_id"] for rule in item.affected_rules],
             "approver_count": len(item.approvers or []),
             "approvers_source": approvers_source,
+            "approver_group": group_name,
             "approval_threshold": item.approval_threshold,
         },
     )

@@ -25,6 +25,7 @@ from idca.api.schemas import (
 )
 from idca.domains.compliance import remediation as service
 from idca.domains.compliance import remediation_notify
+from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.errors import (
@@ -72,6 +73,17 @@ async def create_task(
     payload: RemediationCreate,
 ) -> ApiResponse[RemediationRead]:
     """创建整改任务：初始状态 open，同时写一条创建事件。"""
+    approvers = payload.approvers
+    group_name = (payload.approver_group or "").strip()
+    if group_name:
+        if payload.approvers:
+            raise InvalidPayloadError("不能同时指定审批组与手填会签人")
+        members = await SettingsService(session).approval_group_members(
+            user.tenant_id, group_name
+        )
+        if members is None:
+            raise InvalidPayloadError(f"审批组不存在：{group_name}")
+        approvers = members
     item = await service.create_task(
         session,
         tenant_id=user.tenant_id,
@@ -83,7 +95,7 @@ async def create_task(
         owner_email=payload.owner_email,
         due_at=payload.due_at,
         description=payload.description,
-        approvers=payload.approvers,
+        approvers=approvers,
         approval_threshold=payload.approval_threshold,
     )
     await record_audit(
@@ -100,6 +112,10 @@ async def create_task(
             "severity": item.severity,
             "owner_email": item.owner_email,
             "approver_count": len(item.approvers or []),
+            "approvers_source": (
+                "group" if group_name else ("manual" if payload.approvers else "auto")
+            ),
+            "approver_group": group_name,
             "approval_threshold": item.approval_threshold,
         },
     )

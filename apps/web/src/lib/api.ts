@@ -3,6 +3,7 @@ import type {
   AlertDeliveryDetail,
   AlertDeliveryPage,
   AlertDeliveryRetryBatch,
+  ApprovalGroups,
   AssetField,
   AssetFieldPage,
   AssetImportResult,
@@ -333,6 +334,19 @@ export function updateLawApprovers(payload: {
   by_law: Record<string, string[]> | null;
 }): Promise<LawApprovers> {
   return request<LawApprovers>("/api/v1/settings/law-approvers", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getApprovalGroups(): Promise<ApprovalGroups> {
+  return request<ApprovalGroups>("/api/v1/settings/approval-groups");
+}
+
+export function updateApprovalGroups(payload: {
+  groups: { name: string; members: string[] }[] | null;
+}): Promise<ApprovalGroups> {
+  return request<ApprovalGroups>("/api/v1/settings/approval-groups", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  getApprovalGroups,
   getAttachmentLimits,
   getClassificationSettings,
   getLawApprovers,
@@ -17,6 +18,7 @@ import {
   listClassificationRuleVersions,
   restoreClassificationRuleVersion,
   testClassificationRule,
+  updateApprovalGroups,
   updateAttachmentLimits,
   updateClassificationSettings,
   updateLawApprovers,
@@ -28,6 +30,7 @@ import {
   updateReportSettings,
 } from "@/lib/api";
 import type {
+  ApprovalGroups,
   AttachmentLimits,
   ClassificationCustomRule,
   ClassificationLevel,
@@ -272,6 +275,18 @@ function splitApprovers(text: string): string[] {
     .filter(Boolean);
 }
 
+type ApprovalGroupRow = { name: string; members: string };
+
+/** 生效的审批组 ↔ 编辑行；未配置时给一行空表单。 */
+function approvalGroupRowsOf(data: ApprovalGroups): ApprovalGroupRow[] {
+  const rows = data.effective_groups.map((group) => ({
+    name: group.name,
+    members: group.members.join(", "),
+  }));
+  if (rows.length === 0) return [{ name: "", members: "" }];
+  return rows;
+}
+
 type LawApproverRow = { code: string; emails: string };
 
 /** 生效的法规会签人 ↔ 编辑行；默认组 "*" 排在最前。 */
@@ -361,6 +376,13 @@ export default function ReportSettingsPage() {
   const [lawApproversBusy, setLawApproversBusy] = useState(false);
   const [lawApproversNotice, setLawApproversNotice] = useState("");
   const [lawApproversError, setLawApproversError] = useState("");
+  const [approvalGroups, setApprovalGroups] = useState<ApprovalGroups | null>(null);
+  const [approvalGroupRows, setApprovalGroupRows] = useState<ApprovalGroupRow[]>([
+    { name: "", members: "" },
+  ]);
+  const [approvalGroupsBusy, setApprovalGroupsBusy] = useState(false);
+  const [approvalGroupsNotice, setApprovalGroupsNotice] = useState("");
+  const [approvalGroupsError, setApprovalGroupsError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -375,6 +397,7 @@ export default function ReportSettingsPage() {
         alertRecipientsData,
         emailTemplatesData,
         lawApproversData,
+        approvalGroupsData,
       ] = await Promise.all([
         getReportSettings(),
         getClassificationSettings(),
@@ -386,6 +409,7 @@ export default function ReportSettingsPage() {
         getRemediationAlertRecipients(),
         getRemediationEmailTemplates(),
         getLawApprovers(),
+        getApprovalGroups(),
       ]);
       setSaved(report);
       setForm(brandingForm(report));
@@ -407,6 +431,8 @@ export default function ReportSettingsPage() {
       setEmailTemplateForm(emailTemplateFormOf(emailTemplatesData));
       setLawApprovers(lawApproversData);
       setLawApproverRows(lawApproverRowsOf(lawApproversData));
+      setApprovalGroups(approvalGroupsData);
+      setApprovalGroupRows(approvalGroupRowsOf(approvalGroupsData));
       if (history) {
         setRuleHistory(history.items);
         setRuleHistoryTotal(history.total);
@@ -665,6 +691,76 @@ export default function ReportSettingsPage() {
       setLawApproversError(err instanceof ApiError ? err.message : "清除法规会签人覆盖失败");
     } finally {
       setLawApproversBusy(false);
+    }
+  }
+
+  async function submitApprovalGroups() {
+    setApprovalGroupsNotice("");
+    setApprovalGroupsError("");
+    const maxGroups = approvalGroups?.max_groups ?? 20;
+    const maxMembers = approvalGroups?.max_members ?? 10;
+    const groups: { name: string; members: string[] }[] = [];
+    const seen = new Set<string>();
+    for (const row of approvalGroupRows) {
+      const name = row.name.trim();
+      if (!name) {
+        setApprovalGroupsError("请填写审批组名称；不需要的组请删除该行");
+        return;
+      }
+      if (seen.has(name.toLocaleLowerCase())) {
+        setApprovalGroupsError(`审批组「${name}」重复配置，请合并为一组`);
+        return;
+      }
+      const members = splitApprovers(row.members);
+      if (members.length === 0) {
+        setApprovalGroupsError(`审批组「${name}」至少需要一位成员`);
+        return;
+      }
+      if (members.length > maxMembers) {
+        setApprovalGroupsError(
+          `审批组「${name}」最多填写 ${maxMembers} 位成员（当前 ${members.length} 位）`,
+        );
+        return;
+      }
+      seen.add(name.toLocaleLowerCase());
+      groups.push({ name, members });
+    }
+    if (groups.length === 0) {
+      setApprovalGroupsError("请至少配置一个审批组；如需清空请点击「清空审批组」");
+      return;
+    }
+    if (groups.length > maxGroups) {
+      setApprovalGroupsError(`最多配置 ${maxGroups} 个审批组`);
+      return;
+    }
+    setApprovalGroupsBusy(true);
+    try {
+      const data = await updateApprovalGroups({ groups });
+      setApprovalGroups(data);
+      setApprovalGroupRows(approvalGroupRowsOf(data));
+      setApprovalGroupsNotice(
+        "已保存，创建法规更新单或整改任务时可从审批组整体带出会签人",
+      );
+    } catch (err) {
+      setApprovalGroupsError(err instanceof ApiError ? err.message : "保存审批组失败");
+    } finally {
+      setApprovalGroupsBusy(false);
+    }
+  }
+
+  async function clearApprovalGroups() {
+    setApprovalGroupsNotice("");
+    setApprovalGroupsError("");
+    setApprovalGroupsBusy(true);
+    try {
+      const data = await updateApprovalGroups({ groups: null });
+      setApprovalGroups(data);
+      setApprovalGroupRows(approvalGroupRowsOf(data));
+      setApprovalGroupsNotice("已清空审批组，创建单据时不再提供审批组选项");
+    } catch (err) {
+      setApprovalGroupsError(err instanceof ApiError ? err.message : "清空审批组失败");
+    } finally {
+      setApprovalGroupsBusy(false);
     }
   }
 
@@ -1505,6 +1601,133 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {lawApprovers?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">审批组</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {approvalGroups
+              ? approvalGroups.groups === null
+                ? "未配置"
+                : "租户配置"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          创建法规更新单或整改任务时可选择审批组，按组整体带出会签人；每组最多{" "}
+          {approvalGroups?.max_members ?? 10} 位成员、最多{" "}
+          {approvalGroups?.max_groups ?? 20}{" "}
+          组，多个邮箱用逗号或顿号分隔。审批组只是模板，修改只影响之后创建的单据，已创建的单据不变。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {approvalGroupRows.map((row, index) => (
+              <div key={index} className="flex flex-wrap items-end gap-3">
+                <label className="flex w-44 flex-col gap-1 text-xs text-ink-muted">
+                  组名
+                  <input
+                    aria-label={`审批组名称 ${index + 1}`}
+                    value={row.name}
+                    maxLength={60}
+                    onChange={(event) =>
+                      setApprovalGroupRows((current) =>
+                        current.map((item, position) =>
+                          position === index
+                            ? { ...item, name: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="如 法务会签组"
+                    className="h-10 w-full border border-line bg-paper px-3 text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
+                  成员邮箱（逗号分隔）
+                  <input
+                    aria-label={`审批组成员 ${index + 1}`}
+                    value={row.members}
+                    onChange={(event) =>
+                      setApprovalGroupRows((current) =>
+                        current.map((item, position) =>
+                          position === index
+                            ? { ...item, members: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="approver1@example.com, approver2@example.com"
+                    className="h-10 w-full border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setApprovalGroupRows((current) =>
+                      current.filter((_, position) => position !== index),
+                    )
+                  }
+                  className="h-10 text-xs text-ink-muted underline underline-offset-4 hover:text-danger"
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={approvalGroupRows.length >= (approvalGroups?.max_groups ?? 20)}
+              onClick={() =>
+                setApprovalGroupRows((current) => [
+                  ...current,
+                  { name: "", members: "" },
+                ])
+              }
+              className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+            >
+              新增审批组
+            </button>
+            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+              生效：
+              {(approvalGroups?.effective_groups ?? [])
+                .map((group) => `${group.name} → ${group.members.join("、")}`)
+                .join("；") || "未配置"}
+            </p>
+            {approvalGroupsError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {approvalGroupsError}
+              </p>
+            ) : null}
+            {approvalGroupsNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {approvalGroupsNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={approvalGroupsBusy}
+                onClick={() => void submitApprovalGroups()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {approvalGroupsBusy ? "保存中…" : "保存审批组"}
+              </button>
+              <button
+                type="button"
+                disabled={approvalGroupsBusy}
+                onClick={() => void clearApprovalGroups()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空审批组
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {approvalGroups?.updated_by || "—"}
               </span>
             </div>
           </div>

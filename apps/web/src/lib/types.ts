@@ -243,6 +243,20 @@ export type LawApprovers = {
   updated_at: string | null;
 };
 
+export type ApprovalGroup = {
+  name: string;
+  members: string[];
+};
+
+export type ApprovalGroups = {
+  groups: ApprovalGroup[] | null;
+  effective_groups: ApprovalGroup[];
+  max_groups: number;
+  max_members: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type RemediationAlertRecipients = {
   by_severity: Partial<Record<RemediationApproverSeverity, string[]>> | null;
   effective_by_severity: Record<RemediationApproverSeverity, string[]>;

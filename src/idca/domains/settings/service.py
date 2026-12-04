@@ -1,5 +1,5 @@
 """租户级平台配置：报告抬头与默认模板、分级矩阵与自定义规则、附件上限、
-自动会签人、法规更新会签人、整改告警接收人与整改通知邮件模板。
+自动会签人、法规更新会签人、审批组、整改告警接收人与整改通知邮件模板。
 
 读取时缺省回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_*` 配置，写入只保存租户覆盖值；
 `report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
@@ -34,6 +34,49 @@ from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import ClassificationRuleVersion, TenantSettings
 
 logger = logging.getLogger(__name__)
+
+# 审批组：命名的一组会签人（成员上限与会签人一致，见 remediation.MAX_APPROVERS）
+MAX_APPROVAL_GROUPS = 20
+MAX_APPROVAL_GROUP_NAME = 60
+
+
+def normalize_approval_groups(groups: list | None) -> list[dict]:
+    """审批组整表归一：名称去空白、忽略大小写去重；成员走会签人归一（小写去重、≤10）。
+
+    校验失败抛中文 `ValueError`；返回 `[{"name": ..., "members": [...]}]`。
+    """
+    if not isinstance(groups, list):
+        raise ValueError("审批组需为数组")
+    if len(groups) > MAX_APPROVAL_GROUPS:
+        raise ValueError(f"最多配置 {MAX_APPROVAL_GROUPS} 个审批组")
+    result: list[dict] = []
+    seen: set[str] = set()
+    for raw in groups:
+        if not isinstance(raw, dict):
+            raise ValueError("审批组条目需为对象")
+        name = str(raw.get("name") or "").strip()
+        if not name:
+            raise ValueError("审批组名称不能为空")
+        if len(name) > MAX_APPROVAL_GROUP_NAME:
+            raise ValueError(f"审批组名称最多 {MAX_APPROVAL_GROUP_NAME} 个字符")
+        marker = name.casefold()
+        if marker in seen:
+            raise ValueError(f"审批组名称「{name}」重复")
+        seen.add(marker)
+        raw_members = raw.get("members") or []
+        # 与法规会签人配置的宽容解析一致：单字符串按逗号分隔
+        if isinstance(raw_members, str):
+            raw_members = raw_members.split(",")
+        if not isinstance(raw_members, list):
+            raise ValueError(f"审批组「{name}」成员需为数组")
+        try:
+            members = normalize_approvers([str(item) for item in raw_members])
+        except ValueError as exc:
+            raise ValueError(f"审批组「{name}」{exc}") from exc
+        if not members:
+            raise ValueError(f"审批组「{name}」至少需要一位成员")
+        result.append({"name": name, "members": members})
+    return result
 
 
 def _normalize_rule(rule: dict) -> dict:
@@ -347,6 +390,67 @@ class SettingsService:
             or effective.get(LAW_APPROVER_DEFAULT_CODE)
             or []
         )
+
+    async def approval_groups(
+        self, tenant_id: str
+    ) -> tuple[list[dict] | None, list[dict]]:
+        """租户审批组：返回覆盖原始值（清理后）与生效列表；`None` 表示未配置。
+
+        脏数据逐组跳过并告警；名称忽略大小写去重，超过上限截断。
+        """
+        row = await self._row(tenant_id)
+        raw = row.approval_groups if row is not None else None
+        if not isinstance(raw, list):
+            return (None, [])
+        cleaned: list[dict] = []
+        seen: set[str] = set()
+        for item in raw:
+            try:
+                single = normalize_approval_groups([item])
+            except ValueError as exc:
+                logger.warning("租户审批组配置无效：%s", exc)
+                continue
+            group = single[0]
+            marker = group["name"].casefold()
+            if marker in seen:
+                continue
+            seen.add(marker)
+            cleaned.append(group)
+            if len(cleaned) >= MAX_APPROVAL_GROUPS:
+                break
+        return (cleaned, cleaned)
+
+    async def update_approval_groups(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        *,
+        groups: list | None,
+    ) -> TenantSettings:
+        """保存租户审批组；`None` 表示清空（不配置审批组），非 `None` 整表替换。"""
+        cleaned = None if groups is None else normalize_approval_groups(groups)
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.approval_groups = cleaned
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def approval_group_members(
+        self, tenant_id: str, name: str
+    ) -> list[str] | None:
+        """按名称取审批组成员：忽略首尾空白与大小写；未命中返回 `None`。"""
+        _, groups = await self.approval_groups(tenant_id)
+        marker = (name or "").strip().casefold()
+        if not marker:
+            return None
+        for group in groups:
+            if group["name"].casefold() == marker:
+                return list(group["members"])
+        return None
 
     async def remediation_alert_recipients(
         self, tenant_id: str

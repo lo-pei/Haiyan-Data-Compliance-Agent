@@ -10,6 +10,7 @@ import {
   createRemediationTask,
   deleteRemediationAttachment,
   downloadRemediationAttachment,
+  getApprovalGroups,
   getRemediationStats,
   getRemediationTask,
   getUser,
@@ -19,7 +20,7 @@ import {
   updateRemediationTask,
   uploadRemediationAttachment,
 } from "@/lib/api";
-import type { RemediationStats, RemediationTask } from "@/lib/types";
+import type { ApprovalGroup, RemediationStats, RemediationTask } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
@@ -120,6 +121,7 @@ export default function RemediationPage() {
   const [description, setDescription] = useState("");
   const [approverInput, setApproverInput] = useState("");
   const [thresholdInput, setThresholdInput] = useState("");
+  const [approvalGroups, setApprovalGroups] = useState<ApprovalGroup[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const [selected, setSelected] = useState<RemediationTask | null>(null);
@@ -144,6 +146,13 @@ export default function RemediationPage() {
           (user.is_superuser || user.roles.some((role) => WORKFLOW_ROLES.includes(role))),
       ),
     );
+  }, []);
+
+  // 审批组只是填写辅助：读取失败（无权或未配置）时静默隐藏下拉
+  useEffect(() => {
+    getApprovalGroups()
+      .then((data) => setApprovalGroups(data.effective_groups))
+      .catch(() => setApprovalGroups([]));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -501,6 +510,28 @@ export default function RemediationPage() {
                   className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
+              {approvalGroups.length > 0 ? (
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  审批组
+                  <select
+                    value=""
+                    onChange={(event) => {
+                      const group = approvalGroups.find(
+                        (item) => item.name === event.target.value,
+                      );
+                      if (group) setApproverInput(group.members.join(", "));
+                    }}
+                    className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  >
+                    <option value="">从审批组填入…</option>
+                    {approvalGroups.map((group) => (
+                      <option key={group.name} value={group.name}>
+                        {group.name}（{group.members.length} 人）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
                 会签人邮箱（可选，逗号分隔）
                 <input
