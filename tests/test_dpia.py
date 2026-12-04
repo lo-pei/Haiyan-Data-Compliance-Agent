@@ -149,7 +149,7 @@ async def test_dpia_create_list_and_report(client, tokens, session):
     assert exports[0].detail["format"] == "docx"
 
     bad_format = await client.get(
-        f"{DPIA_PATH}/{assessment_id}/report?format=pdf",
+        f"{DPIA_PATH}/{assessment_id}/report?format=txt",
         headers=auth_header(tokens["reviewer"]),
     )
     assert bad_format.status_code == 422
@@ -196,3 +196,64 @@ async def test_dpia_invalid_payload(client, tokens):
     )
     assert response.status_code == 422
     assert response.json()["code"] == 1008
+
+
+async def test_dpia_report_pdf_export(client, tokens, session, monkeypatch):
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from idca.domains.compliance import dpia as dpia_service
+    from idca.platform.errors import PdfRenderUnavailableError
+
+    try:
+        dpia_service.resolve_pdf_font()
+    except PdfRenderUnavailableError:
+        pytest.skip("测试环境没有可用的中文字体")
+
+    created = await client.post(
+        DPIA_PATH,
+        json={
+            "title": "PDF 导出评估",
+            "scenario": "sensitive",
+            "answers": {
+                "q-purpose": "specific",
+                "q-necessity": "documented",
+                "q-retention": "explicit",
+                "q-rights": "channel",
+                "q-security": "partial",
+                "q-thirdparty": "none",
+                "q-impact": "draft",
+                "q-sensitive": "partial",
+            },
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assessment_id = created.json()["data"]["id"]
+
+    pdf = await client.get(
+        f"{DPIA_PATH}/{assessment_id}/report?format=pdf",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content[:5] == b"%PDF-"
+    assert "application/pdf" in pdf.headers["content-type"]
+    text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+    assert "PDF 导出评估" in text
+    assert "风险等级" in text
+    assert "结论" in text
+
+    exports, _ = await list_audit_logs(
+        session, TENANT_A, event="dpia_report_exported", limit=5
+    )
+    assert exports[0].detail["format"] == "pdf"
+
+    # 字体不可用时明确 503（code 1009），不生成乱码文件
+    monkeypatch.setattr(dpia_service, "PDF_FONT_CANDIDATES", ())
+    monkeypatch.delenv(dpia_service.PDF_FONT_ENV, raising=False)
+    missing = await client.get(
+        f"{DPIA_PATH}/{assessment_id}/report?format=pdf",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert missing.status_code == 503
+    assert missing.json()["code"] == 1009

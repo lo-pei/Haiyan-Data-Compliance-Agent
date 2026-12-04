@@ -929,7 +929,7 @@ export function createDpia(payload: {
 export function downloadDpiaReport(
   assessmentId: string,
   title: string,
-  format: "md" | "docx" = "md",
+  format: "md" | "docx" | "pdf" = "md",
 ): Promise<void> {
   return downloadFile(
     `/api/v1/dpia/${assessmentId}/report?format=${format}`,

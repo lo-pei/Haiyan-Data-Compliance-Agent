@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -16,11 +17,24 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.reviews.report import ReportBranding
+from idca.platform.errors import PdfRenderUnavailableError
 from idca.platform.models import DpiaAssessment
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[2] / "knowledge" / "dpia" / "questions.yaml"
 RISK_LABELS = {"high": "高", "medium": "中", "low": "低"}
 MAX_TITLE = 200
+
+# PDF 必须内嵌字体才能呈现中文：环境变量显式指定优先，其次探测常见系统路径
+PDF_FONT_ENV = "IDCA_PDF_FONT_PATH"
+PDF_FONT_CANDIDATES = (
+    "C:/Windows/Fonts/simhei.ttf",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/simsun.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+)
 
 
 @lru_cache
@@ -280,3 +294,112 @@ def report_docx(item: DpiaAssessment, *, branding: ReportBranding | None = None)
     buffer = BytesIO()
     document.save(buffer)
     return buffer.getvalue()
+
+
+def resolve_pdf_font() -> str:
+    """定位可用的中文字体文件：`IDCA_PDF_FONT_PATH` 优先，其次探测系统常见路径。
+
+    找不到字体时抛 503，而不是生成一份全是方块的报告。
+    """
+    explicit = os.environ.get(PDF_FONT_ENV, "").strip()
+    if explicit:
+        if Path(explicit).is_file():
+            return explicit
+        raise PdfRenderUnavailableError(f"PDF 字体文件不存在：{explicit}")
+    for candidate in PDF_FONT_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    raise PdfRenderUnavailableError(
+        f"未找到可用的中文字体，请设置 {PDF_FONT_ENV} 指向 .ttf/.ttc 字体文件"
+    )
+
+
+def report_pdf(item: DpiaAssessment, *, branding: ReportBranding | None = None) -> bytes:
+    """PDF 版评估报告：结构对齐 Word 版，内嵌中文字体后便于归档与打印。
+
+    抬头（机构名 + 保密声明）与页码写在每页页脚；字体不可用时不生成文件。
+    """
+    from fpdf import FPDF
+
+    font_path = resolve_pdf_font()
+    brand = branding or ReportBranding()
+    template = load_template()
+    questions = {entry["id"]: entry for entry in template.get("questions", [])}
+
+    class ReportPdf(FPDF):
+        def footer(self) -> None:
+            self.set_y(-12)
+            self.set_font("cjk", size=8)
+            self.set_text_color(130, 130, 130)
+            self.cell(0, 5, f"{brand.footer} · 第 {self.page_no()} 页", align="C")
+            self.set_text_color(20, 20, 20)
+
+    pdf = ReportPdf()
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.add_font("cjk", "", font_path)
+    pdf.add_page()
+
+    pdf.set_font("cjk", size=16)
+    pdf.multi_cell(
+        0,
+        9,
+        f"个人信息保护影响评估报告 · {item.title}",
+        align="C",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.ln(2)
+
+    pdf.set_font("cjk", size=12)
+    pdf.multi_cell(0, 7, "概览", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("cjk", size=9)
+    overview = [
+        ("评估编号", item.id),
+        ("场景", f"{item.scenario_name}（{item.scenario}）"),
+        ("风险等级", RISK_LABELS.get(item.risk_level, item.risk_level)),
+        ("得分", str(item.score)),
+        ("状态", "已完成" if item.status == "completed" else "草稿（必答项未填完）"),
+        ("评估人", item.created_by or "—"),
+        ("生成时间", datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")),
+    ]
+    with pdf.table(col_widths=(1, 2), first_row_as_headings=False) as table:
+        for label, value in overview:
+            row = table.row()
+            row.cell(label)
+            row.cell(value)
+    pdf.ln(3)
+
+    pdf.set_font("cjk", size=12)
+    pdf.multi_cell(0, 7, "答案明细", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("cjk", size=9)
+    answers = item.answers or {}
+    if answers:
+        with pdf.table(col_widths=(1, 1), first_row_as_headings=False) as table:
+            for qid, key in answers.items():
+                question = questions.get(qid, {})
+                option = next(
+                    (opt for opt in question.get("options", []) if opt.get("key") == key), None
+                )
+                row = table.row()
+                row.cell(question.get("text", qid))
+                row.cell(option.get("label", key) if option else key)
+    else:
+        pdf.multi_cell(0, 6, "（未填写答案）", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    if item.mandatory_missing:
+        pdf.set_font("cjk", size=12)
+        pdf.multi_cell(0, 7, "待补充必答项", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("cjk", size=9)
+        for entry in item.mandatory_missing:
+            pdf.multi_cell(
+                0, 6, f"· {entry.get('text', entry.get('id'))}", new_x="LMARGIN", new_y="NEXT"
+            )
+        pdf.ln(2)
+
+    pdf.set_font("cjk", size=12)
+    pdf.multi_cell(0, 7, "结论", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("cjk", size=10)
+    pdf.multi_cell(0, 6, item.conclusion or "（无）", new_x="LMARGIN", new_y="NEXT")
+
+    return bytes(pdf.output())

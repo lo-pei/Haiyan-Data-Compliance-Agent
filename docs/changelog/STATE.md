@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.118.0` · 对应 CR [CR-20261204-158](2026/CR-20261204-158-law-qa-feedback-reason.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.119.0` · 对应 CR [CR-20261204-159](2026/CR-20261204-159-dpia-pdf-export.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.118.0` |
+| 当前版本 | `v0.119.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.113.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -56,10 +56,10 @@
 | 法规库与检索 | 迁移 0028 新建 `law_articles`（全租户共享、无 `tenant_id`，按法规代码 + 条文号唯一）；内置三部法规全文语料共 210 条——《个人信息保护法》74 条（`corpus_version=2026.12.2`，按中国人大网官方文本录入并经中央网信办镜像核对）、《数据安全法》55 条、《网络安全法》81 条（2025-10-28 修正版；两法 `corpus_version=2026.12.1`，以官方 docx 为正本、网页镜像与 2016 年原版逐条核对，附施行日期与官方链接）；语料文件 `knowledge/laws/*.yaml`（文件名即法规代码），启动时空表逐份自动导入、已有数据不覆盖；`GET /law/articles`（关键词 + 条文号检索，内存加权排序）、`/law/articles/{id}`、`/law/laws`；新增权限码 `law:read`；`scripts/import_law_articles.py` 默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计 `law_articles_imported`）；对外引用以官方发布文本为准 |
 | 法规问答 | `POST /law/ask` 单轮问答：中文问题按二元组召回条文（要点权重 3、正文封顶 3），`law-qa-v1` Prompt 要求只用给定条文并输出五段式；引用条号必须在召回集内、`quote` 必须在原文连续出现，核验不过即丢弃，全丢则拒答；模型未配置或调用失败返回 503（`code=1006`）；每次问答写审计 `law_question_answered`（不记原文）；真机冒烟：第四十五条引用可在原文定位、未编造时限；记录可标记有用/没用并附原因（迁移 0040 四列，审计只记原因字数）；问答记录按 180 天留存，`scripts/purge_law_qa_records.py`（`--days` / `--dry-run`）清理过期记录并写审计 `law_qa_records_purged`；`GET /law/qa-records/feedback-stats` 汇总好评/差评/未评价与按法规好评率（只统计有反馈记录，租户内聚合） |
 | 归档远端治理 | SigV4 支持桶子资源（`query` + 额外头签名）：`scripts/set_s3_lifecycle.py` 写生命周期（到期删除 / 非当前版本 / 分片清理），`scripts/set_s3_replication.py` 先开版本控制再写跨区复制；`IDCA_REVIEW_ARCHIVE_S3_OBJECT_LOCK_DAYS`（默认 0）开启对象级 COMPLIANCE 保留期，清理与失败重投都透传；对象锁需建桶时开启，脚本只覆盖不删除 |
-| DPIA 评估 | 迁移 0029 新建 `dpia_assessments`；内置 5 场景 11 题问卷（`knowledge/dpia/questions.yaml`），确定性评分（场景基础分 + 选项分，≥60 高 / ≥30 中），必答缺失存 `draft` 并列出缺口；`GET /dpia/template`、`POST /dpia`、列表/详情、Markdown 与 Word 报告（Word 页眉写租户机构名与保密声明）；`reviewer` 增 `workflow:read/write`，审计 `dpia_created` / `dpia_report_exported`（含导出格式） |
+| DPIA 评估 | 迁移 0029 新建 `dpia_assessments`；内置 5 场景 11 题问卷（`knowledge/dpia/questions.yaml`），确定性评分（场景基础分 + 选项分，≥60 高 / ≥30 中），必答缺失存 `draft` 并列出缺口；`GET /dpia/template`、`POST /dpia`、列表/详情、Markdown、Word 与 PDF 报告（Word 页眉写租户机构名与保密声明；PDF 内嵌中文字体，缺字体 503）；`reviewer` 增 `workflow:read/write`，审计 `dpia_created` / `dpia_report_exported`（含导出格式） |
 | 事件响应 | 迁移 0030 新建 `data_incidents`；登记时按「高危 / 敏感类别 / 人数阈值（监管 100、个人 1000）」判定通知义务并给出理由；`sla` 按「发现时间 + 72 小时」计算剩余与逾期，标记已上报即记录首次时间；`POST/GET/PATCH /incidents`、`GET /incidents/{id}/report`（Markdown 报送草稿）；审计 `incident_created` / `incident_updated` / `incident_report_exported`；无通知通道与前端 |
 | 法规问答页面 | `/law`：提问（问题 / 法规 / 召回条数）→ 结论、适用条件、例外、建议、引用原文与召回条号；检索（关键词 / 条文号 / 法规）+ 条文详情（施行日期、语料版本、官方链接）+ 分页；问答记录区支持按状态 / 法规代号 / 问题关键词筛选与「重置」，每条可标记「有用 / 没用」（没用可填原因，审计只留字数）；标题栏展示整体好评率、好评数与未评价数；按 `law:read` 过滤；审计页补「法规问答」筛选；问句召回改为按词稀有度加权（修复高频词挤出第四十五条的缺陷） |
-| C4 页面 | `/dpia`：场景问卷 → 风险等级、得分与结论，评估记录与 Markdown/Word 报告；`/incidents`：登记 → 通知义务与 72h 时限、标记上报/通知、报送草稿；导航按 `workflow:*` 过滤，审计补 DPIA 与事件 5 个筛选项；问卷「第三方」题选项键去重（`not_applicable` / `none`） |
+| C4 页面 | `/dpia`：场景问卷 → 风险等级、得分与结论，评估记录与 Markdown/Word/PDF 报告；`/incidents`：登记 → 通知义务与 72h 时限、标记上报/通知、报送草稿；导航按 `workflow:*` 过滤，审计补 DPIA 与事件 5 个筛选项；问卷「第三方」题选项键去重（`not_applicable` / `none`） |
 | 整改闭环 | 迁移 0031 新建 `remediation_tasks` / `remediation_events`；五状态机 open→in_progress→pending_review→verified→closed（驳回退回 in_progress 且必填理由，复验记录复验人/时间/意见）；逾期排除已复验与已关闭；`/remediation/tasks` 创建/列表/统计/详情/流转 5 个接口，审计 `remediation_task_created` / `remediation_task_transitioned`；页面 `/remediation` 含指标、新建、详情动作与流转时间线 |
 | 法规更新流水线 | 迁移 0032 新建 `law_corpus_updates`（全租户共享，无 `tenant_id`）；`domains/law/updates.py` 提供 `diff_corpus`（新增/变化/删除/未变，版本号不计入内容字段）、`referenced_numbers`（中文数字与「第X条至第Y条」区间）、`affected_rules`（与规则 `article` 求交集，仅 PIPL）、`preview/create/apply/discard`；应用时按最新库状态重算差异、增改删条文并递增语料版本；`POST/GET /law/updates`、详情、`/apply`、`/discard`，新增 `law:write`（仅两个管理员角色），审计 `law_corpus_update_created/applied/discarded`；`scripts/diff_law_corpus.py` 支持预演/提交/应用/弃用；`/law` 页新增「语料更新」区块（YAML 提交、最近 5 条与影响规则、应用/弃用） |
 | 法规来源监听 | 迁移 0033 新建 `law_source_watches`（全租户共享）：法规代码/名称、来源地址、内容指纹、状态 ok/changed/error、错误摘要、检查间隔（默认 1440 分钟）、连续失败、启用开关与最近检查/变化时间，`(law_code,url)` 唯一；`domains/law/watch.py` 抓取来源页后折叠空白取 SHA-256，首次只建基线、变化置 `changed` 并保留到人工确认、异常置 `error` 且不清空旧指纹；`GET/POST /law/sources`、详情、`PATCH`（改地址重置基线）、`/check`、`/ack`，沿用 `law:read`/`law:write`；审计 `law_source_created/updated/changed/check_failed/acknowledged`（不记正文，连续失败不重复写）；进程内 `LawWatchWorker`（`IDCA_LAW_WATCH_INTERVAL_MINUTES` 默认 0 关闭）与 `scripts/check_law_sources.py`；`/law` 页新增「来源监听」区块，审计页补 5 个筛选项；迁移 0041 加 `draft_update_id`/`draft_signature`，`IDCA_LAW_WATCH_AUTO_DRAFT`（默认关闭）开启后变化时按最新抓取自动生成 `pending` 更新单（法规元信息沿用现行语料、只让正文参与差异、按「法规+变化条号+内容指纹」去重、绝不自动应用），审计 `law_source_draft_created` |
@@ -132,6 +132,7 @@
 | 开放 API | 迁移 0045 新建 `api_keys`（只存 SHA-256 哈希，明文仅创建响应返回一次）；独立前缀 `/open/v1` 提供 4 条只读路由（审查列表/详情、统计、归档投递状态，覆盖 D5 的三个 M2 能力），用受限 API Key 鉴权（`X-API-Key` 优先、兼容 `Bearer idca_sk_...`）；范围白名单仅 `review:read` / `report:read`，单租户有效 Key 上限 20，`last_used_at` 60 秒节流回填，吊销幂等；管理接口 `/api/v1/api-keys`（签发/列表/吊销，新权限码 `apikey:manage`），审计 `api_key_created` / `api_key_revoked`；读模型抽到 `api/presenters.py` 与内部接口同源；限流、请求级审计与版本化弃用留待 GA 前（CR-156） |
 | 报告占位符清单 | 试点交付包附件 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md)（D4 交付物）：三套模板结构与定位、四项可配置项（机构名/标题/保密声明/默认模板）与回落链、占位符矩阵（抬头、基本信息 8 行、逐条 13 字段 × 模板 × 格式）、覆盖缺口两态措辞、关联导出物、法务验收核对表与已知限制；如实记录 DOCX 与 Markdown 的字段覆盖差异（CR-157） |
 | 问答差评原因分类 | 迁移 0046 给 `law_qa_records` 加 `feedback_reason`（`String(32)`，默认空串）：6 类固定原因代码 → 中文标签定义在 `qa_history.FEEDBACK_REASONS`；反馈接口 `reason` 非空且不在枚举内 422、好评清空、审计记代码；`feedback-stats` 增 `by_reason[]`（只统计差评、含「未注明原因」桶、标签由后端返回、计数降序）；`/law` 页差评后行内原因下拉、统计区原因分布（CR-158） |
+| DPIA 报告 PDF 导出 | 引入 `fpdf2` 2.9：`report_pdf` 内嵌中文字体生成 A4 报告（概览 / 答案明细 / 待补充项 / 结论，页脚含机构名、保密声明与页码）；字体由 `IDCA_PDF_FONT_PATH` 指定，未设置时按候选表探测（Windows 黑体/雅黑/宋体、Linux 文泉驿/Noto），全部缺失返回 503（`code=1009`）而不生成乱码文件；`GET /dpia/{id}/report?format=pdf`、审计 `dpia_report_exported` 记 `format=pdf`；`/dpia` 页加「导出 PDF」；API 镜像安装 fonts-wqy-microhei（CR-159） |
 
 ## 3. 接口清单
 
@@ -212,7 +213,7 @@
 | POST | `/api/v1/dpia` | `workflow:write`，创建评估 `{title, scenario, answers}`，非法场景/选项 422（`code=1008`）；写审计 `dpia_created` |
 | GET | `/api/v1/dpia` | `workflow:read`，租户内分页，时间倒序 |
 | GET | `/api/v1/dpia/{id}` | `workflow:read`，评估详情（答案、得分、风险、缺口、结论），跨租户 404 |
-| GET | `/api/v1/dpia/{id}/report` | `workflow:read`，导出评估报告；`format=md`（默认）或 `docx`，其他值 422；写审计 `dpia_report_exported`（含格式） |
+| GET | `/api/v1/dpia/{id}/report` | `workflow:read`，导出评估报告；`format=md`（默认）、`docx` 或 `pdf`，其他值 422；PDF 缺中文字体时 503（`code=1009`）；写审计 `dpia_report_exported`（含格式） |
 | POST | `/api/v1/incidents` | `workflow:write`，登记安全事件并判定通知义务，201；写审计 `incident_created` |
 | GET | `/api/v1/incidents` | `workflow:read`，分页（可按 `status` 过滤），按发现时间倒序 |
 | GET | `/api/v1/incidents/{id}` | `workflow:read`，详情含 `sla`（截止时间、剩余小时、是否逾期） |
@@ -244,7 +245,7 @@
 
 ## 4. 未开始
 
-- DPIA PDF（需确定中文字体渲染方案）；法规问答记录无归档式清理
+- 法规问答记录无归档式清理
 - 按严重程度自动选会签人已支持（全局 JSON 配置）；短信通道（邮件与 Webhook 已可用，邮件模板仍未做）
 - 法规更新单会签人仍需手工填写
 
@@ -275,7 +276,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 488 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 489 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -321,7 +322,7 @@ docker compose up -d --build
 - 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook（默认关闭、单 URL 全局配置、无签名/自定义 Header/投递记录，接收人只是载荷字段不按租户分流），推送失败不重试也不补发，只留 `remediation_task_notify_failed` 审计；任务在未复验/未关闭前可转派与调整期限，但无转派通知/审批、批量转派与按组织选人，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照、不要求审批、无次数限制）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；仍无批量操作、导出，也不与审查风险项/事件自动建单。
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；未限制单任务附件数量；租户总量有配额（默认 500 MB）但按全局配置、无租户级设置与使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）、无成功率统计，批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
-- DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown 与 Word，无 PDF；Word 仅页眉带机构名与保密声明，无页脚、封面与模板切换；页面已提供（`/dpia`）。
+- DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 仅页眉带机构名与保密声明，无页脚、封面与模板切换；页面已提供（`/dpia`）。
 - 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人按更新单手填（≤10 位），无租户级审批组或按法规自动选人；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文，回滚也需 `law:write` 且不再走会签；差异为文本行级 diff（限 120 行）、无结构化款/项对齐与并排视图；删除条文引用检查已补（CR-150：更新单标注仍被内置规则引用的删除条文，详情按租户现算问答引用、只扫描最近 5000 条、条号粒度、不逐条定位失效答案）；更新单与语料全租户共享、无留存清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天；抖动为确定性偏移、比例由 `IDCA_LAW_WATCH_BACKOFF_JITTER_RATIO` 配置，默认 0.1、上限 1/3、越界启动报错，只打散失败后的重试时刻（未到封顶时上下浮动，到封顶后自封顶值向下偏移；间隔本身等于封顶的源不打散，保证不早于来源间隔），正常巡检间隔不抖动，多副本巡检轮次已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动（尽力而为，不保证只跑一次）），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化默认不自动生成更新单（`IDCA_LAW_WATCH_AUTO_DRAFT` 开启后自动建待审单，同法规未动过会签的草稿会跨来源合并：草稿里仍是现行原文的条号换用新修订、两边修订不一致时保留先到版本并把冲突条号写进备注，人工更新单不参与；建单失败按同一告警通道推一次 `law_source_draft_failed` 并落投递记录）；变化判定时保存条文正文快照并生成条级字符级差异（CR-144：快照上限 200 KB、最多 10 条/段 60 段/段 300 字符/总 12000 字符，超限只给 `truncated`；快照超限即无 diff），多来源一致性只按条号先到先得、其余条号不交叉校验；来源只能停用不能删除，无租户隔离（变化历史由 CR-137 的脚本按保留期清理已确认记录）；进程内巡检（默认关闭）多副本会各跑一次（已支持启动错峰），仍需单副本或改用 cron 脚本保证严格只跑一次。
@@ -360,7 +361,7 @@ docker compose up -d --build
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；后续可选：结构化款/项对齐、快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道（投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
-6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化（问答反馈差评原因分类已完成，CR-158）。
+6. 报告补充：Word 页脚/封面与模板化（DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
 ## 9. 关键文件索引
@@ -398,7 +399,7 @@ docker compose up -d --build
 | [tests/test_law_source_changes_purge.py](../../tests/test_law_source_changes_purge.py) | 留存清理范围、预演、保留期边界与非法天数用例 |
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
-| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word 报告（Word 支持租户页眉） |
+| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 支持租户页眉，PDF 内嵌中文字体） |
 | [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
 | [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签、逾期统计、转派/期限、重开与附件上传/下载/删除 |
 | [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派、重开、会签与附件接口及审计落点 |
@@ -445,7 +446,7 @@ docker compose up -d --build
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |
-| [deploy/api.Dockerfile](../../deploy/api.Dockerfile) | API 镜像：uv 依赖 + 启动自动迁移 |
+| [deploy/api.Dockerfile](../../deploy/api.Dockerfile) | API 镜像：uv 依赖 + 启动自动迁移 + 中文字体（fonts-wqy-microhei，供 PDF 报告） |
 | [apps/web/Dockerfile](../../apps/web/Dockerfile) | 前端镜像：Next standalone 三阶段构建 |
 | [deploy/compose/docker-compose.yml](../../deploy/compose/docker-compose.yml) | postgres / api / web 一键启动 |
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |

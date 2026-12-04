@@ -1,6 +1,6 @@
 [project]
 name = "idca"
-version = "0.118.0"
+version = "0.119.0"
 description = "Intelligent Data Compliance Agent"
 requires-python = ">=3.12,<3.14"
 dependencies = [
@@ -21,6 +21,7 @@ dependencies = [
     "aiomysql>=0.2",
     "cryptography>=42",
     "openpyxl>=3.1",
+    "fpdf2>=2.8",
 ]
 
 [dependency-groups]

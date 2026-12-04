@@ -112,9 +112,9 @@ async def export_report(
     session: SessionDep,
     user: WorkflowReadUser,
     assessment_id: str,
-    format: Annotated[str, Query(pattern="^(md|docx)$")] = "md",
+    format: Annotated[str, Query(pattern="^(md|docx|pdf)$")] = "md",
 ) -> Response:
-    """导出评估报告：Markdown 或 Word，并写审计。"""
+    """导出评估报告：Markdown、Word 或 PDF，并写审计。"""
     item = await service.get_assessment(session, user.tenant_id, assessment_id)
     if item is None:
         raise NotFoundError("评估不存在")
@@ -125,6 +125,11 @@ async def export_report(
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
         suffix = "docx"
+    elif format == "pdf":
+        branding = await SettingsService(session).branding(user.tenant_id)
+        content = service.report_pdf(item, branding=branding)
+        media_type = "application/pdf"
+        suffix = "pdf"
     else:
         content = service.report_markdown(item)
         media_type = "text/markdown; charset=utf-8"

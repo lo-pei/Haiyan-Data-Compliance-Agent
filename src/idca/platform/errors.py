@@ -65,6 +65,12 @@ class InvalidPayloadError(AppError):
     message = "请求内容不合法"
 
 
+class PdfRenderUnavailableError(AppError):
+    code = 1009
+    status_code = 503
+    message = "PDF 中文字体未配置"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     return UTF8JSONResponse(
         status_code=exc.status_code,

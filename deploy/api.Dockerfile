@@ -10,6 +10,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# PDF 报告需内嵌中文字体（fpdf2 直接读 TTC），缺失时 PDF 导出返回 503
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-wqy-microhei \
+    && rm -rf /var/lib/apt/lists/*
+
 # 先装依赖再拷源码，改业务代码不触发依赖层重建
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

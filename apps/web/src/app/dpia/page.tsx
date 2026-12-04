@@ -129,7 +129,7 @@ export default function DpiaPage() {
     }
   }
 
-  async function exportReport(item: DpiaAssessment, format: "md" | "docx") {
+  async function exportReport(item: DpiaAssessment, format: "md" | "docx" | "pdf") {
     setReporting(true);
     try {
       await downloadDpiaReport(item.id, item.title, format);
@@ -318,6 +318,14 @@ export default function DpiaPage() {
                     className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
                   >
                     导出 Word
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void exportReport(selected, "pdf")}
+                    disabled={reporting}
+                    className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                  >
+                    导出 PDF
                   </button>
                 </div>
               </article>
