@@ -605,6 +605,7 @@ export type LawSource = {
   next_attempt_at: string | null;
   segment_count: number;
   changed_sections: string[];
+  draft_update_id: string;
   created_at: string;
 };
 

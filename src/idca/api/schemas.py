@@ -942,6 +942,8 @@ class LawSourceRead(BaseModel):
     # 逐段指纹覆盖的条数与最近一次变化涉及的条号（人工确认后清空）
     segment_count: int = 0
     changed_sections: list[str] = Field(default_factory=list)
+    # 变化后自动生成的待审更新单（开关关闭或条件不满足时为空）
+    draft_update_id: str = ""
     created_at: datetime
 
 

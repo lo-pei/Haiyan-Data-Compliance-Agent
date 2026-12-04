@@ -764,6 +764,9 @@ class LawSourceWatch(Base):
     last_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 变化后自动生成的待审更新单，以及「法规 + 变化条号 + 内容指纹」去重签名
+    draft_update_id: Mapped[str] = mapped_column(String(36), default="")
+    draft_signature: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

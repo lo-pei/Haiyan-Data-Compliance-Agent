@@ -5,16 +5,20 @@ import pytest_asyncio
 from conftest import auth_header
 
 from idca.domains.law import watch as watch_service
+from idca.domains.law.service import import_corpus
+from idca.domains.law.updates import get_update
 from idca.domains.law.watch import (
     acknowledge_source,
     check_source,
     content_hash,
     create_source,
     is_due,
+    maybe_draft_corpus_update,
     normalize_source_text,
     run_due_sources,
     update_source,
 )
+from idca.platform.config import get_settings
 from idca.platform.models import LawSourceWatch
 
 SOURCES_PATH = "/api/v1/law/sources"
@@ -42,6 +46,19 @@ def _fetcher(text: str):
         return text
 
     return _fetch
+
+
+def _corpus(code: str, version: str, articles: list[tuple[str, str, str]]) -> dict:
+    return {
+        "law_code": code,
+        "law_name": f"测试法（{code}）",
+        "effective_date": "2026-01-01",
+        "source_url": "https://example.gov.cn/law",
+        "corpus_version": version,
+        "articles": [
+            {"article_no": no, "topic": topic, "text": text} for no, topic, text in articles
+        ],
+    }
 
 
 def _boom(message: str = "连接超时"):
@@ -262,3 +279,85 @@ async def test_law_source_check_failure_marks_error(client, tokens, monkeypatch)
     assert data["status"] == "error"
     assert data["consecutive_failures"] == 1
     assert "远端 502" in data["error"]
+
+
+async def test_auto_draft_creates_pending_update_and_dedupes(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", True)
+    await import_corpus(
+        session,
+        _corpus(
+            "TESTDRAFT",
+            "2026.12.1",
+            [("第一条", "目的", "条文甲。"), ("第二条", "范围", "条文乙。")],
+        ),
+    )
+    item = await _make_source(session, "TESTDRAFT", "https://example.gov.cn/draft")
+    await check_source(session, item, fetcher=_fetcher("第一条 条文甲。 第二条 条文乙。"))
+    changed = await check_source(
+        session, item, fetcher=_fetcher("第一条 条文甲（修订）。 第二条 条文乙。")
+    )
+    assert changed["changed"] is True
+
+    update_id = await maybe_draft_corpus_update(session, item, changed)
+    assert update_id
+    await session.refresh(item)
+    assert item.draft_update_id == update_id
+
+    update = await get_update(session, update_id)
+    assert update is not None
+    # 只建单不应用，等待人工核对
+    assert update.status == "pending"
+    assert update.payload["articles"][0]["topic"] == "目的"
+    assert update.payload["articles"][0]["text"] == "条文甲（修订）。"
+    assert [entry["article_no"] for entry in update.diff["updated"]] == ["第一条"]
+
+    # 同一变化重复调用不再建单
+    assert await maybe_draft_corpus_update(session, item, changed) == ""
+
+
+async def test_auto_draft_skips_disabled_missing_corpus_and_unstructured(
+    session, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", False)
+    item = await _make_source(session, "TESTDRAFTOFF", "https://example.gov.cn/draft-off")
+    await check_source(session, item, fetcher=_fetcher("第一条 正文"))
+    changed = await check_source(session, item, fetcher=_fetcher("第一条 正文（修订）"))
+    assert changed["changed"] is True
+    # 开关关闭：不建单
+    assert await maybe_draft_corpus_update(session, item, changed) == ""
+
+    # 开关打开但库里没有该法规语料：不建单
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", True)
+    assert await maybe_draft_corpus_update(session, item, changed) == ""
+
+    # 页面切不出条文标题（整页变化）：不建单
+    await import_corpus(
+        session, _corpus("TESTDRAFTNOSEG", "2026.12.1", [("第一条", "目的", "条文甲。")])
+    )
+    plain = await _make_source(
+        session, "TESTDRAFTNOSEG", "https://example.gov.cn/draft-noseg"
+    )
+    await check_source(session, plain, fetcher=_fetcher("整页正文"))
+    plain_changed = await check_source(session, plain, fetcher=_fetcher("整页正文（修订）"))
+    assert plain_changed["changed"] is True
+    assert plain_changed["changed_sections"] == []
+    assert await maybe_draft_corpus_update(session, plain, plain_changed) == ""
+
+
+async def test_run_due_sources_drafts_update_after_change(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", True)
+    await import_corpus(
+        session, _corpus("TESTDRAFTRUN", "2026.12.1", [("第一条", "目的", "条文甲。")])
+    )
+    item = await _make_source(session, "TESTDRAFTRUN", "https://example.gov.cn/draft-run")
+    await check_source(session, item, fetcher=_fetcher("第一条 条文甲。"))
+
+    summary = await run_due_sources(
+        force=True,
+        source_id=item.id,
+        fetcher=_fetcher("第一条 条文甲（修订）。"),
+    )
+    assert summary["changed"] == 1
+    assert summary["drafted"] == 1
+    await session.refresh(item)
+    assert item.draft_update_id

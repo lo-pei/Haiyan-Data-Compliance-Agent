@@ -24,12 +24,12 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.domains.law import alerts
+from idca.domains.law import alerts, updates
 from idca.platform import alert_delivery
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
-from idca.platform.models import LawSourceWatch
+from idca.platform.models import LawArticle, LawSourceWatch
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +206,7 @@ def source_read(item: LawSourceWatch) -> dict:
         # 逐段指纹覆盖的条数与最近一次变化涉及的条号
         "segment_count": len(item.segment_fingerprints or {}),
         "changed_sections": list(item.changed_sections or []),
+        "draft_update_id": item.draft_update_id or "",
         "created_at": item.created_at,
     }
 
@@ -370,6 +371,7 @@ async def check_source(
     digest = content_hash(text)
     first = not item.content_hash
     changed = bool(item.content_hash) and item.content_hash != digest
+    text_segments = split_articles(text)
     segments = segment_fingerprints(text)
     changed_sections = (
         changed_articles(item.segment_fingerprints or {}, segments) if changed else []
@@ -396,6 +398,8 @@ async def check_source(
         "error": "",
         "segment_count": len(segments),
         "changed_sections": changed_sections,
+        # 仅变化时带出本次切段正文，供自动建单使用；不落库、不进接口响应
+        "segments": text_segments if changed else {},
     }
 
 
@@ -410,6 +414,112 @@ async def acknowledge_source(
     await session.commit()
     await session.refresh(item)
     return item
+
+
+def draft_signature(item: LawSourceWatch, changed_sections: list[str]) -> str:
+    """去重签名：同一法规、同一批变化条号与同一内容指纹只自动建单一次。"""
+    raw = f"{item.law_code}|{','.join(sorted(changed_sections))}|{item.content_hash}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def draft_articles(segments: dict[str, str], topics: dict[str, str]) -> list[dict]:
+    """把「第X条 + 正文」切成语料条目：去掉条号标题，沿用同条号既有主题。"""
+    articles: list[dict] = []
+    for label in sorted(segments, key=article_number):
+        text = segments[label].removeprefix(label).strip()
+        if not text:
+            continue
+        articles.append(
+            {"article_no": label, "topic": topics.get(label, ""), "text": text}
+        )
+    return articles
+
+
+async def maybe_draft_corpus_update(
+    session: AsyncSession,
+    item: LawSourceWatch,
+    result: dict,
+    *,
+    context: AuditContext | None = None,
+    actor_email: str = "law-watch",
+) -> str:
+    """来源内容变化后按最新抓取自动生成待审更新单；只建单，绝不自动应用。
+
+    保守默认：开关 `IDCA_LAW_WATCH_AUTO_DRAFT` 关闭、页面切不出条文、或该法规
+    在库中还没有现行语料时都不建单；同一「法规 + 变化条号 + 内容指纹」只建一次。
+    """
+    if not get_settings().law_watch_auto_draft:
+        return ""
+    changed_sections = list(result.get("changed_sections") or [])
+    segments = result.get("segments") or {}
+    if not result.get("changed") or not changed_sections or not segments:
+        return ""
+    signature = draft_signature(item, changed_sections)
+    if item.draft_signature == signature:
+        return ""
+
+    rows = list(
+        await session.scalars(
+            select(LawArticle).where(LawArticle.law_code == item.law_code)
+        )
+    )
+    if not rows:
+        # 只对已有语料的法规建单，避免把任意网页当成新法规写进参考库
+        return ""
+    articles = draft_articles(segments, {row.article_no: row.topic for row in rows})
+    if not articles:
+        return ""
+
+    payload = {
+        "law_code": item.law_code,
+        # 法规元信息沿用现行语料，避免把来源页地址写成所有条文的出处
+        "law_name": rows[0].law_name or item.law_name,
+        "effective_date": max(
+            (row.effective_date for row in rows if row.effective_date), default=""
+        ),
+        "source_url": max(
+            (row.source_url for row in rows if row.source_url), default=""
+        ),
+        # 自动版本号带来源指纹，应用前须人工改成正式语料版本
+        "corpus_version": f"{datetime.now(UTC):%Y.%m.%d}-watch-{item.content_hash[:6]}",
+        "articles": articles,
+    }
+    try:
+        update = await updates.create_update(
+            session,
+            payload,
+            note=(
+                "来源变化自动生成：应用前须人工核对正文与语料版本，不会自动生效；"
+                f"来源 {item.url}"
+            ),
+            created_by=actor_email,
+        )
+    except ValueError as exc:
+        logger.info("来源 %s 自动建单跳过：%s", item.id, exc)
+        return ""
+    except Exception:  # noqa: BLE001 自动建单失败不能影响来源状态与巡检
+        logger.warning("来源 %s 自动建单失败", item.id, exc_info=True)
+        return ""
+
+    item.draft_update_id = update.id
+    item.draft_signature = signature
+    await session.commit()
+    await session.refresh(item)
+    await record_audit(
+        session,
+        event="law_source_draft_created",
+        context=context or AuditContext(trace_id="law-watch-draft"),
+        tenant_id=get_settings().default_tenant_id,
+        actor_email=actor_email,
+        detail={
+            "source_id": item.id,
+            "law_code": item.law_code,
+            "update_id": update.id,
+            "corpus_version": update.corpus_version,
+            "changed_sections": changed_sections[:50],
+        },
+    )
+    return update.id
 
 
 async def audit_check_result(
@@ -516,7 +626,7 @@ async def run_due_sources(
         if source_id or force or is_due(item, now)
     ][:limit]
 
-    summary = {"checked": 0, "changed": 0, "failed": 0}
+    summary = {"checked": 0, "changed": 0, "failed": 0, "drafted": 0}
     for watch_id in due:
         async with get_session_factory()() as session:
             item = await session.get(LawSourceWatch, watch_id)
@@ -529,11 +639,14 @@ async def run_due_sources(
                 continue
             await audit_check_result(session, item, result)
             await notify_check_result(item, result, now=now, session=session)
+            drafted = await maybe_draft_corpus_update(session, item, result)
             summary["checked"] += 1
             if result["changed"]:
                 summary["changed"] += 1
             if result["status"] == "error":
                 summary["failed"] += 1
+            if drafted:
+                summary["drafted"] += 1
     return summary
 
 

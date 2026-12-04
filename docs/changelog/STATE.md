@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.96.0` · 对应 CR [CR-20261204-133](2026/CR-20261204-133-remediation-email-channel.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.97.0` · 对应 CR [CR-20261204-134](2026/CR-20261204-134-law-watch-auto-draft.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.96.0` |
+| 当前版本 | `v0.97.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0040，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0041，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -62,7 +62,7 @@
 | C4 页面 | `/dpia`：场景问卷 → 风险等级、得分与结论，评估记录与 Markdown/Word 报告；`/incidents`：登记 → 通知义务与 72h 时限、标记上报/通知、报送草稿；导航按 `workflow:*` 过滤，审计补 DPIA 与事件 5 个筛选项；问卷「第三方」题选项键去重（`not_applicable` / `none`） |
 | 整改闭环 | 迁移 0031 新建 `remediation_tasks` / `remediation_events`；五状态机 open→in_progress→pending_review→verified→closed（驳回退回 in_progress 且必填理由，复验记录复验人/时间/意见）；逾期排除已复验与已关闭；`/remediation/tasks` 创建/列表/统计/详情/流转 5 个接口，审计 `remediation_task_created` / `remediation_task_transitioned`；页面 `/remediation` 含指标、新建、详情动作与流转时间线 |
 | 法规更新流水线 | 迁移 0032 新建 `law_corpus_updates`（全租户共享，无 `tenant_id`）；`domains/law/updates.py` 提供 `diff_corpus`（新增/变化/删除/未变，版本号不计入内容字段）、`referenced_numbers`（中文数字与「第X条至第Y条」区间）、`affected_rules`（与规则 `article` 求交集，仅 PIPL）、`preview/create/apply/discard`；应用时按最新库状态重算差异、增改删条文并递增语料版本；`POST/GET /law/updates`、详情、`/apply`、`/discard`，新增 `law:write`（仅两个管理员角色），审计 `law_corpus_update_created/applied/discarded`；`scripts/diff_law_corpus.py` 支持预演/提交/应用/弃用；`/law` 页新增「语料更新」区块（YAML 提交、最近 5 条与影响规则、应用/弃用） |
-| 法规来源监听 | 迁移 0033 新建 `law_source_watches`（全租户共享）：法规代码/名称、来源地址、内容指纹、状态 ok/changed/error、错误摘要、检查间隔（默认 1440 分钟）、连续失败、启用开关与最近检查/变化时间，`(law_code,url)` 唯一；`domains/law/watch.py` 抓取来源页后折叠空白取 SHA-256，首次只建基线、变化置 `changed` 并保留到人工确认、异常置 `error` 且不清空旧指纹；`GET/POST /law/sources`、详情、`PATCH`（改地址重置基线）、`/check`、`/ack`，沿用 `law:read`/`law:write`；审计 `law_source_created/updated/changed/check_failed/acknowledged`（不记正文，连续失败不重复写）；进程内 `LawWatchWorker`（`IDCA_LAW_WATCH_INTERVAL_MINUTES` 默认 0 关闭）与 `scripts/check_law_sources.py`；`/law` 页新增「来源监听」区块，审计页补 5 个筛选项 |
+| 法规来源监听 | 迁移 0033 新建 `law_source_watches`（全租户共享）：法规代码/名称、来源地址、内容指纹、状态 ok/changed/error、错误摘要、检查间隔（默认 1440 分钟）、连续失败、启用开关与最近检查/变化时间，`(law_code,url)` 唯一；`domains/law/watch.py` 抓取来源页后折叠空白取 SHA-256，首次只建基线、变化置 `changed` 并保留到人工确认、异常置 `error` 且不清空旧指纹；`GET/POST /law/sources`、详情、`PATCH`（改地址重置基线）、`/check`、`/ack`，沿用 `law:read`/`law:write`；审计 `law_source_created/updated/changed/check_failed/acknowledged`（不记正文，连续失败不重复写）；进程内 `LawWatchWorker`（`IDCA_LAW_WATCH_INTERVAL_MINUTES` 默认 0 关闭）与 `scripts/check_law_sources.py`；`/law` 页新增「来源监听」区块，审计页补 5 个筛选项；迁移 0041 加 `draft_update_id`/`draft_signature`，`IDCA_LAW_WATCH_AUTO_DRAFT`（默认关闭）开启后变化时按最新抓取自动生成 `pending` 更新单（法规元信息沿用现行语料、只让正文参与差异、按「法规+变化条号+内容指纹」去重、绝不自动应用），审计 `law_source_draft_created` |
 | 法规更新会签与回滚 | 迁移 0035 给 `law_corpus_updates` 加 `approvers`/`approval_threshold`/`snapshot`/`rolled_back_by`/`rolled_back_at`，新建 `law_corpus_update_approvals`；创建更新单可配会签人（≤10）与通过人数，`apply` 前未达阈值 422、非会签人 `POST /law/updates/{id}/approve` 403、驳回即弃用；差异项补字段级新旧值与 `content_diff`（限 120 行），应用时把变化/删除条文旧值写快照，`POST /law/updates/{id}/rollback` 恢复快照并删除本次新增条文（仅最近一次可回滚）；审计 `law_corpus_update_approved/rejected/rolled_back`；`/law` 页面补会签、正文差异、回滚，列表批量取会签行 |
 | 整改会签与提醒 | 迁移 0034 给 `remediation_tasks` 加 `approvers`（JSON 邮箱列表）/`approval_threshold`/`reminder_sent_at`/`escalated_at`，新建 `remediation_approvals`（逐人 pending/approved/rejected、意见、时间，`(task_id,approver_email)` 唯一）；配置会签人后 `approve` 逐人记录、达到阈值才 `verified`（未达写 `countersign`），非会签人 403、重复通过 422，驳回退回 `in_progress` 且重新提交重置会签行；`domains/compliance/remediation_watch.py` 对临近到期（`IDCA_REMEDIATION_REMINDER_HOURS` 默认 24）写一次提醒、逾期写一次升级，审计 `remediation_task_reminded/escalated`，进程内 `RemediationWatchWorker`（`IDCA_REMEDIATION_WATCH_INTERVAL_MINUTES` 默认 60，0 关闭）；`/remediation` 补会签进度与提醒/升级标记，`stats` 增 `due_soon`/`escalated`，审计页补 2 个筛选项；创建任务未填会签人时按 `IDCA_REMEDIATION_APPROVERS_BY_SEVERITY`（JSON：严重程度 → 邮箱数组/逗号串）自动带出，显式填写优先，配置缺失或非法时退回单人复验并在创建事件标注来源 |
 | 整改通知 Webhook | 新增 `domains/compliance/remediation_alerts.py`：提醒/升级置位后 best-effort POST JSON，`IDCA_REMEDIATION_ALERT_WEBHOOK_URL` 留空只写审计，超时 `IDCA_REMEDIATION_ALERT_WEBHOOK_TIMEOUT_SECONDS`（默认 5 秒），接收人 `IDCA_REMEDIATION_ALERT_RECIPIENTS`（逗号/分号分隔）随载荷下发；同一任务同一动作只推一次，成功/失败分别写 `remediation_task_notified` / `remediation_task_notify_failed`（含 `notify_event`、`recipients`），推送失败不回滚提醒/升级状态；`summary` 增 `notified` / `notify_failed` 并在 worker 日志打印，审计页补 2 个筛选项 |
@@ -187,7 +187,7 @@
 | POST | `/api/v1/law/updates/{id}/apply` | `law:write`，应用更新单：校验会签阈值、写入旧条文快照、按当前库重算差异、增改删条文并重建检索索引；仅 pending 可应用，否则 422；审计 `law_corpus_update_applied` |
 | POST | `/api/v1/law/updates/{id}/rollback` | `law:write`，把最近一次应用的更新单回滚到应用前快照（恢复变化/删除条文、删除本次新增条文）；仅 applied 且无更晚应用时可回滚；审计 `law_corpus_update_rolled_back` |
 | POST | `/api/v1/law/updates/{id}/discard` | `law:write`，弃用待审更新单（可带原因），条文表不动；仅 pending 可弃用；审计 `law_corpus_update_discarded` |
-| GET | `/api/v1/law/sources` | `law:read`，法规来源监听清单分页，可按 `status` / `law` 过滤，时间正序；含 `next_attempt_at`（失败退避后的下次检查时间）、`segment_count` 与 `changed_sections`（最近变化的条号） |
+| GET | `/api/v1/law/sources` | `law:read`，法规来源监听清单分页，可按 `status` / `law` 过滤，时间正序；含 `next_attempt_at`（失败退避后的下次检查时间）、`segment_count`、`changed_sections`（最近变化的条号）与 `draft_update_id`（自动生成的待审更新单） |
 | GET | `/api/v1/law/sources/{id}` | `law:read`，来源详情（状态、指纹时间、连续失败与错误、逐段条数与受影响条号），不存在 404 |
 | POST | `/api/v1/law/sources` | `law:write`，登记来源 `{law_code, law_name, url, check_interval_minutes(15..10080)}`，只建配置不抓取；重复地址/非法地址 422；审计 `law_source_created` |
 | PATCH | `/api/v1/law/sources/{id}` | `law:write`，改名称/地址/间隔或停用；改地址清空指纹并重置状态；审计 `law_source_updated` |
@@ -223,7 +223,7 @@
 - DPIA PDF（需确定中文字体渲染方案）；法规问答记录无归档式清理
 - 问答反馈按 Prompt 版本 / 时间范围统计与差评原因分类
 - 按严重程度自动选会签人已支持（全局 JSON 配置）；短信通道（邮件与 Webhook 已可用）
-- 法规来源变化自动生成待审更新单
+- 法规更新单会签人仍需手工填写；自动建单无跨来源合并与失败告警
 
 ## 5. 阻塞项 / 待确认
 
@@ -252,7 +252,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 418 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 421 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -330,7 +330,7 @@ docker compose up -d --build
 
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
-3. 来源监听补充：变化自动生成待审更新单（需先确认自动建单策略）、段落级 diff 与历史、退避抖动。
+3. 来源监听补充：段落级 diff 与历史、退避抖动、自动建单的跨来源合并与失败告警（自动建单已支持，见 CR-134）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道、投递详情与批量重投。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
 6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；问答反馈按 Prompt 版本 / 时间范围统计与差评分类。
@@ -357,7 +357,7 @@ docker compose up -d --build
 | [src/idca/knowledge/matrices](../../src/idca/knowledge/matrices) | 三套内置分级矩阵（个人信息 / GB/T 43697 / 金融 JR/T 0197） |
 | [src/idca/domains/law/service.py](../../src/idca/domains/law/service.py) | 法规语料导入（幂等 / dry-run）、条文检索打分、法规汇总 |
 | [src/idca/domains/law/updates.py](../../src/idca/domains/law/updates.py) | 法规更新单：差异比对、会签、快照回滚、条文引用解析与影响规则、应用/弃用 |
-| [src/idca/domains/law/watch.py](../../src/idca/domains/law/watch.py) | 法规来源监听：抓取、整页与逐段指纹比对、受影响条号、状态与失败累计、失败退避、进程内巡检 |
+| [src/idca/domains/law/watch.py](../../src/idca/domains/law/watch.py) | 法规来源监听：抓取、整页与逐段指纹比对、受影响条号、状态与失败累计、失败退避、进程内巡检、变化后自动建待审更新单（默认关闭） |
 | [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计与 Markdown 报告 |
 | [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、payload 构造与 Webhook 推送 |
@@ -414,7 +414,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0039 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0041 |
 
 ## 10. 协作约定摘要
 

@@ -709,6 +709,9 @@ async def check_law_source(
         session, item, result, context=audit_context(request), actor_email=user.email
     )
     await watch_service.notify_check_result(item, result, session=session)
+    await watch_service.maybe_draft_corpus_update(
+        session, item, result, context=audit_context(request), actor_email=user.email
+    )
     return ApiResponse(
         data=LawSourceCheckRead(
             source=LawSourceRead.model_validate(watch_service.source_read(item)),

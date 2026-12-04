@@ -510,7 +510,9 @@ export default function LawPage() {
         result.first_baseline
           ? `已建立 ${item.law_code} 的内容基线，后续检查才能判断变化。`
           : result.changed
-            ? `${item.law_code} 来源内容有变化，请下载官方文本后提交语料更新单。`
+            ? result.source.draft_update_id
+              ? `${item.law_code} 来源内容有变化，已自动生成待审更新单，请在「语料更新」中核对后应用。`
+              : `${item.law_code} 来源内容有变化，请下载官方文本后提交语料更新单。`
             : `${item.law_code} 来源内容与基线一致。`,
       );
       await refreshSources();
@@ -1421,6 +1423,11 @@ export default function LawPage() {
                           {item.consecutive_failures > 0 ? (
                             <span className="text-[11px] text-danger">
                               连续失败 {item.consecutive_failures} 次
+                            </span>
+                          ) : null}
+                          {item.draft_update_id ? (
+                            <span className="text-[11px] text-accent">
+                              已自动生成待审更新单
                             </span>
                           ) : null}
                         </div>

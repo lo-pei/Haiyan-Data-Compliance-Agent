@@ -46,7 +46,7 @@ async def _run(source_id: str, force: bool, limit: int) -> int:
     )
     print(
         f"检查 {summary['checked']} 个来源：变化 {summary['changed']} 个，"
-        f"失败 {summary['failed']} 个。"
+        f"自动建单 {summary['drafted']} 个，失败 {summary['failed']} 个。"
     )
     async with get_session_factory()() as session:
         items, _ = await watch_service.list_sources(session, limit=100, offset=0)

@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     # 告警 Webhook：留空关闭；POST JSON，失败只记日志不阻塞巡检
     law_watch_alert_webhook_url: str = ""
     law_watch_alert_webhook_timeout_seconds: float = 5.0
+    # 变化后自动生成待审更新单：默认关闭；只建 pending 单，绝不自动应用
+    law_watch_auto_draft: bool = False
 
     # 整改提醒与超期升级：进程内巡检间隔（分钟），0 关闭
     remediation_watch_interval_minutes: int = 60
