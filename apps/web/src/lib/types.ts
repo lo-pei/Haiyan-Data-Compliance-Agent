@@ -207,6 +207,14 @@ export type AttachmentLimits = {
   updated_at: string | null;
 };
 
+export type RemediationReopenLimit = {
+  limit: number | null;
+  effective_limit: number;
+  global_limit: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type RemediationApproverSeverity = "high" | "medium" | "low";
 
 export type RemediationApprovers = {
@@ -902,6 +910,7 @@ export type RemediationTask = {
   approval_threshold: number;
   reminder_sent_at: string | null;
   escalated_at: string | null;
+  reopen_count: number;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -942,4 +951,6 @@ export type RemediationStats = {
   overdue: number;
   due_soon: number;
   escalated: number;
+  reopened: number;
+  reopen_total: number;
 };

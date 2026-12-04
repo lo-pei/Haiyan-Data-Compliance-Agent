@@ -409,6 +409,10 @@ async def transition(
     else:
         if item.status != expected:
             raise ValueError(f"当前状态为 {item.status}，不能执行 {ACTION_LABEL[action]}")
+        if action == "reopen":
+            limit = await _reopen_limit(session, item.tenant_id)
+            if limit > 0 and (item.reopen_count or 0) >= limit:
+                raise ValueError(f"重开次数已达上限 {limit} 次")
         event_note = note.strip()
 
     previous = item.status
@@ -416,7 +420,8 @@ async def transition(
     if action == "submit":
         await _reset_approvals(session, item)
     if action == "reopen":
-        # 重开后重新纳入提醒/升级巡检，避免沿用关闭前的提醒标记
+        # 重开后重新纳入提醒/升级巡检，避免沿用关闭前的提醒标记；累计次数供上限校验与统计
+        item.reopen_count = (item.reopen_count or 0) + 1
         item.reminder_sent_at = None
         item.escalated_at = None
     if event_action == "approve":
@@ -533,12 +538,37 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
             open_status,
         )
     )
+    reopened_row = (
+        await session.execute(
+            select(
+                func.count(RemediationTask.id),
+                func.coalesce(func.sum(RemediationTask.reopen_count), 0),
+            ).where(
+                RemediationTask.tenant_id == tenant_id,
+                RemediationTask.reopen_count > 0,
+            )
+        )
+    ).one()
+    reopened, reopen_total = reopened_row
     return {
         **counts,
         "overdue": int(overdue or 0),
         "due_soon": int(due_soon or 0),
         "escalated": int(escalated or 0),
+        "reopened": int(reopened or 0),
+        "reopen_total": int(reopen_total or 0),
     }
+
+
+async def _reopen_limit(session: AsyncSession, tenant_id: str) -> int:
+    """生效的重开次数上限：租户级覆盖优先，否则回落全局配置；0 表示不限制。"""
+    limit = get_settings().remediation_reopen_limit
+    row = await session.scalar(
+        select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)
+    )
+    if row is not None and row.remediation_reopen_limit is not None:
+        limit = row.remediation_reopen_limit
+    return max(0, int(limit))
 
 
 def _attachment_name(filename: str) -> str:

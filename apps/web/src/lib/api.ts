@@ -52,6 +52,7 @@ import type {
   RemediationAttachment,
   RemediationBatchTransferResult,
   RemediationPage,
+  RemediationReopenLimit,
   RemediationStats,
   RemediationTask,
   Segment,
@@ -271,6 +272,19 @@ export function updateAttachmentLimits(payload: {
   limit: number | null;
 }): Promise<AttachmentLimits> {
   return request<AttachmentLimits>("/api/v1/settings/attachments", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getRemediationReopenLimit(): Promise<RemediationReopenLimit> {
+  return request<RemediationReopenLimit>("/api/v1/settings/remediation-reopen");
+}
+
+export function updateRemediationReopenLimit(payload: {
+  limit: number | null;
+}): Promise<RemediationReopenLimit> {
+  return request<RemediationReopenLimit>("/api/v1/settings/remediation-reopen", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

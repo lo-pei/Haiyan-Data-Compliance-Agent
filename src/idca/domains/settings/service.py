@@ -329,6 +329,32 @@ class SettingsService:
             return list(global_map.get(severity) or [])
         return list(effective.get(severity) or [])
 
+    async def remediation_reopen_limit(
+        self, tenant_id: str
+    ) -> tuple[int | None, int, int]:
+        """整改任务重开次数上限：返回租户覆盖原始值、生效值与全局值。
+
+        覆盖值为 `None` 表示未配置、回落全局；0 表示不限制。
+        """
+        row = await self._row(tenant_id)
+        global_limit = get_settings().remediation_reopen_limit
+        limit = row.remediation_reopen_limit if row is not None else None
+        return (limit, limit if limit is not None else global_limit, global_limit)
+
+    async def update_remediation_reopen_limit(
+        self, tenant_id: str, actor_email: str, *, limit: int | None
+    ) -> TenantSettings:
+        """保存租户级重开次数上限；`None` 表示清除覆盖、回落全局配置。"""
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.remediation_reopen_limit = limit
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
     async def default_template(self, tenant_id: str) -> str:
         row = await self._row(tenant_id)
         template = (row.default_template if row else "") or "standard"

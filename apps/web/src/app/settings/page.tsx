@@ -9,6 +9,7 @@ import {
   getClassificationSettings,
   getRemediationAlertRecipients,
   getRemediationApprovers,
+  getRemediationReopenLimit,
   getReportSettings,
   listClassificationRuleVersions,
   restoreClassificationRuleVersion,
@@ -17,6 +18,7 @@ import {
   updateClassificationSettings,
   updateRemediationAlertRecipients,
   updateRemediationApprovers,
+  updateRemediationReopenLimit,
   updateReportSettings,
 } from "@/lib/api";
 import type {
@@ -28,6 +30,7 @@ import type {
   ClassificationSettings,
   RemediationAlertRecipients,
   RemediationApprovers,
+  RemediationReopenLimit,
   ReportSettings,
 } from "@/lib/types";
 
@@ -265,6 +268,11 @@ export default function ReportSettingsPage() {
   const [limitsBusy, setLimitsBusy] = useState(false);
   const [limitsNotice, setLimitsNotice] = useState("");
   const [limitsError, setLimitsError] = useState("");
+  const [reopenLimit, setReopenLimit] = useState<RemediationReopenLimit | null>(null);
+  const [reopenLimitText, setReopenLimitText] = useState("");
+  const [reopenLimitBusy, setReopenLimitBusy] = useState(false);
+  const [reopenLimitNotice, setReopenLimitNotice] = useState("");
+  const [reopenLimitError, setReopenLimitError] = useState("");
   const [approvers, setApprovers] = useState<RemediationApprovers | null>(null);
   const [approverText, setApproverText] = useState<Record<string, string>>({
     high: "",
@@ -290,6 +298,7 @@ export default function ReportSettingsPage() {
         classification,
         history,
         limitsData,
+        reopenLimitData,
         approversData,
         alertRecipientsData,
       ] = await Promise.all([
@@ -297,6 +306,7 @@ export default function ReportSettingsPage() {
         getClassificationSettings(),
         listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
         getAttachmentLimits(),
+        getRemediationReopenLimit(),
         getRemediationApprovers(),
         getRemediationAlertRecipients(),
       ]);
@@ -308,6 +318,8 @@ export default function ReportSettingsPage() {
       setLimits(limitsData);
       setQuotaText(limitsToText(limitsData.quota_mb));
       setLimitText(limitsToText(limitsData.limit));
+      setReopenLimit(reopenLimitData);
+      setReopenLimitText(limitsToText(reopenLimitData.limit));
       setApprovers(approversData);
       setApproverText(severityEmailsToText(approversData));
       setAlertRecipients(alertRecipientsData);
@@ -381,6 +393,47 @@ export default function ReportSettingsPage() {
       setLimitsError(err instanceof ApiError ? err.message : "保存附件上限失败");
     } finally {
       setLimitsBusy(false);
+    }
+  }
+
+  async function submitReopenLimit() {
+    setReopenLimitNotice("");
+    setReopenLimitError("");
+    const limit = parseLimitInput(reopenLimitText);
+    if (limit === undefined) {
+      setReopenLimitError("上限需填写为非负整数；留空表示跟随全局，0 表示不限制");
+      return;
+    }
+    if (limit !== null && limit > 100) {
+      setReopenLimitError("重开次数上限最大为 100 次");
+      return;
+    }
+    setReopenLimitBusy(true);
+    try {
+      const data = await updateRemediationReopenLimit({ limit });
+      setReopenLimit(data);
+      setReopenLimitText(limitsToText(data.limit));
+      setReopenLimitNotice("已保存，重开已关闭任务时按新生效值校验");
+    } catch (err) {
+      setReopenLimitError(err instanceof ApiError ? err.message : "保存重开上限失败");
+    } finally {
+      setReopenLimitBusy(false);
+    }
+  }
+
+  async function clearReopenLimit() {
+    setReopenLimitNotice("");
+    setReopenLimitError("");
+    setReopenLimitText("");
+    setReopenLimitBusy(true);
+    try {
+      const data = await updateRemediationReopenLimit({ limit: null });
+      setReopenLimit(data);
+      setReopenLimitNotice("已清空覆盖，重开次数上限回落部署全局配置");
+    } catch (err) {
+      setReopenLimitError(err instanceof ApiError ? err.message : "保存重开上限失败");
+    } finally {
+      setReopenLimitBusy(false);
     }
   }
 
@@ -880,6 +933,77 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {limits?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">重开次数上限</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {reopenLimit
+              ? `生效：${
+                  reopenLimit.effective_limit > 0
+                    ? `每个任务最多重开 ${reopenLimit.effective_limit} 次`
+                    : "不限制"
+                }`
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          已关闭的整改任务可填写理由重开，本上限按任务累计重开次数校验。留空表示跟随部署全局配置，填 0
+          表示不限制；修改后对重开操作立即生效。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <label className="block max-w-[320px] text-xs text-ink-muted">
+              单个任务重开次数上限（次）
+              <input
+                aria-label="整改任务重开次数上限"
+                value={reopenLimitText}
+                inputMode="numeric"
+                onChange={(event) => setReopenLimitText(event.target.value)}
+                placeholder={
+                  reopenLimit && reopenLimit.global_limit > 0
+                    ? `跟随全局（${reopenLimit.global_limit} 次）`
+                    : "跟随全局（不限制）"
+                }
+                className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+              />
+            </label>
+            {reopenLimitError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {reopenLimitError}
+              </p>
+            ) : null}
+            {reopenLimitNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {reopenLimitNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={reopenLimitBusy}
+                onClick={() => void submitReopenLimit()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {reopenLimitBusy ? "保存中…" : "保存重开上限"}
+              </button>
+              <button
+                type="button"
+                disabled={reopenLimitBusy}
+                onClick={() => void clearReopenLimit()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空覆盖（回落全局）
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {reopenLimit?.updated_by || "—"}
               </span>
             </div>
           </div>

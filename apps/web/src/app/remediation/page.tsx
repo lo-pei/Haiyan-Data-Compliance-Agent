@@ -387,6 +387,7 @@ export default function RemediationPage() {
             <span className={stats.due_soon > 0 ? "text-warn" : ""}>临近到期 {stats.due_soon}</span>
             <span className={stats.overdue > 0 ? "text-danger" : ""}>逾期 {stats.overdue}</span>
             <span className={stats.escalated > 0 ? "text-danger" : ""}>已升级 {stats.escalated}</span>
+            <span className={stats.reopened > 0 ? "text-warn" : ""}>已重开 {stats.reopened}</span>
           </div>
         ) : null}
       </div>
@@ -559,6 +560,9 @@ export default function RemediationPage() {
                     <span className="text-warn">已提醒</span>
                   ) : null}
                   {selected.escalated_at ? <span className="text-danger">已升级</span> : null}
+                  {selected.reopen_count > 0 ? (
+                    <span className="text-warn">{`已重开 ${selected.reopen_count} 次`}</span>
+                  ) : null}
                 </div>
 
                 {selected.approvers.length > 0 ? (

@@ -417,6 +417,11 @@ class TenantSettings(Base):
     remediation_alert_recipients_by_severity: Mapped[dict | None] = mapped_column(
         JSON, nullable=True
     )
+    # 单个整改任务的重开次数上限：NULL 表示回落全局 IDCA_REMEDIATION_REOPEN_LIMIT，
+    # 0 表示不限制，>0 表示达到次数后拒绝重开
+    remediation_reopen_limit: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -964,6 +969,10 @@ class RemediationTask(Base):
     )
     escalated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # 累计重开次数：每次 closed → open 加 1，用于重开上限与统计
+    reopen_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
     )
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(

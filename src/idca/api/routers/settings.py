@@ -22,6 +22,8 @@ from idca.api.schemas import (
     RemediationAlertRecipientsUpdate,
     RemediationApproversRead,
     RemediationApproversUpdate,
+    RemediationReopenLimitRead,
+    RemediationReopenLimitUpdate,
     ReportSettingsRead,
     ReportSettingsUpdate,
 )
@@ -475,6 +477,63 @@ async def update_remediation_alert_recipients(
                 severity: len(emails)
                 for severity, emails in (data.by_severity or {}).items()
             },
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _reopen_limit_read(
+    service: SettingsService, tenant_id: str
+) -> RemediationReopenLimitRead:
+    row = await service.get_report(tenant_id)
+    limit, effective, global_limit = await service.remediation_reopen_limit(tenant_id)
+    return RemediationReopenLimitRead(
+        limit=limit,
+        effective_limit=effective,
+        global_limit=global_limit,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/remediation-reopen", response_model=ApiResponse[RemediationReopenLimitRead]
+)
+async def read_remediation_reopen_limit(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[RemediationReopenLimitRead]:
+    """读取整改任务重开次数上限：`limit` 为空表示未覆盖、回落全局；0 表示不限制。"""
+    service = SettingsService(session)
+    data = await _reopen_limit_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/remediation-reopen", response_model=ApiResponse[RemediationReopenLimitRead]
+)
+async def update_remediation_reopen_limit(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: RemediationReopenLimitUpdate,
+) -> ApiResponse[RemediationReopenLimitRead]:
+    """保存整改任务重开次数上限；留空表示清除覆盖、回落全局配置。"""
+    service = SettingsService(session)
+    await service.update_remediation_reopen_limit(
+        user.tenant_id, user.email, limit=payload.limit
+    )
+    data = await _reopen_limit_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "remediation_reopen",
+            "limit": payload.limit,
+            "overridden": payload.limit is not None,
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

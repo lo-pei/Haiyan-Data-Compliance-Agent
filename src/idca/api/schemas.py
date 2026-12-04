@@ -443,6 +443,22 @@ class RemediationAlertRecipientsUpdate(BaseModel):
         return self
 
 
+class RemediationReopenLimitRead(BaseModel):
+    """整改任务重开次数上限：`limit` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
+
+    limit: int | None = None
+    effective_limit: int
+    global_limit: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class RemediationReopenLimitUpdate(BaseModel):
+    """留空（null）表示清除覆盖、回落全局配置；0 表示不限制。"""
+
+    limit: int | None = Field(default=None, ge=0, le=100)
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 
@@ -1377,6 +1393,7 @@ class RemediationRead(BaseModel):
     approval_threshold: int = 1
     reminder_sent_at: datetime | None = None
     escalated_at: datetime | None = None
+    reopen_count: int = 0
     created_by: str = ""
     created_at: datetime
     updated_at: datetime
@@ -1402,6 +1419,9 @@ class RemediationStatsRead(BaseModel):
     overdue: int = 0
     due_soon: int = 0
     escalated: int = 0
+    # 重开统计：reopened 为曾重开过的任务数，reopen_total 为累计重开次数
+    reopened: int = 0
+    reopen_total: int = 0
 
 
 class ApiKeyCreate(BaseModel):

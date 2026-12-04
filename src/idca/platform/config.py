@@ -121,6 +121,8 @@ class Settings(BaseSettings):
     # 按严重程度自动带出的会签人（JSON：{"high": ["a@x"], "medium": [...]}），
     # 创建任务未填会签人时生效；留空或非法 JSON 均视为不启用
     remediation_approvers_by_severity: str = ""
+    # 单个整改任务的重开次数上限：0 表示不限制；租户级可覆盖
+    remediation_reopen_limit: int = 0
 
     # 邮件通道（整改告警与失败重投）：SMTP 服务器留空即关闭；发件人留空回落账号
     smtp_host: str = ""
