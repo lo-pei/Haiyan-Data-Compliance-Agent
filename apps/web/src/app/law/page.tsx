@@ -10,9 +10,11 @@ import {
   applyLawCorpusUpdate,
   approveLawCorpusUpdate,
   askLaw,
+  cancelLawCorpusRollback,
   checkLawSource,
   createLawCorpusUpdate,
   createLawSource,
+  decideLawCorpusRollback,
   discardLawCorpusUpdate,
   downloadLawQaReport,
   getLawCorpusUpdate,
@@ -68,6 +70,12 @@ const DECISION_COLOR: Record<string, string> = {
 function approvedCount(item: LawCorpusUpdate): number {
   return item.approvals.filter((row: LawCorpusUpdateApproval) => row.decision === "approved")
     .length;
+}
+
+function approvedRollbackCount(item: LawCorpusUpdate): number {
+  return item.rollback_approvals.filter(
+    (row: LawCorpusUpdateApproval) => row.decision === "approved",
+  ).length;
 }
 
 function canApply(item: LawCorpusUpdate): boolean {
@@ -567,8 +575,11 @@ export default function LawPage() {
   }
 
   async function rollbackCorpusUpdate(item: LawCorpusUpdate) {
+    const needsApproval = item.approvers.length > 0;
     const confirmed = window.confirm(
-      `回滚 ${item.law_name} 到应用前的条文快照？仅当没有更晚的更新单生效时可回滚。`,
+      needsApproval
+        ? `回滚 ${item.law_name} 需要会签：提交回滚申请后由会签人审批，达到通过人数即自动执行。仅当没有更晚的更新单生效时可回滚。`
+        : `回滚 ${item.law_name} 到应用前的条文快照？仅当没有更晚的更新单生效时可回滚。`,
     );
     if (!confirmed) return;
     setUpdateBusy(item.id);
@@ -576,11 +587,17 @@ export default function LawPage() {
     setUpdateMessage("");
     try {
       const result = await rollbackLawCorpusUpdate(item.id);
-      setUpdateMessage(
-        `已回滚：恢复 ${String(result.result.restored)} 条、删除新增 ${String(
-          result.result.deleted,
-        )} 条，语料版本回到 ${String(result.result.corpus_version) || "应用前"}。`,
-      );
+      if (result.pending) {
+        setUpdateMessage(
+          `已登记回滚申请：等待会签（0/${result.update.approval_threshold}），达到通过人数后自动执行回滚。`,
+        );
+      } else {
+        setUpdateMessage(
+          `已回滚：恢复 ${String(result.result.restored)} 条、删除新增 ${String(
+            result.result.deleted,
+          )} 条，语料版本回到 ${String(result.result.corpus_version) || "应用前"}。`,
+        );
+      }
       await Promise.all([
         refreshUpdates(),
         listLaws()
@@ -590,6 +607,63 @@ export default function LawPage() {
       ]);
     } catch (err) {
       setUpdateError(err instanceof ApiError ? err.message : "回滚失败，请稍后重试");
+    } finally {
+      setUpdateBusy("");
+    }
+  }
+
+  async function decideRollback(item: LawCorpusUpdate, action: "approve" | "reject") {
+    const note = window.prompt(action === "approve" ? "回滚会签意见（可留空）：" : "驳回回滚的理由：", "");
+    if (note === null) return;
+    if (action === "reject" && !note.trim()) {
+      setUpdateError("驳回回滚需填写理由。");
+      return;
+    }
+    setUpdateBusy(item.id);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      const result = await decideLawCorpusRollback(item.id, action, note.trim());
+      if (action === "reject") {
+        setUpdateMessage("已驳回回滚申请，更新单保持已应用。");
+      } else if (result.pending) {
+        setUpdateMessage(
+          `已记录回滚会签（${approvedRollbackCount(result.update)}/${
+            result.update.approval_threshold
+          }），等待其他会签人。`,
+        );
+      } else {
+        setUpdateMessage(
+          `回滚会签已满足并通过，已执行回滚：恢复 ${String(
+            result.result.restored,
+          )} 条、删除新增 ${String(result.result.deleted)} 条。`,
+        );
+      }
+      await Promise.all([
+        refreshUpdates(),
+        listLaws()
+          .then(setLaws)
+          .catch(() => undefined),
+        refresh(),
+      ]);
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "回滚会签失败，请稍后重试");
+    } finally {
+      setUpdateBusy("");
+    }
+  }
+
+  async function cancelRollback(item: LawCorpusUpdate) {
+    if (!window.confirm("撤回该回滚申请？更新单保持已应用，之后可以重新申请。")) return;
+    setUpdateBusy(item.id);
+    setUpdateError("");
+    setUpdateMessage("");
+    try {
+      await cancelLawCorpusRollback(item.id);
+      setUpdateMessage("已撤回回滚申请，更新单保持已应用。");
+      await refreshUpdates();
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "撤回失败，请稍后重试");
     } finally {
       setUpdateBusy("");
     }
@@ -1635,16 +1709,67 @@ export default function LawPage() {
                           </div>
                         ) : null}
                         {item.status === "applied" ? (
-                          <div className="mt-2 flex items-center gap-4">
-                            <button
-                              type="button"
-                              onClick={() => void rollbackCorpusUpdate(item)}
-                              disabled={updateBusy === item.id}
-                              className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
-                            >
-                              回滚到此单应用前
-                            </button>
-                          </div>
+                          item.rollback_requested_at ? (
+                            <div className="mt-2 flex flex-col gap-2">
+                              <p className="text-[11px] leading-5 text-warn">
+                                {`回滚会签 ${approvedRollbackCount(item)}/${item.approval_threshold}：`}
+                                {item.rollback_approvals
+                                  .map(
+                                    (row) =>
+                                      `${row.approver_email}（${DECISION_LABEL[row.decision] ?? row.decision}）`,
+                                  )
+                                  .join("；")}
+                                {item.rollback_requested_by
+                                  ? ` · 申请人 ${item.rollback_requested_by} · ${formatTime(item.rollback_requested_at)}`
+                                  : ""}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-4">
+                                {item.rollback_approvals.some(
+                                  (row) =>
+                                    row.approver_email === userEmail.toLowerCase() &&
+                                    row.decision === "pending",
+                                ) ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => void decideRollback(item, "approve")}
+                                      disabled={updateBusy === item.id}
+                                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                                    >
+                                      通过回滚会签
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void decideRollback(item, "reject")}
+                                      disabled={updateBusy === item.id}
+                                      className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                                    >
+                                      驳回回滚
+                                    </button>
+                                  </>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => void cancelRollback(item)}
+                                  disabled={updateBusy === item.id}
+                                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                                >
+                                  撤回申请
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-2 flex items-center gap-4">
+                              <button
+                                type="button"
+                                onClick={() => void rollbackCorpusUpdate(item)}
+                                disabled={updateBusy === item.id}
+                                className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                              >
+                                {item.approvers.length > 0 ? "申请回滚（需会签）" : "回滚到此单应用前"}
+                              </button>
+                            </div>
+                          )
                         ) : null}
                       </li>
                       );

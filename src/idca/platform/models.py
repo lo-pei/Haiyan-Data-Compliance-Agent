@@ -768,6 +768,11 @@ class LawCorpusUpdate(Base):
     rolled_back_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 回滚会签：配置了会签人的更新单，回滚先登记为申请，达到阈值后自动执行
+    rollback_requested_by: Mapped[str] = mapped_column(String(255), default="")
+    rollback_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -782,6 +787,34 @@ class LawCorpusUpdateApproval(Base):
             "update_id",
             "approver_email",
             name="uq_law_corpus_update_approvals_update_approver",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    update_id: Mapped[str] = mapped_column(
+        ForeignKey("law_corpus_updates.id", ondelete="CASCADE"), index=True
+    )
+    approver_email: Mapped[str] = mapped_column(String(255))
+    # pending / approved / rejected
+    decision: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class LawCorpusRollbackApproval(Base):
+    """法规更新单回滚会签：每人一行，记录当前一轮的结论与意见；历史见审计流水。"""
+
+    __tablename__ = "law_corpus_rollback_approvals"
+    __table_args__ = (
+        UniqueConstraint(
+            "update_id",
+            "approver_email",
+            name="uq_law_corpus_rollback_approvals_update_approver",
         ),
     )
 

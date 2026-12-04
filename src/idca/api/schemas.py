@@ -1117,6 +1117,10 @@ class LawCorpusUpdateRead(BaseModel):
     applied_at: datetime | None = None
     rolled_back_by: str = ""
     rolled_back_at: datetime | None = None
+    # 回滚会签：申请人与申请时间；非空表示回滚申请待会签
+    rollback_requested_by: str = ""
+    rollback_requested_at: datetime | None = None
+    rollback_approvals: list[LawCorpusApprovalRead] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -1144,8 +1148,10 @@ class LawCorpusApplyRead(BaseModel):
 
 class LawCorpusRollbackRead(BaseModel):
     update: LawCorpusUpdateRead
-    # 回滚结果：恢复条数、删除的新增条文数、恢复后的语料版本
+    # 回滚结果：恢复条数、删除的新增条文数、恢复后的语料版本；进入会签时为空
     result: dict = Field(default_factory=dict)
+    # 是否需要会签：True 表示回滚已登记为申请，等会签达到阈值后自动执行
+    pending: bool = False
 
 
 class LawSourceCreate(BaseModel):

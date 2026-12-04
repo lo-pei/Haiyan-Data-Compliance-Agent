@@ -60,13 +60,25 @@ def _as_utc(value: datetime | None) -> datetime | None:
 
 
 async def _update_read(
-    session, item, approvals: list | None = None, tenant_id: str = ""
+    session,
+    item,
+    approvals: list | None = None,
+    tenant_id: str = "",
+    rollback_approvals: list | None = None,
 ) -> LawCorpusUpdateRead:
     payload = LawCorpusUpdateRead.model_validate(item)
     rows = approvals if approvals is not None else await update_service.list_approvals(
         session, item.id
     )
     payload.approvals = [LawCorpusApprovalRead.model_validate(row) for row in rows]
+    rollback_rows = (
+        rollback_approvals
+        if rollback_approvals is not None
+        else await update_service.list_rollback_approvals(session, item.id)
+    )
+    payload.rollback_approvals = [
+        LawCorpusApprovalRead.model_validate(row) for row in rollback_rows
+    ]
     if tenant_id:
         # 删除条文的问答引用按当前租户现算：更新单共享，问答记录隔离
         check = await update_service.qa_reference_check(
@@ -454,10 +466,18 @@ async def list_corpus_updates(
         session, status=status, law_code=law, limit=limit, offset=offset
     )
     approvals = await update_service.approvals_map(session, [item.id for item in items])
+    rollback_approvals = await update_service.rollback_approvals_map(
+        session, [item.id for item in items]
+    )
     return ApiResponse(
         data=LawCorpusUpdatePage(
             items=[
-                await _update_read(session, item, approvals.get(item.id, []))
+                await _update_read(
+                    session,
+                    item,
+                    approvals.get(item.id, []),
+                    rollback_approvals=rollback_approvals.get(item.id, []),
+                )
                 for item in items
             ],
             total=total,
@@ -572,19 +592,23 @@ async def approve_corpus_update(
 async def rollback_corpus_update(
     request: Request, session: SessionDep, user: LawWriteUser, update_id: str
 ) -> ApiResponse[LawCorpusRollbackRead]:
-    """把最近一次应用的更新单回滚到应用前的条文快照。"""
+    """回滚最近一次应用的更新单：配置了会签人的先登记申请，未配置的立即执行。"""
     item = await update_service.get_update(session, update_id)
     if item is None:
         raise NotFoundError("语料更新单不存在")
     try:
-        result = await update_service.rollback_update(
+        result, executed = await update_service.request_rollback(
             session, item, actor_email=user.email
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
     await record_audit(
         session,
-        event="law_corpus_update_rolled_back",
+        event=(
+            "law_corpus_update_rolled_back"
+            if executed
+            else "law_corpus_update_rollback_requested"
+        ),
         context=audit_context(request),
         tenant_id=user.tenant_id,
         actor_id=user.id,
@@ -593,13 +617,118 @@ async def rollback_corpus_update(
             "update_id": item.id,
             "law_code": item.law_code,
             "corpus_version": item.corpus_version,
-            **result,
+            "approver_count": len(item.approvers or []),
+            "approval_threshold": item.approval_threshold,
+            **({"via": "direct", **result} if executed else {}),
         },
     )
     return ApiResponse(
         data=LawCorpusRollbackRead(
-            update=await _update_read(session, item), result=result
+            update=await _update_read(session, item),
+            result=result,
+            pending=not executed,
         ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/updates/{update_id}/rollback/approve",
+    response_model=ApiResponse[LawCorpusRollbackRead],
+)
+async def approve_corpus_rollback(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    update_id: str,
+    payload: LawCorpusDecision,
+) -> ApiResponse[LawCorpusRollbackRead]:
+    """回滚会签：通过累计到阈值即自动执行回滚；任一驳回取消本次回滚申请。"""
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    try:
+        item, result = await update_service.decide_rollback(
+            session,
+            item,
+            action=payload.action,
+            actor_email=user.email,
+            note=payload.note,
+        )
+    except update_service.NotUpdateApproverError as exc:
+        raise ForbiddenError(str(exc)) from exc
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event=(
+            "law_corpus_update_rollback_approved"
+            if payload.action == "approve"
+            else "law_corpus_update_rollback_rejected"
+        ),
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "update_id": item.id,
+            "law_code": item.law_code,
+            "status": item.status,
+            "note": payload.note[:100],
+        },
+    )
+    if result is not None:
+        await record_audit(
+            session,
+            event="law_corpus_update_rolled_back",
+            context=audit_context(request),
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={
+                "update_id": item.id,
+                "law_code": item.law_code,
+                "corpus_version": item.corpus_version,
+                "via": "countersign",
+                **result,
+            },
+        )
+    return ApiResponse(
+        data=LawCorpusRollbackRead(
+            update=await _update_read(session, item),
+            result=result or {},
+            pending=item.rollback_requested_at is not None,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/updates/{update_id}/rollback/cancel",
+    response_model=ApiResponse[LawCorpusUpdateRead],
+)
+async def cancel_corpus_rollback(
+    request: Request, session: SessionDep, user: LawWriteUser, update_id: str
+) -> ApiResponse[LawCorpusUpdateRead]:
+    """撤回待会签的回滚申请；更新单保持已应用，之后可重新申请。"""
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    try:
+        item = await update_service.cancel_rollback(session, item)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_corpus_update_rollback_cancelled",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"update_id": item.id, "law_code": item.law_code},
+    )
+    return ApiResponse(
+        data=await _update_read(session, item),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from idca.domains.law.service import normalize_corpus
 from idca.platform.models import (
     LawArticle,
+    LawCorpusRollbackApproval,
     LawCorpusUpdate,
     LawCorpusUpdateApproval,
     LawQaRecord,
@@ -483,6 +484,50 @@ async def approvals_map(
     return result
 
 
+async def list_rollback_approvals(
+    session: AsyncSession, update_id: str
+) -> list[LawCorpusRollbackApproval]:
+    rows = await session.scalars(
+        select(LawCorpusRollbackApproval)
+        .where(LawCorpusRollbackApproval.update_id == update_id)
+        .order_by(
+            LawCorpusRollbackApproval.created_at.asc(),
+            LawCorpusRollbackApproval.id.asc(),
+        )
+    )
+    return list(rows)
+
+
+async def _rollback_approved_count(session: AsyncSession, update_id: str) -> int:
+    value = await session.scalar(
+        select(func.count(LawCorpusRollbackApproval.id)).where(
+            LawCorpusRollbackApproval.update_id == update_id,
+            LawCorpusRollbackApproval.decision == "approved",
+        )
+    )
+    return int(value or 0)
+
+
+async def rollback_approvals_map(
+    session: AsyncSession, update_ids: list[str]
+) -> dict[str, list[LawCorpusRollbackApproval]]:
+    """列表页一次性取回回滚会签行，避免逐条查询。"""
+    result: dict[str, list[LawCorpusRollbackApproval]] = {item: [] for item in update_ids}
+    if not update_ids:
+        return result
+    rows = await session.scalars(
+        select(LawCorpusRollbackApproval)
+        .where(LawCorpusRollbackApproval.update_id.in_(update_ids))
+        .order_by(
+            LawCorpusRollbackApproval.created_at.asc(),
+            LawCorpusRollbackApproval.id.asc(),
+        )
+    )
+    for row in rows:
+        result.setdefault(row.update_id, []).append(row)
+    return result
+
+
 async def decide_approval(
     session: AsyncSession,
     item: LawCorpusUpdate,
@@ -641,14 +686,8 @@ async def apply_update(
     }
 
 
-async def rollback_update(
-    session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
-) -> dict[str, int | str]:
-    """把已应用的更新单回滚到应用前的条文快照。
-
-    只允许回滚最近一次应用的更新单：若之后又有更新单生效，直接拒绝，
-    避免把后续修订覆盖掉。
-    """
+async def _ensure_rollback_ready(session: AsyncSession, item: LawCorpusUpdate) -> dict:
+    """回滚前置条件：已应用、没有更晚应用的单、有快照；返回快照。"""
     if item.status != "applied":
         raise ValueError(f"更新单状态为 {item.status}，不能回滚")
     latest = await session.scalar(
@@ -664,6 +703,130 @@ async def rollback_update(
     snapshot = item.snapshot or {}
     if not snapshot:
         raise ValueError("该更新单没有回滚快照（早于 0035 的应用记录），不能回滚")
+    return snapshot
+
+
+async def request_rollback(
+    session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
+) -> tuple[dict[str, int | str], bool]:
+    """发起回滚：未配置会签人时立即执行；配置了会签人则登记申请，达到阈值后自动执行。
+
+    返回（回滚结果, 是否已执行）；进入会签时结果为空、`rollback_requested_at` 非空。
+    """
+    approvers = normalize_approvers(item.approvers)
+    if not approvers:
+        result = await rollback_update(session, item, actor_email=actor_email)
+        return result, True
+    if item.rollback_requested_at is not None:
+        raise ValueError("该更新单已有回滚申请待会签，不能重复申请")
+    await _ensure_rollback_ready(session, item)
+
+    rows = await list_rollback_approvals(session, item.id)
+    existing = {row.approver_email: row for row in rows}
+    for approver in approvers:
+        row = existing.get(approver)
+        if row is None:
+            session.add(
+                LawCorpusRollbackApproval(update_id=item.id, approver_email=approver)
+            )
+            continue
+        # 重新申请：把上一轮结论重置为待定，开启新一轮会签
+        row.decision = "pending"
+        row.note = ""
+        row.decided_at = None
+    item.rollback_requested_by = actor_email
+    item.rollback_requested_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(item)
+    return {}, False
+
+
+async def decide_rollback(
+    session: AsyncSession,
+    item: LawCorpusUpdate,
+    *,
+    action: str,
+    actor_email: str,
+    note: str = "",
+) -> tuple[LawCorpusUpdate, dict[str, int | str] | None]:
+    """回滚会签：通过累计到阈值即自动执行回滚；任一驳回取消本次回滚申请。
+
+    达到阈值时先重新校验回滚前置条件（如期间是否有更晚的更新单应用），
+    校验失败则本次通过不落库，申请保持待定。
+    """
+    if item.status != "applied":
+        raise ValueError(f"更新单状态为 {item.status}，不能回滚会签")
+    if item.rollback_requested_at is None:
+        raise ValueError("该更新单没有待会签的回滚申请")
+    approvers = normalize_approvers(item.approvers)
+    actor = _email(actor_email)
+    if actor not in approvers:
+        raise NotUpdateApproverError("仅会签人可执行该操作")
+
+    rows = await list_rollback_approvals(session, item.id)
+    current = next((row for row in rows if row.approver_email == actor), None)
+    if current is None:
+        raise NotUpdateApproverError("会签人名单已变更，请刷新后重试")
+    if action == "approve" and current.decision == "approved":
+        raise ValueError("您已通过该回滚申请，请等待其他会签人")
+
+    if action == "reject":
+        current.decision = "rejected"
+        current.note = note.strip()
+        current.decided_at = datetime.now(UTC)
+        # 任一驳回即取消本次回滚申请，更新单保持已应用
+        item.rollback_requested_at = None
+        reason = f"回滚会签驳回：{note.strip()}" if note.strip() else "回滚会签驳回"
+        item.note = f"{item.note}\n{reason}".strip()
+        await session.commit()
+        await session.refresh(item)
+        return item, None
+
+    threshold = max(1, min(item.approval_threshold or 1, len(approvers)))
+    # 计数在写入本次结论前完成：本行当前仍为待定，不进入计数
+    approved = await _rollback_approved_count(session, item.id)
+    reaches = approved + 1 >= threshold
+    if reaches:
+        # 执行前重新校验；失败时本次通过不落库，申请保持待定
+        await _ensure_rollback_ready(session, item)
+    current.decision = "approved"
+    current.note = note.strip()
+    current.decided_at = datetime.now(UTC)
+    if not reaches:
+        await session.commit()
+        await session.refresh(item)
+        return item, None
+
+    result = await rollback_update(session, item, actor_email=actor_email)
+    item.rollback_requested_at = None
+    await session.commit()
+    await session.refresh(item)
+    return item, result
+
+
+async def cancel_rollback(
+    session: AsyncSession, item: LawCorpusUpdate
+) -> LawCorpusUpdate:
+    """撤回待会签的回滚申请；更新单保持已应用，之后可重新申请。"""
+    if item.status != "applied":
+        raise ValueError(f"更新单状态为 {item.status}，不能取消回滚申请")
+    if item.rollback_requested_at is None:
+        raise ValueError("该更新单没有待会签的回滚申请")
+    item.rollback_requested_at = None
+    await session.commit()
+    await session.refresh(item)
+    return item
+
+
+async def rollback_update(
+    session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
+) -> dict[str, int | str]:
+    """把已应用的更新单立即回滚到应用前的条文快照。
+
+    只允许回滚最近一次应用的更新单：若之后又有更新单生效，直接拒绝，
+    避免把后续修订覆盖掉。配置了会签人的更新单应经 `request_rollback` 发起。
+    """
+    snapshot = await _ensure_rollback_ready(session, item)
     articles = snapshot.get("articles") or []
     current = await _load_current(session, item.law_code)
     restored_nos: set[str] = set()

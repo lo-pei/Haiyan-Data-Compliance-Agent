@@ -905,6 +905,23 @@ export function rollbackLawCorpusUpdate(
   });
 }
 
+export function decideLawCorpusRollback(
+  updateId: string,
+  action: "approve" | "reject",
+  note = "",
+): Promise<LawCorpusRollbackResult> {
+  return request<LawCorpusRollbackResult>(
+    `/api/v1/law/updates/${updateId}/rollback/approve`,
+    { method: "POST", body: JSON.stringify({ action, note }) },
+  );
+}
+
+export function cancelLawCorpusRollback(updateId: string): Promise<LawCorpusUpdate> {
+  return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}/rollback/cancel`, {
+    method: "POST",
+  });
+}
+
 export function listLawSources(params: {
   status?: string;
   law?: string;

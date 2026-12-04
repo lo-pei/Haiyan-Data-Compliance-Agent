@@ -672,6 +672,10 @@ export type LawCorpusUpdate = {
   applied_at: string | null;
   rolled_back_by: string;
   rolled_back_at: string | null;
+  // 回滚会签：申请人与申请时间；非空表示回滚申请待会签
+  rollback_requested_by: string;
+  rollback_requested_at: string | null;
+  rollback_approvals: LawCorpusUpdateApproval[];
   created_at: string;
 };
 
@@ -690,6 +694,8 @@ export type LawCorpusApplyResult = {
 export type LawCorpusRollbackResult = {
   update: LawCorpusUpdate;
   result: Record<string, string | number>;
+  // 需要会签：true 表示回滚已登记为申请，等会签达到阈值后自动执行
+  pending: boolean;
 };
 
 export type LawSource = {

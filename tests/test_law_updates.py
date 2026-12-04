@@ -431,11 +431,25 @@ async def test_corpus_update_countersign_and_rollback_api(client, tokens):
     assert applied.status_code == 200, applied.text
     assert applied.json()["data"]["update"]["status"] == "applied"
 
-    rolled = await client.post(
+    # 配置了会签人的更新单：回滚先登记申请，会签达到阈值后自动执行
+    requested = await client.post(
         f"{UPDATES_PATH}/{update_id}/rollback", headers=auth_header(tokens["admin"])
     )
+    assert requested.status_code == 200, requested.text
+    assert requested.json()["data"]["pending"] is True
+    assert requested.json()["data"]["update"]["status"] == "applied"
+    assert requested.json()["data"]["update"]["rollback_requested_at"] is not None
+    assert requested.json()["data"]["update"]["rollback_approvals"][0]["decision"] == "pending"
+
+    rolled = await client.post(
+        f"{UPDATES_PATH}/{update_id}/rollback/approve",
+        json={"action": "approve", "note": "同意回滚"},
+        headers=auth_header(tokens["admin"]),
+    )
     assert rolled.status_code == 200, rolled.text
+    assert rolled.json()["data"]["pending"] is False
     assert rolled.json()["data"]["update"]["status"] == "rolled_back"
+    assert rolled.json()["data"]["update"]["rollback_requested_at"] is None
     assert rolled.json()["data"]["result"]["corpus_version"] == ""
 
 
