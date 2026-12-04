@@ -1,9 +1,10 @@
-"""法规来源抓取失败：退避计算与 Webhook 告警。"""
+"""法规来源抓取失败：退避计算与 Webhook/邮件告警。"""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest_asyncio
 from conftest import auth_header
+from sqlalchemy import select
 
 from idca.domains.law import alerts as law_alerts
 from idca.domains.law import watch as watch_service
@@ -13,8 +14,9 @@ from idca.domains.law.watch import (
     retry_delay_minutes,
     run_due_sources,
 )
+from idca.platform import email as email_channel
 from idca.platform.config import get_settings
-from idca.platform.models import LawSourceWatch
+from idca.platform.models import AlertDelivery, LawSourceWatch
 
 SOURCES_PATH = "/api/v1/law/sources"
 
@@ -202,3 +204,130 @@ async def test_source_api_exposes_next_attempt_and_pushes_alert(
     assert item["consecutive_failures"] == 2
     # 失败两次后按 15 分钟 × 2^(2-1) 退避，下次检查时间由服务端计算
     assert item["next_attempt_at"]
+
+
+def test_parse_recipients_splits_and_dedupes():
+    assert law_alerts.parse_recipients("") == []
+    assert law_alerts.parse_recipients(" a@x.com; b@x.com , a@x.com ") == [
+        "a@x.com",
+        "b@x.com",
+    ]
+
+
+async def _deliveries(session, source_id: str) -> list[AlertDelivery]:
+    return list(
+        await session.scalars(
+            select(AlertDelivery)
+            .where(AlertDelivery.related_id == source_id)
+            .order_by(AlertDelivery.created_at.asc())
+        )
+    )
+
+
+async def _fail_twice(source_id: str) -> None:
+    """连续两次抓取失败，跨过默认阈值 2 触发告警。"""
+    for _ in range(2):
+        await run_due_sources(force=True, source_id=source_id, fetcher=_boom)
+
+
+async def test_email_only_channel_sends_and_records(session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "law_watch_alert_webhook_url", "")
+    monkeypatch.setattr(
+        settings,
+        "law_watch_alert_recipients",
+        "ops@example.com; sec@example.com, ops@example.com",
+    )
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "law_watch_alert_threshold", 2)
+    source = await _make_source(session, "TESTEMAIL", "https://example.gov.cn/email")
+
+    sent: list[dict] = []
+
+    async def fake_send(recipients, subject, body):
+        sent.append({"recipients": list(recipients), "subject": subject, "body": body})
+        return True, ""
+
+    monkeypatch.setattr(email_channel, "send_email", fake_send)
+    await _fail_twice(source.id)
+
+    # 收件人去重后一次发出，主题带事件名
+    assert [item["recipients"] for item in sent] == [
+        ["ops@example.com", "sec@example.com"]
+    ]
+    assert "law_source_failed" in sent[0]["subject"]
+    rows = await _deliveries(session, source.id)
+    assert [(row.channel, row.status) for row in rows] == [("email", "sent")]
+    assert rows[0].target == "ops@example.com, sec@example.com"
+
+
+async def test_webhook_and_email_record_both_channels(session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(
+        settings, "law_watch_alert_webhook_url", "https://hook.example.com/law"
+    )
+    monkeypatch.setattr(settings, "law_watch_alert_recipients", "ops@example.com")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "law_watch_alert_threshold", 2)
+    source = await _make_source(session, "TESTBOTH", "https://example.gov.cn/both")
+
+    hooks: list[dict] = []
+    mails: list[list[str]] = []
+
+    async def fake_send(payload: dict) -> bool:
+        hooks.append(payload)
+        return True
+
+    async def fake_email(recipients, subject, body):
+        mails.append(list(recipients))
+        return True, ""
+
+    monkeypatch.setattr(law_alerts, "send_alert", fake_send)
+    monkeypatch.setattr(email_channel, "send_email", fake_email)
+    await _fail_twice(source.id)
+
+    assert len(hooks) == 1
+    assert mails == [["ops@example.com"]]
+    rows = await _deliveries(session, source.id)
+    assert sorted(row.channel for row in rows) == ["email", "webhook"]
+    assert all(row.status == "sent" for row in rows)
+    targets = {row.channel: row.target for row in rows}
+    assert targets["webhook"] == "https://hook.example.com/law"
+    assert targets["email"] == "ops@example.com"
+
+
+async def test_email_failure_leaves_record_for_retry(session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "law_watch_alert_webhook_url", "")
+    monkeypatch.setattr(settings, "law_watch_alert_recipients", "ops@example.com")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "law_watch_alert_threshold", 2)
+    source = await _make_source(session, "TESTFAIL", "https://example.gov.cn/fail")
+
+    async def failing_send(recipients, subject, body):
+        return False, "550 收件人被拒"
+
+    monkeypatch.setattr(email_channel, "send_email", failing_send)
+    await _fail_twice(source.id)
+
+    rows = await _deliveries(session, source.id)
+    assert len(rows) == 1
+    assert rows[0].channel == "email"
+    assert rows[0].status == "failed"
+    assert rows[0].attempts == 1
+    assert rows[0].next_attempt_at is not None
+    assert "550" in rows[0].last_error
+
+
+async def test_email_skipped_when_smtp_missing(session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "law_watch_alert_webhook_url", "")
+    monkeypatch.setattr(settings, "law_watch_alert_recipients", "ops@example.com")
+    monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(settings, "law_watch_alert_threshold", 2)
+    source = await _make_source(session, "TESTNOSMTP", "https://example.gov.cn/nosmtp")
+
+    # 未配置的通道不发送也不留投递记录
+    await _fail_twice(source.id)
+    assert await _deliveries(session, source.id) == []
+

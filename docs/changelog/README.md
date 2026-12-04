@@ -277,6 +277,7 @@ docs/changelog/
 | [CR-20261204-132](2026/CR-20261204-132-remediation-auto-approvers.md) | 2026-12-04 | v0.94.0 → v0.95.0 | feat | 整改按严重程度自动带出会签人（配置 + 创建回退） | src/idca、apps/web、tests | A | 生效 |
 | [CR-20261204-133](2026/CR-20261204-133-remediation-email-channel.md) | 2026-12-04 | v0.95.0 → v0.96.0 | feat | 整改告警邮件通道（SMTP，投递记录与按通道重投） | src/idca、tests、.env.example | A | 生效 |
 | [CR-20261204-134](2026/CR-20261204-134-law-watch-auto-draft.md) | 2026-12-04 | v0.96.0 → v0.97.0 | feat | 法规来源变化自动生成待审更新单（默认关闭、只建单不应用、指纹去重） | src/idca、apps/web、alembic、scripts、tests、.env.example | A | 生效 |
+| [CR-20261204-135](2026/CR-20261204-135-law-watch-email-channel.md) | 2026-12-04 | v0.97.0 → v0.98.0 | feat | 法规来源告警邮件通道（Webhook 与邮件并存，按通道落投递记录可重投） | src/idca、tests、.env.example | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

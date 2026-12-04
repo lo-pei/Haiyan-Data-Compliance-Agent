@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     # 告警 Webhook：留空关闭；POST JSON，失败只记日志不阻塞巡检
     law_watch_alert_webhook_url: str = ""
     law_watch_alert_webhook_timeout_seconds: float = 5.0
+    # 告警邮件收件人（逗号或分号分隔）：留空不启用；需同时配置 IDCA_SMTP_HOST
+    law_watch_alert_recipients: str = ""
     # 变化后自动生成待审更新单：默认关闭；只建 pending 单，绝不自动应用
     law_watch_auto_draft: bool = False
 

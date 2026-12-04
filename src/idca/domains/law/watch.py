@@ -6,7 +6,8 @@
 
 指纹只覆盖折叠空白后的文本，页面排版与多余换行不会误判为内容变化；抓取失败
 保留上一次的指纹，恢复后仍能与基线继续比对。连续失败按 2 的幂退避检查间隔，
-跨过 `IDCA_LAW_WATCH_ALERT_THRESHOLD` 与恢复时各推一次 Webhook 告警。
+跨过 `IDCA_LAW_WATCH_ALERT_THRESHOLD` 与恢复时各推一次告警（Webhook 与邮件可并存，
+各自落一条投递记录，失败可重投）。
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law import alerts, updates
 from idca.platform import alert_delivery
+from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
@@ -564,6 +566,36 @@ async def audit_check_result(
         )
 
 
+async def _record_alert_delivery(
+    session: AsyncSession | None,
+    item: LawSourceWatch,
+    *,
+    event: str,
+    channel: str,
+    target: str,
+    payload: dict,
+    delivered: bool,
+    error: str = "",
+) -> None:
+    """写一条投递记录；记录失败不影响来源状态与告警。"""
+    if session is None:
+        return
+    try:
+        await alert_delivery.record_delivery(
+            session,
+            tenant_id=get_settings().default_tenant_id,
+            event=event,
+            target=target,
+            payload=payload,
+            delivered=delivered,
+            related_id=item.id,
+            channel=channel,
+            error=error,
+        )
+    except Exception:  # noqa: BLE001 投递记录失败不影响来源状态与告警
+        logger.warning("法规告警投递记录写入失败：source=%s", item.id, exc_info=True)
+
+
 async def notify_check_result(
     item: LawSourceWatch,
     result: dict,
@@ -571,13 +603,23 @@ async def notify_check_result(
     now: datetime | None = None,
     session: AsyncSession | None = None,
 ) -> bool:
-    """跨阈值失败与恢复各推一次 Webhook；未配置、未跨阈值或推送失败返回 False。"""
+    """跨阈值失败与恢复时按已配置通道各发一次，任一成功即算通知成功。
+
+    未配置的通道不发送也不留投递记录；全部失败时保留 `failed` 记录，
+    供 `scripts/retry_alert_deliveries.py` 按通道重投。
+    """
     threshold = max(1, get_settings().law_watch_alert_threshold)
     previous_failures = int(result.get("previous_failures") or 0)
     event = alerts.should_notify(
         previous_failures, item.consecutive_failures or 0, threshold
     )
     if not event:
+        return False
+    settings = get_settings()
+    webhook_url = settings.law_watch_alert_webhook_url.strip()
+    recipients = alerts.email_recipients()
+    use_email = bool(recipients) and email_channel.smtp_configured()
+    if not webhook_url and not use_email:
         return False
     payload = alerts.build_payload(
         event=event,
@@ -586,21 +628,32 @@ async def notify_check_result(
         threshold=threshold,
         now=now,
     )
-    delivered = await alerts.send_alert(payload)
-    if session is not None:
-        try:
-            await alert_delivery.record_delivery(
-                session,
-                tenant_id=get_settings().default_tenant_id,
-                event=event,
-                target=get_settings().law_watch_alert_webhook_url,
-                payload=payload,
-                delivered=delivered,
-                related_id=item.id,
-            )
-        except Exception:  # noqa: BLE001 投递记录失败不影响来源状态与告警
-            logger.warning("法规告警投递记录写入失败：source=%s", item.id, exc_info=True)
-    return delivered
+    results: dict[str, bool] = {}
+    if webhook_url:
+        results[alert_delivery.CHANNEL_WEBHOOK] = await alerts.send_alert(payload)
+        await _record_alert_delivery(
+            session,
+            item,
+            event=event,
+            channel=alert_delivery.CHANNEL_WEBHOOK,
+            target=webhook_url,
+            payload=payload,
+            delivered=results[alert_delivery.CHANNEL_WEBHOOK],
+        )
+    if use_email:
+        delivered, error = await alerts.send_email_alert(payload, recipients)
+        results[alert_delivery.CHANNEL_EMAIL] = delivered
+        await _record_alert_delivery(
+            session,
+            item,
+            event=event,
+            channel=alert_delivery.CHANNEL_EMAIL,
+            target=", ".join(recipients),
+            payload=payload,
+            delivered=delivered,
+            error=error,
+        )
+    return any(results.values())
 
 
 async def run_due_sources(

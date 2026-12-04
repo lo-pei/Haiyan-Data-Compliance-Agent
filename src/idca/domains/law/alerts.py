@@ -1,8 +1,10 @@
-"""法规来源抓取失败告警：跨阈值与恢复时推送 Webhook。
+"""法规来源抓取失败告警：跨阈值与恢复时推送 Webhook 与邮件。
 
 只在「跨过阈值」的那一刻通知：连续失败达到 `IDCA_LAW_WATCH_ALERT_THRESHOLD`
 发 `law_source_failed`，从阈值以上清零发 `law_source_recovered`，避免每次失败都重复推送。
-Webhook 留空即关闭；发送失败只记应用日志，不影响巡检与来源状态。
+Webhook（`IDCA_LAW_WATCH_ALERT_WEBHOOK_URL`）与邮件（`IDCA_SMTP_HOST` +
+`IDCA_LAW_WATCH_ALERT_RECIPIENTS`）可并存，留空的通道不发送；发送失败只记应用日志，
+不影响巡检与来源状态，由投递记录与重投脚本兜底。
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from datetime import UTC, datetime
 
 import httpx
 
+from idca.platform import email as email_channel
 from idca.platform.config import get_settings
 from idca.platform.models import LawSourceWatch
 
@@ -57,6 +60,16 @@ def build_payload(
     }
 
 
+def parse_recipients(raw: str) -> list[str]:
+    """逗号或分号分隔，去空去重、保持原顺序。"""
+    return email_channel.split_recipients(raw)
+
+
+def email_recipients() -> list[str]:
+    """配置的告警收件人；留空表示不启用邮件通道。"""
+    return parse_recipients(get_settings().law_watch_alert_recipients)
+
+
 async def send_alert(payload: dict) -> bool:
     """best-effort 推送：未配置 URL 直接跳过，网络与远端异常只记日志。"""
     settings = get_settings()
@@ -84,3 +97,20 @@ async def send_alert(payload: dict) -> bool:
         payload.get("consecutive_failures"),
     )
     return True
+
+
+async def send_email_alert(payload: dict, recipients: list[str]) -> tuple[bool, str]:
+    """best-effort 邮件：收件人为空或 SMTP 未配置时返回失败原因，不抛出。"""
+    targets = [item.strip() for item in recipients if item and item.strip()]
+    if not targets:
+        return False, "未配置收件人"
+    subject, body = email_channel.payload_email(payload)
+    delivered, error = await email_channel.send_email(targets, subject, body)
+    if not delivered:
+        logger.warning(
+            "法规来源邮件告警失败：event=%s source=%s error=%s",
+            payload.get("event"),
+            payload.get("source_id"),
+            error,
+        )
+    return delivered, error
