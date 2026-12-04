@@ -511,6 +511,7 @@ def _docx_standard(review: Review, brand: ReportBranding) -> bytes:
         document.add_paragraph(
             f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
             f"分类：{finding.category}　"
+            f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
             f"状态：{STATUS_LABEL.get(finding.status, finding.status)}"
         )
         document.add_paragraph(f"依据：{finding.law} {finding.article}（{finding.rule_id}）")
@@ -641,10 +642,15 @@ def _docx_audit(review: Review, brand: ReportBranding) -> bytes:
         )
         document.add_paragraph(f"法条依据：{finding.law} {finding.article}")
         document.add_paragraph(
+            f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
             f"复核状态：{STATUS_LABEL.get(finding.status, finding.status)}"
         )
+        if finding.decided_by:
+            document.add_paragraph(f"复核人：{finding.decided_by}")
         if finding.decision_note:
             document.add_paragraph(f"复核意见：{finding.decision_note}")
+        if finding.conflict:
+            document.add_paragraph("通道冲突：规则与语义结论不一致，已交人工判断。")
         quote = finding.evidences[0].quote if finding.evidences else ""
         if quote:
             document.add_paragraph(quote, style="Intense Quote")

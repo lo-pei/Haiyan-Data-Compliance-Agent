@@ -91,6 +91,9 @@ async def test_docx_report(client, tokens):
     assert "report.txt" in cover_text
     assert f"审查编号：{review_id}" in cover_text
     assert 'w:type="page"' in document.element.xml
+    # 正文与 Markdown 版字段同构：标准模板逐条带判定来源（CR-20261204-163）
+    body_text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    assert "判定来源：" in body_text
 
 
 async def test_report_rejects_unknown_format(client, tokens):

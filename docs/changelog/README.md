@@ -305,6 +305,7 @@ docs/changelog/
 | [CR-20261204-160](2026/CR-20261204-160-dpia-word-cover-footer.md) | 2026-12-04 | v0.119.0 → v0.120.0 | feat | DPIA Word 报告封面与页脚：封面页（机构名/标题/评估信息/保密声明）、首页不继承页眉页脚（titlePg）、页脚含 PAGE 页码域、`branding=None` 回落默认抬头 | src/idca、tests | A | 生效 |
 | [CR-20261204-161](2026/CR-20261204-161-review-docx-cover-footer.md) | 2026-12-04 | v0.120.0 → v0.121.0 | feat | 审查报告 Word 封面与页码：共享 DOCX 助手（封面 + PAGE 页脚 + titlePg 抬头）接入三模板，DPIA 去重复用同一助手 | src/idca、tests | A | 生效 |
 | [CR-20261204-162](2026/CR-20261204-162-review-pdf-export.md) | 2026-12-04 | v0.121.0 → v0.122.0 | feat | 审查报告 PDF 导出：共享 PDF 基建（字体定位/页码页脚/封面）沉淀 `platform/pdf.py`，三模板 PDF 与 Markdown 字段同构，DPIA 复用并补封面，接口 `format=pdf` + 前端导出按钮 | src/idca、apps/web、tests、docs | A | 生效 |
+| [CR-20261204-163](2026/CR-20261204-163-docx-field-parity.md) | 2026-12-04 | v0.122.0 → v0.123.0 | feat | 审查报告 DOCX 字段同构：标准模板补「判定来源」，监管举证模板补「判定来源/复核人/通道冲突」，DOCX 与 Markdown/PDF 逐条字段同构；报告占位符清单同步改 ✅ | src/idca、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
