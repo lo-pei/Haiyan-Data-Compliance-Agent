@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import quote
 
@@ -26,6 +26,9 @@ from idca.api.schemas import (
     LawQaRecordDetail,
     LawQaRecordPage,
     LawQaRecordRead,
+    LawQaReferenceCheckRead,
+    LawSourceChangeAck,
+    LawSourceChangeAckRead,
     LawSourceChangePage,
     LawSourceChangeRead,
     LawSourceCheckRead,
@@ -49,14 +52,30 @@ from idca.platform.errors import (
 router = APIRouter(prefix="/law", tags=["law"])
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    """不带时区的时间按 UTC 处理，与记录里的 `created_at` 可直接比较。"""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 async def _update_read(
-    session, item, approvals: list | None = None
+    session, item, approvals: list | None = None, tenant_id: str = ""
 ) -> LawCorpusUpdateRead:
     payload = LawCorpusUpdateRead.model_validate(item)
     rows = approvals if approvals is not None else await update_service.list_approvals(
         session, item.id
     )
     payload.approvals = [LawCorpusApprovalRead.model_validate(row) for row in rows]
+    if tenant_id:
+        # 删除条文的问答引用按当前租户现算：更新单共享，问答记录隔离
+        check = await update_service.qa_reference_check(
+            session,
+            tenant_id,
+            item.law_code,
+            [entry.article_no for entry in payload.diff.removed],
+        )
+        payload.qa_references = LawQaReferenceCheckRead(**check)
     return payload
 
 
@@ -254,10 +273,23 @@ async def list_qa_records(
     response_model=ApiResponse[LawQaFeedbackStatsRead],
 )
 async def get_qa_feedback_stats(
-    request: Request, session: SessionDep, user: LawReadUser
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> ApiResponse[LawQaFeedbackStatsRead]:
-    """问答反馈汇总：整体计数、好评率与按法规分组，须声明在路径参数之前。"""
-    stats = await qa_history.feedback_stats(session, user.tenant_id)
+    """问答反馈汇总：按法规 / Prompt 版本分组，可按提问时间范围过滤。
+
+    须声明在 `/qa-records/{record_id}` 之前，避免被路径参数吞掉。
+    """
+    since = _as_utc(since)
+    until = _as_utc(until)
+    if since and until and since > until:
+        raise InvalidPayloadError("开始时间不能晚于结束时间")
+    stats = await qa_history.feedback_stats(
+        session, user.tenant_id, since=since, until=until
+    )
     return ApiResponse(
         data=LawQaFeedbackStatsRead(**stats),
         trace_id=getattr(request.state, "trace_id", ""),
@@ -387,7 +419,7 @@ async def create_corpus_update(
         },
     )
     return ApiResponse(
-        data=await _update_read(session, item),
+        data=await _update_read(session, item, tenant_id=user.tenant_id),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -428,7 +460,7 @@ async def get_corpus_update(
     if item is None:
         raise NotFoundError("语料更新单不存在")
     return ApiResponse(
-        data=await _update_read(session, item),
+        data=await _update_read(session, item, tenant_id=user.tenant_id),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -742,10 +774,11 @@ async def list_law_source_changes(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[LawSourceChangePage]:
-    """来源变化历史：每次指纹变化一条，只含条号与时间，按发现时间倒序。
+    """来源变化历史：每次指纹变化一条，含条号、时间与有上限的逐字差异。
 
-    `acknowledged` 筛选待确认（false）/已确认（true）；`since` / `until` 按发现时间
-    闭区间过滤；`pending_total` 始终返回该来源待确认总数，不随筛选变化。
+    `diff` 可能为空对象（无上一次正文快照或超出存储上限）；`acknowledged` 筛选
+    待确认（false）/已确认（true）；`since` / `until` 按发现时间闭区间过滤；
+    `pending_total` 始终返回该来源待确认总数，不随筛选变化。
     """
     item = await watch_service.get_source(session, source_id)
     if item is None:
@@ -770,6 +803,53 @@ async def list_law_source_changes(
             limit=limit,
             offset=offset,
             pending_total=pending_total,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/sources/{source_id}/changes/ack",
+    response_model=ApiResponse[LawSourceChangeAckRead],
+)
+async def acknowledge_law_source_changes(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    source_id: str,
+    payload: LawSourceChangeAck,
+) -> ApiResponse[LawSourceChangeAckRead]:
+    """批量确认所选变化记录：只置确认时间；全部待确认清空时来源回到正常。"""
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    try:
+        acknowledged, pending_total = await watch_service.acknowledge_changes(
+            session, item, payload.ids, actor_email=user.email
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_source_changes_acknowledged",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": item.id,
+            "law_code": item.law_code,
+            "requested": len(payload.ids),
+            "acknowledged": acknowledged,
+            "pending_total": pending_total,
+            "source_status": item.status,
+        },
+    )
+    return ApiResponse(
+        data=LawSourceChangeAckRead(
+            acknowledged=acknowledged,
+            pending_total=pending_total,
+            source=LawSourceRead.model_validate(watch_service.source_read(item)),
         ),
         trace_id=getattr(request.state, "trace_id", ""),
     )

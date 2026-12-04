@@ -23,6 +23,7 @@ from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
 from idca.platform.models import DataSource
+from idca.platform.pacing import instance_start_offset
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +231,15 @@ class AssetSyncWorker:
                 pass
 
     async def _loop(self) -> None:
-        poll = max(get_settings().asset_sync_poll_seconds, 1.0)
+        settings = get_settings()
+        poll = max(settings.asset_sync_poll_seconds, 1.0)
+        offset = instance_start_offset(
+            poll, settings.watch_instance_index, settings.watch_instance_count
+        )
+        if offset > 0:
+            # 多副本错峰：首轮同步推迟到周期内的均匀位置，避免各副本同时巡检同一批数据源
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), timeout=offset)
         while not self._stopping.is_set():
             try:
                 completed = await run_due_sources()

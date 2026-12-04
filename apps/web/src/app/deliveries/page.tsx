@@ -5,11 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  getAlertDelivery,
   getUser,
   listAlertDeliveries,
   retryAlertDelivery,
+  retryAlertDeliveries,
 } from "@/lib/api";
-import type { AlertDelivery } from "@/lib/types";
+import type { AlertDelivery, AlertDeliveryDetail } from "@/lib/types";
 
 const PAGE_SIZE = 15;
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
@@ -51,6 +53,12 @@ export default function DeliveriesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retrying, setRetrying] = useState("");
+  const [notice, setNotice] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [openId, setOpenId] = useState("");
+  const [detail, setDetail] = useState<AlertDeliveryDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => {
     const current = getUser();
@@ -76,6 +84,7 @@ export default function DeliveriesPage() {
       });
       setItems(page.items);
       setTotal(page.total);
+      setSelected([]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         setAllowed(false);
@@ -94,6 +103,7 @@ export default function DeliveriesPage() {
   async function retry(deliveryId: string) {
     setRetrying(deliveryId);
     setError("");
+    setNotice("");
     try {
       await retryAlertDelivery(deliveryId);
       await refresh();
@@ -102,6 +112,60 @@ export default function DeliveriesPage() {
     } finally {
       setRetrying("");
     }
+  }
+
+  function toggleSelected(deliveryId: string) {
+    setSelected((current) =>
+      current.includes(deliveryId)
+        ? current.filter((value) => value !== deliveryId)
+        : [...current, deliveryId],
+    );
+  }
+
+  async function retrySelected() {
+    if (selected.length === 0) return;
+    setBatchBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await retryAlertDeliveries(selected);
+      setNotice(
+        `批量重投完成：成功 ${result.succeeded} 条，失败 ${result.failed} 条（共 ${result.attempted} 条）。`,
+      );
+      setOpenId("");
+      setDetail(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量重投失败");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function toggleDetail(item: AlertDelivery) {
+    const next = openId === item.id ? "" : item.id;
+    setOpenId(next);
+    setDetail(null);
+    if (!next) return;
+    setDetailLoading(true);
+    try {
+      setDetail(await getAlertDelivery(item.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载详情失败");
+      setOpenId("");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  const failedIds = items
+    .filter((item) => item.status === "failed")
+    .map((item) => item.id);
+  const allFailedSelected =
+    failedIds.length > 0 && failedIds.every((id) => selected.includes(id));
+
+  function toggleSelectAll() {
+    setSelected(allFailedSelected ? [] : failedIds);
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -189,6 +253,32 @@ export default function DeliveriesPage() {
                 {error}
               </p>
             ) : null}
+            {notice ? (
+              <p role="status" className="mt-4 border-l-2 border-ink pl-3 text-xs text-ink">
+                {notice}
+              </p>
+            ) : null}
+
+            {failedIds.length > 0 ? (
+              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-ink-muted">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={allFailedSelected}
+                    onChange={toggleSelectAll}
+                  />
+                  全选本页失败（{failedIds.length} 条）
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void retrySelected()}
+                  disabled={selected.length === 0 || batchBusy}
+                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                >
+                  {batchBusy ? "批量重投中…" : `批量重投（${selected.length}）`}
+                </button>
+              </div>
+            ) : null}
 
             {loading ? (
               <p className="py-16 text-sm text-ink-muted">加载中…</p>
@@ -201,11 +291,22 @@ export default function DeliveriesPage() {
                 {items.map((item) => (
                   <li key={item.id} className="py-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-mono text-xs text-ink">{item.event}</p>
-                        <p className="mt-1 break-all text-xs text-ink-muted">
-                          {item.channel} · {item.target}
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2">
+                        {item.status === "failed" ? (
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(item.id)}
+                            onChange={() => toggleSelected(item.id)}
+                            aria-label={`选择投递记录 ${item.event}`}
+                            className="mt-0.5"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs text-ink">{item.event}</p>
+                          <p className="mt-1 break-all text-xs text-ink-muted">
+                            {item.channel} · {item.target}
+                          </p>
+                        </div>
                       </div>
                       <span className={`text-xs ${STATUS_COLOR[item.status] ?? "text-ink"}`}>
                         {STATUS_LABEL[item.status] ?? item.status}
@@ -216,6 +317,13 @@ export default function DeliveriesPage() {
                       <span>创建 {formatTime(item.created_at)}</span>
                       <span>下次 {formatTime(item.next_attempt_at)}</span>
                       {item.related_id ? <span>关联 {item.related_id}</span> : null}
+                      <button
+                        type="button"
+                        onClick={() => void toggleDetail(item)}
+                        className="text-ink underline underline-offset-4"
+                      >
+                        {openId === item.id ? "收起详情" : "详情"}
+                      </button>
                       {item.status === "failed" ? (
                         <button
                           type="button"
@@ -231,6 +339,24 @@ export default function DeliveriesPage() {
                       <p className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
                         {item.last_error}
                       </p>
+                    ) : null}
+                    {openId === item.id ? (
+                      <div className="mt-3 border border-line bg-surface p-3">
+                        {detailLoading ? (
+                          <p className="text-xs text-ink-muted">加载详情中…</p>
+                        ) : detail ? (
+                          <>
+                            <p className="font-mono text-[11px] text-ink-muted">
+                              载荷签名 sha256:{detail.payload_digest || "—"}
+                            </p>
+                            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-ink">
+                              {JSON.stringify(detail.payload, null, 2)}
+                            </pre>
+                          </>
+                        ) : (
+                          <p className="text-xs text-ink-muted">暂无详情。</p>
+                        )}
+                      </div>
                     ) : null}
                   </li>
                 ))}

@@ -4,7 +4,7 @@ from conftest import TENANT_A, auth_header
 
 from idca.domains.auth.service import AuthService
 from idca.domains.law.service import (
-    BUILTIN_CORPUS,
+    builtin_corpus_files,
     ensure_builtin_corpus,
     import_corpus,
     list_laws,
@@ -38,18 +38,33 @@ def _corpus(code: str, articles: list[tuple[str, str, str]]) -> dict:
 
 
 async def test_builtin_corpus_is_well_formed():
-    """内置语料要能被导入：条数、编号唯一、必备字段齐全。"""
+    """内置语料齐全：三部法规（个保法 74 / 数安法 55 / 网安法 81），编号与字段完整。"""
     from idca.domains.law.service import load_corpus_file
 
-    payload = load_corpus_file(BUILTIN_CORPUS)
-    assert payload["law_code"] == "PIPL"
-    assert payload["corpus_version"]
-    assert payload["source_url"].startswith("https://")
-    numbers = [item["article_no"] for item in payload["articles"]]
-    assert len(numbers) >= 20
-    assert len(numbers) == len(set(numbers))
-    assert {"第四十四条", "第四十五条", "第二十九条", "第五十七条"} <= set(numbers)
-    assert all(item["text"].strip() and item["topic"].strip() for item in payload["articles"])
+    expected = {"PIPL": (74, "第七十四条"), "DSL": (55, "第五十五条"), "CSL": (81, "第八十一条")}
+    payloads = {}
+    for path in builtin_corpus_files():
+        payload = load_corpus_file(path)
+        payloads[payload["law_code"]] = payload
+    assert set(payloads) == set(expected)
+
+    for code, (count, last_no) in expected.items():
+        payload = payloads[code]
+        assert payload["corpus_version"]
+        assert payload["source_url"].startswith(("https://", "http://"))
+        numbers = [item["article_no"] for item in payload["articles"]]
+        assert len(numbers) == count
+        assert numbers[0] == "第一条"
+        assert numbers[-1] == last_no
+        assert len(numbers) == len(set(numbers))
+        assert all(item["text"].strip() and item["topic"].strip() for item in payload["articles"])
+
+    pipl_numbers = {item["article_no"] for item in payloads["PIPL"]["articles"]}
+    assert {"第四十四条", "第四十五条", "第二十九条", "第五十七条"} <= pipl_numbers
+    # 修正后的网安法含 2025 年新增条文：第三条（党的领导）与第二十条（人工智能）
+    csl_topics = {item["article_no"]: item["topic"] for item in payloads["CSL"]["articles"]}
+    assert "党的领导" in csl_topics["第三条"]
+    assert "人工智能" in csl_topics["第二十条"]
 
 
 async def test_import_corpus_is_idempotent(session):
@@ -162,9 +177,19 @@ async def test_ensure_builtin_corpus_only_when_empty(session):
     await session.execute(delete(LawArticle))
     await session.commit()
 
+    from idca.domains.law.service import load_corpus_file
+
+    expected = sum(
+        len(load_corpus_file(path)["articles"]) for path in builtin_corpus_files()
+    )
     imported = await ensure_builtin_corpus(session)
-    assert imported >= 20
+    assert imported == expected >= 200
     assert await ensure_builtin_corpus(session) == 0
+
+    catalog = {item["law_code"]: item["article_count"] for item in await list_laws(session)}
+    assert catalog["PIPL"] == 74
+    assert catalog["DSL"] == 55
+    assert catalog["CSL"] == 81
 
     rows, total = await search_articles(session, q="查阅、复制")
     assert total >= 1

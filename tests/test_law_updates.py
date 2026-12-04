@@ -1,6 +1,6 @@
 import pytest
 import pytest_asyncio
-from conftest import auth_header
+from conftest import TENANT_A, TENANT_B, auth_header
 
 from idca.domains.law.service import import_corpus
 from idca.domains.law.updates import (
@@ -13,7 +13,10 @@ from idca.domains.law.updates import (
     decide_approval,
     diff_corpus,
     discard_update,
+    preview_update,
+    qa_reference_check,
     referenced_numbers,
+    removed_rule_refs,
     rollback_update,
 )
 from idca.platform.models import LawArticle
@@ -452,4 +455,151 @@ async def test_corpus_update_approval_rejects_non_approver(client, tokens):
         headers=auth_header(tokens["admin"]),
     )
     assert forbidden.status_code == 403
+
+
+def test_removed_rule_refs_only_for_pipl():
+    diff = {"removed": [{"article_no": "第四十五条"}]}
+    rule_ids = {item["rule_id"] for item in removed_rule_refs(diff, "PIPL")}
+    assert {"CN-PIPL-44-001", "CN-PIPL-45-001"} <= rule_ids
+    # 非 PIPL 与无删除条文时不做提示
+    assert removed_rule_refs(diff, "TESTLAW") == []
+    assert removed_rule_refs({"removed": []}, "PIPL") == []
+
+
+async def test_preview_reports_removed_references_for_pipl(session):
+    from idca.domains.law.service import (
+        builtin_corpus_file,
+        load_corpus_file,
+    )
+
+    # 直接导入内置语料：ensure_builtin_corpus 只在条文表为空时生效，本文件里其他用例已写入条文
+    await import_corpus(session, load_corpus_file(builtin_corpus_file("PIPL")))
+    payload = load_corpus_file(builtin_corpus_file("PIPL"))
+    payload["corpus_version"] = "test-removal"
+    payload["articles"] = [
+        article
+        for article in payload["articles"]
+        if article["article_no"] != "第四十五条"
+    ]
+    preview = await preview_update(session, payload)
+    removed = {item["article_no"] for item in preview["diff"]["removed"]}
+    assert removed == {"第四十五条"}
+    rule_ids = {item["rule_id"] for item in preview["diff"]["removed_references"]}
+    assert {"CN-PIPL-44-001", "CN-PIPL-45-001"} <= rule_ids
+
+
+async def test_qa_reference_check_is_tenant_scoped(session):
+    from idca.domains.law.qa_history import save_record
+
+    record_a = await save_record(
+        session,
+        tenant_id=TENANT_A,
+        created_by="reviewer@idca.local",
+        question="查阅权如何行使",
+        law_code="PIPL",
+        result={
+            "status": "answered",
+            "basis": [{"article_no": "第四十五条"}],
+            "retrieved": [{"article_no": "第四十五条"}],
+        },
+    )
+    record_b = await save_record(
+        session,
+        tenant_id=TENANT_B,
+        created_by="outsider@idca.local",
+        question="告知义务",
+        law_code="PIPL",
+        result={"status": "answered", "basis": [{"article_no": "第四十四条"}]},
+    )
+    try:
+        check_a = await qa_reference_check(session, TENANT_A, "PIPL", ["第四十五条"])
+        assert check_a["qa_records"] >= 1
+        assert "第四十五条" in check_a["article_nos"]
+
+        # 同一批删除条文，B 租户没有引用 → 计数为 0，证明检查按租户隔离
+        check_b = await qa_reference_check(session, TENANT_B, "PIPL", ["第四十五条"])
+        assert check_b["qa_records"] == 0
+        assert check_b["article_nos"] == []
+
+        assert await qa_reference_check(session, TENANT_A, "PIPL", []) == {
+            "article_nos": [],
+            "qa_records": 0,
+            "scanned": 0,
+            "truncated": False,
+        }
+    finally:
+        await session.delete(record_a)
+        await session.delete(record_b)
+        await session.commit()
+
+
+async def test_update_detail_reports_qa_references(client, tokens, session):
+    from sqlalchemy import delete
+
+    from idca.domains.law.qa_history import save_record
+    from idca.domains.law.service import (
+        builtin_corpus_file,
+        load_corpus_file,
+    )
+    from idca.platform.models import LawCorpusUpdate, LawQaRecord
+
+    await import_corpus(session, load_corpus_file(builtin_corpus_file("PIPL")))
+    record_a = await save_record(
+        session,
+        tenant_id=TENANT_A,
+        created_by="reviewer@idca.local",
+        question="查阅权如何行使",
+        law_code="PIPL",
+        result={"status": "answered", "basis": [{"article_no": "第四十五条"}]},
+    )
+    record_b = await save_record(
+        session,
+        tenant_id=TENANT_B,
+        created_by="outsider@idca.local",
+        question="告知义务",
+        law_code="PIPL",
+        result={"status": "answered", "basis": [{"article_no": "第四十六条"}]},
+    )
+    update_id = ""
+    try:
+        payload = load_corpus_file(builtin_corpus_file("PIPL"))
+        payload["corpus_version"] = "test-qa-refs"
+        payload["articles"] = [
+            article
+            for article in payload["articles"]
+            if article["article_no"] != "第四十五条"
+        ]
+        created = await client.post(
+            UPDATES_PATH,
+            json={"payload": payload, "note": "删除第四十五条"},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert created.status_code == 201, created.text
+        data = created.json()["data"]
+        update_id = data["id"]
+        assert data["diff"]["removed"][0]["article_no"] == "第四十五条"
+        assert data["diff"]["removed_references"]
+        assert data["qa_references"]["qa_records"] >= 1
+        assert "第四十五条" in data["qa_references"]["article_nos"]
+
+        detail = await client.get(
+            f"{UPDATES_PATH}/{update_id}", headers=auth_header(tokens["reviewer"])
+        )
+        assert detail.status_code == 200
+        assert detail.json()["data"]["qa_references"]["qa_records"] >= 1
+
+        other = await client.get(
+            f"{UPDATES_PATH}/{update_id}", headers=auth_header(tokens["outsider"])
+        )
+        assert other.status_code == 200
+        assert other.json()["data"]["qa_references"]["qa_records"] == 0
+    finally:
+        if update_id:
+            await session.execute(
+                delete(LawCorpusUpdate).where(LawCorpusUpdate.id == update_id)
+            )
+        await session.execute(
+            delete(LawQaRecord).where(LawQaRecord.id.in_([record_a.id, record_b.id]))
+        )
+        await session.commit()
 

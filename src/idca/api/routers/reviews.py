@@ -11,6 +11,8 @@ from idca.api.deps import (
     SessionDep,
     audit_context,
 )
+from idca.api.presenters import findings_read as _findings_read
+from idca.api.presenters import review_read as _review_read
 from idca.api.schemas import (
     ApiResponse,
     ArchiveDeliveryPage,
@@ -32,35 +34,14 @@ from idca.api.schemas import (
 from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown
 from idca.domains.reviews.service import ReviewService
 from idca.domains.settings.service import SettingsService
-from idca.knowledge.profile import is_coverage_gap
 from idca.platform.audit import record_audit
 from idca.platform.errors import AppError
-from idca.platform.models import Review
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 
 def _trace(request: Request) -> str:
     return getattr(request.state, "trace_id", "")
-
-
-def _findings_read(review: Review) -> list[FindingRead]:
-    """逐条标注是否为覆盖缺口，前端与报告共用后端口径。"""
-    profile = review.document_profile or {}
-    items: list[FindingRead] = []
-    for finding in review.findings:
-        item = FindingRead.model_validate(finding)
-        item.is_gap = is_coverage_gap(finding.category, profile)
-        items.append(item)
-    return items
-
-
-def _review_read(review: Review) -> ReviewRead:
-    findings = _findings_read(review)
-    data = ReviewRead.model_validate(review)
-    data.findings = findings
-    data.gap_count = sum(1 for item in findings if item.is_gap)
-    return data
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ApiResponse[ReviewRead])

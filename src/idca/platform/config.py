@@ -1,15 +1,28 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Self
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-change-me-0123456789abcdef"
+# 退避抖动比例上限：再大时相邻失败次数的等待可能反而变短
+# （最坏比值 2×(1-r)/(1+r) < 1），破坏「越失败越慢」的倍增退避
+MAX_BACKOFF_JITTER_RATIO = 1.0 / 3.0
 
 
 class Settings(BaseSettings):
     """全局配置，环境变量统一使用 IDCA_ 前缀。"""
 
     model_config = SettingsConfigDict(env_prefix="IDCA_", env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def _validate_watch_instance(self) -> Self:
+        if self.watch_instance_index >= self.watch_instance_count:
+            raise ValueError(
+                "IDCA_WATCH_INSTANCE_INDEX 必须小于 IDCA_WATCH_INSTANCE_COUNT"
+            )
+        return self
 
     app_name: str = "IDCA 智能数据合规 Agent"
     env: str = "dev"
@@ -52,10 +65,20 @@ class Settings(BaseSettings):
     # 已结束任务行的保留天数，由 scripts/purge_review_jobs.py 清理，0 表示不清理
     review_job_retention_days: int = 30
 
+    # 进程内巡检（法规来源 / 数据源同步 / 整改提醒）的多副本错峰：部署 N 个副本时
+    # 依次把 index 设为 0..N-1、count 设为 N，各副本的首轮巡检在周期内均匀错开；
+    # 单副本保持默认 (0, 1)，行为与未引入错峰时完全一致
+    watch_instance_index: int = Field(default=0, ge=0)
+    watch_instance_count: int = Field(default=1, ge=1)
+
     # 数据源自动同步巡检间隔：只处理配置了 sync_interval_minutes 的数据库源
     asset_sync_poll_seconds: float = 30.0
     # 失败退避上限：连续失败按 2 的幂倍增等待，不超过该分钟数（且不低于源间隔）
     asset_sync_backoff_max_minutes: int = 360
+    # 失败退避抖动比例（0~1/3，越界启动报错）：同一源按确定性偏移打散重试时间，0 关闭
+    asset_sync_backoff_jitter_ratio: float = Field(
+        default=0.1, ge=0, le=MAX_BACKOFF_JITTER_RATIO
+    )
     # 连续失败达到该次数才进入告警清单；卡片徽标仍显示实际次数
     asset_sync_alert_threshold: int = 2
     # 告警 Webhook：留空关闭；跨阈值与恢复时 POST JSON，失败只记日志不阻塞同步
@@ -70,6 +93,10 @@ class Settings(BaseSettings):
     law_watch_timeout_seconds: float = 10.0
     # 抓取失败退避上限（分钟）：连续失败按 2 的幂倍增，不低于来源自身间隔
     law_watch_backoff_max_minutes: int = 10080
+    # 失败退避抖动比例（0~1/3，越界启动报错）：同一来源按确定性偏移打散重试时间，0 关闭
+    law_watch_backoff_jitter_ratio: float = Field(
+        default=0.1, ge=0, le=MAX_BACKOFF_JITTER_RATIO
+    )
     # 连续失败达到该次数才推 Webhook 告警；恢复时再推一条
     law_watch_alert_threshold: int = 2
     # 告警 Webhook：留空关闭；POST JSON，失败只记日志不阻塞巡检

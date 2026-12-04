@@ -15,9 +15,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import LawArticle
 
-# 语料随包分发：src/idca/knowledge/laws/*.yaml
+# 语料随包分发：src/idca/knowledge/laws/*.yaml（每部法规一份文件）
 CORPUS_DIR = Path(__file__).resolve().parents[2] / "knowledge" / "laws"
-BUILTIN_CORPUS = CORPUS_DIR / "pipl.yaml"
+
+
+def builtin_corpus_files() -> list[Path]:
+    """内置语料文件列表（按文件名排序），目录为空时返回空列表。"""
+    return sorted(CORPUS_DIR.glob("*.yaml"))
+
+
+def builtin_corpus_file(law_code: str) -> Path:
+    """按法规代码取内置语料文件（文件名即法规代码，如 pipl.yaml → PIPL）。"""
+    code = law_code.strip().upper()
+    for path in builtin_corpus_files():
+        if path.stem.upper() == code:
+            return path
+    raise FileNotFoundError(f"内置语料不存在：{law_code}")
 
 # 查询串既支持空格，也支持中文逗号/顿号分隔的多个关键词
 _TERM_SPLIT = re.compile(r"[\s,，、;；]+")
@@ -112,14 +125,18 @@ async def import_corpus(
     return {"inserted": inserted, "updated": updated, "unchanged": unchanged}
 
 
-async def ensure_builtin_corpus(session: AsyncSession, path: Path | None = None) -> int:
-    """表为空时导入内置语料，让新环境开箱即可检索；已有数据一律不覆盖。"""
+async def ensure_builtin_corpus(
+    session: AsyncSession, paths: list[Path] | None = None
+) -> int:
+    """表为空时导入全部内置语料，让新环境开箱即可检索；已有数据一律不覆盖。"""
     count = await session.scalar(select(func.count()).select_from(LawArticle))
     if count:
         return 0
-    payload = load_corpus_file(path or BUILTIN_CORPUS)
-    result = await import_corpus(session, payload)
-    return result["inserted"]
+    inserted = 0
+    for path in paths if paths is not None else builtin_corpus_files():
+        payload = load_corpus_file(path)
+        inserted += (await import_corpus(session, payload))["inserted"]
+    return inserted
 
 
 def _terms(q: str) -> list[str]:

@@ -1,6 +1,8 @@
 import type {
   AlertDelivery,
+  AlertDeliveryDetail,
   AlertDeliveryPage,
+  AlertDeliveryRetryBatch,
   AssetField,
   AssetFieldPage,
   AssetImportResult,
@@ -36,6 +38,7 @@ import type {
   LawQaRecord,
   LawQaRecordPage,
   LawSource,
+  LawSourceChangeAckResult,
   LawSourceChangePage,
   LawSourceCheckResult,
   LawSourcePage,
@@ -653,11 +656,22 @@ export function listAlertDeliveries(params: {
   return request<AlertDeliveryPage>(`/api/v1/alert-deliveries?${search}`);
 }
 
+export function getAlertDelivery(deliveryId: string): Promise<AlertDeliveryDetail> {
+  return request<AlertDeliveryDetail>(`/api/v1/alert-deliveries/${deliveryId}`);
+}
+
 export function retryAlertDelivery(deliveryId: string): Promise<AlertDelivery> {
   return request<AlertDelivery>(
     `/api/v1/alert-deliveries/${deliveryId}/retry`,
     { method: "POST" },
   );
+}
+
+export function retryAlertDeliveries(ids: string[]): Promise<AlertDeliveryRetryBatch> {
+  return request<AlertDeliveryRetryBatch>("/api/v1/alert-deliveries/retry-batch", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
+  });
 }
 
 export function listLawQaRecords(
@@ -679,8 +693,16 @@ export function listLawQaRecords(
   return request<LawQaRecordPage>(`/api/v1/law/qa-records?${search}`);
 }
 
-export function getLawQaFeedbackStats(): Promise<LawQaFeedbackStats> {
-  return request<LawQaFeedbackStats>("/api/v1/law/qa-records/feedback-stats");
+export function getLawQaFeedbackStats(
+  params: { since?: string; until?: string } = {},
+): Promise<LawQaFeedbackStats> {
+  const search = new URLSearchParams();
+  if (params.since) search.set("since", params.since);
+  if (params.until) search.set("until", params.until);
+  const query = search.toString();
+  return request<LawQaFeedbackStats>(
+    `/api/v1/law/qa-records/feedback-stats${query ? `?${query}` : ""}`,
+  );
 }
 
 export function submitLawQaFeedback(
@@ -725,6 +747,10 @@ export function createLawCorpusUpdate(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function getLawCorpusUpdate(updateId: string): Promise<LawCorpusUpdate> {
+  return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}`);
 }
 
 export function applyLawCorpusUpdate(updateId: string): Promise<LawCorpusApplyResult> {
@@ -810,6 +836,16 @@ export function acknowledgeLawSource(sourceId: string): Promise<LawSource> {
   return request<LawSource>(`/api/v1/law/sources/${sourceId}/ack`, {
     method: "POST",
   });
+}
+
+export function acknowledgeLawSourceChanges(
+  sourceId: string,
+  ids: string[],
+): Promise<LawSourceChangeAckResult> {
+  return request<LawSourceChangeAckResult>(
+    `/api/v1/law/sources/${sourceId}/changes/ack`,
+    { method: "POST", body: JSON.stringify({ ids }) },
+  );
 }
 
 export function listLawSourceChanges(

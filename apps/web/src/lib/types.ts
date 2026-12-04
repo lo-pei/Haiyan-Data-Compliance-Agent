@@ -486,6 +486,7 @@ export type LawQaRecord = {
   id: string;
   question: string;
   law_code: string;
+  prompt_version: string;
   status: "answered" | "refused";
   refusal_reason: string;
   conclusion: string;
@@ -512,6 +513,14 @@ export type LawQaFeedbackLawStat = {
   helpful_ratio: number;
 };
 
+export type LawQaFeedbackPromptStat = {
+  prompt_version: string;
+  total: number;
+  helpful: number;
+  unhelpful: number;
+  helpful_ratio: number;
+};
+
 export type LawQaFeedbackStats = {
   total: number;
   helpful: number;
@@ -519,6 +528,7 @@ export type LawQaFeedbackStats = {
   unrated: number;
   helpful_ratio: number;
   by_law: LawQaFeedbackLawStat[];
+  by_prompt: LawQaFeedbackPromptStat[];
 };
 
 export type LawCorpusDiffItem = {
@@ -534,6 +544,15 @@ export type LawCorpusDiff = {
   updated: LawCorpusDiffItem[];
   removed: LawCorpusDiffItem[];
   unchanged: number;
+  // 删除条文仍被内置规则引用的清单
+  removed_references: LawAffectedRule[];
+};
+
+export type LawQaReferenceCheck = {
+  article_nos: string[];
+  qa_records: number;
+  scanned: number;
+  truncated: boolean;
 };
 
 export type LawAffectedRule = {
@@ -562,6 +581,8 @@ export type LawCorpusUpdate = {
   note: string;
   diff: LawCorpusDiff;
   affected_rules: LawAffectedRule[];
+  // 本租户问答记录对删除条文的引用统计；仅详情/创建接口返回
+  qa_references: LawQaReferenceCheck | null;
   approvers: string[];
   approval_threshold: number;
   approvals: LawCorpusUpdateApproval[];
@@ -616,11 +637,32 @@ export type LawSourcePage = {
   offset: number;
 };
 
+export type LawSourceDiffSegment = {
+  // equal 未变 / delete 旧文 / insert 新文
+  op: "equal" | "delete" | "insert" | string;
+  text: string;
+};
+
+export type LawSourceDiffSection = {
+  article_no: string;
+  // added 新增条 / removed 删除条 / updated 修订
+  status: "added" | "removed" | "updated" | string;
+  segments: LawSourceDiffSegment[];
+};
+
+export type LawSourceChangeDiff = {
+  sections?: LawSourceDiffSection[];
+  // 条数或片段过多被截断
+  truncated?: boolean;
+};
+
 export type LawSourceChange = {
   id: string;
   source_id: string;
   law_code: string;
   changed_sections: string[];
+  // 逐字差异（有上限）；无旧正文快照或超限时为空对象
+  diff: LawSourceChangeDiff;
   trigger: "auto" | "manual" | string;
   detected_at: string;
   acknowledged_at: string | null;
@@ -634,6 +676,14 @@ export type LawSourceChangePage = {
   offset: number;
   // 该来源待确认总数，不随筛选变化
   pending_total: number;
+};
+
+export type LawSourceChangeAckResult = {
+  // 本次新置为已确认的条数（此前已确认的不重复计数）
+  acknowledged: number;
+  // 该来源剩余待确认条数：为 0 时来源状态回到 ok
+  pending_total: number;
+  source: LawSource;
 };
 
 export type LawSourceCheckResult = {
@@ -759,6 +809,24 @@ export type AlertDelivery = {
   next_attempt_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type AlertDeliveryDetail = AlertDelivery & {
+  payload: Record<string, unknown>;
+};
+
+export type AlertDeliveryRetryResult = {
+  id: string;
+  delivered: boolean;
+  attempts: number;
+  error: string;
+};
+
+export type AlertDeliveryRetryBatch = {
+  attempted: number;
+  succeeded: number;
+  failed: number;
+  items: AlertDeliveryRetryResult[];
 };
 
 export type AlertDeliveryPage = {

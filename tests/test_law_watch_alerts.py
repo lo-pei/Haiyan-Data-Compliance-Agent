@@ -2,12 +2,15 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 import pytest_asyncio
 from conftest import auth_header
 from sqlalchemy import select
 
 from idca.domains.law import alerts as law_alerts
+from idca.domains.law import updates
 from idca.domains.law import watch as watch_service
+from idca.domains.law.service import import_corpus
 from idca.domains.law.watch import (
     is_due,
     next_attempt_at,
@@ -37,7 +40,61 @@ def test_retry_delay_doubles_and_caps():
     assert retry_delay_minutes(0, 3, max_minutes=1440) == 0
 
 
-def test_next_attempt_and_is_due_follow_backoff():
+def test_retry_delay_jitter_is_deterministic_and_bounded():
+    assert retry_delay_minutes(60, 3, max_minutes=1440) == 240
+    for seed in ("src-a", "src-b", "src-c"):
+        first = retry_delay_minutes(60, 3, max_minutes=1440, jitter_ratio=0.1, seed=seed)
+        again = retry_delay_minutes(60, 3, max_minutes=1440, jitter_ratio=0.1, seed=seed)
+        assert first == again
+        assert 216 <= first <= 264
+
+    # 未失败不抖动；失败后也不低于原间隔
+    assert retry_delay_minutes(60, 0, max_minutes=1440, jitter_ratio=0.1, seed="x") == 60
+    assert retry_delay_minutes(60, 1, max_minutes=1440, jitter_ratio=0.5, seed="x") >= 60
+
+    # 到封顶后自封顶值向下打散：不突破封顶，也不会所有来源都等满上限
+    capped = {
+        retry_delay_minutes(60, 20, max_minutes=240, jitter_ratio=0.1, seed=f"cap-{i}")
+        for i in range(8)
+    }
+    assert len(capped) > 1
+    assert all(216 <= value <= 240 for value in capped)
+    # 配置超过上限时按 1/3 夹紧，结果与直接配上限一致
+    assert retry_delay_minutes(
+        60, 20, max_minutes=240, jitter_ratio=0.5, seed="x"
+    ) == retry_delay_minutes(60, 20, max_minutes=240, jitter_ratio=1 / 3, seed="x")
+
+    # 不同来源得到不同的重试时间，避免同一时刻齐发
+    spread = {
+        retry_delay_minutes(60, 4, max_minutes=1440, jitter_ratio=0.1, seed=f"src-{i}")
+        for i in range(8)
+    }
+    assert len(spread) > 1
+
+    # 开启抖动却不给种子会让所有来源得到同一偏移，直接报错
+    with pytest.raises(ValueError):
+        retry_delay_minutes(60, 1, max_minutes=1440, jitter_ratio=0.1)
+
+
+def test_next_attempt_at_jitter_is_stable(monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_backoff_jitter_ratio", 0.1)
+    now = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+    watch = LawSourceWatch(
+        id="src-jitter",
+        check_interval_minutes=60,
+        enabled=True,
+        consecutive_failures=3,
+        last_checked_at=now - timedelta(minutes=300),
+    )
+    first = next_attempt_at(watch)
+    # 读接口会反复计算，同一来源同一失败次数必须得到同一时间
+    assert first == next_attempt_at(watch)
+    delay = int((first - watch.last_checked_at).total_seconds() // 60)
+    assert 216 <= delay <= 264
+
+
+def test_next_attempt_and_is_due_follow_backoff(monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_backoff_jitter_ratio", 0.0)
     now = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
     watch = LawSourceWatch(check_interval_minutes=60, enabled=True, consecutive_failures=0)
     # 从未检查视为立即到期，没有「下次检查时间」
@@ -90,6 +147,28 @@ def test_build_payload_contains_source_state():
     assert payload["threshold"] == 2
     assert "远端 502" in payload["last_error"]
     assert payload["last_checked_at"] is None
+    assert payload["occurred_at"]
+
+
+def test_build_draft_failure_payload_contains_error_summary():
+    source = LawSourceWatch(
+        id="src-2",
+        law_code="PIPL",
+        law_name="个人信息保护法",
+        url="https://example.gov.cn/pipl",
+        content_hash="abc123",
+        changed_sections=["第一条", "第二条"],
+        check_interval_minutes=60,
+        enabled=True,
+    )
+    payload = law_alerts.build_draft_failure_payload(
+        source=source, error="RuntimeError: " + "x" * 600
+    )
+    assert payload["event"] == "law_source_draft_failed"
+    assert payload["source_id"] == "src-2"
+    assert payload["changed_sections"] == ["第一条", "第二条"]
+    # 错误摘要截断到 500 字符，载荷只带来源信息不带正文
+    assert len(payload["error"]) == 500
     assert payload["occurred_at"]
 
 
@@ -198,7 +277,12 @@ async def test_source_api_exposes_next_attempt_and_pushes_alert(
         assert checked.status_code == 200, checked.text
     assert [item["event"] for item in sent] == ["law_source_failed"]
 
-    listed = await client.get(SOURCES_PATH, headers=auth_header(tokens["reviewer"]))
+    # 套件共用一个库，清单默认只回 20 条按创建时间升序；按唯一法规编号过滤再看本用例来源
+    listed = await client.get(
+        SOURCES_PATH,
+        params={"law": "TESTWAPI"},
+        headers=auth_header(tokens["reviewer"]),
+    )
     assert listed.status_code == 200
     item = {row["id"]: row for row in listed.json()["data"]["items"]}[source_id]
     assert item["consecutive_failures"] == 2
@@ -330,4 +414,66 @@ async def test_email_skipped_when_smtp_missing(session, monkeypatch):
     # 未配置的通道不发送也不留投递记录
     await _fail_twice(source.id)
     assert await _deliveries(session, source.id) == []
+
+
+async def _draft_text(url: str) -> str:
+    return "第一条 正文（修订）"
+
+
+def _corpus(code: str, version: str, articles: list[tuple[str, str, str]]) -> dict:
+    return {
+        "law_code": code,
+        "law_name": f"测试法（{code}）",
+        "effective_date": "2026-01-01",
+        "source_url": "https://example.gov.cn/law",
+        "corpus_version": version,
+        "articles": [
+            {"article_no": no, "topic": topic, "text": text} for no, topic, text in articles
+        ],
+    }
+
+
+async def test_auto_draft_failure_alerts_and_records_delivery(session, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "law_watch_auto_draft", True)
+    monkeypatch.setattr(
+        settings, "law_watch_alert_webhook_url", "https://hook.example.com/draft"
+    )
+    monkeypatch.setattr(settings, "law_watch_alert_recipients", "")
+    await import_corpus(
+        session,
+        _corpus("TESTDRAFTFAIL", "2026.12.1", [("第一条", "目的", "条文甲。")]),
+    )
+    source = await _make_source(
+        session, "TESTDRAFTFAIL", "https://example.gov.cn/draft-fail"
+    )
+    await watch_service.check_source(session, source, fetcher=_text)
+    changed = await watch_service.check_source(session, source, fetcher=_draft_text)
+    assert changed["changed"] is True
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("更新单写入冲突")
+
+    monkeypatch.setattr(updates, "create_update", boom)
+    hooks: list[dict] = []
+
+    async def fake_send(payload: dict) -> bool:
+        hooks.append(payload)
+        return True
+
+    monkeypatch.setattr(law_alerts, "send_alert", fake_send)
+
+    assert await watch_service.maybe_draft_corpus_update(session, source, changed) == ""
+    # 建单失败不改来源状态，但按告警通道推一次事件并留投递记录
+    assert len(hooks) == 1
+    assert hooks[0]["event"] == "law_source_draft_failed"
+    assert "更新单写入冲突" in hooks[0]["error"]
+    assert hooks[0]["source_id"] == source.id
+    rows = await _deliveries(session, source.id)
+    assert [(row.channel, row.status, row.event) for row in rows] == [
+        ("webhook", "sent", "law_source_draft_failed")
+    ]
+    await session.refresh(source)
+    assert source.status == "changed"
+    assert source.draft_update_id == ""
 

@@ -3,12 +3,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import pytest_asyncio
 from conftest import auth_header
+from sqlalchemy import select
 
+from idca.domains.law import updates
 from idca.domains.law import watch as watch_service
 from idca.domains.law.service import import_corpus
 from idca.domains.law.updates import get_update
 from idca.domains.law.watch import (
     acknowledge_source,
+    build_section_diff,
     check_source,
     content_hash,
     create_source,
@@ -19,7 +22,7 @@ from idca.domains.law.watch import (
     update_source,
 )
 from idca.platform.config import get_settings
-from idca.platform.models import LawSourceWatch
+from idca.platform.models import LawSourceChange, LawSourceWatch
 
 SOURCES_PATH = "/api/v1/law/sources"
 
@@ -151,6 +154,7 @@ async def test_update_source_resets_baseline_on_url_change(session):
     )
     assert item.url.endswith("wc-2")
     assert item.content_hash == ""
+    assert item.section_texts == {}
     assert item.status == "ok"
     assert item.check_interval_minutes == 120
 
@@ -158,9 +162,107 @@ async def test_update_source_resets_baseline_on_url_change(session):
         await update_source(session, item, url="file:///etc/passwd")
 
 
+def test_build_section_diff_produces_inline_segments():
+    previous = {
+        "第一条": "第一条 条文甲（旧版）。",
+        "第二条": "第二条 条文乙。",
+        "第三条": "第三条 条文丙。",
+    }
+    current = {
+        "第一条": "第一条 条文甲（新版）。",
+        "第二条": "第二条 条文乙。",
+        "第四条": "第四条 条文丁。",
+    }
+    diff = build_section_diff(previous, current, ["第一条", "第三条", "第四条"])
+    sections = {row["article_no"]: row for row in diff["sections"]}
+    assert sections["第一条"]["status"] == "updated"
+    segments = sections["第一条"]["segments"]
+    # 逐字 diff：两侧都有增删片段，且各自拼回原文
+    assert any(seg["op"] == "delete" for seg in segments)
+    assert any(seg["op"] == "insert" for seg in segments)
+    new_side = "".join(seg["text"] for seg in segments if seg["op"] != "delete")
+    old_side = "".join(seg["text"] for seg in segments if seg["op"] != "insert")
+    assert new_side == current["第一条"]
+    assert old_side == previous["第一条"]
+    assert "旧版" in old_side and "新版" in new_side
+    assert sections["第三条"]["status"] == "removed"
+    assert sections["第四条"]["status"] == "added"
+    assert diff["truncated"] is False
+    # 没有旧快照时返回空字典（页面显示「无逐字差异」）
+    assert build_section_diff({}, current, ["第一条"]) == {}
+
+
+async def test_check_source_stores_snapshot_and_section_diff(session):
+    item = await _make_source(session, "TESTDIFFA", "https://example.gov.cn/diff-a")
+    await check_source(session, item, fetcher=_fetcher("第一条 条文甲。 第二条 条文乙。"))
+    await session.refresh(item)
+    assert set(item.section_texts or {}) == {"第一条", "第二条"}
+
+    changed = await check_source(
+        session, item, fetcher=_fetcher("第一条 条文甲（修订）。 第二条 条文乙。")
+    )
+    assert changed["changed"] is True
+    row = await session.scalar(
+        select(LawSourceChange)
+        .where(LawSourceChange.source_id == item.id)
+        .order_by(LawSourceChange.detected_at.desc(), LawSourceChange.id.desc())
+    )
+    assert row is not None
+    diff = row.diff
+    assert diff["sections"][0]["article_no"] == "第一条"
+    assert diff["sections"][0]["status"] == "updated"
+    new_text = "".join(
+        seg["text"] for seg in diff["sections"][0]["segments"] if seg["op"] != "delete"
+    )
+    assert new_text == "第一条 条文甲（修订）。"
+
+
+async def test_change_diff_empty_without_previous_snapshot(session):
+    item = await _make_source(session, "TESTDIFFB", "https://example.gov.cn/diff-b")
+    await check_source(session, item, fetcher=_fetcher("第一条 条文甲。"))
+    # 模拟升级前已存在的来源：有指纹但没有正文快照
+    item.section_texts = {}
+    await session.commit()
+    changed = await check_source(
+        session, item, fetcher=_fetcher("第一条 条文甲（修订）。")
+    )
+    assert changed["changed"] is True
+    row = await session.scalar(
+        select(LawSourceChange)
+        .where(LawSourceChange.source_id == item.id)
+        .order_by(LawSourceChange.detected_at.desc(), LawSourceChange.id.desc())
+    )
+    assert row is not None
+    assert row.diff == {}
+    # 变化本身照常入库：条号与指纹不受快照缺失影响
+    assert row.changed_sections == ["第一条"]
+
+
+async def test_section_snapshot_respects_size_limit(session, monkeypatch):
+    monkeypatch.setattr(watch_service, "SECTION_SNAPSHOT_MAX_CHARS", 5)
+    item = await _make_source(session, "TESTDIFFC", "https://example.gov.cn/diff-c")
+    await check_source(session, item, fetcher=_fetcher("第一条 条文甲。"))
+    # 超限不存正文：整页快照留空，下次变化没有逐字差异可看
+    assert item.section_texts == {}
+    changed = await check_source(
+        session, item, fetcher=_fetcher("第一条 条文甲（修订）。")
+    )
+    assert changed["changed"] is True
+    row = await session.scalar(
+        select(LawSourceChange)
+        .where(LawSourceChange.source_id == item.id)
+        .order_by(LawSourceChange.detected_at.desc(), LawSourceChange.id.desc())
+    )
+    assert row is not None
+    assert row.diff == {}
+
+
 async def test_run_due_sources_checks_without_network(session):
     item = await _make_source(session, "TESTWATCHD", "https://example.gov.cn/wd")
-    summary = await run_due_sources(force=True, fetcher=_fetcher("第一条 正文"))
+    # 套件共用一个库，全局批量受 CHECK_BATCH_LIMIT 截断；限定到本用例的来源避免顺序影响
+    summary = await run_due_sources(
+        force=True, source_id=item.id, fetcher=_fetcher("第一条 正文")
+    )
     assert summary["checked"] >= 1
 
     await session.refresh(item)
@@ -224,6 +326,13 @@ async def test_law_source_api_permissions_and_flow(client, tokens, monkeypatch):
     assert changed.status_code == 200, changed.text
     assert changed.json()["data"]["changed"] is True
     assert changed.json()["data"]["source"]["status"] == "changed"
+
+    history = await client.get(
+        f"{SOURCES_PATH}/{source_id}/changes", headers=auth_header(tokens["reviewer"])
+    )
+    assert history.status_code == 200, history.text
+    entries = history.json()["data"]["items"]
+    assert entries and entries[0]["diff"]["sections"][0]["article_no"] == "第一条"
 
     listed = await client.get(SOURCES_PATH, headers=auth_header(tokens["reviewer"]))
     assert listed.status_code == 200
@@ -361,3 +470,128 @@ async def test_run_due_sources_drafts_update_after_change(session, monkeypatch):
     assert summary["drafted"] == 1
     await session.refresh(item)
     assert item.draft_update_id
+
+
+async def test_auto_draft_merges_pending_update_across_sources(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", True)
+    await import_corpus(
+        session,
+        _corpus(
+            "TESTDRAFTMERGE",
+            "2026.12.1",
+            [
+                ("第一条", "目的", "条文甲。"),
+                ("第二条", "范围", "条文乙。"),
+                ("第三条", "责任", "条文丙。"),
+            ],
+        ),
+    )
+    base = "第一条 条文甲。 第二条 条文乙。 第三条 条文丙。"
+    first = await _make_source(
+        session, "TESTDRAFTMERGE", "https://example.gov.cn/merge-a"
+    )
+    second = await _make_source(
+        session, "TESTDRAFTMERGE", "https://example.gov.cn/merge-b"
+    )
+    await check_source(session, first, fetcher=_fetcher(base))
+    await check_source(session, second, fetcher=_fetcher(base))
+
+    first_changed = await check_source(
+        session,
+        first,
+        fetcher=_fetcher("第一条 条文甲（修订）。 第二条 条文乙。 第三条 条文丙。"),
+    )
+    first_update_id = await maybe_draft_corpus_update(session, first, first_changed)
+    assert first_update_id
+
+    second_changed = await check_source(
+        session,
+        second,
+        fetcher=_fetcher("第一条 条文甲。 第二条 条文乙（修订）。 第三条 条文丙。"),
+    )
+    merged_id = await maybe_draft_corpus_update(session, second, second_changed)
+    # 两个来源并入同一张待审草稿，而不是各建一张
+    assert merged_id == first_update_id
+    await session.refresh(second)
+    assert second.draft_update_id == first_update_id
+
+    update = await get_update(session, first_update_id)
+    texts = {row["article_no"]: row["text"] for row in update.payload["articles"]}
+    assert texts["第一条"] == "条文甲（修订）。"
+    assert texts["第二条"] == "条文乙（修订）。"
+    assert {entry["article_no"] for entry in update.diff["updated"]} == {
+        "第一条",
+        "第二条",
+    }
+    assert {entry["source_id"] for entry in update.payload["watch_sources"]} == {
+        first.id,
+        second.id,
+    }
+    assert second.url in update.note
+    # 第二个来源页还没同步第一条的修订属于「尚未同步」，不算冲突
+    assert "不一致" not in update.note
+    _, total = await updates.list_updates(
+        session, status="pending", law_code="TESTDRAFTMERGE"
+    )
+    assert total == 1
+
+
+async def test_auto_draft_merge_conflict_keeps_first_text(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", True)
+    await import_corpus(
+        session,
+        _corpus("TESTDRAFTCLASH", "2026.12.1", [("第一条", "目的", "条文甲。")]),
+    )
+    first = await _make_source(
+        session, "TESTDRAFTCLASH", "https://example.gov.cn/clash-a"
+    )
+    second = await _make_source(
+        session, "TESTDRAFTCLASH", "https://example.gov.cn/clash-b"
+    )
+    await check_source(session, first, fetcher=_fetcher("第一条 条文甲。"))
+    await check_source(session, second, fetcher=_fetcher("第一条 条文甲。"))
+
+    first_changed = await check_source(
+        session, first, fetcher=_fetcher("第一条 条文甲（甲版）。")
+    )
+    update_id = await maybe_draft_corpus_update(session, first, first_changed)
+    assert update_id
+
+    second_changed = await check_source(
+        session, second, fetcher=_fetcher("第一条 条文甲（乙版）。")
+    )
+    assert await maybe_draft_corpus_update(session, second, second_changed) == update_id
+
+    update = await get_update(session, update_id)
+    # 先到先得：先入草稿的正文不被后来的来源静默覆盖，冲突条号写进备注
+    assert update.payload["articles"][0]["text"] == "条文甲（甲版）。"
+    assert "第一条" in update.note
+    assert "不一致" in update.note
+
+
+async def test_auto_draft_does_not_merge_into_human_update(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "law_watch_auto_draft", True)
+    await import_corpus(
+        session,
+        _corpus("TESTDRAFTHUMAN", "2026.12.1", [("第一条", "目的", "条文甲。")]),
+    )
+    human = await updates.create_update(
+        session,
+        _corpus("TESTDRAFTHUMAN", "2026.12.2", [("第一条", "目的", "条文甲（人工版）。")]),
+        note="人工提交",
+        created_by="admin@idca.local",
+    )
+    item = await _make_source(
+        session, "TESTDRAFTHUMAN", "https://example.gov.cn/draft-human"
+    )
+    await check_source(session, item, fetcher=_fetcher("第一条 条文甲。"))
+    changed = await check_source(
+        session, item, fetcher=_fetcher("第一条 条文甲（来源版）。")
+    )
+    draft_id = await maybe_draft_corpus_update(session, item, changed)
+    # 人工更新单不参与合并：自动建单另起一张，人工单内容原样保留
+    assert draft_id
+    assert draft_id != human.id
+    await session.refresh(human)
+    assert human.payload["articles"][0]["text"] == "条文甲（人工版）。"
+    assert human.status == "pending"

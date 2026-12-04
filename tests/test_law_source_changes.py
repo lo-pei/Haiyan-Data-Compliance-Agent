@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+import pytest
 import pytest_asyncio
 from conftest import auth_header
 from sqlalchemy import select
@@ -111,6 +112,81 @@ async def test_list_changes_filters_by_acknowledged_and_window(session):
         session, source.id, until=latest - timedelta(seconds=1)
     )
     assert windowed == 0
+
+
+async def test_list_changes_pages_with_limit_and_offset(session):
+    source = await _make_source(session, "TESTPAGE")
+    await check_source(session, source, fetcher=_fetcher(TEXT_V1))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V2))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V3))
+
+    # 每页一条：第一页最新，第二页次新，total 不随页变化
+    first_page, total = await list_changes(session, source.id, limit=1, offset=0)
+    second_page, total_again = await list_changes(session, source.id, limit=1, offset=1)
+    assert total == total_again == 2
+    assert first_page[0].changed_sections == ["第三条"]
+    assert second_page[0].changed_sections == ["第一条"]
+    assert first_page[0].id != second_page[0].id
+
+    # 越过末页返回空列表但总数仍准，前端据此把页码回退到有效页
+    tail, total_end = await list_changes(session, source.id, limit=1, offset=5)
+    assert tail == []
+    assert total_end == 2
+
+
+async def test_acknowledge_changes_batch_is_scoped_and_idempotent(session):
+    source = await _make_source(session, "TESTBACK")
+    await check_source(session, source, fetcher=_fetcher(TEXT_V1))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V2))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V3))
+    rows, total = await list_changes(session, source.id)
+    assert total == 2
+    first, second = rows
+    assert source.status == "changed"
+
+    # 只确认一条：另一条仍待确认，来源保持 changed
+    acknowledged, pending = await watch_service.acknowledge_changes(
+        session, source, [first.id], actor_email="ops@example.com"
+    )
+    assert (acknowledged, pending) == (1, 1)
+    assert source.status == "changed"
+
+    # 重复确认同一条：幂等，不重复计数也不报错
+    assert await watch_service.acknowledge_changes(session, source, [first.id]) == (0, 1)
+
+    # 再确认剩下一条：待确认清零，来源回到 ok 并清空最近变化条号
+    acknowledged, pending = await watch_service.acknowledge_changes(
+        session, source, [second.id], actor_email="ops@example.com"
+    )
+    assert (acknowledged, pending) == (1, 0)
+    assert source.status == "ok"
+    assert source.changed_sections == []
+
+    rows, _ = await list_changes(session, source.id)
+    assert all(row.acknowledged_at for row in rows)
+    assert {row.acknowledged_by for row in rows} == {"ops@example.com"}
+
+
+async def test_acknowledge_changes_rejects_foreign_or_unknown_id(session):
+    source = await _make_source(session, "TESTOWN")
+    other = await _make_source(session, "TESTOTH")
+    await check_source(session, source, fetcher=_fetcher(TEXT_V1))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V2))
+    await check_source(session, other, fetcher=_fetcher(TEXT_V1))
+    await check_source(session, other, fetcher=_fetcher(TEXT_V2))
+    other_row = (await list_changes(session, other.id))[0][0]
+    own_row = (await list_changes(session, source.id))[0][0]
+
+    with pytest.raises(ValueError):
+        await watch_service.acknowledge_changes(session, source, [other_row.id])
+    with pytest.raises(ValueError):
+        # 混合未知 ID 时整批拒绝，已存在的记录也不能被顺带确认
+        await watch_service.acknowledge_changes(session, source, [own_row.id, "not-exist"])
+    with pytest.raises(ValueError):
+        await watch_service.acknowledge_changes(session, source, [])
+
+    rows, _ = await list_changes(session, source.id)
+    assert all(row.acknowledged_at is None for row in rows)
 
 
 async def test_source_changes_api_lists_and_acknowledges(client, tokens, monkeypatch):
@@ -233,3 +309,104 @@ async def test_source_changes_api_filters_and_pending_total(client, tokens, monk
     body = outside.json()["data"]
     assert body["total"] == 0
     assert body["pending_total"] == 1
+
+    # 分页参数直达接口：limit=1 分两页取全，offset 越界返回空列表但总数不变
+    first_page = await client.get(
+        f"{path}?limit=1&offset=0", headers=auth_header(tokens["reviewer"])
+    )
+    body = first_page.json()["data"]
+    assert body["total"] == 2
+    assert body["limit"] == 1
+    assert body["items"][0]["changed_sections"] == ["第三条"]
+    second_page = await client.get(
+        f"{path}?limit=1&offset=1", headers=auth_header(tokens["reviewer"])
+    )
+    body = second_page.json()["data"]
+    assert body["total"] == 2
+    assert body["items"][0]["changed_sections"] == ["第一条"]
+    over = await client.get(
+        f"{path}?limit=1&offset=5", headers=auth_header(tokens["reviewer"])
+    )
+    body = over.json()["data"]
+    assert body["items"] == []
+    assert body["total"] == 2
+
+
+async def test_source_changes_api_batch_ack(client, tokens, monkeypatch):
+    created = await client.post(
+        SOURCES_PATH,
+        json={
+            "law_code": "TESTBAPI",
+            "url": "https://example.gov.cn/bapi",
+            "check_interval_minutes": 15,
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    texts = iter([TEXT_V1, TEXT_V2, TEXT_V3])
+
+    async def fake_fetch(url: str) -> str:
+        return next(texts)
+
+    monkeypatch.setattr(watch_service, "fetch_source", fake_fetch)
+    for _ in range(3):
+        checked = await client.post(
+            f"{SOURCES_PATH}/{source_id}/check", headers=auth_header(tokens["admin"])
+        )
+        assert checked.status_code == 200, checked.text
+
+    path = f"{SOURCES_PATH}/{source_id}/changes"
+    listed = await client.get(path, headers=auth_header(tokens["reviewer"]))
+    body = listed.json()["data"]
+    assert body["total"] == 2
+    assert body["pending_total"] == 2
+    ids = [item["id"] for item in body["items"]]
+
+    # 读权限不能批量确认；空列表被参数校验拒绝
+    denied = await client.post(
+        f"{path}/ack", json={"ids": ids}, headers=auth_header(tokens["reviewer"])
+    )
+    assert denied.status_code == 403
+    empty = await client.post(
+        f"{path}/ack", json={"ids": []}, headers=auth_header(tokens["admin"])
+    )
+    assert empty.status_code == 422
+
+    # 只确认一条：来源仍为 changed，剩一条待确认
+    one = await client.post(
+        f"{path}/ack", json={"ids": [ids[1]]}, headers=auth_header(tokens["admin"])
+    )
+    assert one.status_code == 200, one.text
+    payload = one.json()["data"]
+    assert payload["acknowledged"] == 1
+    assert payload["pending_total"] == 1
+    assert payload["source"]["status"] == "changed"
+
+    # 含未知 ID 的批次整批拒绝，合法记录也不会被顺带确认
+    missing = await client.post(
+        f"{path}/ack",
+        json={"ids": [ids[0], "not-exist"]},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert missing.status_code == 422
+
+    # 确认剩余一条：待确认清零，来源回到 ok 并清空变化条号
+    rest = await client.post(
+        f"{path}/ack", json={"ids": [ids[0]]}, headers=auth_header(tokens["admin"])
+    )
+    assert rest.status_code == 200, rest.text
+    payload = rest.json()["data"]
+    assert payload["acknowledged"] == 1
+    assert payload["pending_total"] == 0
+    assert payload["source"]["status"] == "ok"
+    assert payload["source"]["changed_sections"] == []
+
+    listed = await client.get(
+        f"{path}?acknowledged=true", headers=auth_header(tokens["reviewer"])
+    )
+    body = listed.json()["data"]
+    assert body["total"] == 2
+    assert body["pending_total"] == 0
+    assert all(item["acknowledged_by"] == "admin@idca.local" for item in body["items"])

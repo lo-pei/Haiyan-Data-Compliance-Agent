@@ -1,10 +1,12 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.open_api.service import API_KEY_PREFIX, ApiKeyService
 from idca.platform.audit import AuditContext
 from idca.platform.config import get_settings
 from idca.platform.db import get_session, set_tenant_context
@@ -69,6 +71,56 @@ SettingsReadUser = Annotated[User, Depends(require("settings:read"))]
 SettingsWriteUser = Annotated[User, Depends(require("settings:write"))]
 WorkflowReadUser = Annotated[User, Depends(require("workflow:read"))]
 WorkflowWriteUser = Annotated[User, Depends(require("workflow:write"))]
+ApiKeyManageUser = Annotated[User, Depends(require("apikey:manage"))]
+
+
+@dataclass(frozen=True)
+class ApiKeyContext:
+    """开放接口调用方：租户与权限范围来自 API Key，不关联具体用户。"""
+
+    tenant_id: str
+    key_id: str
+    permissions: frozenset[str]
+
+
+async def get_api_key_context(request: Request, session: SessionDep) -> ApiKeyContext:
+    """X-API-Key 优先；兼容 Authorization: Bearer idca_sk_... 的服务端集成。"""
+    raw = request.headers.get("x-api-key", "").strip()
+    if not raw:
+        scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer" and credentials.strip().startswith(API_KEY_PREFIX):
+            raw = credentials.strip()
+    if not raw:
+        raise UnauthorizedError("缺少 API Key（X-API-Key 请求头）")
+    key = await ApiKeyService(session).authenticate(raw)
+    # authenticate 可能提交 last_used_at：租户上下文要在其后的新事务里设置
+    await set_tenant_context(session, key.tenant_id)
+    request.state.tenant_id = key.tenant_id
+    request.state.api_key_id = key.id
+    return ApiKeyContext(
+        tenant_id=key.tenant_id,
+        key_id=key.id,
+        permissions=frozenset(key.permissions or []),
+    )
+
+
+ApiKeyAuth = Annotated[ApiKeyContext, Depends(get_api_key_context)]
+
+
+def require_api_scope(*scopes: str) -> Callable[..., ApiKeyContext]:
+    """要求 API Key 同时具备全部权限范围。"""
+
+    async def checker(context: ApiKeyAuth) -> ApiKeyContext:
+        missing = sorted(set(scopes) - set(context.permissions))
+        if missing:
+            raise ForbiddenError(f"API Key 缺少权限范围：{', '.join(missing)}")
+        return context
+
+    return checker
+
+
+OpenReviewRead = Annotated[ApiKeyContext, Depends(require_api_scope("review:read"))]
+OpenReportRead = Annotated[ApiKeyContext, Depends(require_api_scope("report:read"))]
 
 
 def client_ip(request: Request) -> str:

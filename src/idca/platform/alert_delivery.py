@@ -50,6 +50,15 @@ def payload_digest(payload: dict) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def payload_dict(item: AlertDelivery) -> dict:
+    """解析记录里的原始载荷；损坏或非对象时退回空字典，供详情展示与重发共用。"""
+    try:
+        payload = json.loads(item.payload or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 async def record_delivery(
     session: AsyncSession,
     *,
@@ -186,11 +195,7 @@ async def retry_due(
     if dry_run:
         return report
     for item in rows:
-        try:
-            payload = json.loads(item.payload or "{}")
-        except json.JSONDecodeError:
-            payload = {}
-        delivered, error = await dispatch(item, payload, sender=sender)
+        delivered, error = await dispatch(item, payload_dict(item), sender=sender)
         await mark_attempt(session, item, delivered=delivered, error=error, now=now)
         report["attempted"] += 1
         report["succeeded" if delivered else "failed"] += 1
@@ -205,12 +210,50 @@ async def retry_one(
     now: datetime | None = None,
 ) -> AlertDelivery:
     """手动重投一条失败记录；不改自动重试上限，结果写回记录。"""
-    try:
-        payload = json.loads(item.payload or "{}")
-    except json.JSONDecodeError:
-        payload = {}
-    delivered, error = await dispatch(item, payload, sender=sender)
+    delivered, error = await dispatch(item, payload_dict(item), sender=sender)
     return await mark_attempt(session, item, delivered=delivered, error=error, now=now)
+
+
+async def get_record(
+    session: AsyncSession, tenant_id: str, delivery_id: str
+) -> AlertDelivery | None:
+    """按租户取一条投递记录；跨租户与不存在都按不存在处理。"""
+    item = await session.get(AlertDelivery, delivery_id)
+    if item is None or item.tenant_id != tenant_id:
+        return None
+    return item
+
+
+async def retry_many(
+    session: AsyncSession,
+    items: list[AlertDelivery],
+    *,
+    sender: Sender | None = None,
+    now: datetime | None = None,
+) -> dict:
+    """批量手动重投：逐条发送并写回结果，返回汇总与逐条结果。
+
+    调用方必须先整体校验（存在、属于本租户、状态为失败）再调用，
+    这里不做部分校验，避免发送到一半才发现参数不合法。
+    """
+    results: list[dict] = []
+    for item in items:
+        updated = await retry_one(session, item, sender=sender, now=now)
+        results.append(
+            {
+                "id": updated.id,
+                "delivered": updated.status == STATUS_SENT,
+                "attempts": updated.attempts,
+                "error": updated.last_error,
+            }
+        )
+    succeeded = sum(1 for row in results if row["delivered"])
+    return {
+        "attempted": len(results),
+        "succeeded": succeeded,
+        "failed": len(results) - succeeded,
+        "items": results,
+    }
 
 
 async def list_records(

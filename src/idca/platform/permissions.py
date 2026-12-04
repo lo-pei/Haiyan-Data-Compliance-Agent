@@ -17,6 +17,7 @@ PERMISSIONS: frozenset[str] = frozenset(
         "workflow:read",
         "workflow:write",
         "audit:read",
+        "apikey:manage",
         "settings:read",
         "settings:write",
         "admin:user",

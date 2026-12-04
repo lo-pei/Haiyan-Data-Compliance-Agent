@@ -26,6 +26,7 @@ async def save_record(
         tenant_id=tenant_id,
         question=question.strip(),
         law_code=(law_code or "").upper(),
+        prompt_version=str(result.get("prompt_version") or "")[:64],
         status=result.get("status", "answered"),
         refusal_reason=result.get("refusal_reason", ""),
         conclusion=result.get("conclusion", ""),
@@ -123,14 +124,28 @@ async def record_feedback(
     return item
 
 
-async def feedback_stats(session: AsyncSession, tenant_id: str) -> dict:
-    """租户内问答反馈汇总：整体计数、好评率与按法规分组。
+async def feedback_stats(
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    since: datetime | None = None,
+    until: datetime | None = None,
+) -> dict:
+    """租户内问答反馈汇总：整体计数、好评率与按法规 / Prompt 版本分组。
 
+    时间范围按提问时间（`created_at`）过滤，而不是反馈时间：未评价记录没有
+    `feedback_at`，按反馈时间过滤会把它们整体排除，`unrated` 就失去意义。
     好评率只在有反馈的记录上计算，未评价记录只计入 `unrated`。
     """
+    conditions = [LawQaRecord.tenant_id == tenant_id]
+    if since is not None:
+        conditions.append(LawQaRecord.created_at >= since)
+    if until is not None:
+        conditions.append(LawQaRecord.created_at <= until)
+
     rows = await session.execute(
         select(LawQaRecord.law_code, LawQaRecord.feedback, func.count())
-        .where(LawQaRecord.tenant_id == tenant_id)
+        .where(*conditions)
         .group_by(LawQaRecord.law_code, LawQaRecord.feedback)
     )
     total = helpful = unhelpful = unrated = 0
@@ -161,6 +176,33 @@ async def feedback_stats(session: AsyncSession, tenant_id: str) -> dict:
         by_law.append(bucket)
     by_law.sort(key=lambda item: (-item["total"], item["law_code"]))
 
+    prompt_rows = await session.execute(
+        select(LawQaRecord.prompt_version, LawQaRecord.feedback, func.count())
+        .where(*conditions)
+        .group_by(LawQaRecord.prompt_version, LawQaRecord.feedback)
+    )
+    prompt_buckets: dict[str, dict] = {}
+    for prompt_version, feedback, count in prompt_rows:
+        bucket = prompt_buckets.setdefault(
+            prompt_version or "",
+            {"prompt_version": prompt_version or "", "total": 0, "helpful": 0, "unhelpful": 0},
+        )
+        n = int(count or 0)
+        bucket["total"] += n
+        if feedback == "helpful":
+            bucket["helpful"] += n
+        elif feedback == "unhelpful":
+            bucket["unhelpful"] += n
+
+    by_prompt = []
+    for bucket in prompt_buckets.values():
+        rated = bucket["helpful"] + bucket["unhelpful"]
+        bucket["helpful_ratio"] = (
+            round(bucket["helpful"] / rated, 3) if rated else 0.0
+        )
+        by_prompt.append(bucket)
+    by_prompt.sort(key=lambda item: (-item["total"], item["prompt_version"]))
+
     rated = helpful + unhelpful
     return {
         "total": total,
@@ -169,6 +211,7 @@ async def feedback_stats(session: AsyncSession, tenant_id: str) -> dict:
         "unrated": unrated,
         "helpful_ratio": round(helpful / rated, 3) if rated else 0.0,
         "by_law": by_law,
+        "by_prompt": by_prompt,
     }
 
 

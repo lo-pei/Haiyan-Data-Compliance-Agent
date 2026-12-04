@@ -1,19 +1,27 @@
 """法规来源变更监听：抓取来源页 → 归一化正文 → 指纹比对 → 状态与失败累计。
 
-监听对象全租户共享（与 `law_articles` 一致）。检测到变化只把来源置为 `changed`
-并写审计，不自动生成更新单：正文变化可能是导航栏调整，仍要人工下载官方文本，
-走 `domains/law/updates.py` 的「提交 → 比对 → 确认 → 应用」流程。
+监听对象全租户共享（与 `law_articles` 一致）。检测到变化时把来源置为 `changed`
+并写审计；默认不生成更新单：正文变化可能是导航栏调整，仍要人工下载官方文本，
+走 `domains/law/updates.py` 的「提交 → 比对 → 确认 → 应用」流程。开启
+`IDCA_LAW_WATCH_AUTO_DRAFT` 时按最新抓取自动建待审更新单（只建单、不应用）：
+同法规下还没动过会签的自动草稿会把多个来源的变化并进同一张单，建单失败按告警
+通道提示人工补建。
 
 指纹只覆盖折叠空白后的文本，页面排版与多余换行不会误判为内容变化；抓取失败
-保留上一次的指纹，恢复后仍能与基线继续比对。连续失败按 2 的幂退避检查间隔，
-跨过 `IDCA_LAW_WATCH_ALERT_THRESHOLD` 与恢复时各推一次告警（Webhook 与邮件可并存，
-各自落一条投递记录，失败可重投）。
+保留上一次的指纹，恢复后仍能与基线继续比对。最近一次成功抓取的逐条正文以有
+上限的快照存在来源上，检测到变化时按条号生成逐字差异写进变化历史；整页快照
+或单条差异超限时只保留条号与指纹，页面显示「无逐字差异」。连续失败按 2 的幂
+退避检查间隔，再按 `IDCA_LAW_WATCH_BACKOFF_JITTER_RATIO` 做确定性抖动，避免多个
+来源在同一时刻集中重试；跨过 `IDCA_LAW_WATCH_ALERT_THRESHOLD` 与恢复时各推一次
+告警（Webhook 与邮件可并存，各自落一条投递记录，失败可重投）。
 """
 
 from __future__ import annotations
 
 import asyncio
+import difflib
 import hashlib
+import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -29,9 +37,16 @@ from idca.domains.law import alerts, updates
 from idca.platform import alert_delivery
 from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
-from idca.platform.config import get_settings
+from idca.platform.config import MAX_BACKOFF_JITTER_RATIO, get_settings
 from idca.platform.db import get_session_factory
-from idca.platform.models import LawArticle, LawSourceChange, LawSourceWatch
+from idca.platform.models import (
+    LawArticle,
+    LawCorpusUpdate,
+    LawCorpusUpdateApproval,
+    LawSourceChange,
+    LawSourceWatch,
+)
+from idca.platform.pacing import instance_start_offset
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +55,20 @@ DEFAULT_INTERVAL_MINUTES = 1440
 MIN_INTERVAL_MINUTES = 15
 MAX_INTERVAL_MINUTES = 10080  # 7 天
 MAX_BACKOFF_EXPONENT = 10
+# 抖动比例上限（与配置校验共用）：再大相邻失败次数的等待可能变短
+MAX_JITTER_RATIO = MAX_BACKOFF_JITTER_RATIO
 ERROR_LIMIT = 300
 USER_AGENT = "IDCA-Law-Watch/1.0 (+compliance corpus monitor)"
 STOP_GRACE_SECONDS = 5.0
 CHECK_BATCH_LIMIT = 10
+# 逐字 diff 的存储口径：整页正文快照与单条差异都有上限，超限退回「无差异可看」，
+# 避免监听表与变化历史随来源页大小无限增长
+SECTION_SNAPSHOT_MAX_CHARS = 200_000
+DIFF_MAX_SECTIONS = 10
+DIFF_MAX_SEGMENTS = 60
+DIFF_SEGMENT_MAX_CHARS = 300
+DIFF_EQUAL_KEEP_CHARS = 60
+DIFF_MAX_CHARS = 12_000
 
 Fetcher = Callable[[str], Awaitable[str]]
 
@@ -138,6 +163,103 @@ def changed_articles(previous: dict, current: dict) -> list[str]:
     return sorted(changed | removed, key=article_number)
 
 
+# 中文逐字、西文按词切分：字母数字串整体成词，其余字符逐字
+_DIFF_TOKEN = re.compile(r"[A-Za-z0-9]+|\s+|.", re.S)
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _inline_segments(old_text: str, new_text: str) -> list[dict]:
+    """逐字差异片段：`equal` / `delete`（旧文）/ `insert`（新文），长段截断。"""
+    old_tokens = _DIFF_TOKEN.findall(old_text)
+    new_tokens = _DIFF_TOKEN.findall(new_text)
+    matcher = difflib.SequenceMatcher(a=old_tokens, b=new_tokens, autojunk=False)
+    segments: list[dict] = []
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal":
+            text = "".join(old_tokens[i1:i2])
+            keep = DIFF_EQUAL_KEEP_CHARS
+            if len(text) > keep * 2 + 1:
+                # 相同段落只保留首尾各一段上下文，中间折叠，控制载荷大小
+                text = text[:keep] + "…" + text[-keep:]
+            segments.append({"op": "equal", "text": text})
+        elif op == "delete":
+            segments.append(
+                {"op": "delete", "text": _clip("".join(old_tokens[i1:i2]), DIFF_SEGMENT_MAX_CHARS)}
+            )
+        elif op == "insert":
+            segments.append(
+                {"op": "insert", "text": _clip("".join(new_tokens[j1:j2]), DIFF_SEGMENT_MAX_CHARS)}
+            )
+        else:  # replace：旧文删除 + 新文插入，前端可成对展示
+            segments.append(
+                {"op": "delete", "text": _clip("".join(old_tokens[i1:i2]), DIFF_SEGMENT_MAX_CHARS)}
+            )
+            segments.append(
+                {"op": "insert", "text": _clip("".join(new_tokens[j1:j2]), DIFF_SEGMENT_MAX_CHARS)}
+            )
+    return segments
+
+
+def build_section_diff(
+    previous: dict[str, str] | None,
+    current: dict[str, str],
+    changed_sections: list[str],
+) -> dict:
+    """受影响条号的逐字差异，写入 `law_source_changes.diff`。
+
+    没有上一次正文快照（升级前的变化、整页超过快照上限）时返回空字典，页面显示
+    「无逐字差异」；条数、片段数与总载荷均有上限，超出部分截断并置 `truncated`。
+    """
+    if not previous:
+        return {}
+    sections: list[dict] = []
+    truncated = False
+    for label in changed_sections[:DIFF_MAX_SECTIONS]:
+        old_text = previous.get(label)
+        new_text = current.get(label)
+        if old_text is None and new_text is None:
+            continue
+        if old_text is None:
+            sections.append(
+                {
+                    "article_no": label,
+                    "status": "added",
+                    "segments": [
+                        {"op": "insert", "text": _clip(new_text, DIFF_SEGMENT_MAX_CHARS)}
+                    ],
+                }
+            )
+        elif new_text is None:
+            sections.append(
+                {
+                    "article_no": label,
+                    "status": "removed",
+                    "segments": [
+                        {"op": "delete", "text": _clip(old_text, DIFF_SEGMENT_MAX_CHARS)}
+                    ],
+                }
+            )
+        else:
+            segments = _inline_segments(old_text, new_text)
+            if len(segments) > DIFF_MAX_SEGMENTS:
+                segments = segments[:DIFF_MAX_SEGMENTS]
+                truncated = True
+            sections.append(
+                {"article_no": label, "status": "updated", "segments": segments}
+            )
+    if len(changed_sections) > DIFF_MAX_SECTIONS:
+        truncated = True
+    diff = {"sections": sections, "truncated": truncated}
+    # 总载荷兜底：从后往前丢弃条号，直到序列化后不超过上限
+    while sections and len(json.dumps(diff, ensure_ascii=False)) > DIFF_MAX_CHARS:
+        sections.pop()
+        diff["truncated"] = True
+    return diff if sections else {}
+
+
 async def fetch_source(url: str) -> str:
     """抓取来源页文本；用例通过注入 fetcher 覆盖，不在测试里访问外网。"""
     timeout = get_settings().law_watch_timeout_seconds
@@ -154,15 +276,49 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def retry_delay_minutes(interval: int, failures: int, *, max_minutes: int) -> int:
-    """失败重试等待分钟数：连续失败 n 次按 2^(n-1) 倍增，封顶且不低于原间隔。"""
+def _jitter_offset(seed: str) -> float:
+    """把种子哈希映射到 `[0,1)` 的确定性偏移，便于复现与对账。"""
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / float(1 << 64)
+
+
+def _jitter_factor(seed: str, ratio: float) -> float:
+    """确定性抖动系数：同一来源同一失败次数总得到同一系数。"""
+    return 1.0 + ratio * (2 * _jitter_offset(seed) - 1)
+
+
+def retry_delay_minutes(
+    interval: int,
+    failures: int,
+    *,
+    max_minutes: int,
+    jitter_ratio: float = 0.0,
+    seed: str = "",
+) -> int:
+    """失败重试等待分钟数：连续失败 n 次按 2^(n-1) 倍增，封顶且不低于原间隔。
+
+    `jitter_ratio` 大于 0 时按 `seed` 做确定性偏移，把不同来源的重试时间打散：
+    未到封顶时上下浮动，到封顶后改为自封顶值向下偏移，全程不低于原间隔、
+    不突破封顶。抖动只作用于失败之后的等待，未失败时固定返回原间隔；开启
+    抖动必须提供 `seed`，否则不同来源会得到相同偏移，打散失效。
+    """
     if interval <= 0:
         return 0
     if failures <= 0:
         return interval
     cap = max(interval, max_minutes if max_minutes > 0 else MAX_INTERVAL_MINUTES)
-    delay = interval * (2 ** min(failures - 1, MAX_BACKOFF_EXPONENT))
-    return min(delay, cap)
+    ratio = min(max(jitter_ratio, 0.0), MAX_JITTER_RATIO)
+    if ratio > 0 and not seed:
+        raise ValueError("开启退避抖动时必须提供 seed")
+    base = interval * (2 ** min(failures - 1, MAX_BACKOFF_EXPONENT))
+    if base >= cap:
+        # 已到封顶：向上没有空间，改为自封顶值向下打散，
+        # 避免所有来源都等满上限、又不超过上限
+        if ratio <= 0:
+            return cap
+        return max(interval, int(round(cap * (1.0 - ratio * _jitter_offset(seed)))))
+    delay = base * _jitter_factor(seed, ratio) if ratio > 0 else base
+    return max(interval, min(int(round(delay)), cap))
 
 
 def next_attempt_at(watch: LawSourceWatch) -> datetime | None:
@@ -172,10 +328,15 @@ def next_attempt_at(watch: LawSourceWatch) -> datetime | None:
     last = _aware(watch.last_checked_at)
     if last is None:
         return None
+    failures = watch.consecutive_failures or 0
+    settings = get_settings()
     delay = retry_delay_minutes(
         watch.check_interval_minutes,
-        watch.consecutive_failures or 0,
-        max_minutes=get_settings().law_watch_backoff_max_minutes,
+        failures,
+        max_minutes=settings.law_watch_backoff_max_minutes,
+        jitter_ratio=settings.law_watch_backoff_jitter_ratio,
+        # 用来源标识与失败次数派生种子：每次读接口都算出同一个时间
+        seed=f"{watch.id or watch.url or ''}:{failures}",
     )
     return last + timedelta(minutes=delay)
 
@@ -328,6 +489,7 @@ async def update_source(
             item.url = value
             item.content_hash = ""
             item.segment_fingerprints = {}
+            item.section_texts = {}
             item.changed_sections = []
             item.status = "ok"
             item.error = ""
@@ -382,6 +544,12 @@ async def check_source(
     changed_sections = (
         changed_articles(item.segment_fingerprints or {}, segments) if changed else []
     )
+    previous_texts = item.section_texts or {}
+    snapshot_chars = sum(len(value) for value in text_segments.values())
+    # 超限不存正文：整页快照与逐字 diff 一起退回不可用，避免无界增长
+    item.section_texts = (
+        text_segments if snapshot_chars <= SECTION_SNAPSHOT_MAX_CHARS else {}
+    )
     item.content_hash = digest
     item.segment_fingerprints = segments
     item.consecutive_failures = 0
@@ -396,6 +564,7 @@ async def check_source(
                 law_code=item.law_code,
                 changed_sections=changed_sections,
                 content_hash=digest,
+                diff=build_section_diff(previous_texts, text_segments, changed_sections),
                 trigger=trigger,
                 detected_at=now,
             )
@@ -445,13 +614,60 @@ async def acknowledge_source(
     return item
 
 
+async def acknowledge_changes(
+    session: AsyncSession,
+    item: LawSourceWatch,
+    change_ids: list[str],
+    *,
+    actor_email: str = "",
+) -> tuple[int, int]:
+    """批量确认指定变化记录：只置确认时间与确认人，记录本身保留。
+
+    所选 ID 必须都属于该来源；已确认的记录按幂等处理，不重复计数也不报错。
+    确认后若该来源已无待确认记录且状态仍为 `changed`，回到 `ok` 并清空
+    最近变化条号——与来源级确认（`acknowledge_source`）的终态一致。
+    """
+    ids = list(dict.fromkeys(change_ids))
+    if not ids:
+        raise ValueError("未选择需要确认的变化记录")
+    rows = list(
+        await session.scalars(
+            select(LawSourceChange).where(
+                LawSourceChange.source_id == item.id,
+                LawSourceChange.id.in_(ids),
+            )
+        )
+    )
+    found = {row.id for row in rows}
+    missing = [change_id for change_id in ids if change_id not in found]
+    if missing:
+        raise ValueError("部分变化记录不存在或不属于该来源")
+    now = datetime.now(UTC)
+    acknowledged = 0
+    for row in rows:
+        if row.acknowledged_at is None:
+            row.acknowledged_at = now
+            row.acknowledged_by = (actor_email or "")[:128]
+            acknowledged += 1
+    await session.flush()
+    pending = await pending_change_count(session, item.id)
+    if pending == 0 and item.status == "changed":
+        item.status = "ok"
+        item.changed_sections = []
+    await session.commit()
+    await session.refresh(item)
+    return acknowledged, pending
+
+
 def change_read(item: LawSourceChange) -> dict:
-    """变化历史响应字段：只给条号与时间，不回传正文与整页指纹。"""
+    """变化历史响应字段：条号、时间与有上限的逐字差异，不回传整页指纹与正文。"""
     return {
         "id": item.id,
         "source_id": item.source_id,
         "law_code": item.law_code,
         "changed_sections": list(item.changed_sections or []),
+        # 逐字差异（超限/无旧快照时为空对象），此时页面显示「无逐字差异」
+        "diff": item.diff or {},
         "trigger": item.trigger,
         "detected_at": item.detected_at,
         "acknowledged_at": item.acknowledged_at,
@@ -533,6 +749,150 @@ def draft_articles(segments: dict[str, str], topics: dict[str, str]) -> list[dic
     return articles
 
 
+async def _pending_auto_draft(
+    session: AsyncSession, law_code: str
+) -> LawCorpusUpdate | None:
+    """同法规下可继续并入的自动草稿：最新、待审、且还没有任何会签动作。
+
+    只认 payload 里带 `auto_draft` 标记的单据，人工提交的更新单永不参与合并；
+    已有通过/驳回动作的单据不再改内容，避免让已表态的会签人面对无声变化的版本。
+    """
+    rows = await session.scalars(
+        select(LawCorpusUpdate)
+        .where(
+            LawCorpusUpdate.law_code == law_code,
+            LawCorpusUpdate.status == "pending",
+        )
+        .order_by(LawCorpusUpdate.created_at.desc(), LawCorpusUpdate.id.desc())
+    )
+    for row in rows:
+        if not isinstance(row.payload, dict) or not row.payload.get("auto_draft"):
+            continue
+        acted = await session.scalar(
+            select(func.count())
+            .select_from(LawCorpusUpdateApproval)
+            .where(
+                LawCorpusUpdateApproval.update_id == row.id,
+                LawCorpusUpdateApproval.decision != "pending",
+            )
+        )
+        if acted:
+            continue
+        return row
+    return None
+
+
+async def _merge_pending_auto_draft(
+    session: AsyncSession,
+    item: LawSourceWatch,
+    payload: dict,
+    *,
+    signature: str,
+    changed_sections: list[str],
+    context: AuditContext | None,
+    actor_email: str,
+) -> str:
+    """把本来源的草稿并入同法规的待审自动草稿；没有可并入的单据时返回空串。
+
+    条号相同且草稿正文仍是现行原文时，采用新来源的修订；新来源还是现行原文
+    的（尚未同步修订）保留草稿版本；两边都是各自的修订且不一致时保留先到
+    版本、把冲突条号写进备注交人工核对，不静默覆盖；合并后用最新条文表重算
+    差异与影响规则，来源仍记录本次去重签名。
+    """
+    target = await _pending_auto_draft(session, item.law_code)
+    if target is None:
+        return ""
+    stored = target.payload or {}
+    by_no: dict[str, dict] = {}
+    merged_articles: list[dict] = []
+    for article in stored.get("articles") or []:
+        if not isinstance(article, dict) or "article_no" not in article:
+            continue
+        row = dict(article)
+        by_no[str(row["article_no"])] = row
+        merged_articles.append(row)
+    current_rows = await session.scalars(
+        select(LawArticle).where(LawArticle.law_code == item.law_code)
+    )
+    current_text = {row.article_no: row.content for row in current_rows}
+    added = 0
+    replaced = 0
+    conflicts: list[str] = []
+    for article in payload["articles"]:
+        no = article["article_no"]
+        previous = by_no.get(no)
+        if previous is None:
+            row = dict(article)
+            by_no[no] = row
+            merged_articles.append(row)
+            added += 1
+        elif str(previous.get("text")) == article["text"]:
+            continue
+        elif str(previous.get("text")) == current_text.get(no):
+            # 草稿里这条还是现行原文、没被别的来源改过：换成本来源的修订
+            previous["text"] = article["text"]
+            previous["topic"] = article.get("topic") or previous.get("topic", "")
+            replaced += 1
+        elif article["text"] == current_text.get(no):
+            # 本来源页还是现行原文（尚未同步修订）：保留草稿里已有的修订
+            continue
+        else:
+            conflicts.append(no)
+    sources = [
+        entry for entry in stored.get("watch_sources") or [] if isinstance(entry, dict)
+    ]
+    if not any(entry.get("source_id") == item.id for entry in sources):
+        sources.append(
+            {"source_id": item.id, "url": item.url, "content_hash": item.content_hash}
+        )
+    merged_payload = {
+        **stored,
+        "auto_draft": True,
+        "articles": merged_articles,
+        "watch_sources": sources,
+    }
+    try:
+        preview = await updates.preview_update(session, merged_payload)
+        if not preview["changed"]:
+            raise ValueError("合并后与现行条文无差异")
+    except ValueError as exc:
+        # 合并不进去就退回单独建单，人工在更新单页面再自行取舍
+        logger.info("来源 %s 草稿合并跳过，按新单处理：%s", item.id, exc)
+        return ""
+
+    target.payload = merged_payload
+    target.diff = preview["diff"]
+    target.affected_rules = preview["affected_rules"]
+    note_lines = [f"合并来源变化：来源 {item.url}（{datetime.now(UTC):%Y-%m-%d %H:%M}）"]
+    if conflicts:
+        note_lines.append(
+            "以下条号正文与其他来源不一致，保留先到版本，请人工核对："
+            + "、".join(conflicts)
+        )
+    target.note = "\n".join(line for line in [target.note, *note_lines] if line)
+    item.draft_update_id = target.id
+    item.draft_signature = signature
+    await session.commit()
+    await session.refresh(item)
+    await record_audit(
+        session,
+        event="law_source_draft_merged",
+        context=context or AuditContext(trace_id="law-watch-draft"),
+        tenant_id=get_settings().default_tenant_id,
+        actor_email=actor_email,
+        detail={
+            "source_id": item.id,
+            "law_code": item.law_code,
+            "update_id": target.id,
+            "added_articles": added,
+            "replaced_articles": replaced,
+            "conflicts": conflicts[:50],
+            "changed_sections": changed_sections[:50],
+        },
+    )
+    return target.id
+
+
 async def maybe_draft_corpus_update(
     session: AsyncSession,
     item: LawSourceWatch,
@@ -545,6 +905,8 @@ async def maybe_draft_corpus_update(
 
     保守默认：开关 `IDCA_LAW_WATCH_AUTO_DRAFT` 关闭、页面切不出条文、或该法规
     在库中还没有现行语料时都不建单；同一「法规 + 变化条号 + 内容指纹」只建一次。
+    同法规下已有未动过会签的自动草稿时并入该单（多个来源的变化合成一张待审单），
+    建单失败按告警通道提示人工补建，不影响来源状态与巡检。
     """
     if not get_settings().law_watch_auto_draft:
         return ""
@@ -581,7 +943,27 @@ async def maybe_draft_corpus_update(
         # 自动版本号带来源指纹，应用前须人工改成正式语料版本
         "corpus_version": f"{datetime.now(UTC):%Y.%m.%d}-watch-{item.content_hash[:6]}",
         "articles": articles,
+        # 标记自动建单与参与的来源：跨来源合并只认这个标记，人工更新单不参与
+        "auto_draft": True,
+        "watch_sources": [
+            {"source_id": item.id, "url": item.url, "content_hash": item.content_hash}
+        ],
     }
+    try:
+        merged_id = await _merge_pending_auto_draft(
+            session,
+            item,
+            payload,
+            signature=signature,
+            changed_sections=changed_sections,
+            context=context,
+            actor_email=actor_email,
+        )
+    except Exception:  # noqa: BLE001 合并失败退回单独建单
+        logger.warning("来源 %s 自动建单合并失败，改按新单处理", item.id, exc_info=True)
+        merged_id = ""
+    if merged_id:
+        return merged_id
     try:
         update = await updates.create_update(
             session,
@@ -595,8 +977,12 @@ async def maybe_draft_corpus_update(
     except ValueError as exc:
         logger.info("来源 %s 自动建单跳过：%s", item.id, exc)
         return ""
-    except Exception:  # noqa: BLE001 自动建单失败不能影响来源状态与巡检
+    except Exception as exc:  # noqa: BLE001 自动建单失败不能影响来源状态与巡检
         logger.warning("来源 %s 自动建单失败", item.id, exc_info=True)
+        # 一次内容变化只建单一次（指纹已推进），失败不会重试，告警提示人工补建
+        await notify_draft_failure(
+            item, f"{type(exc).__name__}: {exc}", session=session
+        )
         return ""
 
     item.draft_update_id = update.id
@@ -752,6 +1138,53 @@ async def notify_check_result(
     return any(results.values())
 
 
+async def notify_draft_failure(
+    item: LawSourceWatch,
+    error: str,
+    *,
+    now: datetime | None = None,
+    session: AsyncSession | None = None,
+) -> bool:
+    """自动建单失败时按已配置通道告警一次；未配置通道时静默。
+
+    与抓取失败告警共用通道与投递记录：一次内容变化只建单一次（指纹已推进），
+    失败不会反复推送；发送失败的记录留给重投脚本按通道重试。
+    """
+    settings = get_settings()
+    webhook_url = settings.law_watch_alert_webhook_url.strip()
+    recipients = alerts.email_recipients()
+    use_email = bool(recipients) and email_channel.smtp_configured()
+    if not webhook_url and not use_email:
+        return False
+    payload = alerts.build_draft_failure_payload(source=item, error=error, now=now)
+    results: dict[str, bool] = {}
+    if webhook_url:
+        results[alert_delivery.CHANNEL_WEBHOOK] = await alerts.send_alert(payload)
+        await _record_alert_delivery(
+            session,
+            item,
+            event=alerts.EVENT_DRAFT_FAILED,
+            channel=alert_delivery.CHANNEL_WEBHOOK,
+            target=webhook_url,
+            payload=payload,
+            delivered=results[alert_delivery.CHANNEL_WEBHOOK],
+        )
+    if use_email:
+        delivered, message = await alerts.send_email_alert(payload, recipients)
+        results[alert_delivery.CHANNEL_EMAIL] = delivered
+        await _record_alert_delivery(
+            session,
+            item,
+            event=alerts.EVENT_DRAFT_FAILED,
+            channel=alert_delivery.CHANNEL_EMAIL,
+            target=", ".join(recipients),
+            payload=payload,
+            delivered=delivered,
+            error=message,
+        )
+    return any(results.values())
+
+
 async def run_due_sources(
     *,
     force: bool = False,
@@ -827,7 +1260,15 @@ class LawWatchWorker:
                 pass
 
     async def _loop(self) -> None:
-        poll = max(get_settings().law_watch_interval_minutes * 60, 30.0)
+        settings = get_settings()
+        poll = max(settings.law_watch_interval_minutes * 60, 30.0)
+        offset = instance_start_offset(
+            poll, settings.watch_instance_index, settings.watch_instance_count
+        )
+        if offset > 0:
+            # 多副本错峰：首轮巡检推迟到周期内的均匀位置，避免各副本同时抓取同一批来源
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), timeout=offset)
         while not self._stopping.is_set():
             try:
                 summary = await run_due_sources()

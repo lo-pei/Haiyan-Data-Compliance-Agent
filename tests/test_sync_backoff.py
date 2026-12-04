@@ -6,6 +6,7 @@ from conftest import TENANT_A, auth_header
 
 from idca.domains.assets.backoff import next_attempt_at, retry_delay_minutes
 from idca.domains.assets.scheduler import is_due
+from idca.platform.config import get_settings
 from idca.platform.models import DataSource
 
 
@@ -33,7 +34,28 @@ def test_retry_delay_doubles_and_caps():
     assert retry_delay_minutes(0, 3, max_minutes=360) == 0
 
 
-def test_is_due_waits_for_backoff_after_repeated_failures():
+def test_retry_delay_jitter_is_deterministic_and_bounded():
+    # 同一来源同一失败次数得到同一偏移，且落在基准 120 的 ±10% 内
+    first = retry_delay_minutes(30, 3, max_minutes=360, jitter_ratio=0.1, seed="src-a")
+    again = retry_delay_minutes(30, 3, max_minutes=360, jitter_ratio=0.1, seed="src-a")
+    assert first == again
+    assert 108 <= first <= 132
+
+    # 到封顶后自封顶值向下打散：不突破封顶，也不会所有源都等满上限
+    capped = {
+        retry_delay_minutes(30, 20, max_minutes=120, jitter_ratio=0.1, seed=f"cap-{i}")
+        for i in range(8)
+    }
+    assert len(capped) > 1
+    assert all(108 <= value <= 120 for value in capped)
+
+    # 未失败不抖动
+    assert retry_delay_minutes(30, 0, max_minutes=360, jitter_ratio=0.1, seed="x") == 30
+
+
+def test_is_due_waits_for_backoff_after_repeated_failures(monkeypatch):
+    # 关掉抖动，继续验证纯倍增与封顶（抖动本身见上一条用例）
+    monkeypatch.setattr(get_settings(), "asset_sync_backoff_jitter_ratio", 0.0)
     # 一次失败仍按原间隔重试
     assert is_due(_source(failures=1, last_minutes_ago=31)) is True
     assert is_due(_source(failures=1, last_minutes_ago=20)) is False
@@ -44,6 +66,17 @@ def test_is_due_waits_for_backoff_after_repeated_failures():
     source = _source(failures=3, last_minutes_ago=0)
     expected = datetime.now(UTC) + timedelta(minutes=120)
     assert abs((next_attempt_at(source) - expected).total_seconds()) < 5
+
+
+def test_next_attempt_at_jitter_is_stable(monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_sync_backoff_jitter_ratio", 0.1)
+    source = _source(failures=3, last_minutes_ago=0)
+    source.id = "src-jitter"
+    first = next_attempt_at(source)
+    # 读接口会反复计算，同一来源同一失败次数必须得到同一时间
+    assert first == next_attempt_at(source)
+    delay = (first - source.last_attempt_at).total_seconds() / 60
+    assert 108 <= delay <= 132
 
 
 async def test_alert_threshold_defaults_to_two_and_can_override(

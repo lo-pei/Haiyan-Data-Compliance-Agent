@@ -1,0 +1,72 @@
+# vLLM 私有化推理服务的 Compose 叠加文件（D6：含脚本不含硬件）。
+# 作为 deploy/compose/docker-compose.yml 的叠加使用，不改动基础编排：
+#
+#   cd deploy/compose
+#   docker compose -f docker-compose.yml -f ../vllm/docker-compose.vllm.yml up -d
+#
+# 前提：NVIDIA 驱动 + nvidia-container-toolkit；模型权重放 deploy/vllm/models/<目录>
+# （目录被 git 忽略），并把 .env 里的 VLLM_MODEL 指向容器内对应路径。
+# 变量说明与 32B 高配、语义回归流程见同目录 README.md。
+services:
+  vllm:
+    # 生产部署请把 latest 固定为经过验证的版本号
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: idca-vllm
+    command:
+      - --model
+      - ${VLLM_MODEL:-/models/14b-awq}
+      - --served-model-name
+      - ${VLLM_SERVED_NAME:-idca-14b}
+      - --max-model-len
+      - ${VLLM_MAX_MODEL_LEN:-8192}
+      - --gpu-memory-utilization
+      - ${VLLM_GPU_MEMORY_UTILIZATION:-0.9}
+      - --tensor-parallel-size
+      - ${VLLM_TENSOR_PARALLEL_SIZE:-1}
+      - --api-key
+      - ${VLLM_API_KEY:-idca-local-dev}
+    environment:
+      # 权重只从挂载目录读取，禁止运行期联网下载
+      HF_HUB_OFFLINE: "1"
+      TZ: Asia/Shanghai
+    # vLLM 需要较大的共享内存；ipc: host 是官方推荐做法
+    ipc: host
+    volumes:
+      - ./models:/models:ro
+    ports:
+      - "8001:8000"
+    healthcheck:
+      # 权重加载期 /health 不可用，start_period 给足；进入巡检后按 interval/retries 判定
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 600s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            # 32B 高配需要双卡时把 count 改为 2，并把 VLLM_TENSOR_PARALLEL_SIZE 设为 2
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  api:
+    environment:
+      # 覆盖基础编排：语义通道指向本地 vLLM（OpenAI 兼容端点）
+      IDCA_LLM_ENABLED: "true"
+      IDCA_LLM_BASE_URL: http://vllm:8000/v1
+      IDCA_LLM_API_KEY: ${VLLM_API_KEY:-idca-local-dev}
+      IDCA_LLM_MODEL: ${VLLM_SERVED_NAME:-idca-14b}
+      # 本地推理慢于云端，默认放宽到 120 秒
+      IDCA_LLM_TIMEOUT_SECONDS: ${IDCA_LLM_TIMEOUT_SECONDS:-120}
+    depends_on:
+      # 等模型加载完成再启动 API，避免首批审查全部降级
+      vllm:
+        condition: service_healthy

@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from idca import __version__
 from idca.api.routers import (
     alert_deliveries,
+    api_keys,
     assets,
     audit,
     auth,
@@ -16,6 +17,7 @@ from idca.api.routers import (
     health,
     incidents,
     law,
+    open_api,
     remediation,
     reviews,
     rules,
@@ -114,6 +116,9 @@ def create_app() -> FastAPI:
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(assets.router, prefix="/api/v1")
     app.include_router(settings_router.router, prefix="/api/v1")
+    app.include_router(api_keys.router, prefix="/api/v1")
+    # 对外开放接口：独立版本化前缀 + 受限 API Key 鉴权（M2 试点）
+    app.include_router(open_api.router, prefix="/open/v1")
     return app
 
 

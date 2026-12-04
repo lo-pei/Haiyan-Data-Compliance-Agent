@@ -6,11 +6,17 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
-from idca.api.schemas import AlertDeliveryPage, AlertDeliveryRead, ApiResponse
+from idca.api.schemas import (
+    AlertDeliveryDetail,
+    AlertDeliveryPage,
+    AlertDeliveryRead,
+    AlertDeliveryRetryBatchRead,
+    AlertDeliveryRetryBatchRequest,
+    ApiResponse,
+)
 from idca.platform import alert_delivery as service
 from idca.platform.audit import record_audit
 from idca.platform.errors import InvalidPayloadError, NotFoundError
-from idca.platform.models import AlertDelivery
 
 router = APIRouter(prefix="/alert-deliveries", tags=["alert-deliveries"])
 
@@ -60,6 +66,69 @@ async def list_deliveries(
 
 
 @router.post(
+    "/retry-batch", response_model=ApiResponse[AlertDeliveryRetryBatchRead]
+)
+async def retry_deliveries_batch(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    payload: AlertDeliveryRetryBatchRequest,
+) -> ApiResponse[AlertDeliveryRetryBatchRead]:
+    """批量重投失败记录：先整体校验再发送，任一条不合规则整批不发。"""
+    ids = list(dict.fromkeys(payload.ids))
+    items = []
+    for delivery_id in ids:
+        item = await service.get_record(session, user.tenant_id, delivery_id)
+        if item is None:
+            raise NotFoundError(f"投递记录不存在：{delivery_id}")
+        if item.status != "failed":
+            raise InvalidPayloadError("只有失败的投递可以重投")
+        items.append(item)
+
+    result = await service.retry_many(session, items)
+    await record_audit(
+        session,
+        event="alert_deliveries_retried",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "delivery_ids": ids,
+            "attempted": result["attempted"],
+            "succeeded": result["succeeded"],
+            "failed": result["failed"],
+        },
+    )
+    return ApiResponse(
+        data=AlertDeliveryRetryBatchRead(**result),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/{delivery_id}", response_model=ApiResponse[AlertDeliveryDetail])
+async def get_delivery(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    delivery_id: str,
+) -> ApiResponse[AlertDeliveryDetail]:
+    """投递详情：附带原始载荷与签名，便于排查失败原因或核对推送内容。"""
+    item = await service.get_record(session, user.tenant_id, delivery_id)
+    if item is None:
+        raise NotFoundError("投递记录不存在")
+    # ORM 上的 payload 是原始 JSON 字符串，不能直接交给同名字段，先解析再组装
+    detail = AlertDeliveryDetail(
+        **AlertDeliveryRead.model_validate(item).model_dump(),
+        payload=service.payload_dict(item),
+    )
+    return ApiResponse(
+        data=detail,
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
     "/{delivery_id}/retry", response_model=ApiResponse[AlertDeliveryRead]
 )
 async def retry_delivery(
@@ -69,8 +138,8 @@ async def retry_delivery(
     delivery_id: str,
 ) -> ApiResponse[AlertDeliveryRead]:
     """手动重投一条失败记录；已成功的记录拒绝重投。"""
-    item = await session.get(AlertDelivery, delivery_id)
-    if item is None or item.tenant_id != user.tenant_id:
+    item = await service.get_record(session, user.tenant_id, delivery_id)
+    if item is None:
         raise NotFoundError("投递记录不存在")
     if item.status != "failed":
         raise InvalidPayloadError("只有失败的投递可以重投")

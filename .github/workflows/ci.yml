@@ -63,8 +63,27 @@ jobs:
       - name: 静态检查
         run: uv run ruff check .
 
+      - name: 编排静态校验
+        run: uv run python scripts/check_compose.py
+
+      - name: 编排静态校验（vLLM 叠加文件）
+        run: uv run python scripts/check_compose.py deploy/vllm/docker-compose.vllm.yml
+
       - name: 单元与集成测试
         run: uv run pytest -q
+
+  images:
+    name: 镜像构建校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 构建 API 镜像
+        run: docker build -f deploy/api.Dockerfile -t idca-api:ci .
+
+      - name: 构建前端镜像
+        run: docker build -t idca-web:ci apps/web
 
   rls:
     name: RLS 越权验证（Postgres）
@@ -102,6 +121,9 @@ jobs:
 
       - name: 迁移到最新版本
         run: uv run alembic upgrade head
+
+      - name: 迁移漂移检查
+        run: uv run alembic check
 
       - name: RLS 越权用例
         run: uv run pytest -q tests/test_rls_postgres.py

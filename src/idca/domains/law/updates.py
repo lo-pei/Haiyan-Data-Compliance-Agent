@@ -19,7 +19,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law.service import normalize_corpus
-from idca.platform.models import LawArticle, LawCorpusUpdate, LawCorpusUpdateApproval
+from idca.platform.models import (
+    LawArticle,
+    LawCorpusUpdate,
+    LawCorpusUpdateApproval,
+    LawQaRecord,
+)
 from idca.rules.engine import load_rules
 
 # 内置规则只覆盖《个人信息保护法》，其他法规暂不做规则影响提示
@@ -28,6 +33,8 @@ MAX_APPROVERS = 10
 # 正文差异只保留有限行数，避免把整部法规的 diff 塞进更新单 JSON
 TEXT_DIFF_LINES = 120
 FIELD_PREVIEW_CHARS = 2000
+# 问答引用检查只扫描租户最近的这些记录，避免全表扫描
+QA_SCAN_LIMIT = 5000
 
 
 class NotUpdateApproverError(ValueError):
@@ -250,6 +257,76 @@ def _changed_article_nos(diff: dict) -> list[str]:
     ]
 
 
+def removed_rule_refs(diff: dict, law_code: str) -> list[dict]:
+    """删除条文仍被哪些内置规则引用；删除后这些规则会失去条文依据。"""
+    removed_nos = [item["article_no"] for item in diff.get("removed", [])]
+    return affected_rules(removed_nos, law_code)
+
+
+def _qa_article_numbers(result: object) -> set[int]:
+    """从问答结果的 `retrieved` 与 `basis` 里取出条文号数字。"""
+    if not isinstance(result, dict):
+        return set()
+    numbers: set[int] = set()
+    for key in ("retrieved", "basis"):
+        for entry in result.get(key) or []:
+            if not isinstance(entry, dict):
+                continue
+            value = article_number(str(entry.get("article_no", "")))
+            if value:
+                numbers.add(value)
+    return numbers
+
+
+async def qa_reference_check(
+    session: AsyncSession,
+    tenant_id: str,
+    law_code: str,
+    removed_nos: list[str],
+) -> dict:
+    """统计本租户问答记录里还引用着删除条文的条数。
+
+    更新单全租户共享，问答记录按租户隔离，因此只在请求时按当前租户现算、
+    不写进更新单，避免把其他租户的引用情况带出去。只扫描最近
+    `QA_SCAN_LIMIT` 条已作答记录，超出时 `truncated` 为真。
+    """
+    wanted = {
+        value: article_no
+        for article_no in removed_nos
+        if (value := article_number(article_no))
+    }
+    empty = {"article_nos": [], "qa_records": 0, "scanned": 0, "truncated": False}
+    if not wanted or not tenant_id:
+        return empty
+    rows = list(
+        await session.scalars(
+            select(LawQaRecord)
+            .where(
+                LawQaRecord.tenant_id == tenant_id,
+                LawQaRecord.status == "answered",
+                LawQaRecord.law_code.in_([law_code, ""]),
+            )
+            .order_by(LawQaRecord.created_at.desc(), LawQaRecord.id.desc())
+            .limit(QA_SCAN_LIMIT + 1)
+        )
+    )
+    truncated = len(rows) > QA_SCAN_LIMIT
+    rows = rows[:QA_SCAN_LIMIT]
+    hit_records = 0
+    hit_articles: set[int] = set()
+    for record in rows:
+        hits = _qa_article_numbers(record.result) & wanted.keys()
+        if hits:
+            hit_records += 1
+            hit_articles.update(hits)
+    return {
+        "article_nos": [wanted[value] for value in sorted(hit_articles)],
+        "qa_records": hit_records,
+        "scanned": len(rows),
+        "truncated": truncated,
+    }
+
+
 async def _load_current(session: AsyncSession, law_code: str) -> dict[str, LawArticle]:
     rows = await session.scalars(select(LawArticle).where(LawArticle.law_code == law_code))
     return {item.article_no: item for item in rows}
@@ -265,6 +342,7 @@ async def preview_update(session: AsyncSession, payload: dict) -> dict:
 
     current = await _load_current(session, law_code)
     diff = diff_corpus(rows, list(current.values()))
+    diff["removed_references"] = removed_rule_refs(diff, law_code)
     return {
         "law_code": law_code,
         "law_name": rows[0]["law_name"],
@@ -512,6 +590,7 @@ async def apply_update(
         )
 
     # 差异与影响规则以应用时的库状态为准，覆盖提交时的快照
+    diff["removed_references"] = removed_rule_refs(diff, item.law_code)
     item.diff = diff
     item.affected_rules = affected_rules(changed, item.law_code)
     item.status = "applied"

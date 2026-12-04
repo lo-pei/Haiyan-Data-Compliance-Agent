@@ -66,6 +66,10 @@ uv run python eval/run_eval.py --password 'Admin#12345' `
 
 报告输出到 `eval/reports/<时间戳>-dev.md`。
 
+## 私有化 vLLM 回归（D2）
+
+语义通道切到本地 vLLM 后，按 [deploy/vllm/README.md](../deploy/vllm/README.md) §5 的流程用同一评测脚本跑 dev 与 semantic-1，报告存为 `reports/vllm-<集>-<日期>.md`，与云端基线（dev P=0.958 / R=1.0；semantic-1 P=1.0 / R=0.833；全部 `semantic_status=ok`）逐项对比。semantic-1 已消耗，只用于模型对齐，不得据结果调规则或 Prompt。
+
 ## 文件
 
 | 文件 | 说明 |

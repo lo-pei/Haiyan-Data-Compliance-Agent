@@ -71,6 +71,39 @@ class RevokedToken(Base):
     )
 
 
+class ApiKey(Base):
+    """开放接口 API Key：只保存 SHA-256 哈希，明文仅在创建响应中返回一次。"""
+
+    __tablename__ = "api_keys"
+    __table_args__ = (
+        UniqueConstraint("key_hash", name="uq_api_keys_key_hash"),
+        Index("ix_api_keys_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    # 展示用前缀（含 idca_sk_），列表页据此辨识，完整密钥不再可见
+    key_prefix: Mapped[str] = mapped_column(String(20), default="")
+    key_hash: Mapped[str] = mapped_column(String(64))
+    # 只读权限范围：review:read / report:read
+    permissions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_by: Mapped[str] = mapped_column(String(36), default="")
+    created_by_email: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
 class AuditLog(Base):
     """安全审计流水，只追加不修改。
 
@@ -87,7 +120,7 @@ class AuditLog(Base):
     # / reviews_batch_created / review_retried / settings_updated / report_exported
     # / data_source_created / data_fields_imported / data_field_reclassified
     # / data_source_synced / data_fields_exported / data_fields_reclassified_batch
-    # / classification_matrix_updated
+    # / classification_matrix_updated / api_key_created / api_key_revoked
     event: Mapped[str] = mapped_column(String(40), index=True)
     actor_id: Mapped[str] = mapped_column(String(36), default="")
     actor_email: Mapped[str] = mapped_column(String(255), default="")
@@ -605,6 +638,8 @@ class LawQaRecord(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
     question: Mapped[str] = mapped_column(Text)
     law_code: Mapped[str] = mapped_column(String(40), default="")
+    # 生成该答案时的 Prompt 版本；旧记录由迁移 0044 从 result JSON 回填，空表示未记录
+    prompt_version: Mapped[str] = mapped_column(String(64), default="")
     status: Mapped[str] = mapped_column(String(10), default="answered")
     refusal_reason: Mapped[str] = mapped_column(Text, default="")
     conclusion: Mapped[str] = mapped_column(Text, default="")
@@ -750,6 +785,8 @@ class LawSourceWatch(Base):
     content_hash: Mapped[str] = mapped_column(String(64), default="")
     # 按「第X条」切段后的逐段指纹，用于定位受影响条号
     segment_fingerprints: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 上一次成功抓取的逐条正文快照（整页超过上限时存空字典，逐字 diff 退回不可用）
+    section_texts: Mapped[dict] = mapped_column(JSON, default=dict)
     # 最近一次发生变化时受影响的条号，人工确认后清空
     changed_sections: Mapped[list] = mapped_column(JSON, default=list)
     # ok / changed / error
@@ -775,7 +812,8 @@ class LawSourceWatch(Base):
 class LawSourceChange(Base):
     """法规来源变化历史：每次指纹变化留一条，人工确认只置确认时间不删记录。
 
-    与 `law_source_watches` 一致全租户共享；只记受影响条号与内容指纹，不存正文。
+    与 `law_source_watches` 一致全租户共享；只记受影响条号、内容指纹与有上限的
+    逐字差异（没有旧正文快照或超限时差异为空），不存整页正文。
     """
 
     __tablename__ = "law_source_changes"
@@ -788,6 +826,8 @@ class LawSourceChange(Base):
     law_code: Mapped[str] = mapped_column(String(32), default="")
     changed_sections: Mapped[list] = mapped_column(JSON, default=list)
     content_hash: Mapped[str] = mapped_column(String(64), default="")
+    # 受影响条号的逐字差异：{sections: [{article_no, status, segments}], truncated}
+    diff: Mapped[dict] = mapped_column(JSON, default=dict)
     # manual（页面/接口触发）/ auto（巡检触发）
     trigger: Mapped[str] = mapped_column(String(20), default="auto")
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

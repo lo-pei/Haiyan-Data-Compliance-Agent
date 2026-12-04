@@ -281,6 +281,25 @@ docs/changelog/
 | [CR-20261204-136](2026/CR-20261204-136-law-source-changes.md) | 2026-12-04 | v0.98.0 → v0.99.0 | feat | 法规来源变化历史表与接口、确认留痕与页面展开；迁移 0042 | src/idca、alembic、apps/web、tests | A | 生效 |
 | [CR-20261204-137](2026/CR-20261204-137-law-source-changes-retention.md) | 2026-12-04 | v0.99.0 → v0.100.0 | feat | 来源变化历史留存清理（只删过期已确认记录，脚本 + 配置 + 审计） | src/idca、scripts、tests、.env.example | A | 生效 |
 | [CR-20261204-138](2026/CR-20261204-138-law-source-changes-filter.md) | 2026-12-04 | v0.100.0 → v0.101.0 | feat | 来源变化历史按确认状态/时间筛选与待确认计数，页面三档筛选 | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-139](2026/CR-20261204-139-law-watch-backoff-jitter.md) | 2026-12-04 | v0.101.0 → v0.102.0 | feat | 来源抓取失败退避加入确定性抖动（比例为配置，默认 0.1、0 关闭） | src/idca、tests、.env.example | A | 生效 |
+| [CR-20261204-140](2026/CR-20261204-140-asset-sync-backoff-jitter.md) | 2026-12-04 | v0.102.0 → v0.103.0 | feat | 数据源同步失败退避加入确定性抖动（同一算法与默认值，默认 0.1、0 关闭） | src/idca、tests、.env.example | A | 生效 |
+| [CR-20261204-141](2026/CR-20261204-141-law-source-changes-batch-ack-time-filter.md) | 2026-12-04 | v0.103.0 → v0.104.0 | feat | 来源变化历史支持按所选批量确认与页面起止日期筛选（全部清空时来源回到正常） | src/idca、tests、apps/web | A | 生效 |
+| [CR-20261204-142](2026/CR-20261204-142-watch-instance-stagger.md) | 2026-12-04 | v0.104.0 → v0.105.0 | feat | 三处进程内巡检支持多副本启动错峰（共用 `IDCA_WATCH_INSTANCE_INDEX/COUNT`，单副本行为不变） | src/idca、tests、.env.example | A | 生效 |
+| [CR-20261204-143](2026/CR-20261204-143-auto-draft-merge-and-failure-alert.md) | 2026-12-04 | v0.105.0 → v0.106.0 | feat | 自动建单跨来源合并为一张待审草稿（冲突保留先到版本）；建单失败推 `law_source_draft_failed` 告警并落投递记录 | src/idca、tests | A | 生效 |
+| [CR-20261204-144](2026/CR-20261204-144-law-source-word-diff.md) | 2026-12-04 | v0.106.0 → v0.107.0 | feat | 来源变化逐字差异：条文正文快照、字符级 diff 与页面并排展示；迁移 0043 | src/idca、alembic、apps/web、tests | A | 生效 |
+| [CR-20261204-145](2026/CR-20261204-145-law-source-changes-paging.md) | 2026-12-04 | v0.107.0 → v0.108.0 | feat | 来源变化历史分页：每页 5 条、空页自动回退一页、筛选/时间窗/重开回到第一页 | apps/web、tests | A | 生效 |
+| [CR-20261204-146](2026/CR-20261204-146-postgres-rls-verification.md) | 2026-12-04 | v0.108.0 → v0.109.0 | fix | PostgreSQL RLS 本机实测；修复版本列 VARCHAR(32) 容纳不下 33 字符 revision id 的 PG 迁移断点 | alembic、tests、CI | A | 生效 |
+| [CR-20261204-147](2026/CR-20261204-147-web-container-finish.md) | 2026-12-04 | v0.109.0 → v0.110.0 | fix | web 镜像 NEXT_PUBLIC_* 构建参数修正、compose 静态校验脚本与 CI 镜像构建任务 | deploy、scripts、CI | A | 生效 |
+| [CR-20261204-148](2026/CR-20261204-148-law-qa-prompt-stats.md) | 2026-12-04 | v0.110.0 → v0.111.0 | feat | 问答反馈统计支持时间范围与按 Prompt 版本分组；问答记录持久化 `prompt_version`（迁移 0044） | src/idca、apps/web、alembic、tests | A | 生效 |
+| [CR-20261204-149](2026/CR-20261204-149-alert-delivery-batch-retry.md) | 2026-12-04 | v0.111.0 → v0.112.0 | feat | 投递详情（原始载荷与签名）与批量重投（先整批校验再发送，上限 20 条） | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-150](2026/CR-20261204-150-law-update-removed-references.md) | 2026-12-04 | v0.112.0 → v0.113.0 | feat | 删除条文引用检查：更新单标注仍被规则引用的删除条文，详情按租户现算问答引用 | src/idca、apps/web、tests | A | 生效 |
+| [CR-20261204-151](2026/CR-20261204-151-external-blockers-plan.md) | 2026-12-04 | v0.113.0 → v0.113.1 | docs | 外部阻塞推进包：B1–B6 决策建议、排期重排草案、顾问入职材料与仓库治理步骤 | docs | A | 生效 |
+| [CR-20261204-152](2026/CR-20261204-152-external-blockers-decisions.md) | 2026-12-04 | v0.113.1 → v0.113.2 | docs | 外部阻塞决策拍板：D1–D7 按推荐默认落地，回执表填写与实施顺序建议 | docs | A | 生效 |
+| [CR-20261204-153](2026/CR-20261204-153-pipl-full-corpus.md) | 2026-12-04 | v0.113.2 → v0.114.0 | feat | PIPL 全文语料：30 条摘录 → 官方文本 74 条（双官方源核对），修正 3 处摘录出入，corpus_version 2026.12.2 | src/idca/knowledge、scripts、tests | A | 生效 |
+| [CR-20261204-154](2026/CR-20261204-154-dsl-csl-corpus.md) | 2026-12-04 | v0.114.0 → v0.115.0 | feat | 数据安全法 55 条 + 网络安全法 81 条（2025 修正版）全文入库，内置语料扩为三部 210 条；导入脚本默认导入全部内置语料 | src/idca/knowledge、src/idca/domains、scripts、tests | A | 生效 |
+| [CR-20261204-155](2026/CR-20261204-155-vllm-deploy.md) | 2026-12-04 | v0.115.0 → v0.116.0 | feat | vLLM 私有化部署脚本（D6）：compose 叠加层、操作手册与 D2 回归流程、端点自检（probe + CLI）、叠加文件静态校验入 CI | deploy/vllm、src/idca/llm、scripts、tests | A | 生效 |
+| [CR-20261204-156](2026/CR-20261204-156-open-api-key.md) | 2026-12-04 | v0.116.0 → v0.117.0 | feat | 开放 API Key 与只读接口（D5 · M2 步骤）：api_keys 表与迁移 0045、Key 服务（SHA-256/只读白名单/上限）、`/open/v1` 四条只读路由、管理接口与 `apikey:manage` 权限码、接入文档 | src/idca/api、src/idca/domains/open_api、src/idca/platform、alembic、tests、docs | A | 生效 |
+| [CR-20261204-157](2026/CR-20261204-157-report-placeholder-inventory.md) | 2026-12-04 | v0.117.0 → v0.117.1 | docs | 报告占位符与可配置项清单（D4 交付物）：三套模板结构、四项可配置项与回落链、占位符矩阵、法务验收核对表与已知限制 | docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

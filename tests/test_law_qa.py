@@ -536,3 +536,108 @@ async def test_qa_history_is_tenant_scoped(client, tokens, monkeypatch):
         headers=auth_header(tokens["outsider"]),
     )
     assert report.status_code == 404
+
+
+def _iso(value: datetime) -> str:
+    """查询串用 Z 表示 UTC，避免 `+00:00` 里的加号被解码成空格。"""
+    return value.isoformat().replace("+00:00", "Z")
+
+
+async def test_feedback_stats_group_by_prompt_and_filter_time(
+    client, tokens, session, monkeypatch
+):
+    """统计按 Prompt 版本分组；时间范围按提问时间过滤，历史版本可比。"""
+    from idca.domains.law.qa_history import save_record
+
+    _use_client(monkeypatch, _payload())
+    before = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+        )
+    ).json()["data"]
+
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    current_id = answered.json()["data"]["record_id"]
+    await client.post(
+        f"{HISTORY_PATH}/{current_id}/feedback",
+        json={"useful": True},
+        headers=auth_header(tokens["reviewer"]),
+    )
+
+    legacy = await save_record(
+        session,
+        tenant_id=TENANT_A,
+        created_by="legacy@idca.local",
+        question="迁移前的旧问答",
+        law_code="TESTQA",
+        result={"status": "answered", "prompt_version": "law-qa-v0"},
+    )
+    recent = await save_record(
+        session,
+        tenant_id=TENANT_A,
+        created_by="legacy@idca.local",
+        question="新 Prompt 版本的问答",
+        law_code="TESTQA",
+        result={"status": "answered", "prompt_version": "law-qa-v2"},
+    )
+    await session.execute(
+        update(LawQaRecord)
+        .where(LawQaRecord.id == legacy.id)
+        .values(created_at=datetime.now(UTC) - timedelta(days=30))
+    )
+    await session.commit()
+    await client.post(
+        f"{HISTORY_PATH}/{recent.id}/feedback",
+        json={"useful": False, "note": "答非所问"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+
+    stats = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+        )
+    ).json()["data"]
+    assert stats["total"] == before["total"] + 3
+    prompts = {item["prompt_version"]: item for item in stats["by_prompt"]}
+    assert prompts["law-qa-v1"]["helpful"] >= 1
+    assert prompts["law-qa-v2"]["unhelpful"] >= 1
+    assert prompts["law-qa-v0"]["total"] >= 1
+
+    listing = await client.get(
+        f"{HISTORY_PATH}?limit=100", headers=auth_header(tokens["reviewer"])
+    )
+    item = next(
+        row for row in listing.json()["data"]["items"] if row["id"] == current_id
+    )
+    assert item["prompt_version"] == "law-qa-v1"
+
+    since = _iso(datetime.now(UTC) - timedelta(days=7))
+    window = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats?since={since}",
+            headers=auth_header(tokens["reviewer"]),
+        )
+    ).json()["data"]
+    assert window["total"] == before["total"] + 2
+    assert "law-qa-v0" not in {row["prompt_version"] for row in window["by_prompt"]}
+
+    until = _iso(datetime.now(UTC) - timedelta(days=7))
+    old_only = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats?until={until}",
+            headers=auth_header(tokens["reviewer"]),
+        )
+    ).json()["data"]
+    assert old_only["total"] == 1
+    assert [row["prompt_version"] for row in old_only["by_prompt"]] == ["law-qa-v0"]
+
+    reversed_range = await client.get(
+        f"{HISTORY_PATH}/feedback-stats?since={until}&until={since}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert reversed_range.status_code == 422
+    assert "开始时间不能晚于结束时间" in reversed_range.json()["message"]

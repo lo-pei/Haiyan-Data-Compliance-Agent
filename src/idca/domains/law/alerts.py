@@ -5,6 +5,10 @@
 Webhook（`IDCA_LAW_WATCH_ALERT_WEBHOOK_URL`）与邮件（`IDCA_SMTP_HOST` +
 `IDCA_LAW_WATCH_ALERT_RECIPIENTS`）可并存，留空的通道不发送；发送失败只记应用日志，
 不影响巡检与来源状态，由投递记录与重投脚本兜底。
+
+另有一类不按阈值去重的告警：开启 `IDCA_LAW_WATCH_AUTO_DRAFT` 后自动建单失败，
+按同一组通道发一次 `law_source_draft_failed`（一次内容变化只建单一次，不会反复推送），
+提示人工补建更新单。
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 EVENT_SOURCE_FAILED = "law_source_failed"
 EVENT_SOURCE_RECOVERED = "law_source_recovered"
+EVENT_DRAFT_FAILED = "law_source_draft_failed"
 
 
 def should_notify(previous: int, current: int, threshold: int) -> str:
@@ -56,6 +61,26 @@ def build_payload(
         "last_checked_at": (
             source.last_checked_at.isoformat() if source.last_checked_at else None
         ),
+        "occurred_at": (now or datetime.now(UTC)).isoformat(),
+    }
+
+
+def build_draft_failure_payload(
+    *,
+    source: LawSourceWatch,
+    error: str,
+    now: datetime | None = None,
+) -> dict:
+    """自动建单失败的告警载荷：只带来源与错误摘要，不包含正文。"""
+    return {
+        "event": EVENT_DRAFT_FAILED,
+        "source_id": source.id,
+        "law_code": source.law_code,
+        "law_name": source.law_name,
+        "url": source.url,
+        "content_hash": source.content_hash,
+        "changed_sections": list(source.changed_sections or [])[:50],
+        "error": error[:500],
         "occurred_at": (now or datetime.now(UTC)).isoformat(),
     }
 

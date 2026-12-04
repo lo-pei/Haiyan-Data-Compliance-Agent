@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   acknowledgeLawSource,
+  acknowledgeLawSourceChanges,
   applyLawCorpusUpdate,
   approveLawCorpusUpdate,
   askLaw,
@@ -14,6 +15,7 @@ import {
   createLawSource,
   discardLawCorpusUpdate,
   downloadLawQaReport,
+  getLawCorpusUpdate,
   getLawQaFeedbackStats,
   getUser,
   listLawArticles,
@@ -34,11 +36,15 @@ import type {
   LawCorpusUpdateApproval,
   LawQaFeedbackStats,
   LawQaRecord,
+  LawQaReferenceCheck,
   LawSource,
   LawSourceChange,
+  LawSourceChangeDiff,
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+// 变化历史每页条数：来源详情里的小列表，翻页成本很低
+const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
 const LAW_WRITE_ROLES = ["platform_admin", "tenant_admin"];
 const TOP_K_OPTIONS = [3, 5, 8];
@@ -86,10 +92,65 @@ const CHANGE_EMPTY_TEXT: Record<ChangeFilter, string> = {
   pending: "没有待确认的变化。",
   acked: "没有已确认的变化。",
 };
+const DIFF_STATUS_LABELS: Record<string, string> = {
+  added: "新增条",
+  removed: "删除条",
+  updated: "修订",
+};
+
+/** 逐字差异：删除段红色删除线、新增段绿色下划线，相同段正常显示。 */
+function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
+  const sections = diff.sections ?? [];
+  if (sections.length === 0) {
+    return (
+      <p className="mt-1 text-[11px] text-ink-muted">
+        无逐字差异（缺少上一次正文快照或超出存储上限）。
+      </p>
+    );
+  }
+  return (
+    <div className="mt-1 flex flex-col gap-2 border-l border-line pl-2">
+      {sections.map((section) => (
+        <div key={section.article_no} className="text-[11px] leading-5">
+          <div className="flex flex-wrap items-center gap-2 text-ink-muted">
+            <span className="font-mono">{section.article_no}</span>
+            <span>{DIFF_STATUS_LABELS[section.status] ?? section.status}</span>
+          </div>
+          <p className="whitespace-pre-wrap break-all text-ink">
+            {section.segments.map((segment, index) =>
+              segment.op === "delete" ? (
+                <span key={index} className="text-danger line-through">
+                  {segment.text}
+                </span>
+              ) : segment.op === "insert" ? (
+                <span key={index} className="text-ok underline underline-offset-2">
+                  {segment.text}
+                </span>
+              ) : (
+                <span key={index}>{segment.text}</span>
+              ),
+            )}
+          </p>
+        </div>
+      ))}
+      {diff.truncated ? (
+        <p className="text-[11px] text-ink-muted">差异较长，已截断显示。</p>
+      ) : null}
+    </div>
+  );
+}
 
 function formatTime(value: string | null): string {
   if (!value) return "—";
   return new Date(value).toLocaleString("zh-CN", { hour12: false });
+}
+
+/** 日期选择转接口时间窗：起始日含 00:00，截止日含 23:59:59（按浏览器本地时区）。 */
+function dateWindow(sinceDate: string, untilDate: string) {
+  return {
+    since: sinceDate ? new Date(`${sinceDate}T00:00:00`).toISOString() : undefined,
+    until: untilDate ? new Date(`${untilDate}T23:59:59.999`).toISOString() : undefined,
+  };
 }
 
 const EMPTY_FILTERS = { q: "", law: "", article: "" };
@@ -114,6 +175,9 @@ export default function LawPage() {
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
   const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
+  // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史）
+  const [feedbackSince, setFeedbackSince] = useState("");
+  const [feedbackUntil, setFeedbackUntil] = useState("");
   const [qaHistoryError, setQaHistoryError] = useState("");
   const [qaDraft, setQaDraft] = useState<QaFilters>(EMPTY_QA_FILTERS);
   const [qaFilters, setQaFilters] = useState<QaFilters>(EMPTY_QA_FILTERS);
@@ -140,6 +204,8 @@ export default function LawPage() {
   const [updateBusy, setUpdateBusy] = useState("");
   const [updateError, setUpdateError] = useState("");
   const [updateMessage, setUpdateMessage] = useState("");
+  const [qaChecks, setQaChecks] = useState<Record<string, LawQaReferenceCheck>>({});
+  const [qaCheckBusy, setQaCheckBusy] = useState("");
 
   // 来源监听区（仅 law:write）
   const [sources, setSources] = useState<LawSource[]>([]);
@@ -151,6 +217,15 @@ export default function LawPage() {
   const [sourceChanges, setSourceChanges] = useState<Record<string, LawSourceChange[]>>({});
   const [changeFilters, setChangeFilters] = useState<Record<string, ChangeFilter>>({});
   const [changePending, setChangePending] = useState<Record<string, number>>({});
+  // 批量确认：勾选的记录 ID；时间筛选：起止日期（YYYY-MM-DD），均按来源分别保存
+  const [changeSelected, setChangeSelected] = useState<Record<string, string[]>>({});
+  const [changeSince, setChangeSince] = useState<Record<string, string>>({});
+  const [changeUntil, setChangeUntil] = useState<Record<string, string>>({});
+  // 逐字差异展开状态：按变化记录 ID 单独记忆
+  const [changeDiffOpen, setChangeDiffOpen] = useState<Record<string, boolean>>({});
+  // 变化历史分页：当前页码与筛选后的总条数按来源分别保存
+  const [changePages, setChangePages] = useState<Record<string, number>>({});
+  const [changeTotals, setChangeTotals] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const user = getUser();
@@ -215,7 +290,7 @@ export default function LawPage() {
           lawCode: qaFilters.lawCode.trim() || undefined,
           keyword: qaFilters.keyword.trim() || undefined,
         }),
-        getLawQaFeedbackStats(),
+        getLawQaFeedbackStats(dateWindow(feedbackSince, feedbackUntil)),
       ]);
       setQaRecords(page.items);
       setQaRecordTotal(page.total);
@@ -223,7 +298,7 @@ export default function LawPage() {
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "加载问答记录失败");
     }
-  }, [qaFilters]);
+  }, [qaFilters, feedbackSince, feedbackUntil]);
 
   useEffect(() => {
     if (allowed) void loadQaRecords();
@@ -450,6 +525,27 @@ export default function LawPage() {
     }
   }
 
+  async function checkQaReferences(updateId: string) {
+    setQaCheckBusy(updateId);
+    setUpdateError("");
+    try {
+      const detail = await getLawCorpusUpdate(updateId);
+      setQaChecks((current) => ({
+        ...current,
+        [updateId]: detail.qa_references ?? {
+          article_nos: [],
+          qa_records: 0,
+          scanned: 0,
+          truncated: false,
+        },
+      }));
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "引用检查失败，请稍后重试");
+    } finally {
+      setQaCheckBusy("");
+    }
+  }
+
   async function rollbackCorpusUpdate(item: LawCorpusUpdate) {
     const confirmed = window.confirm(
       `回滚 ${item.law_name} 到应用前的条文快照？仅当没有更晚的更新单生效时可回滚。`,
@@ -562,17 +658,94 @@ export default function LawPage() {
     }
   }
 
-  async function loadSourceChanges(item: LawSource, filter: ChangeFilter) {
+  async function loadSourceChanges(
+    item: LawSource,
+    filter: ChangeFilter,
+    sinceDate = changeSince[item.id] ?? "",
+    untilDate = changeUntil[item.id] ?? "",
+    pageOverride?: number,
+  ) {
     setSourceError("");
+    // 重新加载后列表内容可能变化，旧勾选不再适用
+    setChangeSelected((prev) => ({ ...prev, [item.id]: [] }));
+    const page = pageOverride ?? changePages[item.id] ?? 0;
     try {
-      const page = await listLawSourceChanges(item.id, {
-        limit: 5,
+      const result = await listLawSourceChanges(item.id, {
+        limit: CHANGE_PAGE_SIZE,
+        offset: page * CHANGE_PAGE_SIZE,
         acknowledged: filter === "pending" ? false : filter === "acked" ? true : undefined,
+        ...dateWindow(sinceDate, untilDate),
       });
-      setSourceChanges((prev) => ({ ...prev, [item.id]: page.items }));
-      setChangePending((prev) => ({ ...prev, [item.id]: page.pending_total }));
+      // 当前页被确认或清理到空时回退一页，避免停在空白页
+      if (result.items.length === 0 && page > 0 && result.total > 0) {
+        setChangePages((prev) => ({ ...prev, [item.id]: page - 1 }));
+        await loadSourceChanges(item, filter, sinceDate, untilDate, page - 1);
+        return;
+      }
+      setChangePages((prev) => ({ ...prev, [item.id]: page }));
+      setChangeTotals((prev) => ({ ...prev, [item.id]: result.total }));
+      setSourceChanges((prev) => ({ ...prev, [item.id]: result.items }));
+      setChangePending((prev) => ({ ...prev, [item.id]: result.pending_total }));
     } catch (err) {
       setSourceError(err instanceof ApiError ? err.message : "加载变化历史失败，请稍后重试");
+    }
+  }
+
+  function applyChangeWindow(item: LawSource, key: "since" | "until" | "clear", value = "") {
+    const since = key === "clear" ? "" : key === "since" ? value : (changeSince[item.id] ?? "");
+    const until = key === "clear" ? "" : key === "until" ? value : (changeUntil[item.id] ?? "");
+    setChangeSince((prev) => ({ ...prev, [item.id]: since }));
+    setChangeUntil((prev) => ({ ...prev, [item.id]: until }));
+    // 时间窗变化即回到第一页，避免停留在越界页码
+    setChangePages((prev) => ({ ...prev, [item.id]: 0 }));
+    void loadSourceChanges(item, changeFilters[item.id] ?? "all", since, until, 0);
+  }
+
+  function toggleChangeSelected(item: LawSource, changeId: string) {
+    setChangeSelected((prev) => {
+      const current = prev[item.id] ?? [];
+      return {
+        ...prev,
+        [item.id]: current.includes(changeId)
+          ? current.filter((id) => id !== changeId)
+          : [...current, changeId],
+      };
+    });
+  }
+
+  function toggleSelectAllPending(item: LawSource, changes: LawSourceChange[]) {
+    const pendingIds = changes
+      .filter((change) => !change.acknowledged_at)
+      .map((change) => change.id);
+    setChangeSelected((prev) => {
+      const current = prev[item.id] ?? [];
+      const allSelected =
+        pendingIds.length > 0 && pendingIds.every((id) => current.includes(id));
+      return { ...prev, [item.id]: allSelected ? [] : pendingIds };
+    });
+  }
+
+  async function ackSelectedChanges(item: LawSource) {
+    const ids = changeSelected[item.id] ?? [];
+    if (ids.length === 0) return;
+    setSourceBusy(item.id);
+    setSourceError("");
+    setSourceMessage("");
+    try {
+      const result = await acknowledgeLawSourceChanges(item.id, ids);
+      setSourceMessage(
+        result.acknowledged === 0
+          ? "所选变化此前已确认，无需重复操作。"
+          : result.pending_total === 0
+            ? `已确认 ${result.acknowledged} 条变化，${item.law_code} 状态回到正常。`
+            : `已确认 ${result.acknowledged} 条变化，还有 ${result.pending_total} 条待确认。`,
+      );
+      await refreshSources();
+      await loadSourceChanges(item, changeFilters[item.id] ?? "all");
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "批量确认失败，请稍后重试");
+    } finally {
+      setSourceBusy("");
     }
   }
 
@@ -585,13 +758,15 @@ export default function LawPage() {
       });
       return;
     }
-    await loadSourceChanges(item, changeFilters[item.id] ?? "all");
+    // 每次展开都从第一页看起
+    await loadSourceChanges(item, changeFilters[item.id] ?? "all", undefined, undefined, 0);
   }
 
   function switchSourceChangeFilter(item: LawSource, filter: ChangeFilter) {
     if ((changeFilters[item.id] ?? "all") === filter) return;
     setChangeFilters((prev) => ({ ...prev, [item.id]: filter }));
-    void loadSourceChanges(item, filter);
+    // 切换筛选后总数变化，回到第一页
+    void loadSourceChanges(item, filter, undefined, undefined, 0);
   }
 
   async function toggleSource(item: LawSource) {
@@ -788,7 +963,7 @@ export default function LawPage() {
           <section className="mt-8">
             <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">问答记录</h2>
-              <div className="flex flex-wrap items-baseline gap-3 font-mono text-xs text-ink-muted">
+              <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
                 {qaFeedbackStats &&
                 qaFeedbackStats.helpful + qaFeedbackStats.unhelpful > 0 ? (
                   <span>
@@ -798,11 +973,46 @@ export default function LawPage() {
                     {qaFeedbackStats.unrated}
                   </span>
                 ) : null}
+                <label className="flex items-center gap-1">
+                  统计起始
+                  <input
+                    type="date"
+                    value={feedbackSince}
+                    max={feedbackUntil || undefined}
+                    onChange={(event) => setFeedbackSince(event.target.value)}
+                    className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="flex items-center gap-1">
+                  截止
+                  <input
+                    type="date"
+                    value={feedbackUntil}
+                    min={feedbackSince || undefined}
+                    onChange={(event) => setFeedbackUntil(event.target.value)}
+                    className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
                 <span>
                   最近 {qaRecords.length} / 共 {qaRecordTotal} 条
                 </span>
               </div>
             </div>
+            {qaFeedbackStats && qaFeedbackStats.by_prompt.length > 0 ? (
+              <p className="mt-2 font-mono text-[11px] leading-5 text-ink-muted">
+                按 Prompt 版本：
+                {qaFeedbackStats.by_prompt
+                  .slice(0, 6)
+                  .map((row) => {
+                    const rated = row.helpful + row.unhelpful;
+                    const ratio = rated
+                      ? `（${Math.round(row.helpful_ratio * 100)}%）`
+                      : "";
+                    return `${row.prompt_version || "未记录"} 好评 ${row.helpful}/${rated}${ratio}、共 ${row.total} 条`;
+                  })
+                  .join(" · ")}
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 状态
@@ -1184,7 +1394,9 @@ export default function LawPage() {
                   <p className="py-6 text-xs text-ink-muted">暂无更新单。</p>
                 ) : (
                   <ul className="mt-3 flex flex-col gap-3">
-                    {updates.map((item) => (
+                    {updates.map((item) => {
+                      const qaCheck = qaChecks[item.id];
+                      return (
                       <li key={item.id} className="border-l-2 border-line pl-3">
                         <div className="flex flex-wrap items-baseline gap-3">
                           <span className="font-mono text-xs text-ink">{item.law_code}</span>
@@ -1221,6 +1433,41 @@ export default function LawPage() {
                             影响规则：无
                           </p>
                         )}
+                        {item.diff.removed_references.length > 0 ? (
+                          <p className="mt-1 text-[11px] leading-5 text-danger">
+                            删除条文仍被规则引用：
+                            {item.diff.removed_references
+                              .map(
+                                (rule) =>
+                                  `${rule.rule_id} ${rule.name}（${rule.changed_articles.join("、")}）`,
+                              )
+                              .join("；")}
+                          </p>
+                        ) : null}
+                        {item.diff.removed.length > 0 ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => void checkQaReferences(item.id)}
+                              disabled={qaCheckBusy === item.id}
+                              className="text-[11px] text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                            >
+                              {qaCheckBusy === item.id ? "检查中…" : "问答引用检查"}
+                            </button>
+                            {qaCheck ? (
+                              qaCheck.qa_records > 0 ? (
+                                <span className="text-[11px] text-warn">
+                                  {`本租户 ${qaCheck.qa_records} 条问答仍引用：${qaCheck.article_nos.join("、")}`}
+                                  {qaCheck.truncated ? "（仅扫描最近 5000 条）" : ""}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-ink-muted">
+                                  {`本租户最近 ${qaCheck.scanned} 条问答未引用删除条文`}
+                                </span>
+                              )
+                            ) : null}
+                          </div>
+                        ) : null}
                         {item.note ? (
                           <p className="mt-1 text-[11px] leading-5 text-ink-muted">
                             备注：{item.note}
@@ -1342,7 +1589,8 @@ export default function LawPage() {
                           </div>
                         ) : null}
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -1435,6 +1683,21 @@ export default function LawPage() {
                   <ul className="mt-3 flex flex-col gap-3">
                     {sources.map((item) => {
                       const activeFilter = changeFilters[item.id] ?? "all";
+                      const listedChanges = sourceChanges[item.id] ?? [];
+                      const selectedIds = changeSelected[item.id] ?? [];
+                      const pendingVisible = listedChanges.filter(
+                        (change) => !change.acknowledged_at,
+                      );
+                      const allPendingSelected =
+                        pendingVisible.length > 0 &&
+                        pendingVisible.every((change) => selectedIds.includes(change.id));
+                      // 分页派生值：页码按筛选后的总数夹在有效范围内
+                      const changePage = changePages[item.id] ?? 0;
+                      const changeTotal = changeTotals[item.id] ?? 0;
+                      const changePageCount = Math.max(
+                        1,
+                        Math.ceil(changeTotal / CHANGE_PAGE_SIZE),
+                      );
                       return (
                       <li key={item.id} className="border-l-2 border-line pl-3">
                         <div className="flex flex-wrap items-baseline gap-3">
@@ -1559,18 +1822,89 @@ export default function LawPage() {
                               <span className="text-ink-muted">
                                 待确认 {changePending[item.id] ?? 0} 条
                               </span>
+                              <span className="text-ink-muted">
+                                筛选结果 {changeTotal} 条
+                              </span>
                             </div>
-                            {sourceChanges[item.id].length === 0 ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+                              <label className="flex items-center gap-1">
+                                起始
+                                <input
+                                  type="date"
+                                  value={changeSince[item.id] ?? ""}
+                                  onChange={(event) =>
+                                    applyChangeWindow(item, "since", event.target.value)
+                                  }
+                                  className="h-8 border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1">
+                                截止
+                                <input
+                                  type="date"
+                                  value={changeUntil[item.id] ?? ""}
+                                  onChange={(event) =>
+                                    applyChangeWindow(item, "until", event.target.value)
+                                  }
+                                  className="h-8 border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                />
+                              </label>
+                              {changeSince[item.id] || changeUntil[item.id] ? (
+                                <button
+                                  type="button"
+                                  onClick={() => applyChangeWindow(item, "clear")}
+                                  className="underline underline-offset-4 hover:text-ink"
+                                >
+                                  清空时间
+                                </button>
+                              ) : null}
+                              {pendingVisible.length > 0 ? (
+                                <>
+                                  <label className="flex items-center gap-1">
+                                    <input
+                                      type="checkbox"
+                                      checked={allPendingSelected}
+                                      onChange={() => toggleSelectAllPending(item, listedChanges)}
+                                      className="h-3 w-3 accent-ink"
+                                    />
+                                    全选本页待确认
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => void ackSelectedChanges(item)}
+                                    disabled={selectedIds.length === 0 || sourceBusy === item.id}
+                                    className="text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                                  >
+                                    {sourceBusy === item.id
+                                      ? "正在确认…"
+                                      : `确认所选（${selectedIds.length}）`}
+                                  </button>
+                                </>
+                              ) : null}
+                            </div>
+                            {listedChanges.length === 0 ? (
                               <p className="mt-2 text-[11px] text-ink-muted">
                                 {CHANGE_EMPTY_TEXT[activeFilter]}
                               </p>
                             ) : (
-                              <ul className="mt-2 flex flex-col gap-1">
-                              {sourceChanges[item.id].map((change) => (
+                              <ul className="mt-2 flex flex-col gap-2">
+                              {listedChanges.map((change) => (
                                 <li
                                   key={change.id}
-                                  className="flex flex-wrap items-baseline gap-2 text-[11px] text-ink-muted"
+                                  className="flex flex-col gap-1 text-[11px] text-ink-muted"
                                 >
+                                <div className="flex flex-wrap items-baseline gap-2">
+                                  {change.acknowledged_at ? (
+                                    <span aria-hidden className="inline-block h-3 w-3" />
+                                  ) : (
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedIds.includes(change.id)}
+                                      onChange={() => toggleChangeSelected(item, change.id)}
+                                      aria-label="选择该条变化"
+                                      className="h-3 w-3 accent-ink"
+                                    />
+                                  )}
                                   <span className="font-mono">
                                     {formatTime(change.detected_at)}
                                   </span>
@@ -1592,10 +1926,65 @@ export default function LawPage() {
                                   {change.acknowledged_by ? (
                                     <span>确认人 {change.acknowledged_by}</span>
                                   ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setChangeDiffOpen((prev) => ({
+                                        ...prev,
+                                        [change.id]: !prev[change.id],
+                                      }))
+                                    }
+                                    className="underline underline-offset-4 hover:text-ink"
+                                  >
+                                    {changeDiffOpen[change.id] ? "收起差异" : "查看差异"}
+                                  </button>
+                                </div>
+                                {changeDiffOpen[change.id] ? (
+                                  <LawSourceDiffView diff={change.diff} />
+                                ) : null}
                                 </li>
                               ))}
                               </ul>
                             )}
+                            {changePageCount > 1 ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+                                <button
+                                  type="button"
+                                  disabled={changePage <= 0}
+                                  onClick={() =>
+                                    void loadSourceChanges(
+                                      item,
+                                      activeFilter,
+                                      undefined,
+                                      undefined,
+                                      changePage - 1,
+                                    )
+                                  }
+                                  className="underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                                >
+                                  上一页
+                                </button>
+                                <span className="font-mono">
+                                  第 {changePage + 1} / {changePageCount} 页 · 共 {changeTotal} 条
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={changePage + 1 >= changePageCount}
+                                  onClick={() =>
+                                    void loadSourceChanges(
+                                      item,
+                                      activeFilter,
+                                      undefined,
+                                      undefined,
+                                      changePage + 1,
+                                    )
+                                  }
+                                  className="underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                                >
+                                  下一页
+                                </button>
+                              </div>
+                            ) : null}
                           </div>
                         ) : null}
                       </li>

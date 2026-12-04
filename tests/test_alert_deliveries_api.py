@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest_asyncio
-from conftest import TENANT_A, auth_header
+from conftest import TENANT_A, TENANT_B, auth_header
 
 from idca.platform.alert_delivery import record_delivery
 from idca.platform.audit import list_audit_logs
@@ -114,6 +114,13 @@ async def test_auditor_can_read_but_not_retry(client, tokens, session):
     )
     assert retry.status_code == 403
 
+    batch = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": [item.id]},
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert batch.status_code == 403
+
 
 async def test_filters_by_time_range(client, tokens, session):
     old = await _record(session, now=datetime.now(UTC) - timedelta(days=10))
@@ -146,3 +153,116 @@ async def test_rejects_reversed_time_range(client, tokens):
     )
     assert response.status_code == 422
     assert "开始时间不能晚于结束时间" in response.json()["message"]
+
+
+async def test_delivery_detail_includes_payload(client, tokens, session):
+    item = await _record(session, payload={"event": "x", "title": "示例告警"})
+
+    response = await client.get(
+        f"{PATH}/{item.id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["id"] == item.id
+    assert data["payload"] == {"event": "x", "title": "示例告警"}
+    assert data["payload_digest"] == item.payload_digest
+
+    missing = await client.get(
+        f"{PATH}/missing-id", headers=auth_header(tokens["reviewer"])
+    )
+    assert missing.status_code == 404
+
+    outsider = await client.get(
+        f"{PATH}/{item.id}", headers=auth_header(tokens["outsider"])
+    )
+    assert outsider.status_code == 404
+
+
+async def test_batch_retry_deliveries(client, tokens, session, monkeypatch):
+    first = await _record(session)
+    second = await _record(session, event="law_source_failed")
+
+    calls: list[str] = []
+
+    async def ok_sender(target: str, payload: dict) -> tuple[bool, str]:
+        calls.append(target)
+        return True, ""
+
+    monkeypatch.setattr("idca.platform.alert_delivery.post_payload", ok_sender)
+    response = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": [first.id, second.id, first.id]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    # 重复 id 去重后只投递两次
+    assert data["attempted"] == 2
+    assert data["succeeded"] == 2
+    assert data["failed"] == 0
+    assert {row["id"] for row in data["items"]} == {first.id, second.id}
+    assert all(row["delivered"] for row in data["items"])
+    assert len(calls) == 2
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="alert_deliveries_retried", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["succeeded"] == 2
+    assert rows[0].detail["attempted"] == 2
+
+
+async def test_batch_retry_validates_all_before_sending(
+    client, tokens, session, monkeypatch
+):
+    failed = await _record(session)
+    sent = await _record(session, delivered=True)
+
+    calls: list[str] = []
+
+    async def ok_sender(target: str, payload: dict) -> tuple[bool, str]:
+        calls.append(target)
+        return True, ""
+
+    monkeypatch.setattr("idca.platform.alert_delivery.post_payload", ok_sender)
+    response = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": [failed.id, sent.id]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 422
+    assert "只有失败的投递可以重投" in response.json()["message"]
+    assert calls == []
+
+    missing = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": [failed.id, "missing-id"]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert missing.status_code == 404
+    assert calls == []
+
+    foreign = await _record(session, tenant_id=TENANT_B)
+    cross = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": [failed.id, foreign.id]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert cross.status_code == 404
+    assert calls == []
+
+
+async def test_batch_retry_limits(client, tokens):
+    too_many = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": [f"id-{index}" for index in range(21)]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert too_many.status_code == 422
+
+    empty = await client.post(
+        f"{PATH}/retry-batch",
+        json={"ids": []},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert empty.status_code == 422

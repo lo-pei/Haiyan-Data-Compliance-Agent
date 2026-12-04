@@ -760,6 +760,7 @@ class LawQaRecordRead(BaseModel):
     id: str
     question: str
     law_code: str = ""
+    prompt_version: str = ""
     status: Literal["answered", "refused"]
     refusal_reason: str = ""
     conclusion: str = ""
@@ -799,6 +800,16 @@ class LawQaFeedbackLawStat(BaseModel):
     helpful_ratio: float = 0.0
 
 
+class LawQaFeedbackPromptStat(BaseModel):
+    """按 Prompt 版本分组的反馈计数，空版本表示迁移前的未记录数据。"""
+
+    prompt_version: str = ""
+    total: int = 0
+    helpful: int = 0
+    unhelpful: int = 0
+    helpful_ratio: float = 0.0
+
+
 class LawQaFeedbackStatsRead(BaseModel):
     """问答反馈汇总：未评价记录只计入 unrated，不参与好评率。"""
 
@@ -808,6 +819,7 @@ class LawQaFeedbackStatsRead(BaseModel):
     unrated: int = 0
     helpful_ratio: float = 0.0
     by_law: list[LawQaFeedbackLawStat] = Field(default_factory=list)
+    by_prompt: list[LawQaFeedbackPromptStat] = Field(default_factory=list)
 
 
 class LawCorpusUpdateCreate(BaseModel):
@@ -831,19 +843,34 @@ class LawCorpusDiffItem(BaseModel):
     content_diff: list[str] = Field(default_factory=list)
 
 
-class LawCorpusDiffRead(BaseModel):
-    added: list[LawCorpusDiffItem] = Field(default_factory=list)
-    updated: list[LawCorpusDiffItem] = Field(default_factory=list)
-    removed: list[LawCorpusDiffItem] = Field(default_factory=list)
-    unchanged: int = 0
-
-
 class LawAffectedRuleRead(BaseModel):
     rule_id: str
     name: str
     article: str
     severity: str
     changed_articles: list[str] = Field(default_factory=list)
+
+
+class LawCorpusDiffRead(BaseModel):
+    added: list[LawCorpusDiffItem] = Field(default_factory=list)
+    updated: list[LawCorpusDiffItem] = Field(default_factory=list)
+    removed: list[LawCorpusDiffItem] = Field(default_factory=list)
+    unchanged: int = 0
+    # 删除条文仍被内置规则引用的清单：删除后这些规则失去条文依据
+    removed_references: list[LawAffectedRuleRead] = Field(default_factory=list)
+
+
+class LawQaReferenceCheckRead(BaseModel):
+    """租户内问答记录对本次删除条文的引用情况。
+
+    `qa_records` 为引用到这些条文的问答条数；`truncated` 表示只扫描了最近
+    5000 条记录，更早的记录可能未计入。
+    """
+
+    article_nos: list[str] = Field(default_factory=list)
+    qa_records: int = 0
+    scanned: int = 0
+    truncated: bool = False
 
 
 class LawCorpusApprovalRead(BaseModel):
@@ -868,6 +895,8 @@ class LawCorpusUpdateRead(BaseModel):
     note: str = ""
     diff: LawCorpusDiffRead = Field(default_factory=LawCorpusDiffRead)
     affected_rules: list[LawAffectedRuleRead] = Field(default_factory=list)
+    # 本租户问答记录对删除条文的引用统计；仅详情/创建接口现算，列表不返回
+    qa_references: LawQaReferenceCheckRead | None = None
     approvers: list[str] = Field(default_factory=list)
     approval_threshold: int = 1
     approvals: list[LawCorpusApprovalRead] = Field(default_factory=list)
@@ -969,6 +998,8 @@ class LawSourceChangeRead(BaseModel):
     law_code: str = ""
     # 受影响条号；为空表示整页变化但未识别出条文标题
     changed_sections: list[str] = Field(default_factory=list)
+    # 受影响条号的逐字差异（有上限）；无旧正文快照或超限时为空对象
+    diff: dict = Field(default_factory=dict)
     # manual（页面/接口触发）/ auto（巡检触发）
     trigger: str = "auto"
     detected_at: datetime
@@ -983,6 +1014,20 @@ class LawSourceChangePage(BaseModel):
     offset: int
     # 该来源待确认条数：与筛选无关，供页面在收起状态提示待办
     pending_total: int = 0
+
+
+class LawSourceChangeAck(BaseModel):
+    """批量确认所选变化：一次 1~100 条，已确认的记录按幂等处理。"""
+
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class LawSourceChangeAckRead(BaseModel):
+    # 本次新置为已确认的条数（此前已确认的不重复计数）
+    acknowledged: int
+    # 该来源剩余的待确认条数：为 0 时来源状态回到 ok
+    pending_total: int
+    source: LawSourceRead
 
 
 class DpiaOptionRead(BaseModel):
@@ -1156,6 +1201,32 @@ class AlertDeliveryRead(BaseModel):
     updated_at: datetime
 
 
+class AlertDeliveryDetail(AlertDeliveryRead):
+    """投递详情：附带重发用的原始载荷，便于排查失败原因。"""
+
+    payload: dict = Field(default_factory=dict)
+
+
+class AlertDeliveryRetryBatchRequest(BaseModel):
+    """批量手动重投：1~20 条，必须全部为失败记录。"""
+
+    ids: list[str] = Field(min_length=1, max_length=20)
+
+
+class AlertDeliveryRetryResult(BaseModel):
+    id: str
+    delivered: bool
+    attempts: int
+    error: str = ""
+
+
+class AlertDeliveryRetryBatchRead(BaseModel):
+    attempted: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    items: list[AlertDeliveryRetryResult] = Field(default_factory=list)
+
+
 class AlertDeliveryPage(BaseModel):
     items: list[AlertDeliveryRead] = Field(default_factory=list)
     total: int = 0
@@ -1219,3 +1290,32 @@ class RemediationStatsRead(BaseModel):
     overdue: int = 0
     due_soon: int = 0
     escalated: int = 0
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(default="", max_length=100)
+    # 只读权限范围；缺省为 review:read + report:read，只能从开放接口白名单中选
+    permissions: list[str] | None = None
+    expires_at: datetime | None = None
+
+
+class ApiKeyRead(BaseModel):
+    """Key 管理视图：不含明文与哈希，仅展示前缀。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    key_prefix: str
+    permissions: list[str]
+    created_by: str
+    created_by_email: str
+    created_at: datetime
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class ApiKeyCreatedRead(ApiKeyRead):
+    # 明文只在创建响应中出现一次，之后任何接口都不再返回
+    key: str
