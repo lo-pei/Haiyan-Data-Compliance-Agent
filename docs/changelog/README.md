@@ -302,6 +302,7 @@ docs/changelog/
 | [CR-20261204-157](2026/CR-20261204-157-report-placeholder-inventory.md) | 2026-12-04 | v0.117.0 → v0.117.1 | docs | 报告占位符与可配置项清单（D4 交付物）：三套模板结构、四项可配置项与回落链、占位符矩阵、法务验收核对表与已知限制 | docs | A | 生效 |
 | [CR-20261204-158](2026/CR-20261204-158-law-qa-feedback-reason.md) | 2026-12-04 | v0.117.1 → v0.118.0 | feat | 问答差评原因分类：`feedback_reason` 列与迁移 0046、6 类原因枚举与 422 校验、`by_reason` 统计分组、审计 reason 字段、`/law` 页面原因下拉与分布展示 | src/idca、alembic、tests、apps/web | A | 生效 |
 | [CR-20261204-159](2026/CR-20261204-159-dpia-pdf-export.md) | 2026-12-04 | v0.118.0 → v0.119.0 | feat | DPIA 报告 PDF 导出：fpdf2 内嵌中文字体、`IDCA_PDF_FONT_PATH` 与系统字体探测、缺字体 503（1009）、`format=pdf` 与审计、`/dpia` 导出按钮、镜像内置文泉驿微米黑 | src/idca、deploy、tests、apps/web | A | 生效 |
+| [CR-20261204-160](2026/CR-20261204-160-dpia-word-cover-footer.md) | 2026-12-04 | v0.119.0 → v0.120.0 | feat | DPIA Word 报告封面与页脚：封面页（机构名/标题/评估信息/保密声明）、首页不继承页眉页脚（titlePg）、页脚含 PAGE 页码域、`branding=None` 回落默认抬头 | src/idca、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

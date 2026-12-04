@@ -136,9 +136,21 @@ async def test_dpia_create_list_and_report(client, tokens, session):
 
     from docx import Document as DocxDocument
 
-    header_text = DocxDocument(BytesIO(word.content)).sections[0].header.paragraphs[0].text
+    document = DocxDocument(BytesIO(word.content))
+    section = document.sections[0]
+    header_text = section.header.paragraphs[0].text
     assert "示例医疗集团" in header_text
     assert "仅供试点" in header_text
+    # 首页为封面（不继承页眉），其余页页脚带机构名与 PAGE 域
+    assert section.different_first_page_header_footer is True
+    assert section.first_page_header.paragraphs[0].text == ""
+    footer_text = section.footer.paragraphs[0].text
+    assert "示例医疗集团" in footer_text and "页" in footer_text
+    assert "PAGE" in section.footer._element.xml
+    cover_text = "\n".join(paragraph.text for paragraph in document.paragraphs[:12])
+    assert "个人信息保护影响评估报告" in cover_text
+    assert "示例医疗集团" in cover_text
+    assert 'w:type="page"' in document.element.xml
     # 还原抬头，避免影响同租户其它用例
     await _set_branding(client, tokens, "", "")
 

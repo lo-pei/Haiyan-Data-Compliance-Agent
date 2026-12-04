@@ -232,20 +232,80 @@ def report_markdown(item: DpiaAssessment) -> str:
     return "\n".join(lines)
 
 
-def report_docx(item: DpiaAssessment, *, branding: ReportBranding | None = None) -> bytes:
-    """Word 版评估报告：概览、答案明细、待补充项与结论，便于直接归档。
+def _docx_page_footer(paragraph, brand: ReportBranding) -> None:
+    """页脚：机构名 · 保密声明 · 第 N 页（PAGE 域，由 Word 打开或打印时计算）。"""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
 
-    传入租户抬头时写入页眉（机构名 + 保密声明），不改变报告正文结构。
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    head = paragraph.add_run(f"{brand.footer} · 第 ")
+    head.font.size = Pt(8)
+    field = paragraph.add_run()
+    field.font.size = Pt(8)
+    begin = OxmlElement("w:fldChar")
+    begin.set(qn("w:fldCharType"), "begin")
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = "PAGE"
+    end = OxmlElement("w:fldChar")
+    end.set(qn("w:fldCharType"), "end")
+    for node in (begin, instr, end):
+        field._r.append(node)
+    tail = paragraph.add_run(" 页")
+    tail.font.size = Pt(8)
+
+
+def _docx_cover(document, brand: ReportBranding, item: DpiaAssessment) -> None:
+    """封面：机构名、报告标题、评估信息与保密声明，正文另起一页。"""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    def centered(text: str, size: int, *, bold: bool = False, space_after: int = 0) -> None:
+        paragraph = document.add_paragraph()
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = paragraph.add_run(text)
+        run.font.size = Pt(size)
+        run.bold = bold
+        paragraph.paragraph_format.space_after = Pt(space_after)
+
+    for _ in range(5):
+        document.add_paragraph()
+    centered(brand.org_name, 16, bold=True, space_after=18)
+    centered("个人信息保护影响评估报告", 26, bold=True, space_after=12)
+    centered(item.title, 16, space_after=36)
+    centered(
+        f"评估场景：{item.scenario_name}　"
+        f"风险等级：{RISK_LABELS.get(item.risk_level, item.risk_level)}　"
+        f"得分：{item.score}",
+        11,
+        space_after=8,
+    )
+    centered(datetime.now(UTC).strftime("%Y-%m-%d"), 11, space_after=60)
+    centered(brand.confidential, 10)
+
+
+def report_docx(item: DpiaAssessment, *, branding: ReportBranding | None = None) -> bytes:
+    """Word 版评估报告：封面、概览、答案明细、待补充项与结论，便于直接归档。
+
+    首页为封面（不设页眉页脚）；其余页页眉写机构名 + 保密声明，页脚写
+    机构名 + 保密声明 + 页码，与 PDF 版保持一致。
     """
     from io import BytesIO
 
     from docx import Document as DocxDocument
 
+    brand = branding or ReportBranding()
     template = load_template()
     questions = {entry["id"]: entry for entry in template.get("questions", [])}
     document = DocxDocument()
-    if branding is not None:
-        document.sections[0].header.paragraphs[0].text = branding.footer
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    section.header.paragraphs[0].text = brand.footer
+    _docx_page_footer(section.footer.paragraphs[0], brand)
+    _docx_cover(document, brand, item)
+    document.add_page_break()
     document.add_heading(f"个人信息保护影响评估报告 · {item.title}", level=0)
 
     document.add_heading("概览", level=1)
