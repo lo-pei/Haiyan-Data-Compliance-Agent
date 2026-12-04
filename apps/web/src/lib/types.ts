@@ -616,6 +616,24 @@ export type LawSourcePage = {
   offset: number;
 };
 
+export type LawSourceChange = {
+  id: string;
+  source_id: string;
+  law_code: string;
+  changed_sections: string[];
+  trigger: "auto" | "manual" | string;
+  detected_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string;
+};
+
+export type LawSourceChangePage = {
+  items: LawSourceChange[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type LawSourceCheckResult = {
   source: LawSource;
   changed: boolean;

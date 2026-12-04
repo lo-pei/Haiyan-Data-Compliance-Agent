@@ -31,7 +31,7 @@ from idca.platform import email as email_channel
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
-from idca.platform.models import LawArticle, LawSourceWatch
+from idca.platform.models import LawArticle, LawSourceChange, LawSourceWatch
 
 logger = logging.getLogger(__name__)
 
@@ -344,8 +344,12 @@ async def check_source(
     *,
     fetcher: Fetcher | None = None,
     now: datetime | None = None,
+    trigger: str = "auto",
 ) -> dict:
-    """抓取一次并更新状态；返回本次结果，审计由调用方决定写哪些事件。"""
+    """抓取一次并更新状态；返回本次结果，审计由调用方决定写哪些事件。
+
+    判定变化时同时追一条 `law_source_changes` 历史（`trigger` 区分巡检与人工触发）。
+    """
     fetch = fetcher or fetch_source
     now = now or datetime.now(UTC)
     previous = item.status
@@ -386,6 +390,16 @@ async def check_source(
         item.status = "changed"
         item.last_changed_at = now
         item.changed_sections = changed_sections
+        session.add(
+            LawSourceChange(
+                source_id=item.id,
+                law_code=item.law_code,
+                changed_sections=changed_sections,
+                content_hash=digest,
+                trigger=trigger,
+                detected_at=now,
+            )
+        )
     elif item.status != "changed":
         # 已标记变化时保留标记，等人工确认后再回到 ok
         item.status = "ok"
@@ -406,16 +420,70 @@ async def check_source(
 
 
 async def acknowledge_source(
-    session: AsyncSession, item: LawSourceWatch
+    session: AsyncSession, item: LawSourceWatch, *, actor_email: str = ""
 ) -> LawSourceWatch:
-    """人工确认已处理变化：状态回到 ok，指纹保持为最新一次抓取的结果。"""
+    """人工确认已处理变化：状态回到 ok，指纹保持为最新一次抓取的结果。
+
+    同一次操作把该来源尚未确认的变化历史逐条置确认时间与确认人，记录本身保留。
+    """
     if item.status != "changed":
         raise ValueError("来源当前没有待确认的变化")
     item.status = "ok"
     item.changed_sections = []
+    now = datetime.now(UTC)
+    rows = await session.scalars(
+        select(LawSourceChange).where(
+            LawSourceChange.source_id == item.id,
+            LawSourceChange.acknowledged_at.is_(None),
+        )
+    )
+    for row in rows:
+        row.acknowledged_at = now
+        row.acknowledged_by = (actor_email or "")[:128]
     await session.commit()
     await session.refresh(item)
     return item
+
+
+def change_read(item: LawSourceChange) -> dict:
+    """变化历史响应字段：只给条号与时间，不回传正文与整页指纹。"""
+    return {
+        "id": item.id,
+        "source_id": item.source_id,
+        "law_code": item.law_code,
+        "changed_sections": list(item.changed_sections or []),
+        "trigger": item.trigger,
+        "detected_at": item.detected_at,
+        "acknowledged_at": item.acknowledged_at,
+        "acknowledged_by": item.acknowledged_by or "",
+    }
+
+
+async def list_changes(
+    session: AsyncSession,
+    source_id: str,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[LawSourceChange], int]:
+    """某来源的变化历史，按发现时间倒序分页。"""
+    total = await session.scalar(
+        select(func.count())
+        .select_from(LawSourceChange)
+        .where(LawSourceChange.source_id == source_id)
+    )
+    rows = list(
+        await session.scalars(
+            select(LawSourceChange)
+            .where(LawSourceChange.source_id == source_id)
+            .order_by(
+                LawSourceChange.detected_at.desc(), LawSourceChange.id.desc()
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+    return rows, int(total or 0)
 
 
 def draft_signature(item: LawSourceWatch, changed_sections: list[str]) -> str:

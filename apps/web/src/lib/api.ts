@@ -36,6 +36,7 @@ import type {
   LawQaRecord,
   LawQaRecordPage,
   LawSource,
+  LawSourceChangePage,
   LawSourceCheckResult,
   LawSourcePage,
   Review,
@@ -809,6 +810,18 @@ export function acknowledgeLawSource(sourceId: string): Promise<LawSource> {
   return request<LawSource>(`/api/v1/law/sources/${sourceId}/ack`, {
     method: "POST",
   });
+}
+
+export function listLawSourceChanges(
+  sourceId: string,
+  params: { limit?: number; offset?: number } = {},
+): Promise<LawSourceChangePage> {
+  const query = new URLSearchParams();
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<LawSourceChangePage>(
+    `/api/v1/law/sources/${sourceId}/changes?${query.toString()}`,
+  );
 }
 
 async function downloadFile(

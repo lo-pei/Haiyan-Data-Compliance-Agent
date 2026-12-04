@@ -772,6 +772,31 @@ class LawSourceWatch(Base):
     )
 
 
+class LawSourceChange(Base):
+    """法规来源变化历史：每次指纹变化留一条，人工确认只置确认时间不删记录。
+
+    与 `law_source_watches` 一致全租户共享；只记受影响条号与内容指纹，不存正文。
+    """
+
+    __tablename__ = "law_source_changes"
+    __table_args__ = (
+        Index("ix_law_source_changes_source_time", "source_id", "detected_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    source_id: Mapped[str] = mapped_column(String(36), index=True)
+    law_code: Mapped[str] = mapped_column(String(32), default="")
+    changed_sections: Mapped[list] = mapped_column(JSON, default=list)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    # manual（页面/接口触发）/ auto（巡检触发）
+    trigger: Mapped[str] = mapped_column(String(20), default="auto")
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    acknowledged_by: Mapped[str] = mapped_column(String(128), default="")
+
+
 class DpiaAssessment(Base):
     """个人信息保护影响评估：问卷答案、评分与结论快照。"""
 

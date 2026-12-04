@@ -149,7 +149,10 @@ async def test_api_exposes_changed_sections(client, tokens, monkeypatch):
     assert body["changed"] is True
     assert body["source"]["changed_sections"] == ["第二条", "第三条"]
 
-    listed = await client.get(SOURCES_PATH, headers=auth_header(tokens["reviewer"]))
+    # 按法规代号过滤，避免共享测试库里其它来源把这一条挤出首页
+    listed = await client.get(
+        SOURCES_PATH, params={"law": "TESTSEGAPI"}, headers=auth_header(tokens["reviewer"])
+    )
     item = {
         row["id"]: row for row in listed.json()["data"]["items"]
     }[source_id]

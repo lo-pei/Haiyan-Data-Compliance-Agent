@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.98.0` · 对应 CR [CR-20261204-135](2026/CR-20261204-135-law-watch-email-channel.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.99.0` · 对应 CR [CR-20261204-136](2026/CR-20261204-136-law-source-changes.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.98.0` |
+| 当前版本 | `v0.99.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0041，`alembic check` 无漂移 |
+| 迁移 | Alembic 0001–0042，`alembic check` 无漂移 |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -120,6 +120,7 @@
 | 法规来源段落指纹 | 迁移 0038 给 `law_source_watches` 加 `segment_fingerprints`（条号 → 段哈希）与 `changed_sections`（最近变化条号）；`domains/law/watch.py` 新增 `split_articles`（只认行首/空白后的「第X条」，排除正文引用）、`segment_fingerprints`、`article_number`（中文条号解析排序）、`changed_articles`（新增/修改/删除）；整页指纹变化时给出受影响条号，首次只建基线、抓取失败保留旧值、确认后清空；`LawSourceRead` 增 `segment_count` / `changed_sections`，`/law` 来源行展示受影响条号或「整页变化」提示 |
 | 法规问答历史 | 迁移 0039 新建 `law_qa_records`：问答时把提问与完整结果快照（依据/条件/例外/建议/召回/置信度）按租户落库，正常作答、模型拒答与未检索到条文三条路径都保存，返回体补 `record_id`；`domains/law/qa_history.py` 提供保存、分页、详情与 Markdown 报告；`GET /law/qa-records`（摘要列表）、`/{id}`（含快照）、`/{id}/report`（导出，审计 `law_qa_report_exported`）；`/law` 页新增「问答记录」区块（最近 5 条、拒答理由与导出） |
 | 法规告警邮件通道 | `domains/law/alerts.py` 新增 `parse_recipients` / `email_recipients` 与 `send_email_alert`（复用 `platform/email.payload_email`）；`watch.notify_check_result` 改为按通道各发一次并各落一条 `alert_deliveries`（`channel=webhook` 目标为 URL、`channel=email` 目标为逗号收件人），任一成功即算通知成功，全失败保留 `failed` 记录供 `scripts/retry_alert_deliveries.py` 按通道重投；收件人取 `IDCA_LAW_WATCH_ALERT_RECIPIENTS`（逗号/分号分隔，留空不启用），配了收件人但无 `IDCA_SMTP_HOST` 时静默跳过、不留记录；审计事件 `law_source_failed` / `law_source_recovered` 不变 |
+| 法规来源变化历史 | 迁移 0042 新建 `law_source_changes`（来源、法规、受影响条号 JSON、内容指纹、`trigger=manual|auto`、发现时间、确认时间与确认人）：`watch.check_source` 判定变化时与来源状态同事务追加一条，首次建基线与未变化不写；`acknowledge_source` 确认时把未确认历史逐条置确认人与时间且不删记录；`GET /law/sources/{id}/changes`（`law:read`）按发现时间倒序分页，只含条号与时间不存正文；`/law` 来源条新增「变化历史」懒加载最近 5 条 |
 
 ## 3. 接口清单
 
@@ -193,7 +194,8 @@
 | POST | `/api/v1/law/sources` | `law:write`，登记来源 `{law_code, law_name, url, check_interval_minutes(15..10080)}`，只建配置不抓取；重复地址/非法地址 422；审计 `law_source_created` |
 | PATCH | `/api/v1/law/sources/{id}` | `law:write`，改名称/地址/间隔或停用；改地址清空指纹并重置状态；审计 `law_source_updated` |
 | POST | `/api/v1/law/sources/{id}/check` | `law:write`，立即抓取一次，返回是否首次建基线/是否变化/上次状态；变化写 `law_source_changed`、首次失败写 `law_source_check_failed` |
-| POST | `/api/v1/law/sources/{id}/ack` | `law:write`，确认来源变化，状态回到 ok；无待确认变化 422；审计 `law_source_acknowledged` |
+| POST | `/api/v1/law/sources/{id}/ack` | `law:write`，确认来源变化，状态回到 ok 并把该来源未确认的变化历史逐条置确认时间与确认人；无待确认变化 422；审计 `law_source_acknowledged` |
+| GET | `/api/v1/law/sources/{id}/changes` | `law:read`，来源变化历史分页（`limit`/`offset`），按发现时间倒序；只含受影响条号、触发方式（manual/auto）、发现与确认时间、确认人；不存在 404 |
 | GET | `/api/v1/dpia/template` | `workflow:read`，DPIA 问卷：场景、题目、选项分值与建议话术 |
 | POST | `/api/v1/dpia` | `workflow:write`，创建评估 `{title, scenario, answers}`，非法场景/选项 422（`code=1008`）；写审计 `dpia_created` |
 | GET | `/api/v1/dpia` | `workflow:read`，租户内分页，时间倒序 |
@@ -253,7 +255,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 426 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 428 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -326,12 +328,13 @@ docker compose up -d --build
 - 问答反馈统计只按法规分组，未按 Prompt 版本与时间范围拆分；无差评原因分类；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
 - 整改自动会签人依赖全局 JSON 配置，无租户级与页面维护；自动模式通过人数固定为全员通过；配置非法只在创建任务时告警并退回单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级与法规来源失败/恢复；同步告警仍只有 Webhook；正文为 JSON 无 HTML 模板；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
+- 来源变化历史只存条号与指纹不存正文，不能做逐字 diff；无按时间/未确认筛选与留存清理，历史会持续增长。
 
 ## 8. 下一步（按优先级）
 
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
-3. 来源监听补充：段落级 diff 与历史、退避抖动、自动建单的跨来源合并与失败告警（自动建单已支持，见 CR-134）。
+3. 来源监听补充：逐字 diff、历史留存清理与筛选、退避抖动、自动建单的跨来源合并与失败告警（历史已支持，见 CR-136；自动建单见 CR-134）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道、投递详情与批量重投。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
 6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；问答反馈按 Prompt 版本 / 时间范围统计与差评分类。
@@ -362,6 +365,7 @@ docker compose up -d --build
 | [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计与 Markdown 报告 |
 | [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、payload 构造、收件人解析与 Webhook / 邮件推送 |
+| [tests/test_law_source_changes.py](../../tests/test_law_source_changes.py) | 来源变化历史：留档条件、确认留痕、接口分页与确认人回显用例 |
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
 | [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word 报告（Word 支持租户页眉） |

@@ -25,6 +25,8 @@ from idca.api.schemas import (
     LawQaRecordDetail,
     LawQaRecordPage,
     LawQaRecordRead,
+    LawSourceChangePage,
+    LawSourceChangeRead,
     LawSourceCheckRead,
     LawSourceCreate,
     LawSourcePage,
@@ -704,7 +706,9 @@ async def check_law_source(
     item = await watch_service.get_source(session, source_id)
     if item is None:
         raise NotFoundError("法规来源不存在")
-    result = await watch_service.check_source(session, item)
+    result = await watch_service.check_source(
+        session, item, trigger="manual"
+    )
     await watch_service.audit_check_result(
         session, item, result, context=audit_context(request), actor_email=user.email
     )
@@ -723,6 +727,38 @@ async def check_law_source(
     )
 
 
+@router.get(
+    "/sources/{source_id}/changes", response_model=ApiResponse[LawSourceChangePage]
+)
+async def list_law_source_changes(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    source_id: str,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[LawSourceChangePage]:
+    """来源变化历史：每次指纹变化一条，只含条号与时间，按发现时间倒序。"""
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    rows, total = await watch_service.list_changes(
+        session, source_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=LawSourceChangePage(
+            items=[
+                LawSourceChangeRead.model_validate(watch_service.change_read(row))
+                for row in rows
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
 @router.post("/sources/{source_id}/ack", response_model=ApiResponse[LawSourceRead])
 async def acknowledge_law_source(
     request: Request, session: SessionDep, user: LawWriteUser, source_id: str
@@ -732,7 +768,9 @@ async def acknowledge_law_source(
     if item is None:
         raise NotFoundError("法规来源不存在")
     try:
-        item = await watch_service.acknowledge_source(session, item)
+        item = await watch_service.acknowledge_source(
+            session, item, actor_email=user.email
+        )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
     await record_audit(

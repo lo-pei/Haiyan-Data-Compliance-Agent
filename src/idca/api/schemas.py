@@ -961,6 +961,28 @@ class LawSourceCheckRead(BaseModel):
     previous_status: str
 
 
+class LawSourceChangeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    source_id: str
+    law_code: str = ""
+    # 受影响条号；为空表示整页变化但未识别出条文标题
+    changed_sections: list[str] = Field(default_factory=list)
+    # manual（页面/接口触发）/ auto（巡检触发）
+    trigger: str = "auto"
+    detected_at: datetime
+    acknowledged_at: datetime | None = None
+    acknowledged_by: str = ""
+
+
+class LawSourceChangePage(BaseModel):
+    items: list[LawSourceChangeRead] = Field(default_factory=list)
+    total: int
+    limit: int
+    offset: int
+
+
 class DpiaOptionRead(BaseModel):
     key: str
     label: str

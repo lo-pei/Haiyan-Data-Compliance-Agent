@@ -19,6 +19,7 @@ import {
   listLawArticles,
   listLawCorpusUpdates,
   listLawQaRecords,
+  listLawSourceChanges,
   listLawSources,
   listLaws,
   rollbackLawCorpusUpdate,
@@ -34,6 +35,7 @@ import type {
   LawQaFeedbackStats,
   LawQaRecord,
   LawSource,
+  LawSourceChange,
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
@@ -132,6 +134,8 @@ export default function LawPage() {
   const [sourceBusy, setSourceBusy] = useState("");
   const [sourceError, setSourceError] = useState("");
   const [sourceMessage, setSourceMessage] = useState("");
+  // 变化历史：按来源懒加载，再次点击收起（值为空数组表示已加载但无记录）
+  const [sourceChanges, setSourceChanges] = useState<Record<string, LawSourceChange[]>>({});
 
   useEffect(() => {
     const user = getUser();
@@ -530,11 +534,34 @@ export default function LawPage() {
     try {
       await acknowledgeLawSource(item.id);
       setSourceMessage(`已确认 ${item.law_code} 的变更，状态回到正常。`);
+      setSourceChanges((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
       await refreshSources();
     } catch (err) {
       setSourceError(err instanceof ApiError ? err.message : "确认失败，请稍后重试");
     } finally {
       setSourceBusy("");
+    }
+  }
+
+  async function toggleSourceChanges(item: LawSource) {
+    if (sourceChanges[item.id]) {
+      setSourceChanges((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      return;
+    }
+    setSourceError("");
+    try {
+      const page = await listLawSourceChanges(item.id, { limit: 5 });
+      setSourceChanges((prev) => ({ ...prev, [item.id]: page.items }));
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "加载变化历史失败，请稍后重试");
     }
   }
 
@@ -1473,7 +1500,52 @@ export default function LawPage() {
                           >
                             {item.enabled ? "停用" : "启用"}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => void toggleSourceChanges(item)}
+                            className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                          >
+                            {sourceChanges[item.id] ? "收起变化历史" : "变化历史"}
+                          </button>
                         </div>
+                        {sourceChanges[item.id] ? (
+                          sourceChanges[item.id].length === 0 ? (
+                            <p className="mt-2 text-[11px] text-ink-muted">
+                              暂无变化记录：建立基线后内容一致，或尚未发生指纹变化。
+                            </p>
+                          ) : (
+                            <ul className="mt-2 flex flex-col gap-1 border-t border-line pt-2">
+                              {sourceChanges[item.id].map((change) => (
+                                <li
+                                  key={change.id}
+                                  className="flex flex-wrap items-baseline gap-2 text-[11px] text-ink-muted"
+                                >
+                                  <span className="font-mono">
+                                    {formatTime(change.detected_at)}
+                                  </span>
+                                  <span className={change.acknowledged_at ? "text-ok" : "text-warn"}>
+                                    {change.acknowledged_at ? "已确认" : "待确认"}
+                                  </span>
+                                  <span>
+                                    {change.changed_sections.length > 0
+                                      ? `受影响 ${change.changed_sections.slice(0, 5).join("、")}${
+                                          change.changed_sections.length > 5
+                                            ? ` 等 ${change.changed_sections.length} 条`
+                                            : ""
+                                        }`
+                                      : "整页变化（未识别条文标题）"}
+                                  </span>
+                                  <span className="font-mono">
+                                    {change.trigger === "manual" ? "人工触发" : "定时巡检"}
+                                  </span>
+                                  {change.acknowledged_by ? (
+                                    <span>确认人 {change.acknowledged_by}</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          )
+                        ) : null}
                       </li>
                     ))}
                   </ul>
