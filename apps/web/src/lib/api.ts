@@ -50,6 +50,7 @@ import type {
   ReviewStats,
   ReportCoverSettings,
   ReportSettings,
+  ReportWordLayoutSettings,
   RemediationAlertRecipients,
   RemediationApprovers,
   RemediationAttachment,
@@ -361,6 +362,19 @@ export function updateReportCover(payload: {
   cover: { recipient: string; note: string } | null;
 }): Promise<ReportCoverSettings> {
   return request<ReportCoverSettings>("/api/v1/settings/report-cover", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getReportWordLayout(): Promise<ReportWordLayoutSettings> {
+  return request<ReportWordLayoutSettings>("/api/v1/settings/report-word-layout");
+}
+
+export function updateReportWordLayout(payload: {
+  layout: string | null;
+}): Promise<ReportWordLayoutSettings> {
+  return request<ReportWordLayoutSettings>("/api/v1/settings/report-word-layout", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

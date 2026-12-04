@@ -513,6 +513,30 @@ class ReportCoverUpdate(BaseModel):
     cover: ReportCoverItem | None = None
 
 
+class ReportWordLayoutOption(BaseModel):
+    """内置 Word 版式选项：`key` 用于保存，`label` / `description` 供设置页展示。"""
+
+    key: str
+    label: str
+    description: str
+
+
+class ReportWordLayoutRead(BaseModel):
+    """Word 导出报告版式：`layout` 为租户配置（`None` 表示未配置、使用经典版式）。"""
+
+    layout: str | None = None
+    effective_layout: str = "classic"
+    options: list[ReportWordLayoutOption] = Field(default_factory=list)
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class ReportWordLayoutUpdate(BaseModel):
+    """Word 版式保存；`None` 或空串表示清除配置。"""
+
+    layout: str | None = None
+
+
 class RemediationAlertRecipientsRead(BaseModel):
     """整改告警接收人：`by_severity` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
 

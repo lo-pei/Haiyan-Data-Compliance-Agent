@@ -119,8 +119,10 @@ async def export_report(
     if item is None:
         raise NotFoundError("评估不存在")
     if format == "docx":
-        branding = await SettingsService(session).branding(user.tenant_id)
-        content = service.report_docx(item, branding=branding)
+        settings_service = SettingsService(session)
+        branding = await settings_service.branding(user.tenant_id)
+        _, word_layout_key = await settings_service.report_word_layout(user.tenant_id)
+        content = service.report_docx(item, branding=branding, layout=word_layout_key)
         media_type = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )

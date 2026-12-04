@@ -26,7 +26,12 @@ from idca.domains.law.updates import (
     MAX_LAW_APPROVER_CODES,
     normalize_law_code_key,
 )
-from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
+from idca.domains.reviews.report import (
+    TEMPLATES,
+    WORD_LAYOUTS,
+    ReportBranding,
+    branding_from_settings,
+)
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
 from idca.platform.config import get_settings
 from idca.platform.email import DEFAULT_EMAIL_TEMPLATES, TEMPLATE_EVENTS
@@ -257,6 +262,37 @@ class SettingsService:
             row = TenantSettings(tenant_id=tenant_id)
             self.session.add(row)
         row.report_cover = cleaned
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def report_word_layout(self, tenant_id: str) -> tuple[str | None, str]:
+        """Word 导出报告版式：返回租户覆盖（`None` 表示未配置）与生效值。
+
+        库中未知值按未配置处理并告警，不阻断设置页读取与报告导出。
+        """
+        row = await self._row(tenant_id)
+        stored = (row.report_word_layout if row is not None else "") or ""
+        if not stored:
+            return (None, "classic")
+        if stored not in WORD_LAYOUTS:
+            logger.warning("租户 Word 版式配置无效：%s", stored)
+            return (None, "classic")
+        return (stored, stored)
+
+    async def update_report_word_layout(
+        self, tenant_id: str, actor_email: str, *, layout: str | None
+    ) -> TenantSettings:
+        """保存 Word 版式；`None` 或空串表示清除配置（回落经典版式）。"""
+        key = (layout or "").strip()
+        if key and key not in WORD_LAYOUTS:
+            raise ValueError("Word 版式需为 classic / formal / business 之一")
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.report_word_layout = key
         row.updated_by = actor_email
         await self.session.commit()
         await self.session.refresh(row)

@@ -271,6 +271,20 @@ export type ReportCoverSettings = {
   updated_at: string | null;
 };
 
+export type ReportWordLayoutOption = {
+  key: string;
+  label: string;
+  description: string;
+};
+
+export type ReportWordLayoutSettings = {
+  layout: string | null;
+  effective_layout: string;
+  options: ReportWordLayoutOption[];
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type RemediationAlertRecipients = {
   by_severity: Partial<Record<RemediationApproverSeverity, string[]>> | null;
   effective_by_severity: Record<RemediationApproverSeverity, string[]>;

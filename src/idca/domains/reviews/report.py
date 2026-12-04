@@ -5,6 +5,7 @@
 - audit：监管举证，逐条附法条、原文、复核人与意见，并标注追溯信息。
 
 抬头、标题与保密声明由 `IDCA_REPORT_*` 配置注入，未配置时用内置默认值。
+Word 导出支持经典 / 公文 / 商务三套版式（`WORD_LAYOUTS`），由租户配置切换，默认经典。
 """
 
 from dataclasses import dataclass
@@ -42,6 +43,137 @@ class ReportBranding:
     @property
     def footer(self) -> str:
         return f"{self.org_name} · {self.confidential}"
+
+
+@dataclass(frozen=True)
+class WordLayout:
+    """Word 导出报告版式；字段为 `None` 表示不覆盖（经典版式全部留空，与历史导出一致）。"""
+
+    key: str
+    label: str
+    description: str
+    body_font: str | None = None
+    body_size_pt: float | None = None
+    heading_font: str | None = None
+    heading_color: str | None = None
+    line_spacing: float | None = None
+    page_width_cm: float | None = None
+    page_height_cm: float | None = None
+    margin_top_cm: float | None = None
+    margin_bottom_cm: float | None = None
+    margin_left_cm: float | None = None
+    margin_right_cm: float | None = None
+
+
+WORD_LAYOUTS: dict[str, WordLayout] = {
+    "classic": WordLayout(
+        key="classic",
+        label="经典（默认）",
+        description="沿用 Word 内置正文与标题样式，与历史导出外观一致。",
+    ),
+    "formal": WordLayout(
+        key="formal",
+        label="公文版",
+        description=(
+            "仿宋正文、黑体标题、1.5 倍行距，"
+            "A4 公文页边距（上 3.7 / 下 3.5 / 左 2.8 / 右 2.6 cm）。"
+        ),
+        body_font="仿宋",
+        body_size_pt=16,
+        heading_font="黑体",
+        heading_color="000000",
+        line_spacing=1.5,
+        page_width_cm=21.0,
+        page_height_cm=29.7,
+        margin_top_cm=3.7,
+        margin_bottom_cm=3.5,
+        margin_left_cm=2.8,
+        margin_right_cm=2.6,
+    ),
+    "business": WordLayout(
+        key="business",
+        label="商务版",
+        description="微软雅黑正文、深蓝标题、A4 常规页边距，适合管理层与客户交付。",
+        body_font="微软雅黑",
+        body_size_pt=11,
+        heading_font="微软雅黑",
+        heading_color="1F3864",
+        line_spacing=1.25,
+        page_width_cm=21.0,
+        page_height_cm=29.7,
+        margin_top_cm=2.54,
+        margin_bottom_cm=2.54,
+        margin_left_cm=3.17,
+        margin_right_cm=3.17,
+    ),
+}
+
+
+def word_layout(key: str | None) -> WordLayout:
+    """按 key 取 Word 版式；未知或缺省回落经典版式（脏数据的告警在设置服务层）。"""
+    return WORD_LAYOUTS.get(key or "", WORD_LAYOUTS["classic"])
+
+
+def _apply_style_font(style, name: str) -> None:
+    """设置样式字体（含中文 eastAsia），并清除主题字体属性，避免主题字体优先。"""
+    from docx.oxml.ns import qn
+
+    rfonts = style.element.get_or_add_rPr().get_or_add_rFonts()
+    rfonts.set(qn("w:ascii"), name)
+    rfonts.set(qn("w:hAnsi"), name)
+    rfonts.set(qn("w:eastAsia"), name)
+    for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        if rfonts.get(qn(attr)) is not None:
+            del rfonts.attrib[qn(attr)]
+
+
+def _apply_style_color(style, hex_value: str) -> None:
+    """设置样式文字颜色，并清除主题色属性，避免主题色优先。"""
+    from docx.oxml.ns import qn
+
+    color = style.element.get_or_add_rPr().get_or_add_color()
+    color.set(qn("w:val"), hex_value)
+    for attr in ("w:themeColor", "w:themeShade", "w:themeTint"):
+        if color.get(qn(attr)) is not None:
+            del color.attrib[qn(attr)]
+
+
+def apply_docx_layout(document, layout: WordLayout) -> None:
+    """把版式应用到文档：Normal 与标题样式的字体 / 字号 / 颜色 / 行距，以及页面尺寸与页边距。"""
+    if layout is WORD_LAYOUTS["classic"]:
+        return
+    from docx.shared import Cm, Pt
+
+    styles = document.styles
+    normal = styles["Normal"]
+    if layout.body_font:
+        _apply_style_font(normal, layout.body_font)
+    if layout.body_size_pt is not None:
+        normal.font.size = Pt(layout.body_size_pt)
+    if layout.line_spacing is not None:
+        normal.paragraph_format.line_spacing = layout.line_spacing
+    if layout.heading_font or layout.heading_color:
+        heading_styles = [styles["Title"]] + [
+            styles[f"Heading {level}"] for level in (1, 2, 3)
+        ]
+        for style in heading_styles:
+            if layout.heading_font:
+                _apply_style_font(style, layout.heading_font)
+            if layout.heading_color:
+                _apply_style_color(style, layout.heading_color)
+    section = document.sections[0]
+    page_setup = (
+        ("page_width", "page_width_cm"),
+        ("page_height", "page_height_cm"),
+        ("top_margin", "margin_top_cm"),
+        ("bottom_margin", "margin_bottom_cm"),
+        ("left_margin", "margin_left_cm"),
+        ("right_margin", "margin_right_cm"),
+    )
+    for attr, field in page_setup:
+        value = getattr(layout, field)
+        if value is not None:
+            setattr(section, attr, Cm(value))
 
 
 def branding_from_settings() -> ReportBranding:
@@ -395,15 +527,17 @@ def build_docx(
     *,
     template: str = "standard",
     branding: ReportBranding | None = None,
+    layout: str = "classic",
 ) -> bytes:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
+    style = word_layout(layout)
     if template == "executive":
-        return _docx_executive(review, brand)
+        return _docx_executive(review, brand, style)
     if template == "audit":
-        return _docx_audit(review, brand)
-    return _docx_standard(review, brand)
+        return _docx_audit(review, brand, style)
+    return _docx_standard(review, brand, style)
 
 
 def add_docx_page_footer(paragraph, brand: ReportBranding) -> None:
@@ -469,11 +603,12 @@ def add_docx_cover(
     centered(brand.confidential, 10)
 
 
-def _docx_document(brand: ReportBranding):
-    """新建文档并配好抬头：首页（封面）不继承页眉页脚，其余页带页眉与页码页脚。"""
+def _docx_document(brand: ReportBranding, layout: WordLayout | None = None):
+    """新建文档并配好抬头与版式：首页（封面）不继承页眉页脚，其余页带页眉与页码页脚。"""
     from docx import Document as DocxDocument
 
     document = DocxDocument()
+    apply_docx_layout(document, layout or WORD_LAYOUTS["classic"])
     section = document.sections[0]
     section.different_first_page_header_footer = True
     section.header.paragraphs[0].text = brand.footer
@@ -485,10 +620,12 @@ def _docx_footer(document, brand: ReportBranding) -> None:
     document.add_paragraph(brand.footer)
 
 
-def _docx_standard(review: Review, brand: ReportBranding) -> bytes:
+def _docx_standard(
+    review: Review, brand: ReportBranding, layout: WordLayout | None = None
+) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
-    document = _docx_document(brand)
+    document = _docx_document(brand, layout)
     add_docx_cover(
         document,
         brand,
@@ -562,11 +699,13 @@ def _docx_standard(review: Review, brand: ReportBranding) -> bytes:
     return buffer.getvalue()
 
 
-def _docx_executive(review: Review, brand: ReportBranding) -> bytes:
+def _docx_executive(
+    review: Review, brand: ReportBranding, layout: WordLayout | None = None
+) -> bytes:
     data = summarize(review)
     evidence, _ = split_findings(review)
     high = [item for item in evidence if item.severity == "high"]
-    document = _docx_document(brand)
+    document = _docx_document(brand, layout)
     add_docx_cover(
         document,
         brand,
@@ -616,10 +755,12 @@ def _docx_executive(review: Review, brand: ReportBranding) -> bytes:
     return buffer.getvalue()
 
 
-def _docx_audit(review: Review, brand: ReportBranding) -> bytes:
+def _docx_audit(
+    review: Review, brand: ReportBranding, layout: WordLayout | None = None
+) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
-    document = _docx_document(brand)
+    document = _docx_document(brand, layout)
     add_docx_cover(
         document,
         brand,

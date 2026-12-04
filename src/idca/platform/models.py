@@ -404,6 +404,8 @@ class TenantSettings(Base):
     report_cover: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # standard / executive / audit，与 report.TEMPLATES 保持一致
     default_template: Mapped[str] = mapped_column(String(20), default="standard")
+    # Word 导出报告版式（classic / formal / business，见 report.WORD_LAYOUTS），空值使用经典版式
+    report_word_layout: Mapped[str] = mapped_column(String(20), default="")
     # 分级矩阵模板 ID（knowledge/matrices），空值使用默认模板
     classification_matrix: Mapped[str] = mapped_column(String(40), default="")
     # 租户自定义识别规则（JSON 数组），优先级高于内置矩阵规则

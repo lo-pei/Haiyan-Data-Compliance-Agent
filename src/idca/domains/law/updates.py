@@ -548,13 +548,17 @@ async def create_update(
     )
     session.add(item)
     await session.flush()
+    # 同一秒内创建的多行 created_at 相同（SQLite 秒级精度），此前用随机 UUID 兜底排序，
+    # 返回顺序不稳定；显式写入递增微秒，保证会签行按配置顺序返回（与回滚会签同一做法）。
+    base = datetime.now(UTC)
     session.add_all(
         LawCorpusUpdateApproval(
             update_id=item.id,
             approver_email=email,
             decision="pending",
+            created_at=base + timedelta(microseconds=index),
         )
-        for email in emails
+        for index, email in enumerate(emails)
     )
     await session.commit()
     await session.refresh(item)

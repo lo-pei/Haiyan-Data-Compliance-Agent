@@ -308,12 +308,17 @@ async def download_report(
         raise AppError(f"不支持的报告模板：{template}，可选 standard / executive / audit")
     branding = await settings_service.branding(user.tenant_id, template)
 
+    # Word 版式只作用于 DOCX；md / pdf 不受影响
+    word_layout_key = ""
     if format == "md":
         content = build_markdown(review, template=template, branding=branding).encode("utf-8")
         media_type = "text/markdown; charset=utf-8"
         suffix = "md"
     elif format == "docx":
-        content = build_docx(review, template=template, branding=branding)
+        _, word_layout_key = await settings_service.report_word_layout(user.tenant_id)
+        content = build_docx(
+            review, template=template, branding=branding, layout=word_layout_key
+        )
         media_type = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
@@ -325,6 +330,10 @@ async def download_report(
     else:
         raise AppError("不支持的报告格式，可选 md、docx 或 pdf")
 
+    detail = {"review_id": review.id, "format": format, "template": template}
+    if word_layout_key:
+        # 记录本次导出实际使用的 Word 版式，便于追溯
+        detail["word_layout"] = word_layout_key
     await record_audit(
         session,
         event="report_exported",
@@ -332,7 +341,7 @@ async def download_report(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={"review_id": review.id, "format": format, "template": template},
+        detail=detail,
     )
 
     filename = quote(f"{stem}-{TEMPLATES[template]}.{suffix}")

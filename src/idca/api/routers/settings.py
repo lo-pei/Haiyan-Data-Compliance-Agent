@@ -38,10 +38,14 @@ from idca.api.schemas import (
     ReportCoverUpdate,
     ReportSettingsRead,
     ReportSettingsUpdate,
+    ReportWordLayoutOption,
+    ReportWordLayoutRead,
+    ReportWordLayoutUpdate,
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
 from idca.domains.law.updates import MAX_LAW_APPROVER_CODES
+from idca.domains.reviews.report import WORD_LAYOUTS
 from idca.domains.settings.service import (
     MAX_APPROVAL_GROUPS,
     MAX_COVER_NOTE,
@@ -623,6 +627,76 @@ async def update_report_cover(
                 [line for line in data.effective_cover.note.splitlines() if line.strip()]
             ),
             "note_chars": len(data.effective_cover.note),
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+def _word_layout_options() -> list[ReportWordLayoutOption]:
+    return [
+        ReportWordLayoutOption(
+            key=item.key, label=item.label, description=item.description
+        )
+        for item in WORD_LAYOUTS.values()
+    ]
+
+
+async def _report_word_layout_read(
+    service: SettingsService, tenant_id: str
+) -> ReportWordLayoutRead:
+    row = await service.get_report(tenant_id)
+    configured, effective = await service.report_word_layout(tenant_id)
+    return ReportWordLayoutRead(
+        layout=configured,
+        effective_layout=effective,
+        options=_word_layout_options(),
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/report-word-layout", response_model=ApiResponse[ReportWordLayoutRead]
+)
+async def read_report_word_layout(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[ReportWordLayoutRead]:
+    """读取 Word 导出报告版式：`layout` 为空表示未配置，导出使用经典版式。"""
+    service = SettingsService(session)
+    data = await _report_word_layout_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/report-word-layout", response_model=ApiResponse[ReportWordLayoutRead]
+)
+async def update_report_word_layout(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: ReportWordLayoutUpdate,
+) -> ApiResponse[ReportWordLayoutRead]:
+    """保存 Word 版式；`null` 或空串表示清除，之后导出的 Word 报告按新版式生成。"""
+    service = SettingsService(session)
+    try:
+        await service.update_report_word_layout(
+            user.tenant_id, user.email, layout=payload.layout
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    data = await _report_word_layout_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "report_word_layout",
+            "overridden": data.layout is not None,
+            # 审计只记版式 key（内置枚举值），不涉及自由文本
+            "layout": data.effective_layout,
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

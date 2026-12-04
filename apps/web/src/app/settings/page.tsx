@@ -16,6 +16,7 @@ import {
   getRemediationReopenLimit,
   getReportCover,
   getReportSettings,
+  getReportWordLayout,
   listClassificationRuleVersions,
   restoreClassificationRuleVersion,
   testClassificationRule,
@@ -30,6 +31,7 @@ import {
   updateRemediationReopenLimit,
   updateReportCover,
   updateReportSettings,
+  updateReportWordLayout,
 } from "@/lib/api";
 import type {
   ApprovalGroups,
@@ -47,6 +49,7 @@ import type {
   RemediationReopenLimit,
   ReportCoverSettings,
   ReportSettings,
+  ReportWordLayoutSettings,
 } from "@/lib/types";
 
 type ReopenApprovalChoice = "inherit" | "on" | "off";
@@ -392,12 +395,18 @@ export default function ReportSettingsPage() {
   const [coverBusy, setCoverBusy] = useState(false);
   const [coverNotice, setCoverNotice] = useState("");
   const [coverError, setCoverError] = useState("");
+  const [wordLayout, setWordLayout] = useState<ReportWordLayoutSettings | null>(null);
+  const [wordLayoutChoice, setWordLayoutChoice] = useState("classic");
+  const [wordLayoutBusy, setWordLayoutBusy] = useState(false);
+  const [wordLayoutNotice, setWordLayoutNotice] = useState("");
+  const [wordLayoutError, setWordLayoutError] = useState("");
 
   const load = useCallback(async () => {
     try {
       const [
         report,
         reportCoverData,
+        wordLayoutData,
         classification,
         history,
         limitsData,
@@ -411,6 +420,7 @@ export default function ReportSettingsPage() {
       ] = await Promise.all([
         getReportSettings(),
         getReportCover(),
+        getReportWordLayout(),
         getClassificationSettings(),
         listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
         getAttachmentLimits(),
@@ -427,6 +437,8 @@ export default function ReportSettingsPage() {
       setReportCover(reportCoverData);
       setCoverRecipient(reportCoverData.effective_cover.recipient);
       setCoverNote(reportCoverData.effective_cover.note);
+      setWordLayout(wordLayoutData);
+      setWordLayoutChoice(wordLayoutData.effective_layout);
       setMatrixData(classification);
       setMatrix(classification.matrix);
       setRules((classification.custom_rules ?? []).map(ruleToForm));
@@ -818,6 +830,24 @@ export default function ReportSettingsPage() {
       setCoverError(err instanceof ApiError ? err.message : "清除封面文案失败");
     } finally {
       setCoverBusy(false);
+    }
+  }
+
+  async function submitWordLayout() {
+    setWordLayoutNotice("");
+    setWordLayoutError("");
+    setWordLayoutBusy(true);
+    try {
+      const data = await updateReportWordLayout({ layout: wordLayoutChoice });
+      setWordLayout(data);
+      setWordLayoutChoice(data.effective_layout);
+      setWordLayoutNotice(
+        "已保存，之后导出的 Word 报告按新版式生成；PDF 与 Markdown 不受影响",
+      );
+    } catch (err) {
+      setWordLayoutError(err instanceof ApiError ? err.message : "保存 Word 版式失败");
+    } finally {
+      setWordLayoutBusy(false);
     }
   }
 
@@ -1317,6 +1347,88 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {reportCover?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">Word 报告版式</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {wordLayout
+              ? wordLayout.layout === null
+                ? "未配置"
+                : "租户配置"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          审查报告与 DPIA 报告的 Word（DOCX）导出可使用不同版式，保存后立即对新导出生效；
+          PDF 与 Markdown 不受影响。经典版式与历史导出外观一致。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <div
+              role="radiogroup"
+              aria-label="Word 报告版式"
+              className="grid gap-2 sm:grid-cols-3"
+            >
+              {(wordLayout?.options ?? []).map((option) => {
+                const active = wordLayoutChoice === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setWordLayoutChoice(option.key)}
+                    className={
+                      active
+                        ? "border border-ink bg-paper px-3 py-3 text-left"
+                        : "border border-line bg-paper px-3 py-3 text-left hover:border-ink/40"
+                    }
+                  >
+                    <span className="block text-xs text-ink">{option.label}</span>
+                    <span className="mt-1 block text-[11px] leading-4 text-ink-muted">
+                      {option.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+              生效：
+              {(wordLayout?.options ?? []).find(
+                (option) => option.key === wordLayout?.effective_layout,
+              )?.label ??
+                wordLayout?.effective_layout ??
+                "经典（默认）"}
+            </p>
+            {wordLayoutError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {wordLayoutError}
+              </p>
+            ) : null}
+            {wordLayoutNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {wordLayoutNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={wordLayoutBusy}
+                onClick={() => void submitWordLayout()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {wordLayoutBusy ? "保存中…" : "保存版式"}
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {wordLayout?.updated_by || "—"}
               </span>
             </div>
           </div>

@@ -15,7 +15,13 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.domains.reviews.report import ReportBranding, add_docx_cover, add_docx_page_footer
+from idca.domains.reviews.report import (
+    ReportBranding,
+    add_docx_cover,
+    add_docx_page_footer,
+    apply_docx_layout,
+    word_layout,
+)
 from idca.platform.models import DpiaAssessment
 from idca.platform.pdf import add_pdf_cover, make_pdf
 
@@ -219,11 +225,16 @@ def report_markdown(item: DpiaAssessment) -> str:
     return "\n".join(lines)
 
 
-def report_docx(item: DpiaAssessment, *, branding: ReportBranding | None = None) -> bytes:
+def report_docx(
+    item: DpiaAssessment,
+    *,
+    branding: ReportBranding | None = None,
+    layout: str = "classic",
+) -> bytes:
     """Word 版评估报告：封面、概览、答案明细、待补充项与结论，便于直接归档。
 
     首页为封面（不设页眉页脚）；其余页页眉写机构名 + 保密声明，页脚写
-    机构名 + 保密声明 + 页码，与 PDF 版保持一致。
+    机构名 + 保密声明 + 页码，与 PDF 版保持一致。版式与审查报告共用（`WORD_LAYOUTS`）。
     """
     from io import BytesIO
 
@@ -233,6 +244,7 @@ def report_docx(item: DpiaAssessment, *, branding: ReportBranding | None = None)
     template = load_template()
     questions = {entry["id"]: entry for entry in template.get("questions", [])}
     document = DocxDocument()
+    apply_docx_layout(document, word_layout(layout))
     section = document.sections[0]
     section.different_first_page_header_footer = True
     section.header.paragraphs[0].text = brand.footer
