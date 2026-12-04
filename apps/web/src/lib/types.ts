@@ -918,6 +918,21 @@ export type RemediationPage = {
   offset: number;
 };
 
+export type RemediationBatchTransferItem = {
+  task_id: string;
+  result: "updated" | "skipped";
+  reason: string;
+  previous_owner: string;
+  owner_email: string;
+};
+
+export type RemediationBatchTransferResult = {
+  requested: number;
+  updated: number;
+  skipped: number;
+  items: RemediationBatchTransferItem[];
+};
+
 export type RemediationStats = {
   open: number;
   in_progress: number;

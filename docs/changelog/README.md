@@ -310,6 +310,7 @@ docs/changelog/
 | [CR-20261204-165](2026/CR-20261204-165-tenant-remediation-approvers.md) | 2026-12-04 | v0.124.0 → v0.125.0 | feat | 租户级自动会签人：tenant_settings 新增 remediation_approvers_by_severity（NULL 回落全局、非空整表替换），GET/PUT /settings/remediation-approvers，创建任务按租户覆盖优先，设置页「自动会签人」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 | [CR-20261204-166](2026/CR-20261204-166-remediation-transfer-notify.md) | 2026-12-04 | v0.125.0 → v0.126.0 | feat | 整改转派通知：转派成功后经 Webhook/邮件告知新责任人（邮件收件人固定新责任人），按通道落投递记录可重试，失败不影响转派 | src/idca、tests | A | 生效 |
 | [CR-20261204-167](2026/CR-20261204-167-remediation-alert-recipients.md) | 2026-12-04 | v0.126.0 → v0.127.0 | feat | 按严重度配置整改告警接收人：tenant_settings 新增 remediation_alert_recipients_by_severity（NULL 回落全局、非空整表替换），GET/PUT /settings/remediation-alert-recipients，提醒/升级与转派载荷按任务严重度解析接收人，设置页「整改告警接收人」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
+| [CR-20261204-168](2026/CR-20261204-168-remediation-batch-transfer.md) | 2026-12-04 | v0.127.0 → v0.128.0 | feat | 批量转派整改任务：POST /remediation/tasks/batch-transfer（1~50 个去重，逐项 updated/skipped 部分成功，跳过原因含不存在/已完成关闭/责任人未变化），复用转派通知与汇总审计，整改页勾选 + 批量转派工具条 | src/idca、apps/web、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

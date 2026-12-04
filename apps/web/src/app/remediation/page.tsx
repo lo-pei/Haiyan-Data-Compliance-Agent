@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  batchTransferRemediationTasks,
   createRemediationTask,
   deleteRemediationAttachment,
   downloadRemediationAttachment,
@@ -123,6 +124,10 @@ export default function RemediationPage() {
   const [attachmentError, setAttachmentError] = useState("");
   const [ownerDraft, setOwnerDraft] = useState("");
   const [dueDraft, setDueDraft] = useState("");
+  const [batchSelected, setBatchSelected] = useState<string[]>([]);
+  const [batchOwner, setBatchOwner] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchNotice, setBatchNotice] = useState("");
 
   useEffect(() => {
     const user = getUser();
@@ -160,6 +165,12 @@ export default function RemediationPage() {
   useEffect(() => {
     if (allowed) void refresh();
   }, [allowed, refresh]);
+
+  // 翻页或切换筛选后，本页勾选不再对应可见任务，直接清空
+  useEffect(() => {
+    setBatchSelected([]);
+    setBatchNotice("");
+  }, [status, overdueOnly, pageIndex]);
 
   async function submit() {
     if (title.trim().length === 0) {
@@ -266,6 +277,47 @@ export default function RemediationPage() {
     }
   }
 
+  async function transferBatch() {
+    const owner = batchOwner.trim();
+    if (batchSelected.length === 0) {
+      setError("请先勾选要转派的任务。");
+      return;
+    }
+    if (!owner) {
+      setError("请填写接收人邮箱。");
+      return;
+    }
+    setBatchBusy(true);
+    setError("");
+    setBatchNotice("");
+    try {
+      const result = await batchTransferRemediationTasks({
+        task_ids: batchSelected,
+        owner_email: owner,
+        note: "批量转派",
+      });
+      const reasons = Array.from(
+        new Set(
+          result.items
+            .filter((item) => item.result === "skipped")
+            .map((item) => item.reason),
+        ),
+      );
+      setBatchNotice(
+        reasons.length > 0
+          ? `已转派 ${result.updated} 个任务，跳过 ${result.skipped} 个（${reasons.join("；")}）。`
+          : `已转派 ${result.updated} 个任务给 ${owner}。`,
+      );
+      setBatchSelected([]);
+      setBatchOwner("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量转派失败，请稍后重试");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   async function uploadAttachment() {
     if (!selected || !attachmentFile) {
       setAttachmentError("请先选择要上传的附件。");
@@ -310,6 +362,12 @@ export default function RemediationPage() {
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // 已复验/已关闭的任务不可转派，不参与本页勾选
+  const selectableIds = items
+    .filter((item) => item.status !== "verified" && item.status !== "closed")
+    .map((item) => item.id);
+  const allSelected =
+    selectableIds.length > 0 && selectableIds.every((id) => batchSelected.includes(id));
 
   return (
     <AppShell active="remediation">
@@ -770,6 +828,35 @@ export default function RemediationPage() {
               </div>
             </div>
 
+            {selectableIds.length > 0 ? (
+              <div className="mt-3 flex flex-wrap items-center gap-3 border border-line bg-surface px-3 py-2">
+                <span className="text-xs text-ink-muted">已选 {batchSelected.length} 项</span>
+                <button
+                  type="button"
+                  onClick={() => setBatchSelected(allSelected ? [] : selectableIds)}
+                  className="text-xs text-ink underline underline-offset-4"
+                >
+                  {allSelected ? "取消全选" : "全选本页"}
+                </button>
+                <input
+                  value={batchOwner}
+                  onChange={(event) => setBatchOwner(event.target.value)}
+                  placeholder="接收人邮箱"
+                  aria-label="批量转派接收人邮箱"
+                  className="h-9 w-56 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                />
+                <button
+                  type="button"
+                  onClick={() => void transferBatch()}
+                  disabled={batchBusy || batchSelected.length === 0}
+                  className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  {batchBusy ? "转派中…" : "批量转派"}
+                </button>
+                {batchNotice ? <span className="text-xs text-ok">{batchNotice}</span> : null}
+              </div>
+            ) : null}
+
             {loading ? (
               <p className="py-8 text-xs text-ink-muted">正在加载…</p>
             ) : items.length === 0 ? (
@@ -782,7 +869,21 @@ export default function RemediationPage() {
             ) : (
               <ul className="mt-2">
                 {items.map((item) => (
-                  <li key={item.id} className="border-b border-line">
+                  <li key={item.id} className="flex items-center gap-2 border-b border-line">
+                    <input
+                      type="checkbox"
+                      aria-label={`选择 ${item.title}`}
+                      checked={batchSelected.includes(item.id)}
+                      disabled={item.status === "verified" || item.status === "closed"}
+                      onChange={(event) => {
+                        setBatchSelected((current) =>
+                          event.target.checked
+                            ? [...current, item.id]
+                            : current.filter((id) => id !== item.id),
+                        );
+                      }}
+                      className="accent-ink"
+                    />
                     <button
                       type="button"
                       onClick={() => void openDetail(item.id)}

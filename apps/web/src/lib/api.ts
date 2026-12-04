@@ -50,6 +50,7 @@ import type {
   RemediationAlertRecipients,
   RemediationApprovers,
   RemediationAttachment,
+  RemediationBatchTransferResult,
   RemediationPage,
   RemediationStats,
   RemediationTask,
@@ -1098,6 +1099,17 @@ export function updateRemediationTask(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export function batchTransferRemediationTasks(payload: {
+  task_ids: string[];
+  owner_email: string;
+  note?: string;
+}): Promise<RemediationBatchTransferResult> {
+  return request<RemediationBatchTransferResult>(
+    "/api/v1/remediation/tasks/batch-transfer",
+    { method: "POST", body: JSON.stringify(payload) },
+  );
 }
 
 export function uploadRemediationAttachment(

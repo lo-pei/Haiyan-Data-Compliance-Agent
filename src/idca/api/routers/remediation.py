@@ -10,6 +10,9 @@ from idca.api.schemas import (
     ApiResponse,
     RemediationApprovalRead,
     RemediationAttachmentRead,
+    RemediationBatchTransferItem,
+    RemediationBatchTransferRead,
+    RemediationBatchTransferRequest,
     RemediationCreate,
     RemediationEventRead,
     RemediationPage,
@@ -218,6 +221,110 @@ async def update_task(
     attachments = await service.list_attachments(session, user.tenant_id, item.id)
     return ApiResponse(
         data=_read(item, events, approvals, attachments),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/tasks/batch-transfer",
+    response_model=ApiResponse[RemediationBatchTransferRead],
+)
+async def batch_transfer_tasks(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    payload: RemediationBatchTransferRequest,
+) -> ApiResponse[RemediationBatchTransferRead]:
+    """批量转派：逐条处理，已关闭或责任人未变化的任务跳过并给出原因。"""
+    target = payload.owner_email.strip()
+    if not target:
+        raise InvalidPayloadError("接收人不能为空")
+    task_ids = list(dict.fromkeys(payload.task_ids))
+    results: list[RemediationBatchTransferItem] = []
+    updated_ids: list[str] = []
+    for task_id in task_ids:
+        item = await service.get_task(session, user.tenant_id, task_id)
+        if item is None:
+            results.append(
+                RemediationBatchTransferItem(
+                    task_id=task_id, result="skipped", reason="任务不存在"
+                )
+            )
+            continue
+        if item.status in {"verified", "closed"}:
+            results.append(
+                RemediationBatchTransferItem(
+                    task_id=task_id,
+                    result="skipped",
+                    reason="已完成或已关闭的任务不能转派",
+                    previous_owner=item.owner_email or "",
+                    owner_email=item.owner_email or "",
+                )
+            )
+            continue
+        previous_owner = item.owner_email or ""
+        if previous_owner == target:
+            results.append(
+                RemediationBatchTransferItem(
+                    task_id=task_id,
+                    result="skipped",
+                    reason="责任人未变化",
+                    previous_owner=previous_owner,
+                    owner_email=target,
+                )
+            )
+            continue
+        item = await service.update_task(
+            session,
+            item,
+            actor_email=user.email,
+            owner_email=target,
+            note=payload.note,
+        )
+        if previous_owner:
+            try:
+                await remediation_notify.notify_transfer(
+                    session,
+                    item,
+                    previous_owner=previous_owner,
+                    actor_email=user.email,
+                    trace_id=getattr(request.state, "trace_id", ""),
+                )
+            except Exception:  # noqa: BLE001 单条通知失败不影响批量转派
+                logger.warning("整改批量转派通知失败：task=%s", item.id, exc_info=True)
+        updated_ids.append(item.id)
+        results.append(
+            RemediationBatchTransferItem(
+                task_id=item.id,
+                result="updated",
+                previous_owner=previous_owner,
+                owner_email=target,
+            )
+        )
+
+    await record_audit(
+        session,
+        event="remediation_task_batch_transferred",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "task_ids": task_ids,
+            "owner_email": target,
+            "updated": len(updated_ids),
+            "skipped": len(task_ids) - len(updated_ids),
+            "updated_task_ids": updated_ids,
+            "note": payload.note[:200],
+        },
+    )
+    return ApiResponse(
+        data=RemediationBatchTransferRead(
+            requested=len(task_ids),
+            updated=len(updated_ids),
+            skipped=len(task_ids) - len(updated_ids),
+            items=results,
+        ),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

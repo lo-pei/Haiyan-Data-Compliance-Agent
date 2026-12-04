@@ -1250,6 +1250,30 @@ class RemediationUpdate(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class RemediationBatchTransferRequest(BaseModel):
+    """批量转派：1~50 个任务转给同一责任人，重复 ID 自动去重。"""
+
+    task_ids: list[str] = Field(min_length=1, max_length=50)
+    owner_email: str = Field(min_length=1, max_length=255)
+    note: str = Field(default="", max_length=2000)
+
+
+class RemediationBatchTransferItem(BaseModel):
+    task_id: str
+    # updated=已转派；skipped 时 reason 给出原因（不存在/已完成或关闭/责任人未变化）
+    result: Literal["updated", "skipped"]
+    reason: str = ""
+    previous_owner: str = ""
+    owner_email: str = ""
+
+
+class RemediationBatchTransferRead(BaseModel):
+    requested: int = 0
+    updated: int = 0
+    skipped: int = 0
+    items: list[RemediationBatchTransferItem] = Field(default_factory=list)
+
+
 class RemediationApprovalRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
