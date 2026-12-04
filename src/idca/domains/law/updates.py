@@ -12,7 +12,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import yaml
 from sqlalchemy import delete, func, select
@@ -38,6 +38,12 @@ _LAW_CODE_KEY = re.compile(r"^(?:\*|[A-Za-z0-9_-]{1,32})$")
 # 正文差异只保留有限行数，避免把整部法规的 diff 塞进更新单 JSON
 TEXT_DIFF_LINES = 120
 FIELD_PREVIEW_CHARS = 2000
+# 结构化款/项差异：单条更新单 JSON 里的体积上限，超出部分截断并置 truncated
+STRUCTURED_DIFF_UNITS = 60
+STRUCTURED_DIFF_CHANGES = 60
+STRUCTURED_UNIT_CHARS = 500
+# 项的行首标记：（一）（二）… 用中文数字编号
+_ITEM_MARKER = re.compile(r"^（[零〇一二两三四五六七八九十百千]+）")
 # 问答引用检查只扫描租户最近的这些记录，避免全表扫描
 QA_SCAN_LIMIT = 5000
 
@@ -188,10 +194,124 @@ def content_diff(old: str, new: str) -> list[str]:
     return lines
 
 
+def _content_units(text: str) -> list[dict]:
+    """把条文正文按行拆成款/项单元：以（一）（二）… 开头的行为项，其余非空行为款。
+
+    款按出现顺序编号「第N款」，项沿用行首标记作标签；中文法规的项直接写在款下。
+    """
+    units: list[dict] = []
+    paragraph_no = 0
+    for line in (text or "").splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        marker = _ITEM_MARKER.match(value)
+        if marker is not None:
+            units.append({"kind": "item", "label": marker.group(0), "text": value})
+            continue
+        paragraph_no += 1
+        units.append({"kind": "paragraph", "label": f"第{paragraph_no}款", "text": value})
+    return units
+
+
+def _clip_unit(text: str) -> str:
+    if len(text) <= STRUCTURED_UNIT_CHARS:
+        return text
+    return text[:STRUCTURED_UNIT_CHARS] + "…（已截断）"
+
+
+def structured_content_diff(old: str, new: str) -> dict:
+    """按款/项对齐正文变化，返回结构化差异与并排视图数据。
+
+    `old_units` / `new_units` 为两侧完整（受上限约束）的款/项单元，供页面并排展示；
+    `changes` 只列出有变化的单元配对（一一配对的变化记 updated，多出的一侧记
+    added / removed），并用两侧下标指回单元列表。单元数、变化数与单条字数都有
+    上限，任一上限触发即置 `truncated`。
+    """
+    old_all = _content_units(old)
+    new_all = _content_units(new)
+    summary = {
+        "paragraphs_old": sum(1 for unit in old_all if unit["kind"] == "paragraph"),
+        "paragraphs_new": sum(1 for unit in new_all if unit["kind"] == "paragraph"),
+        "items_old": sum(1 for unit in old_all if unit["kind"] == "item"),
+        "items_new": sum(1 for unit in new_all if unit["kind"] == "item"),
+        "added": 0,
+        "removed": 0,
+        "updated": 0,
+    }
+    truncated = len(old_all) > STRUCTURED_DIFF_UNITS or len(new_all) > STRUCTURED_DIFF_UNITS
+    old_units = [dict(unit) for unit in old_all[:STRUCTURED_DIFF_UNITS]]
+    new_units = [dict(unit) for unit in new_all[:STRUCTURED_DIFF_UNITS]]
+    for unit in old_units + new_units:
+        if len(unit["text"]) > STRUCTURED_UNIT_CHARS:
+            truncated = True
+        unit["text"] = _clip_unit(unit["text"])
+
+    matcher = difflib.SequenceMatcher(
+        a=[unit["text"] for unit in old_units],
+        b=[unit["text"] for unit in new_units],
+        autojunk=False,
+    )
+    changes: list[dict] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        pairs: list[tuple[int | None, int | None]] = []
+        if tag == "delete":
+            pairs = [(index, None) for index in range(i1, i2)]
+        elif tag == "insert":
+            pairs = [(None, index) for index in range(j1, j2)]
+        else:  # replace：同类型（款↔款、项↔项）按下标一一配对，其余记删除/新增
+            depth = 0
+            limit = min(i2 - i1, j2 - j1)
+            while (
+                depth < limit
+                and old_units[i1 + depth]["kind"] == new_units[j1 + depth]["kind"]
+            ):
+                depth += 1
+            pairs = [(i1 + offset, j1 + offset) for offset in range(depth)]
+            pairs += [(index, None) for index in range(i1 + depth, i2)]
+            pairs += [(None, index) for index in range(j1 + depth, j2)]
+        for old_index, new_index in pairs:
+            old_unit = old_units[old_index] if old_index is not None else None
+            new_unit = new_units[new_index] if new_index is not None else None
+            unit = new_unit or old_unit
+            assert unit is not None  # 配对至少一侧存在
+            if old_unit is not None and new_unit is not None:
+                change_type = "updated"
+            elif old_unit is not None:
+                change_type = "removed"
+            else:
+                change_type = "added"
+            summary[change_type] += 1
+            changes.append(
+                {
+                    "kind": unit["kind"],
+                    "type": change_type,
+                    "old_index": old_index,
+                    "new_index": new_index,
+                    "old_label": old_unit["label"] if old_unit is not None else "",
+                    "new_label": new_unit["label"] if new_unit is not None else "",
+                    "old": old_unit["text"] if old_unit is not None else "",
+                    "new": new_unit["text"] if new_unit is not None else "",
+                }
+            )
+    if len(changes) > STRUCTURED_DIFF_CHANGES:
+        changes = changes[:STRUCTURED_DIFF_CHANGES]
+        truncated = True
+    return {
+        "summary": summary,
+        "old_units": old_units,
+        "new_units": new_units,
+        "changes": changes,
+        "truncated": truncated,
+    }
+
+
 def diff_corpus(rows: list[dict], current_rows: list[LawArticle]) -> dict:
     """按条文号比对：新增 / 内容变化 / 删除 / 未变，返回可入库的差异快照。
 
-    变化项附带字段级新旧值，正文另附统一 diff 片段，便于应用前预览。
+    变化项附带字段级新旧值，正文另附统一 diff 片段与结构化款/项差异，便于应用前预览。
     """
     current = {item.article_no: item for item in current_rows}
     incoming = {row["article_no"]: row for row in rows}
@@ -222,6 +342,9 @@ def diff_corpus(rows: list[dict], current_rows: list[LawArticle]) -> dict:
             }
             if "content" in fields:
                 item["content_diff"] = content_diff(existing.content, row["content"])
+                item["structured_diff"] = structured_content_diff(
+                    existing.content, row["content"]
+                )
             updated.append(item)
         else:
             unchanged += 1
@@ -723,11 +846,18 @@ async def request_rollback(
 
     rows = await list_rollback_approvals(session, item.id)
     existing = {row.approver_email: row for row in rows}
-    for approver in approvers:
+    # 显式带微秒的创建时间：SQLite 的秒级 server_default 会让同批会签行并列，
+    # 排序退化为随机 UUID，页面上的会签人顺序每次刷新都可能变
+    base = datetime.now(UTC)
+    for index, approver in enumerate(approvers):
         row = existing.get(approver)
         if row is None:
             session.add(
-                LawCorpusRollbackApproval(update_id=item.id, approver_email=approver)
+                LawCorpusRollbackApproval(
+                    update_id=item.id,
+                    approver_email=approver,
+                    created_at=base + timedelta(microseconds=index),
+                )
             )
             continue
         # 重新申请：把上一轮结论重置为待定，开启新一轮会签

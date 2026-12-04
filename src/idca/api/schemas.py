@@ -1086,6 +1086,8 @@ class LawCorpusDiffItem(BaseModel):
     changes: dict = Field(default_factory=dict)
     # 正文统一 diff 片段，仅 content 变化时有
     content_diff: list[str] = Field(default_factory=list)
+    # 结构化款/项差异与并排视图数据，仅 content 变化时有；旧更新单为空对象
+    structured_diff: dict = Field(default_factory=dict)
 
 
 class LawAffectedRuleRead(BaseModel):

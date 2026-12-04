@@ -626,12 +626,47 @@ export type LawQaFeedbackStats = {
   by_reason: LawQaFeedbackReasonStat[];
 };
 
+export type LawCorpusDiffUnit = {
+  kind: "paragraph" | "item";
+  label: string;
+  text: string;
+};
+
+export type LawCorpusDiffChange = {
+  kind: "paragraph" | "item";
+  type: "added" | "removed" | "updated";
+  old_index: number | null;
+  new_index: number | null;
+  old_label: string;
+  new_label: string;
+  old: string;
+  new: string;
+};
+
+export type LawCorpusStructuredDiff = {
+  summary: {
+    paragraphs_old: number;
+    paragraphs_new: number;
+    items_old: number;
+    items_new: number;
+    added: number;
+    removed: number;
+    updated: number;
+  };
+  old_units: LawCorpusDiffUnit[];
+  new_units: LawCorpusDiffUnit[];
+  changes: LawCorpusDiffChange[];
+  truncated: boolean;
+};
+
 export type LawCorpusDiffItem = {
   article_no: string;
   topic: string;
   fields: string[];
   changes: Record<string, { old: string; new: string }>;
   content_diff: string[];
+  // 结构化款/项差异；历史更新单为 {}，读取时可能缺字段
+  structured_diff?: Partial<LawCorpusStructuredDiff>;
 };
 
 export type LawCorpusDiff = {

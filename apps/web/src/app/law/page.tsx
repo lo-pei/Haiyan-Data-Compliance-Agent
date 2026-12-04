@@ -36,6 +36,7 @@ import type {
   LawArticle,
   LawAskResult,
   LawCatalogItem,
+  LawCorpusStructuredDiff,
   LawCorpusUpdate,
   LawCorpusUpdateApproval,
   LawQaFeedbackStats,
@@ -107,6 +108,17 @@ const DIFF_STATUS_LABELS: Record<string, string> = {
   removed: "删除条",
   updated: "修订",
 };
+// 结构化款/项差异：变化类型的中文与着色
+const STRUCTURED_CHANGE_LABELS: Record<string, string> = {
+  added: "新增",
+  removed: "删除",
+  updated: "修订",
+};
+const STRUCTURED_CHANGE_COLORS: Record<string, string> = {
+  added: "text-ok",
+  removed: "text-danger",
+  updated: "text-warn",
+};
 // 差评原因分类：与后端 qa_history.FEEDBACK_REASONS 保持同码同序
 const QA_FEEDBACK_REASONS: { value: string; label: string }[] = [
   { value: "citation_issue", label: "引用不准确或缺失" },
@@ -119,6 +131,104 @@ const QA_FEEDBACK_REASONS: { value: string; label: string }[] = [
 const QA_FEEDBACK_REASON_LABELS: Record<string, string> = Object.fromEntries(
   QA_FEEDBACK_REASONS.map((item) => [item.value, item.label]),
 );
+
+/** 结构化款/项差异：变化列表 + 并排款/项视图；无变化时返回 null，由调用方回落统一 diff。 */
+function LawStructuredDiffView({ diff }: { diff: Partial<LawCorpusStructuredDiff> }) {
+  const changes = diff.changes ?? [];
+  const summary = diff.summary;
+  const oldUnits = diff.old_units ?? [];
+  const newUnits = diff.new_units ?? [];
+  if (changes.length === 0) {
+    return null;
+  }
+  // 下标 → 高亮色：修订两侧都标黄，删除只标旧侧红、新增只标新侧绿
+  const oldFlags = new Map<number, string>();
+  const newFlags = new Map<number, string>();
+  for (const change of changes) {
+    if (change.old_index !== null && change.old_index !== undefined) {
+      oldFlags.set(change.old_index, change.type === "updated" ? "warn" : "danger");
+    }
+    if (change.new_index !== null && change.new_index !== undefined) {
+      newFlags.set(change.new_index, change.type === "updated" ? "warn" : "ok");
+    }
+  }
+  const sideStyle = (flag: string | undefined) =>
+    flag === "danger"
+      ? "border-l-2 border-danger pl-1 text-danger"
+      : flag === "ok"
+        ? "border-l-2 border-ok pl-1 text-ok"
+        : flag === "warn"
+          ? "border-l-2 border-warn pl-1 text-warn"
+          : "border-l-2 border-line pl-1";
+  return (
+    <div className="mt-1">
+      <p className="leading-5">
+        {summary
+          ? `款/项变化：修订 ${summary.updated} · 删除 ${summary.removed} · 新增 ${summary.added}（款 ${summary.paragraphs_old}→${summary.paragraphs_new}，项 ${summary.items_old}→${summary.items_new}）`
+          : `款/项变化：${changes.length} 条`}
+        {diff.truncated ? "，超出上限已截断" : ""}
+      </p>
+      <ul className="mt-1 space-y-1">
+        {changes.map((change, index) => (
+          <li
+            key={index}
+            className={`leading-5 ${STRUCTURED_CHANGE_COLORS[change.type] ?? "text-ink-muted"}`}
+          >
+            <span className="font-mono">
+              【{STRUCTURED_CHANGE_LABELS[change.type] ?? change.type}】
+              {change.kind === "item" ? "项" : "款"} {change.new_label || change.old_label}
+            </span>
+            {change.type === "updated" ? (
+              <>
+                <span className="block whitespace-pre-wrap text-danger">- {change.old}</span>
+                <span className="block whitespace-pre-wrap text-ok">+ {change.new}</span>
+              </>
+            ) : (
+              <span className="block whitespace-pre-wrap">
+                {change.type === "added" ? `+ ${change.new}` : `- ${change.old}`}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <details className="mt-1">
+        <summary className="cursor-pointer select-none">
+          并排款/项视图（旧 {oldUnits.length} · 新 {newUnits.length}）
+        </summary>
+        <div className="mt-1 grid gap-2 md:grid-cols-2">
+          <div>
+            <p className="mb-1 font-mono text-ink">旧版正文</p>
+            {oldUnits.map((unit, index) => (
+              <p
+                key={index}
+                className={`flex gap-1 whitespace-pre-wrap leading-5 ${sideStyle(
+                  oldFlags.get(index),
+                )}`}
+              >
+                <span className="shrink-0 font-mono">{unit.label}</span>
+                <span>{unit.text}</span>
+              </p>
+            ))}
+          </div>
+          <div>
+            <p className="mb-1 font-mono text-ink">新版正文</p>
+            {newUnits.map((unit, index) => (
+              <p
+                key={index}
+                className={`flex gap-1 whitespace-pre-wrap leading-5 ${sideStyle(
+                  newFlags.get(index),
+                )}`}
+              >
+                <span className="shrink-0 font-mono">{unit.label}</span>
+                <span>{unit.text}</span>
+              </p>
+            ))}
+          </div>
+        </div>
+      </details>
+    </div>
+  );
+}
 
 /** 逐字差异：删除段红色删除线、新增段绿色下划线，相同段正常显示。 */
 function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
@@ -1649,21 +1759,27 @@ export default function LawPage() {
                           </p>
                         ) : null}
                         {item.diff.updated.some(
-                          (entry) => entry.content_diff && entry.content_diff.length > 0,
+                          (entry) =>
+                            (entry.structured_diff?.changes?.length ?? 0) > 0 ||
+                            (entry.content_diff && entry.content_diff.length > 0),
                         ) ? (
                           <details className="mt-2 text-[11px] text-ink-muted">
                             <summary className="cursor-pointer select-none">
                               正文差异预览（
                               {
                                 item.diff.updated.filter(
-                                  (entry) => entry.content_diff && entry.content_diff.length > 0,
+                                  (entry) =>
+                                    (entry.structured_diff?.changes?.length ?? 0) > 0 ||
+                                    (entry.content_diff && entry.content_diff.length > 0),
                                 ).length
                               }
                               {" 条）"}
                             </summary>
                             {item.diff.updated
                               .filter(
-                                (entry) => entry.content_diff && entry.content_diff.length > 0,
+                                (entry) =>
+                                  (entry.structured_diff?.changes?.length ?? 0) > 0 ||
+                                  (entry.content_diff && entry.content_diff.length > 0),
                               )
                               .map((entry) => (
                                 <div
@@ -1671,23 +1787,27 @@ export default function LawPage() {
                                   className="mt-2 border-l border-line pl-2"
                                 >
                                   <p className="font-mono text-ink">第 {entry.article_no} 条</p>
-                                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono leading-5">
-                                    {entry.content_diff.map((line, index) => (
-                                      <span
-                                        key={index}
-                                        className={
-                                          line.startsWith("+") && !line.startsWith("+++")
-                                            ? "text-ok"
-                                            : line.startsWith("-") && !line.startsWith("---")
-                                              ? "text-danger"
-                                              : "text-ink-muted"
-                                        }
-                                      >
-                                        {line}
-                                        {"\n"}
-                                      </span>
-                                    ))}
-                                  </pre>
+                                  {entry.structured_diff?.changes?.length ? (
+                                    <LawStructuredDiffView diff={entry.structured_diff} />
+                                  ) : (
+                                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono leading-5">
+                                      {(entry.content_diff ?? []).map((line, index) => (
+                                        <span
+                                          key={index}
+                                          className={
+                                            line.startsWith("+") && !line.startsWith("+++")
+                                              ? "text-ok"
+                                              : line.startsWith("-") && !line.startsWith("---")
+                                                ? "text-danger"
+                                                : "text-ink-muted"
+                                          }
+                                        >
+                                          {line}
+                                          {"\n"}
+                                        </span>
+                                      ))}
+                                    </pre>
+                                  )}
                                 </div>
                               ))}
                           </details>
