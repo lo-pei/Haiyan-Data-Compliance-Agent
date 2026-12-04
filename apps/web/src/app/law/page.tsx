@@ -445,7 +445,8 @@ export default function LawPage() {
       const item = await createLawCorpusUpdate({
         yaml: text,
         note: updateNote.trim(),
-        approvers,
+        // 未手填时不传，由后端按租户「法规更新会签人」配置自动带出
+        approvers: approvers.length > 0 ? approvers : undefined,
         approval_threshold: threshold,
       });
       setUpdateMessage(
@@ -1400,7 +1401,7 @@ export default function LawPage() {
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-ink-muted">
-                    会签人邮箱（可选，逗号分隔）
+                    会签人邮箱（可选；留空按租户配置带出）
                     <input
                       value={updateApprovers}
                       onChange={(event) => setUpdateApprovers(event.target.value)}

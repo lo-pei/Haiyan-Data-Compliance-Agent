@@ -30,6 +30,10 @@ from idca.rules.engine import load_rules
 # 内置规则只覆盖《个人信息保护法》，其他法规暂不做规则影响提示
 RULE_LAW_CODE = "PIPL"
 MAX_APPROVERS = 10
+# 租户级法规会签人按法规代码配置：特殊键 "*" 为未命中法规时使用的默认组
+LAW_APPROVER_DEFAULT_CODE = "*"
+MAX_LAW_APPROVER_CODES = 20
+_LAW_CODE_KEY = re.compile(r"^(?:\*|[A-Za-z0-9_-]{1,32})$")
 # 正文差异只保留有限行数，避免把整部法规的 diff 塞进更新单 JSON
 TEXT_DIFF_LINES = 120
 FIELD_PREVIEW_CHARS = 2000
@@ -143,6 +147,20 @@ def normalize_threshold(approvers: list[str], threshold: int | None) -> int:
     value = len(approvers) if threshold is None else int(threshold)
     if value < 1 or value > len(approvers):
         raise ValueError(f"通过人数需在 1~{len(approvers)} 之间")
+    return value
+
+
+def normalize_law_code_key(code: str) -> str:
+    """法规会签人配置键：法规代码统一转大写作键，"*" 保留为默认组。"""
+    value = (code or "").strip().upper()
+    if value == LAW_APPROVER_DEFAULT_CODE:
+        return value
+    if not value:
+        raise ValueError("法规代码不能为空")
+    if not _LAW_CODE_KEY.match(value):
+        raise ValueError(
+            f"法规代码「{code}」不合法：仅限字母、数字、下划线与连字符，最多 32 字符"
+        )
     return value
 
 
@@ -362,15 +380,31 @@ async def create_update(
     *,
     note: str = "",
     created_by: str = "",
+    tenant_id: str = "",
     approvers: list[str] | None = None,
     approval_threshold: int | None = None,
 ) -> LawCorpusUpdate:
-    """按新语料生成待审更新单；与现行条文无差异时直接拒绝，避免空更新单。"""
+    """按新语料生成待审更新单；与现行条文无差异时直接拒绝，避免空更新单。
+
+    `approvers` 为 `None` 时按租户「法规更新会签人」配置自动带出（先按法规
+    代码、未命中用默认组）；显式传空列表表示本次不需要会签。
+    """
     preview = await preview_update(session, payload)
     if not preview["changed"]:
         raise ValueError("语料与现行条文一致，无需新建更新单")
 
-    emails = normalize_approvers(approvers)
+    if approvers is None:
+        if tenant_id:
+            # 局部导入：settings.service 需要读取本模块的法规键校验，顶层导入会成环
+            from idca.domains.settings.service import SettingsService
+
+            emails = await SettingsService(session).law_approvers_for(
+                tenant_id, preview["law_code"]
+            )
+        else:
+            emails = []
+    else:
+        emails = normalize_approvers(approvers)
     threshold = normalize_threshold(emails, approval_threshold)
     # YAML 可能把日期解析成 date 对象：入库前统一转成可 JSON 序列化的原始类型
     stored = json.loads(json.dumps(payload, default=str, ensure_ascii=False))

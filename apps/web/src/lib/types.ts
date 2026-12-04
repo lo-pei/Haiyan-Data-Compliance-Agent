@@ -234,6 +234,15 @@ export type RemediationApprovers = {
   updated_at: string | null;
 };
 
+export type LawApprovers = {
+  by_law: Record<string, string[]> | null;
+  effective_by_law: Record<string, string[]>;
+  max_approvers: number;
+  max_laws: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type RemediationAlertRecipients = {
   by_severity: Partial<Record<RemediationApproverSeverity, string[]>> | null;
   effective_by_severity: Record<RemediationApproverSeverity, string[]>;

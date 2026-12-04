@@ -422,6 +422,42 @@ class RemediationApproversUpdate(BaseModel):
         return self
 
 
+class LawApproversRead(BaseModel):
+    """法规更新会签人：`by_law` 为租户覆盖原始值（`None` 表示未配置、不自动带出）。"""
+
+    by_law: dict[str, list[str]] | None = None
+    effective_by_law: dict[str, list[str]]
+    max_approvers: int
+    max_laws: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class LawApproversUpdate(BaseModel):
+    """按法规代码的会签人；整体 `None` 表示清除覆盖（不再自动带出）。"""
+
+    by_law: dict[str, list[str]] | None = None
+
+    @model_validator(mode="after")
+    def _check_by_law(self) -> "LawApproversUpdate":
+        if self.by_law is None:
+            return self
+        # 局部导入：保持 schemas 不依赖领域模块的导入图，避免潜在循环
+        from idca.domains.law.updates import (
+            MAX_APPROVERS,
+            MAX_LAW_APPROVER_CODES,
+            normalize_law_code_key,
+        )
+
+        if len(self.by_law) > MAX_LAW_APPROVER_CODES:
+            raise ValueError(f"最多配置 {MAX_LAW_APPROVER_CODES} 个法规的会签人")
+        for code, emails in self.by_law.items():
+            normalized = normalize_law_code_key(code)
+            if len(emails) > MAX_APPROVERS:
+                raise ValueError(f"法规 {normalized} 的会签人最多 {MAX_APPROVERS} 位")
+        return self
+
+
 class RemediationAlertRecipientsRead(BaseModel):
     """整改告警接收人：`by_severity` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
 
@@ -1003,8 +1039,9 @@ class LawCorpusUpdateCreate(BaseModel):
     payload: dict | None = None
     yaml: str | None = Field(default=None, max_length=200_000)
     note: str = Field(default="", max_length=500)
-    # 可选会签：留空时任一 law:write 可直接应用
-    approvers: list[str] = Field(default_factory=list, max_length=10)
+    # 可选会签：不传时按租户「法规更新会签人」配置自动带出（未配置则无会签）；
+    # 显式传空列表表示本次不需要会签
+    approvers: list[str] | None = Field(default=None, max_length=10)
     approval_threshold: int | None = Field(default=None, ge=1, le=10)
 
 

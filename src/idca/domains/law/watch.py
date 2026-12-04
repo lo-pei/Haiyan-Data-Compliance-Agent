@@ -973,6 +973,8 @@ async def maybe_draft_corpus_update(
                 f"来源 {item.url}"
             ),
             created_by=actor_email,
+            # 自动草稿按部署默认租户的「法规更新会签人」配置带出会签人
+            tenant_id=get_settings().default_tenant_id,
         )
     except ValueError as exc:
         logger.info("来源 %s 自动建单跳过：%s", item.id, exc)

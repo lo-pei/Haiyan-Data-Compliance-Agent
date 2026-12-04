@@ -7,6 +7,7 @@ import {
   ApiError,
   getAttachmentLimits,
   getClassificationSettings,
+  getLawApprovers,
   getRemediationAlertRecipients,
   getRemediationApprovers,
   getRemediationEmailTemplates,
@@ -18,6 +19,7 @@ import {
   testClassificationRule,
   updateAttachmentLimits,
   updateClassificationSettings,
+  updateLawApprovers,
   updateRemediationAlertRecipients,
   updateRemediationApprovers,
   updateRemediationEmailTemplates,
@@ -32,6 +34,7 @@ import type {
   ClassificationRuleTestResult,
   ClassificationRuleVersion,
   ClassificationSettings,
+  LawApprovers,
   RemediationAlertRecipients,
   RemediationApprovers,
   RemediationEmailTemplates,
@@ -269,6 +272,21 @@ function splitApprovers(text: string): string[] {
     .filter(Boolean);
 }
 
+type LawApproverRow = { code: string; emails: string };
+
+/** 生效的法规会签人 ↔ 编辑行；默认组 "*" 排在最前。 */
+function lawApproverRowsOf(data: LawApprovers): LawApproverRow[] {
+  const rows = Object.entries(data.effective_by_law)
+    .sort(([left], [right]) => {
+      if (left === "*") return -1;
+      if (right === "*") return 1;
+      return left.localeCompare(right);
+    })
+    .map(([code, emails]) => ({ code, emails: emails.join(", ") }));
+  if (rows.length === 0) return [{ code: "*", emails: "" }];
+  return rows;
+}
+
 export default function ReportSettingsPage() {
   const [form, setForm] = useState<Form>(GLOBAL_DEFAULTS);
   const [saved, setSaved] = useState<ReportSettings | null>(null);
@@ -336,6 +354,13 @@ export default function ReportSettingsPage() {
   const [emailTemplatesBusy, setEmailTemplatesBusy] = useState(false);
   const [emailTemplatesNotice, setEmailTemplatesNotice] = useState("");
   const [emailTemplatesError, setEmailTemplatesError] = useState("");
+  const [lawApprovers, setLawApprovers] = useState<LawApprovers | null>(null);
+  const [lawApproverRows, setLawApproverRows] = useState<LawApproverRow[]>([
+    { code: "*", emails: "" },
+  ]);
+  const [lawApproversBusy, setLawApproversBusy] = useState(false);
+  const [lawApproversNotice, setLawApproversNotice] = useState("");
+  const [lawApproversError, setLawApproversError] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -349,6 +374,7 @@ export default function ReportSettingsPage() {
         approversData,
         alertRecipientsData,
         emailTemplatesData,
+        lawApproversData,
       ] = await Promise.all([
         getReportSettings(),
         getClassificationSettings(),
@@ -359,6 +385,7 @@ export default function ReportSettingsPage() {
         getRemediationApprovers(),
         getRemediationAlertRecipients(),
         getRemediationEmailTemplates(),
+        getLawApprovers(),
       ]);
       setSaved(report);
       setForm(brandingForm(report));
@@ -378,6 +405,8 @@ export default function ReportSettingsPage() {
       setAlertRecipientText(severityEmailsToText(alertRecipientsData));
       setEmailTemplates(emailTemplatesData);
       setEmailTemplateForm(emailTemplateFormOf(emailTemplatesData));
+      setLawApprovers(lawApproversData);
+      setLawApproverRows(lawApproverRowsOf(lawApproversData));
       if (history) {
         setRuleHistory(history.items);
         setRuleHistoryTotal(history.total);
@@ -564,6 +593,78 @@ export default function ReportSettingsPage() {
       setApproversError(err instanceof ApiError ? err.message : "清空自动会签人覆盖失败");
     } finally {
       setApproversBusy(false);
+    }
+  }
+
+  async function submitLawApprovers() {
+    setLawApproversNotice("");
+    setLawApproversError("");
+    const max = lawApprovers?.max_approvers ?? 10;
+    const maxLaws = lawApprovers?.max_laws ?? 20;
+    const byLaw: Record<string, string[]> = {};
+    const seen = new Set<string>();
+    for (const row of lawApproverRows) {
+      const code = row.code.trim().toUpperCase();
+      if (!code) {
+        setLawApproversError("请填写法规代码；未命中法规的默认组使用 *");
+        return;
+      }
+      if (seen.has(code)) {
+        setLawApproversError(`法规 ${code} 重复配置，请合并为一行`);
+        return;
+      }
+      const emails = splitApprovers(row.emails);
+      if (emails.length > max) {
+        setLawApproversError(
+          `法规 ${code} 最多填写 ${max} 位会签人（当前 ${emails.length} 位）`,
+        );
+        return;
+      }
+      if (emails.length === 0) {
+        setLawApproversError(`法规 ${code} 未填写会签人邮箱；不需要的法规请删除该行`);
+        return;
+      }
+      seen.add(code);
+      byLaw[code] = emails;
+    }
+    if (Object.keys(byLaw).length === 0) {
+      setLawApproversError(
+        "请至少填写一个法规的会签人；如需关闭自动带出请点击「清除覆盖」",
+      );
+      return;
+    }
+    if (Object.keys(byLaw).length > maxLaws) {
+      setLawApproversError(`最多配置 ${maxLaws} 个法规的会签人`);
+      return;
+    }
+    setLawApproversBusy(true);
+    try {
+      const data = await updateLawApprovers({ by_law: byLaw });
+      setLawApprovers(data);
+      setLawApproverRows(lawApproverRowsOf(data));
+      setLawApproversNotice(
+        "已保存，之后提交法规更新单未填会签人时按法规代码自动带出",
+      );
+    } catch (err) {
+      setLawApproversError(err instanceof ApiError ? err.message : "保存法规会签人失败");
+    } finally {
+      setLawApproversBusy(false);
+    }
+  }
+
+  async function clearLawApprovers() {
+    setLawApproversNotice("");
+    setLawApproversError("");
+    setLawApproversBusy(true);
+    try {
+      const data = await updateLawApprovers({ by_law: null });
+      setLawApprovers(data);
+      setLawApproverRows(lawApproverRowsOf(data));
+      setLawApproversNotice("已清除覆盖，提交法规更新单不再自动带出会签人");
+    } catch (err) {
+      setLawApproversError(err instanceof ApiError ? err.message : "清除法规会签人覆盖失败");
+    } finally {
+      setLawApproversBusy(false);
     }
   }
 
@@ -1277,6 +1378,133 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {approvers?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">法规更新会签人</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {lawApprovers
+              ? lawApprovers.by_law === null
+                ? "未配置，不自动带出"
+                : "租户覆盖"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          提交法规更新单且未手动指定会签人时，按法规代码自动带出；未命中的法规使用默认组（*）。每法规最多{" "}
+          {lawApprovers?.max_approvers ?? 10} 位、最多{" "}
+          {lawApprovers?.max_laws ?? 20}{" "}
+          个法规代码，多个邮箱用逗号或顿号分隔。保存只影响之后提交的更新单，已提交的单据不变。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {lawApproverRows.map((row, index) => (
+              <div key={index} className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                  法规代码
+                  <input
+                    aria-label={`法规代码 ${index + 1}`}
+                    value={row.code}
+                    maxLength={32}
+                    onChange={(event) =>
+                      setLawApproverRows((current) =>
+                        current.map((item, position) =>
+                          position === index
+                            ? { ...item, code: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="如 PIPL；* 为默认组"
+                    className="h-10 w-40 border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
+                  会签人邮箱（逗号分隔）
+                  <input
+                    aria-label={`法规会签人 ${index + 1}`}
+                    value={row.emails}
+                    onChange={(event) =>
+                      setLawApproverRows((current) =>
+                        current.map((item, position) =>
+                          position === index
+                            ? { ...item, emails: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    placeholder="approver1@example.com, approver2@example.com"
+                    className="h-10 w-full border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLawApproverRows((current) =>
+                      current.filter((_, position) => position !== index),
+                    )
+                  }
+                  className="h-10 text-xs text-ink-muted underline underline-offset-4 hover:text-danger"
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={lawApproverRows.length >= (lawApprovers?.max_laws ?? 20)}
+              onClick={() =>
+                setLawApproverRows((current) => [
+                  ...current,
+                  { code: "", emails: "" },
+                ])
+              }
+              className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+            >
+              新增法规
+            </button>
+            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+              生效：
+              {Object.entries(lawApprovers?.effective_by_law ?? {})
+                .map(([code, emails]) => `${code} → ${emails.join("、")}`)
+                .join("；") || "不自动带出"}
+            </p>
+            {lawApproversError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {lawApproversError}
+              </p>
+            ) : null}
+            {lawApproversNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {lawApproversNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={lawApproversBusy}
+                onClick={() => void submitLawApprovers()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {lawApproversBusy ? "保存中…" : "保存法规会签人"}
+              </button>
+              <button
+                type="button"
+                disabled={lawApproversBusy}
+                onClick={() => void clearLawApprovers()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清除覆盖
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {lawApprovers?.updated_by || "—"}
               </span>
             </div>
           </div>

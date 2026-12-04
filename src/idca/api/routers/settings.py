@@ -18,6 +18,8 @@ from idca.api.schemas import (
     ClassificationRuleVersionRead,
     ClassificationSettingsRead,
     ClassificationSettingsUpdate,
+    LawApproversRead,
+    LawApproversUpdate,
     RemediationAlertRecipientsRead,
     RemediationAlertRecipientsUpdate,
     RemediationApproversRead,
@@ -33,6 +35,7 @@ from idca.api.schemas import (
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
+from idca.domains.law.updates import MAX_LAW_APPROVER_CODES
 from idca.domains.settings.service import SettingsService
 from idca.knowledge.classification import (
     available_matrices,
@@ -47,6 +50,7 @@ from idca.platform.email import (
     TEMPLATE_EVENTS,
     TEMPLATE_PLACEHOLDERS,
 )
+from idca.platform.errors import InvalidPayloadError
 from idca.platform.models import TenantSettings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -419,6 +423,66 @@ async def update_remediation_approvers(
             "counts": {
                 severity: len(emails)
                 for severity, emails in (data.by_severity or {}).items()
+            },
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _law_approvers_read(
+    service: SettingsService, tenant_id: str
+) -> LawApproversRead:
+    row = await service.get_report(tenant_id)
+    override, effective = await service.law_approvers(tenant_id)
+    return LawApproversRead(
+        by_law=override,
+        effective_by_law=effective,
+        max_approvers=MAX_APPROVERS,
+        max_laws=MAX_LAW_APPROVER_CODES,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/law-approvers", response_model=ApiResponse[LawApproversRead])
+async def read_law_approvers(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[LawApproversRead]:
+    """读取法规更新会签人：按法规代码映射，`"*"` 为默认组。"""
+    service = SettingsService(session)
+    data = await _law_approvers_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put("/law-approvers", response_model=ApiResponse[LawApproversRead])
+async def update_law_approvers(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: LawApproversUpdate,
+) -> ApiResponse[LawApproversRead]:
+    """保存法规更新会签人；整表替换，`None` 清除覆盖、提交更新单不再自动带出。"""
+    service = SettingsService(session)
+    try:
+        await service.update_law_approvers(
+            user.tenant_id, user.email, by_law=payload.by_law
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    data = await _law_approvers_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "law_approvers",
+            "overridden": payload.by_law is not None,
+            "counts": {
+                code: len(emails)
+                for code, emails in (data.by_law or {}).items()
             },
         },
     )

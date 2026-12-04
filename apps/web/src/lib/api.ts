@@ -27,6 +27,7 @@ import type {
   FindingDecisionPage,
   Incident,
   IncidentPage,
+  LawApprovers,
   LawArticle,
   LawArticlePage,
   LawAskResult,
@@ -319,6 +320,19 @@ export function updateRemediationApprovers(payload: {
   by_severity: Record<string, string[]> | null;
 }): Promise<RemediationApprovers> {
   return request<RemediationApprovers>("/api/v1/settings/remediation-approvers", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getLawApprovers(): Promise<LawApprovers> {
+  return request<LawApprovers>("/api/v1/settings/law-approvers");
+}
+
+export function updateLawApprovers(payload: {
+  by_law: Record<string, string[]> | null;
+}): Promise<LawApprovers> {
+  return request<LawApprovers>("/api/v1/settings/law-approvers", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

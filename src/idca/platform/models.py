@@ -433,6 +433,10 @@ class TenantSettings(Base):
     remediation_email_templates: Mapped[dict | None] = mapped_column(
         JSON, nullable=True
     )
+    # 法规更新单会签人（按法规代码，单法规最多 10 位）：
+    # NULL 表示未覆盖、提交更新单时不自动带出；非 NULL 时整表替换，
+    # 特殊键 "*" 为未命中法规时使用的默认组
+    law_approvers_by_code: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

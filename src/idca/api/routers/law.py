@@ -401,11 +401,18 @@ async def create_corpus_update(
             corpus,
             note=payload.note,
             created_by=user.email,
+            tenant_id=user.tenant_id,
             approvers=payload.approvers,
             approval_threshold=payload.approval_threshold,
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    if payload.approvers is None:
+        approvers_source = "tenant_config" if item.approvers else "none"
+    elif payload.approvers:
+        approvers_source = "manual"
+    else:
+        approvers_source = "explicit_none"
     await record_audit(
         session,
         event="law_corpus_update_created",
@@ -423,6 +430,7 @@ async def create_corpus_update(
             "removed": len(item.diff.get("removed", [])),
             "affected_rules": [rule["rule_id"] for rule in item.affected_rules],
             "approver_count": len(item.approvers or []),
+            "approvers_source": approvers_source,
             "approval_threshold": item.approval_threshold,
         },
     )

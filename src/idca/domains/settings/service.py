@@ -1,5 +1,5 @@
 """租户级平台配置：报告抬头与默认模板、分级矩阵与自定义规则、附件上限、
-自动会签人、整改告警接收人与整改通知邮件模板。
+自动会签人、法规更新会签人、整改告警接收人与整改通知邮件模板。
 
 读取时缺省回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_*` 配置，写入只保存租户覆盖值；
 `report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
@@ -20,6 +20,11 @@ from idca.domains.compliance.remediation import (
 from idca.domains.compliance.remediation_alerts import (
     ALERT_SEVERITIES,
     parse_recipients,
+)
+from idca.domains.law.updates import (
+    LAW_APPROVER_DEFAULT_CODE,
+    MAX_LAW_APPROVER_CODES,
+    normalize_law_code_key,
 )
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
@@ -254,6 +259,94 @@ class SettingsService:
         await self.session.commit()
         await self.session.refresh(row)
         return row
+
+    async def law_approvers(self, tenant_id: str) -> tuple[dict | None, dict]:
+        """法规更新会签人：返回租户覆盖原始值（清理后）与生效映射。
+
+        覆盖值为 `None` 表示未配置——提交更新单时不自动带出；非 `None`
+        （含空对象）时整表替换。键统一转大写，`"*"` 为未命中法规的默认组；
+        脏数据（键不合法、取值非数组、单法规超限）读取时告警并跳过。
+        """
+        row = await self._row(tenant_id)
+        raw = row.law_approvers_by_code if row is not None else None
+        if not isinstance(raw, dict):
+            return (None, {})
+        effective: dict[str, list[str]] = {}
+        for key, value in raw.items():
+            try:
+                code = normalize_law_code_key(str(key))
+            except ValueError as exc:
+                logger.warning("租户法规会签人配置无效：%s", exc)
+                continue
+            # 与 remediation 的宽容解析一致：单字符串按逗号分隔
+            if isinstance(value, str):
+                value = value.split(",")
+            if not isinstance(value, list):
+                logger.warning("租户法规会签人 %s 取值需为数组", code)
+                continue
+            try:
+                emails = normalize_approvers([str(item) for item in value])
+            except ValueError as exc:
+                logger.warning("租户法规会签人 %s 配置无效：%s", code, exc)
+                continue
+            if emails:
+                effective[code] = emails
+        if len(effective) > MAX_LAW_APPROVER_CODES:
+            logger.warning(
+                "租户法规会签人配置了 %s 个法规，超过上限 %s，仅保留前 %s 个",
+                len(effective),
+                MAX_LAW_APPROVER_CODES,
+                MAX_LAW_APPROVER_CODES,
+            )
+            effective = dict(list(effective.items())[:MAX_LAW_APPROVER_CODES])
+        return (effective, effective)
+
+    async def update_law_approvers(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        *,
+        by_law: dict | None,
+    ) -> TenantSettings:
+        """保存租户级法规会签人；`None` 表示清除覆盖。
+
+        非 `None` 时整表替换：键转大写、邮箱去重小写，空列表不落库；
+        超过法规数或单法规人数上限抛中文 ValueError。
+        """
+        if by_law is not None:
+            if len(by_law) > MAX_LAW_APPROVER_CODES:
+                raise ValueError(
+                    f"最多配置 {MAX_LAW_APPROVER_CODES} 个法规的会签人"
+                )
+            cleaned: dict[str, list[str]] = {}
+            for key, value in by_law.items():
+                code = normalize_law_code_key(str(key))
+                emails = normalize_approvers([str(item) for item in value or []])
+                if emails:
+                    cleaned[code] = emails
+            by_law = cleaned
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.law_approvers_by_code = by_law
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def law_approvers_for(self, tenant_id: str, law_code: str) -> list[str]:
+        """按法规代码取生效会签人：先精确匹配，未命中用默认组 `"*"`。"""
+        _, effective = await self.law_approvers(tenant_id)
+        try:
+            code = normalize_law_code_key(law_code)
+        except ValueError:
+            code = ""
+        return (
+            effective.get(code)
+            or effective.get(LAW_APPROVER_DEFAULT_CODE)
+            or []
+        )
 
     async def remediation_alert_recipients(
         self, tenant_id: str
