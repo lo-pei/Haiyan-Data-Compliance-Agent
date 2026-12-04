@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     law_watch_alert_recipients: str = ""
     # 变化后自动生成待审更新单：默认关闭；只建 pending 单，绝不自动应用
     law_watch_auto_draft: bool = False
+    # 来源变化历史保留天数：只清理已确认记录，由 scripts/purge_law_source_changes.py 执行，0 关闭
+    law_source_change_retention_days: int = 180
 
     # 整改提醒与超期升级：进程内巡检间隔（分钟），0 关闭
     remediation_watch_interval_minutes: int = 60
