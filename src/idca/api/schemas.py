@@ -370,6 +370,27 @@ class ReportSettingsUpdate(BaseModel):
     ] = Field(default_factory=dict)
 
 
+class AttachmentLimitsRead(BaseModel):
+    """整改附件上限：`None` 表示未覆盖、回落全局部署配置；0 表示不限制。"""
+
+    quota_mb: int | None = None
+    limit: int | None = None
+    # 生效值：覆盖优先，未覆盖的项取全局配置
+    effective_quota_mb: int
+    effective_limit: int
+    global_quota_mb: int
+    global_limit: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class AttachmentLimitsUpdate(BaseModel):
+    """留空（null）表示清除覆盖、回落全局配置；0 表示不限制。"""
+
+    quota_mb: int | None = Field(default=None, ge=0, le=102400)
+    limit: int | None = Field(default=None, ge=0, le=1000)
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 

@@ -383,8 +383,9 @@ class FindingDecision(Base):
 class TenantSettings(Base):
     """租户级配置。
 
-    目前承载报告抬头与默认模板：字段为空表示回落全局 `IDCA_REPORT_*` 配置，
-    因此新租户不配置也能正常导出报告。
+    承载报告抬头与默认模板、分级矩阵与自定义规则、整改附件上限：
+    字段为空表示回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_ATTACHMENT_*`
+    配置，因此新租户不配置也能正常使用。
     """
 
     __tablename__ = "tenant_settings"
@@ -402,6 +403,9 @@ class TenantSettings(Base):
     classification_matrix: Mapped[str] = mapped_column(String(40), default="")
     # 租户自定义识别规则（JSON 数组），优先级高于内置矩阵规则
     classification_custom_rules: Mapped[list] = mapped_column(JSON, default=list)
+    # 整改附件的租户级上限：NULL 表示回落全局配置，0 表示不限制
+    attachment_quota_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attachment_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_by: Mapped[str] = mapped_column(String(120), default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

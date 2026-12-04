@@ -196,6 +196,17 @@ export type ReportSettings = {
   updated_at: string | null;
 };
 
+export type AttachmentLimits = {
+  quota_mb: number | null;
+  limit: number | null;
+  effective_quota_mb: number;
+  effective_limit: number;
+  global_quota_mb: number;
+  global_limit: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"

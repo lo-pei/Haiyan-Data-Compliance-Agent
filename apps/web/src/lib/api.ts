@@ -7,6 +7,7 @@ import type {
   AssetFieldPage,
   AssetImportResult,
   AssetStats,
+  AttachmentLimits,
   AuditLogPage,
   BatchReviewResult,
   ClassificationLevel,
@@ -253,6 +254,20 @@ export function updateReportSettings(payload: {
   template_branding: Record<string, { title: string; confidential: string }>;
 }): Promise<ReportSettings> {
   return request<ReportSettings>("/api/v1/settings/report", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getAttachmentLimits(): Promise<AttachmentLimits> {
+  return request<AttachmentLimits>("/api/v1/settings/attachments");
+}
+
+export function updateAttachmentLimits(payload: {
+  quota_mb: number | null;
+  limit: number | null;
+}): Promise<AttachmentLimits> {
+  return request<AttachmentLimits>("/api/v1/settings/attachments", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

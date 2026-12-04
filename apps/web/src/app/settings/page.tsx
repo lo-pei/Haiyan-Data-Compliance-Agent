@@ -5,15 +5,18 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  getAttachmentLimits,
   getClassificationSettings,
   getReportSettings,
   listClassificationRuleVersions,
   restoreClassificationRuleVersion,
   testClassificationRule,
+  updateAttachmentLimits,
   updateClassificationSettings,
   updateReportSettings,
 } from "@/lib/api";
 import type {
+  AttachmentLimits,
   ClassificationCustomRule,
   ClassificationLevel,
   ClassificationRuleTestResult,
@@ -188,6 +191,18 @@ function formatTime(value: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function limitsToText(value: number | null): string {
+  return value === null ? "" : String(value);
+}
+
+/** 留空（null）= 跟随全局；非法输入返回 undefined，由调用方提示。 */
+function parseLimitInput(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  return Number(trimmed);
+}
+
 export default function ReportSettingsPage() {
   const [form, setForm] = useState<Form>(GLOBAL_DEFAULTS);
   const [saved, setSaved] = useState<ReportSettings | null>(null);
@@ -214,19 +229,29 @@ export default function ReportSettingsPage() {
   const [testResult, setTestResult] = useState<ClassificationRuleTestResult | null>(null);
   const [testBusy, setTestBusy] = useState(false);
   const [testError, setTestError] = useState("");
+  const [limits, setLimits] = useState<AttachmentLimits | null>(null);
+  const [quotaText, setQuotaText] = useState("");
+  const [limitText, setLimitText] = useState("");
+  const [limitsBusy, setLimitsBusy] = useState(false);
+  const [limitsNotice, setLimitsNotice] = useState("");
+  const [limitsError, setLimitsError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [report, classification, history] = await Promise.all([
+      const [report, classification, history, limitsData] = await Promise.all([
         getReportSettings(),
         getClassificationSettings(),
         listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
+        getAttachmentLimits(),
       ]);
       setSaved(report);
       setForm(brandingForm(report));
       setMatrixData(classification);
       setMatrix(classification.matrix);
       setRules((classification.custom_rules ?? []).map(ruleToForm));
+      setLimits(limitsData);
+      setQuotaText(limitsToText(limitsData.quota_mb));
+      setLimitText(limitsToText(limitsData.limit));
       if (history) {
         setRuleHistory(history.items);
         setRuleHistoryTotal(history.total);
@@ -256,6 +281,46 @@ export default function ReportSettingsPage() {
       setError(err instanceof ApiError ? err.message : "保存失败");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitLimits() {
+    setLimitsNotice("");
+    setLimitsError("");
+    const quota = parseLimitInput(quotaText);
+    const limit = parseLimitInput(limitText);
+    if (quota === undefined || limit === undefined) {
+      setLimitsError("上限需填写为非负整数；留空表示跟随全局，0 表示不限制");
+      return;
+    }
+    setLimitsBusy(true);
+    try {
+      const data = await updateAttachmentLimits({ quota_mb: quota, limit });
+      setLimits(data);
+      setQuotaText(limitsToText(data.quota_mb));
+      setLimitText(limitsToText(data.limit));
+      setLimitsNotice("已保存，之后上传的整改附件按新生效值校验");
+    } catch (err) {
+      setLimitsError(err instanceof ApiError ? err.message : "保存附件上限失败");
+    } finally {
+      setLimitsBusy(false);
+    }
+  }
+
+  async function clearLimits() {
+    setLimitsNotice("");
+    setLimitsError("");
+    setQuotaText("");
+    setLimitText("");
+    setLimitsBusy(true);
+    try {
+      const data = await updateAttachmentLimits({ quota_mb: null, limit: null });
+      setLimits(data);
+      setLimitsNotice("已清空覆盖，附件上限回落部署全局配置");
+    } catch (err) {
+      setLimitsError(err instanceof ApiError ? err.message : "保存附件上限失败");
+    } finally {
+      setLimitsBusy(false);
     }
   }
 
@@ -564,6 +629,95 @@ export default function ReportSettingsPage() {
         <p className="mt-2 font-mono text-[11px]">
           最近操作人 {saved?.updated_by || "—"}
         </p>
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">附件存储上限</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {limits
+              ? `生效：配额 ${
+                  limits.effective_quota_mb > 0
+                    ? `${limits.effective_quota_mb} MB`
+                    : "不限制"
+                } · 单任务 ${
+                  limits.effective_limit > 0 ? `${limits.effective_limit} 个` : "不限制"
+                }`
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          整改任务附件按租户累计计量。留空表示跟随部署全局配置，填 0 表示不限制；保存后立即对新上传生效。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs text-ink-muted">
+                租户总配额（MB）
+                <input
+                  aria-label="租户附件配额 MB"
+                  value={quotaText}
+                  inputMode="numeric"
+                  onChange={(event) => setQuotaText(event.target.value)}
+                  placeholder={
+                    limits && limits.global_quota_mb > 0
+                      ? `跟随全局（${limits.global_quota_mb} MB）`
+                      : "跟随全局（不限制）"
+                  }
+                  className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="block text-xs text-ink-muted">
+                单个任务附件数量上限（个）
+                <input
+                  aria-label="单个任务附件数量上限"
+                  value={limitText}
+                  inputMode="numeric"
+                  onChange={(event) => setLimitText(event.target.value)}
+                  placeholder={
+                    limits && limits.global_limit > 0
+                      ? `跟随全局（${limits.global_limit} 个）`
+                      : "跟随全局（不限制）"
+                  }
+                  className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                />
+              </label>
+            </div>
+            {limitsError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {limitsError}
+              </p>
+            ) : null}
+            {limitsNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {limitsNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={limitsBusy}
+                onClick={() => void submitLimits()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {limitsBusy ? "保存中…" : "保存附件上限"}
+              </button>
+              <button
+                type="button"
+                disabled={limitsBusy}
+                onClick={() => void clearLimits()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空覆盖（回落全局）
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {limits?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">

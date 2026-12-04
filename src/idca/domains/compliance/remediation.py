@@ -24,6 +24,7 @@ from idca.platform.models import (
     RemediationAttachment,
     RemediationEvent,
     RemediationTask,
+    TenantSettings,
 )
 from idca.platform.storage import LocalStorage, sha256_of
 
@@ -521,6 +522,24 @@ def _attachment_name(filename: str) -> str:
     return name[:255]
 
 
+async def _attachment_limits(
+    session: AsyncSession, tenant_id: str
+) -> tuple[int, int]:
+    """生效的附件上限（配额 MB、单任务数量）：租户级覆盖优先，否则回落全局配置。"""
+    settings = get_settings()
+    quota_mb = settings.remediation_attachment_quota_mb
+    limit_count = settings.remediation_attachment_limit
+    row = await session.scalar(
+        select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)
+    )
+    if row is not None:
+        if row.attachment_quota_mb is not None:
+            quota_mb = row.attachment_quota_mb
+        if row.attachment_limit is not None:
+            limit_count = row.attachment_limit
+    return quota_mb, limit_count
+
+
 async def add_attachment(
     session: AsyncSession,
     item: RemediationTask,
@@ -540,8 +559,7 @@ async def add_attachment(
     if not data:
         raise ValueError("附件内容为空")
 
-    settings = get_settings()
-    limit_count = settings.remediation_attachment_limit
+    quota_mb, limit_count = await _attachment_limits(session, item.tenant_id)
     if limit_count > 0:
         existing = await session.scalar(
             select(func.count())
@@ -551,7 +569,6 @@ async def add_attachment(
         if int(existing or 0) >= limit_count:
             raise ValueError(f"单个任务附件已达上限 {limit_count} 个，请先删除不再需要的附件")
 
-    quota_mb = settings.remediation_attachment_quota_mb
     if quota_mb > 0:
         used = await session.scalar(
             select(func.coalesce(func.sum(RemediationAttachment.size_bytes), 0)).where(

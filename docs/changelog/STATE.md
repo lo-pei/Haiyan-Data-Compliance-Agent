@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.123.0` · 对应 CR [CR-20261204-163](2026/CR-20261204-163-docx-field-parity.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.124.0` · 对应 CR [CR-20261204-164](2026/CR-20261204-164-tenant-attachment-limits.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.123.0` |
+| 当前版本 | `v0.124.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.113.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -137,6 +137,7 @@
 | DPIA Word 封面与页脚 | 报告正文前新增封面页（机构名 / 报告标题 / 评估信息 / 保密声明）；`different_first_page_header_footer` 使首页不继承页眉页脚；页脚居中「机构名 · 保密声明 · 第 N 页」，页码为 PAGE 域（Word 打开时计算）；`branding=None` 回落默认抬头；无迁移、无接口变化（CR-160） |
 | 审查报告 PDF 导出 | 新建 `platform/pdf.py` 共享 PDF 基建（字体定位 `IDCA_PDF_FONT_PATH` + 候选表、缺字体 503 `code=1009`；`make_pdf` 页脚「抬头 · 第 N 页」，封面首页不写页脚；`add_pdf_cover` 居中封面）；审查报告三模板新增 `build_pdf`，字段与 Markdown 同构；DPIA PDF 改复用共享基建并补封面；`GET /reviews/{id}/report?format=pdf`、审计记 `format=pdf`、前端「导出 PDF」按钮（CR-162） |
 | 审查报告 DOCX 字段同构 | 标准模板逐条补「判定来源」，监管举证模板补「判定来源/复核人/通道冲突」（对齐 Markdown 与 PDF 的字段与措辞）；管理层摘要仍按设计只保留结论、高风险清单与整改建议；至此 DOCX 标准/监管举证与 Markdown 逐条字段同构，报告占位符清单 §4.4/§6/§7 同步改 ✅；无迁移、无接口变化（CR-163） |
+| 租户级附件上限 | 迁移 0047 给 `tenant_settings` 加 `attachment_quota_mb` / `attachment_limit`（NULL 回落全局、0 不限制）；`GET/PUT /settings/attachments`（`settings:read` / `settings:write`）读写覆盖值与生效值，PUT 整表替换、只接受非负整数（配额 ≤ 102400 MB、数量 ≤ 1000），写审计 `settings_updated`（`section=attachments`）；整改附件上传按「租户覆盖优先、否则全局」解析配额与单任务数量；设置页新增「附件存储上限」区块（生效值、跟随全局输入、清空覆盖）（CR-164） |
 
 ## 3. 接口清单
 
@@ -169,6 +170,8 @@
 | GET | `/api/v1/settings/classification/history` | `settings:read`，自定义规则变更历史分页 `{items,total,limit,offset}`，时间倒序；每版含版本号、规则条数、added/changed/removed 摘要、矩阵、操作者与时间 |
 | POST | `/api/v1/settings/classification/history/{version}/restore` | `settings:write`，恢复某一版规则快照（不改矩阵），恢复动作追加新版本并写审计 `classification_rules_restored`；版本不存在 404 |
 | POST | `/api/v1/settings/classification/test` | `settings:read`，按已保存规则试跑一次识别，返回来源（custom/builtin/default）、级别、类别、规则与置信度；只读不写库 |
+| GET | `/api/v1/settings/attachments` | `settings:read`，整改附件上限：覆盖原始值（null = 未覆盖）、生效值、全局默认与最近操作人 |
+| PUT | `/api/v1/settings/attachments` | `settings:write`，整表替换两项上限（null = 清除覆盖回落全局，0 = 不限制；配额 ≤ 102400 MB、数量 ≤ 1000，越界 422），写审计 `settings_updated`（`section=attachments`） |
 | GET | `/api/v1/assets/stats` | `asset:read`，数据源/资产/字段数量、各级别分布与矩阵版本 |
 | GET | `/api/v1/assets/sources` | `asset:read`，数据源列表（含资产/字段计数） |
 | POST | `/api/v1/assets/sources` | `asset:write`，新建数据源（csv/manual），写审计 `data_source_created` |
@@ -280,7 +283,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 493 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 502 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -324,7 +327,7 @@ docker compose up -d --build
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
 - 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色/审批组，不能加签、转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook（默认关闭、单 URL 全局配置、无签名/自定义 Header/投递记录，接收人只是载荷字段不按租户分流），推送失败不重试也不补发，只留 `remediation_task_notify_failed` 审计；任务在未复验/未关闭前可转派与调整期限，但无转派通知/审批、批量转派与按组织选人，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照、不要求审批、无次数限制）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；仍无批量操作、导出，也不与审查风险项/事件自动建单。
-- 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；未限制单任务附件数量；租户总量有配额（默认 500 MB）但按全局配置、无租户级设置与使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
+- 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），但仍无使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）、无成功率统计，批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域）；PDF 已带封面与页脚页码（共享 `platform/pdf.py` 基建，CR-162），仍无模板切换；页面已提供（`/dpia`）。
 - 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
@@ -363,7 +366,7 @@ docker compose up -d --build
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；后续可选：结构化款/项对齐、快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
-4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道（投递详情与批量重投已完成，CR-149）。
+4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、~~租户级配额与单任务附件上限的设置界面~~（已完成，CR-164）、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道（投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
 6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出已完成，CR-162：三模板封面 + 页码页脚、与 Markdown 字段同构；DOCX 与 Markdown 的字段缺口已补齐，CR-163：标准补判定来源、监管举证补判定来源/复核人/通道冲突，三格式逐条字段同构；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）；剩余：Word 模板切换、封面文案按租户配置。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
@@ -405,11 +408,12 @@ docker compose up -d --build
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
 | [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 封面与页脚复用 `reviews.report` 共享助手；PDF 复用 `platform/pdf.py` 基建并带封面） |
 | [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
-| [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签、逾期统计、转派/期限、重开与附件上传/下载/删除 |
+| [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签、逾期统计、转派/期限、重开、附件上传/下载/删除与附件上限的租户覆盖解析 |
 | [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派、重开、会签与附件接口及审计落点 |
 | [tests/test_remediation_transfer.py](../../tests/test_remediation_transfer.py) | 整改转派与期限调整、状态锁定、权限与审计用例 |
 | [tests/test_remediation_reopen.py](../../tests/test_remediation_reopen.py) | 整改重开、理由校验、非关闭状态拒绝与审计用例 |
 | [tests/test_remediation_attachments.py](../../tests/test_remediation_attachments.py) | 整改附件上传/下载/删除、格式与大小限制、租户隔离用例 |
+| [tests/test_attachment_limits.py](../../tests/test_attachment_limits.py) | 租户级附件上限：回落、持久化、逐字段覆盖、隔离、校验、权限、审计与上传生效用例 |
 | [src/idca/domains/compliance/remediation_watch.py](../../src/idca/domains/compliance/remediation_watch.py) | 整改到期提醒与超期升级巡检 |
 | [src/idca/domains/compliance/remediation_alerts.py](../../src/idca/domains/compliance/remediation_alerts.py) | 整改提醒/升级通知：接收人解析、载荷构造、Webhook 与邮件发送 |
 | [src/idca/platform/email.py](../../src/idca/platform/email.py) | SMTP 邮件通道：配置校验、邮件构造、异步发送与载荷转邮件 |
@@ -447,9 +451,9 @@ docker compose up -d --build
 | [scripts/purge_archive_deliveries.py](../../scripts/purge_archive_deliveries.py) | 投递记录留存清理（`--days` / `--dry-run`） |
 | [scripts/retry_archive_deliveries.py](../../scripts/retry_archive_deliveries.py) | 失败投递重试（`--limit` / `--dry-run`） |
 | [scripts/purge_reviews.py](../../scripts/purge_reviews.py) | 审查留存清理：默认先归档，失败不删（`--archive-dir` / `--no-archive` / `--dry-run`） |
-| [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板：租户覆盖与全局回落 |
-| [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告设置读写接口与审计落点 |
-| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 报告设置页 |
+| [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板与附件上限：租户覆盖与全局回落 |
+| [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告配置、分级矩阵与附件上限的读写接口及审计落点 |
+| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 平台设置页（报告配置、分级规则、附件上限） |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |
@@ -459,7 +463,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0046 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0047 |
 | [alembic/env.py](../../alembic/env.py) | 迁移入口：PostgreSQL 上预建/加宽版本表到 VARCHAR(255) 后再执行迁移（CR-146） |
 | [scripts/check_compose.py](../../scripts/check_compose.py) | compose 编排静态校验：context/dockerfile、端口 vs EXPOSE、健康依赖、命名卷、NEXT_PUBLIC_* 构建参数 |
 | [deploy/vllm/docker-compose.vllm.yml](../../deploy/vllm/docker-compose.vllm.yml) | vLLM 私有化推理叠加编排：GPU 预留、权重只读挂载、`/health` 健康检查与 api 接入（`service_healthy` 依赖） |

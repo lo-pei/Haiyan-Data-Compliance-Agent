@@ -8,6 +8,8 @@ from idca.api.deps import (
 )
 from idca.api.schemas import (
     ApiResponse,
+    AttachmentLimitsRead,
+    AttachmentLimitsUpdate,
     ClassificationMatrixRead,
     ClassificationRuleChange,
     ClassificationRuleTestRead,
@@ -26,6 +28,7 @@ from idca.knowledge.classification import (
     matrix_info,
 )
 from idca.platform.audit import record_audit
+from idca.platform.config import get_settings
 from idca.platform.models import TenantSettings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -261,6 +264,7 @@ async def update_report_settings(
         actor_id=user.id,
         actor_email=user.email,
         detail={
+            "section": "report",
             # 只记录是否覆盖，避免把客户自由文本整体写进审计
             "report_org_name": payload.report_org_name.strip(),
             "report_title": payload.report_title.strip(),
@@ -271,6 +275,70 @@ async def update_report_settings(
                 for name, item in payload.template_branding.items()
                 if item.title.strip() or item.confidential.strip()
             ),
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _limits_read(
+    service: SettingsService, tenant_id: str
+) -> AttachmentLimitsRead:
+    row = await service.get_report(tenant_id)
+    quota, limit, effective_quota, effective_limit = await service.attachment_limits(
+        tenant_id
+    )
+    defaults = get_settings()
+    return AttachmentLimitsRead(
+        quota_mb=quota,
+        limit=limit,
+        effective_quota_mb=effective_quota,
+        effective_limit=effective_limit,
+        global_quota_mb=defaults.remediation_attachment_quota_mb,
+        global_limit=defaults.remediation_attachment_limit,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/attachments", response_model=ApiResponse[AttachmentLimitsRead])
+async def read_attachment_limits(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[AttachmentLimitsRead]:
+    """读取整改附件上限：未覆盖的项回落全局部署配置。"""
+    service = SettingsService(session)
+    data = await _limits_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put("/attachments", response_model=ApiResponse[AttachmentLimitsRead])
+async def update_attachment_limits(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: AttachmentLimitsUpdate,
+) -> ApiResponse[AttachmentLimitsRead]:
+    """保存整改附件上限；留空表示清除覆盖，0 表示不限制。"""
+    service = SettingsService(session)
+    await service.update_attachment_limits(
+        user.tenant_id,
+        user.email,
+        quota_mb=payload.quota_mb,
+        limit=payload.limit,
+    )
+    data = await _limits_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "attachments",
+            "quota_mb": payload.quota_mb,
+            "limit": payload.limit,
+            "quota_overridden": payload.quota_mb is not None,
+            "limit_overridden": payload.limit is not None,
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

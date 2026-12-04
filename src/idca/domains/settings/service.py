@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
+from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import ClassificationRuleVersion, TenantSettings
 
@@ -129,6 +130,46 @@ class SettingsService:
             title=title,
             confidential=confidential,
         )
+
+    async def attachment_limits(
+        self, tenant_id: str
+    ) -> tuple[int | None, int | None, int, int]:
+        """整改附件上限：返回租户覆盖原始值、全局默认与生效值。
+
+        覆盖值为 `None` 表示未配置、回落全局；0 表示不限制。
+        """
+        row = await self._row(tenant_id)
+        defaults = get_settings()
+        global_quota = defaults.remediation_attachment_quota_mb
+        global_limit = defaults.remediation_attachment_limit
+        quota = row.attachment_quota_mb if row is not None else None
+        limit = row.attachment_limit if row is not None else None
+        return (
+            quota,
+            limit,
+            quota if quota is not None else global_quota,
+            limit if limit is not None else global_limit,
+        )
+
+    async def update_attachment_limits(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        *,
+        quota_mb: int | None,
+        limit: int | None,
+    ) -> TenantSettings:
+        """保存租户级附件上限；`None` 表示清除覆盖、回落全局配置。"""
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.attachment_quota_mb = quota_mb
+        row.attachment_limit = limit
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
 
     async def default_template(self, tenant_id: str) -> str:
         row = await self._row(tenant_id)
