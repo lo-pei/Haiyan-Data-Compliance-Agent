@@ -7,12 +7,14 @@ import {
   ApiError,
   getAttachmentLimits,
   getClassificationSettings,
+  getRemediationApprovers,
   getReportSettings,
   listClassificationRuleVersions,
   restoreClassificationRuleVersion,
   testClassificationRule,
   updateAttachmentLimits,
   updateClassificationSettings,
+  updateRemediationApprovers,
   updateReportSettings,
 } from "@/lib/api";
 import type {
@@ -22,6 +24,7 @@ import type {
   ClassificationRuleTestResult,
   ClassificationRuleVersion,
   ClassificationSettings,
+  RemediationApprovers,
   ReportSettings,
 } from "@/lib/types";
 
@@ -79,6 +82,12 @@ const RULE_SOURCE_LABEL: Record<string, string> = {
 };
 
 const HISTORY_PAGE_SIZE = 10;
+
+const APPROVER_SEVERITIES = [
+  { value: "high", label: "高危" },
+  { value: "medium", label: "中危" },
+  { value: "low", label: "低危" },
+] as const;
 
 const RULE_INPUT =
   "mt-1 h-9 w-full border border-line bg-paper px-2 text-[13px] text-ink outline-none focus:border-ink";
@@ -203,6 +212,21 @@ function parseLimitInput(text: string): number | null | undefined {
   return Number(trimmed);
 }
 
+function approversToText(data: RemediationApprovers): Record<string, string> {
+  const text: Record<string, string> = {};
+  for (const item of APPROVER_SEVERITIES) {
+    text[item.value] = (data.by_severity?.[item.value] ?? []).join(", ");
+  }
+  return text;
+}
+
+function splitApprovers(text: string): string[] {
+  return text
+    .split(/[,，、;\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export default function ReportSettingsPage() {
   const [form, setForm] = useState<Form>(GLOBAL_DEFAULTS);
   const [saved, setSaved] = useState<ReportSettings | null>(null);
@@ -235,15 +259,26 @@ export default function ReportSettingsPage() {
   const [limitsBusy, setLimitsBusy] = useState(false);
   const [limitsNotice, setLimitsNotice] = useState("");
   const [limitsError, setLimitsError] = useState("");
+  const [approvers, setApprovers] = useState<RemediationApprovers | null>(null);
+  const [approverText, setApproverText] = useState<Record<string, string>>({
+    high: "",
+    medium: "",
+    low: "",
+  });
+  const [approversBusy, setApproversBusy] = useState(false);
+  const [approversNotice, setApproversNotice] = useState("");
+  const [approversError, setApproversError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [report, classification, history, limitsData] = await Promise.all([
-        getReportSettings(),
-        getClassificationSettings(),
-        listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
-        getAttachmentLimits(),
-      ]);
+      const [report, classification, history, limitsData, approversData] =
+        await Promise.all([
+          getReportSettings(),
+          getClassificationSettings(),
+          listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
+          getAttachmentLimits(),
+          getRemediationApprovers(),
+        ]);
       setSaved(report);
       setForm(brandingForm(report));
       setMatrixData(classification);
@@ -252,6 +287,8 @@ export default function ReportSettingsPage() {
       setLimits(limitsData);
       setQuotaText(limitsToText(limitsData.quota_mb));
       setLimitText(limitsToText(limitsData.limit));
+      setApprovers(approversData);
+      setApproverText(approversToText(approversData));
       if (history) {
         setRuleHistory(history.items);
         setRuleHistoryTotal(history.total);
@@ -321,6 +358,56 @@ export default function ReportSettingsPage() {
       setLimitsError(err instanceof ApiError ? err.message : "保存附件上限失败");
     } finally {
       setLimitsBusy(false);
+    }
+  }
+
+  async function submitApprovers() {
+    setApproversNotice("");
+    setApproversError("");
+    const max = approvers?.max_approvers ?? 10;
+    const bySeverity: Record<string, string[]> = {};
+    for (const item of APPROVER_SEVERITIES) {
+      const emails = splitApprovers(approverText[item.value] ?? "");
+      if (emails.length > max) {
+        setApproversError(
+          `${item.label}最多填写 ${max} 位会签人（当前 ${emails.length} 位）`,
+        );
+        return;
+      }
+      if (emails.length > 0) bySeverity[item.value] = emails;
+    }
+    if (Object.keys(bySeverity).length === 0) {
+      setApproversError(
+        "请至少为一个严重程度填写会签人；全部留空会关闭自动会签，如需回落全局配置请点击「清空覆盖」",
+      );
+      return;
+    }
+    setApproversBusy(true);
+    try {
+      const data = await updateRemediationApprovers({ by_severity: bySeverity });
+      setApprovers(data);
+      setApproverText(approversToText(data));
+      setApproversNotice("已保存，之后创建的整改任务按租户配置自动带出会签人");
+    } catch (err) {
+      setApproversError(err instanceof ApiError ? err.message : "保存自动会签人失败");
+    } finally {
+      setApproversBusy(false);
+    }
+  }
+
+  async function clearApprovers() {
+    setApproversNotice("");
+    setApproversError("");
+    setApproversBusy(true);
+    try {
+      const data = await updateRemediationApprovers({ by_severity: null });
+      setApprovers(data);
+      setApproverText(approversToText(data));
+      setApproversNotice("已清空覆盖，自动会签人回落部署全局配置");
+    } catch (err) {
+      setApproversError(err instanceof ApiError ? err.message : "清空自动会签人覆盖失败");
+    } finally {
+      setApproversBusy(false);
     }
   }
 
@@ -466,7 +553,7 @@ export default function ReportSettingsPage() {
         <div>
           <h1 className="font-serif text-2xl text-ink">平台设置</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            报告抬头与分级矩阵按租户生效；报告配置保存后立即对导出生效，矩阵切换后新导入或同步的字段按新口径识别。
+            报告抬头、附件上限、自动会签人与分级矩阵按租户生效；报告配置保存后立即对导出生效，矩阵切换后新导入或同步的字段按新口径识别。
           </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">
@@ -714,6 +801,90 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {limits?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">自动会签人</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {approvers
+              ? approvers.by_severity === null
+                ? "跟随部署全局配置"
+                : "租户覆盖"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          创建整改任务且未手动指定会签人时，按严重程度自动带出。租户配置整表替换部署全局配置：留空的档位不会自动带出任何会签人；每档最多{" "}
+          {approvers?.max_approvers ?? 10}{" "}
+          位，多个邮箱用逗号或顿号分隔。保存只影响之后创建的任务。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {APPROVER_SEVERITIES.map((item) => (
+                <label key={item.value} className="block text-xs text-ink-muted">
+                  {item.label}
+                  <input
+                    aria-label={`${item.label}自动会签人`}
+                    value={approverText[item.value] ?? ""}
+                    onChange={(event) =>
+                      setApproverText((current) => ({
+                        ...current,
+                        [item.value]: event.target.value,
+                      }))
+                    }
+                    placeholder={
+                      approvers && approvers.global_by_severity[item.value].length > 0
+                        ? `全局默认：${approvers.global_by_severity[item.value].join("、")}`
+                        : "全局未配置；留空则不自动带出"
+                    }
+                    className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+              生效：高危{" "}
+              {approvers?.effective_by_severity.high.join("、") || "不自动带出"} · 中危{" "}
+              {approvers?.effective_by_severity.medium.join("、") || "不自动带出"} · 低危{" "}
+              {approvers?.effective_by_severity.low.join("、") || "不自动带出"}
+            </p>
+            {approversError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {approversError}
+              </p>
+            ) : null}
+            {approversNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {approversNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={approversBusy}
+                onClick={() => void submitApprovers()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {approversBusy ? "保存中…" : "保存会签人"}
+              </button>
+              <button
+                type="button"
+                disabled={approversBusy}
+                onClick={() => void clearApprovers()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空覆盖（回落全局）
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {approvers?.updated_by || "—"}
               </span>
             </div>
           </div>

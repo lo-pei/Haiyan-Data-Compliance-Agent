@@ -47,6 +47,7 @@ import type {
   ReviewPage,
   ReviewStats,
   ReportSettings,
+  RemediationApprovers,
   RemediationAttachment,
   RemediationPage,
   RemediationStats,
@@ -268,6 +269,19 @@ export function updateAttachmentLimits(payload: {
   limit: number | null;
 }): Promise<AttachmentLimits> {
   return request<AttachmentLimits>("/api/v1/settings/attachments", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getRemediationApprovers(): Promise<RemediationApprovers> {
+  return request<RemediationApprovers>("/api/v1/settings/remediation-approvers");
+}
+
+export function updateRemediationApprovers(payload: {
+  by_severity: Record<string, string[]> | null;
+}): Promise<RemediationApprovers> {
+  return request<RemediationApprovers>("/api/v1/settings/remediation-approvers", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

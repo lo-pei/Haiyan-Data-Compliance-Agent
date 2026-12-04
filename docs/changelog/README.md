@@ -307,6 +307,7 @@ docs/changelog/
 | [CR-20261204-162](2026/CR-20261204-162-review-pdf-export.md) | 2026-12-04 | v0.121.0 → v0.122.0 | feat | 审查报告 PDF 导出：共享 PDF 基建（字体定位/页码页脚/封面）沉淀 `platform/pdf.py`，三模板 PDF 与 Markdown 字段同构，DPIA 复用并补封面，接口 `format=pdf` + 前端导出按钮 | src/idca、apps/web、tests、docs | A | 生效 |
 | [CR-20261204-163](2026/CR-20261204-163-docx-field-parity.md) | 2026-12-04 | v0.122.0 → v0.123.0 | feat | 审查报告 DOCX 字段同构：标准模板补「判定来源」，监管举证模板补「判定来源/复核人/通道冲突」，DOCX 与 Markdown/PDF 逐条字段同构；报告占位符清单同步改 ✅ | src/idca、tests、docs | A | 生效 |
 | [CR-20261204-164](2026/CR-20261204-164-tenant-attachment-limits.md) | 2026-12-04 | v0.123.0 → v0.124.0 | feat | 租户级整改附件上限：tenant_settings 新增 attachment_quota_mb/attachment_limit（NULL 回落全局、0 不限制），GET/PUT /settings/attachments，上传链路租户覆盖优先，设置页「附件存储上限」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
+| [CR-20261204-165](2026/CR-20261204-165-tenant-remediation-approvers.md) | 2026-12-04 | v0.124.0 → v0.125.0 | feat | 租户级自动会签人：tenant_settings 新增 remediation_approvers_by_severity（NULL 回落全局、非空整表替换），GET/PUT /settings/remediation-approvers，创建任务按租户覆盖优先，设置页「自动会签人」区块 | src/idca、apps/web、alembic、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

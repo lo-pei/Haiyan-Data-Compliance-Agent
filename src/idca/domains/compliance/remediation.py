@@ -56,6 +56,8 @@ DECISION_LABEL = {
     "rejected": "已驳回",
 }
 MAX_APPROVERS = 10
+# 自动会签人按此三档严重程度配置（与规则/任务的 severity 取值一致）
+APPROVER_SEVERITIES = ("high", "medium", "low")
 # 整改附件只接受常见材料格式，避免把可执行文件当证据收进来
 ALLOWED_ATTACHMENT_EXTENSIONS = frozenset(
     {".pdf", ".doc", ".docx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".xlsx", ".xls", ".zip"}
@@ -125,6 +127,30 @@ def default_approvers(severity: str, raw: str | None = None) -> list[str]:
         return []
 
 
+async def _auto_approvers(
+    session: AsyncSession, tenant_id: str, severity: str
+) -> list[str]:
+    """未显式指定会签人时的自动带出：租户配置优先（整表替换），否则回落全局配置。"""
+    row = await session.scalar(
+        select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)
+    )
+    raw = row.remediation_approvers_by_severity if row is not None else None
+    if not isinstance(raw, dict):
+        return default_approvers(severity)
+    value = raw.get((severity or "").strip().lower()) or []
+    # 与全局配置一致：单字符串按逗号分隔，其他类型视为非法、不自动带出
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, list):
+        logger.warning("租户自动会签人的 %s 取值需为数组", severity)
+        return []
+    try:
+        return normalize_approvers([str(item) for item in value])
+    except ValueError as exc:
+        logger.warning("租户自动会签人配置无效：%s", exc)
+        return []
+
+
 def is_overdue(item: RemediationTask, now: datetime | None = None) -> bool:
     """已复验/关闭的任务不再算逾期。"""
     if item.due_at is None or item.status in {"verified", "closed"}:
@@ -176,7 +202,7 @@ async def create_task(
     emails = normalize_approvers(approvers)
     auto_filled = False
     if not emails:
-        emails = default_approvers(severity)
+        emails = await _auto_approvers(session, tenant_id, severity)
         auto_filled = bool(emails)
     threshold = normalize_threshold(emails, approval_threshold)
     item = RemediationTask(

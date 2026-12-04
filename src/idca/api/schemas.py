@@ -391,6 +391,32 @@ class AttachmentLimitsUpdate(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=1000)
 
 
+class RemediationApproversRead(BaseModel):
+    """自动会签人：`by_severity` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
+
+    by_severity: dict[str, list[str]] | None = None
+    # 生效映射与全局映射固定包含 high/medium/low 三档
+    effective_by_severity: dict[str, list[str]]
+    global_by_severity: dict[str, list[str]]
+    max_approvers: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class RemediationApproversUpdate(BaseModel):
+    """按严重程度（high/medium/low）的自动会签人；整体 `None` 表示清除覆盖、回落全局。"""
+
+    by_severity: dict[Literal["high", "medium", "low"], list[str]] | None = None
+
+    @model_validator(mode="after")
+    def _check_lengths(self) -> "RemediationApproversUpdate":
+        # 与 remediation.MAX_APPROVERS 保持一致；重复项与空串在服务层再归一
+        for severity, emails in (self.by_severity or {}).items():
+            if len(emails) > 10:
+                raise ValueError(f"{severity} 的会签人最多 10 位")
+        return self
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 

@@ -1,18 +1,27 @@
-"""租户级报告配置。
+"""租户级平台配置：报告抬头与默认模板、分级矩阵与自定义规则、附件上限与自动会签人。
 
-读取时缺省回落全局 `IDCA_REPORT_*` 配置，写入只保存租户覆盖值；
+读取时缺省回落全局 `IDCA_REPORT_*` / `IDCA_REMEDIATION_*` 配置，写入只保存租户覆盖值；
 `report.py` 用它构造 `ReportBranding`，因此导出与页面看到的是同一份口径。
 分模板覆盖只作用于对应模板，空值仍回落到租户通用配置。
 """
 
+import logging
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.compliance.remediation import (
+    APPROVER_SEVERITIES,
+    default_approvers,
+    normalize_approvers,
+)
 from idca.domains.reviews.report import TEMPLATES, ReportBranding, branding_from_settings
 from idca.knowledge.classification import MATRIX_IDS, normalize_matrix_id
 from idca.platform.config import get_settings
 from idca.platform.errors import AppError, NotFoundError
 from idca.platform.models import ClassificationRuleVersion, TenantSettings
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize_rule(rule: dict) -> dict:
@@ -166,6 +175,74 @@ class SettingsService:
             self.session.add(row)
         row.attachment_quota_mb = quota_mb
         row.attachment_limit = limit
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def remediation_approvers(
+        self, tenant_id: str
+    ) -> tuple[dict | None, dict, dict]:
+        """自动会签人：返回租户覆盖原始值、生效映射与全局映射（按 high/medium/low）。
+
+        覆盖值为 `None` 表示未配置、回落全局；非 `None`（含空对象）时整表替换全局：
+        缺失的严重度不自动带出。
+        """
+        row = await self._row(tenant_id)
+        global_map = {
+            severity: default_approvers(severity)
+            for severity in APPROVER_SEVERITIES
+        }
+        raw = row.remediation_approvers_by_severity if row is not None else None
+        if not isinstance(raw, dict):
+            return (None, global_map, global_map)
+        effective: dict[str, list[str]] = {}
+        for severity in APPROVER_SEVERITIES:
+            value = raw.get(severity) or []
+            # 与 remediation._auto_approvers 相同的宽容解析：单字符串按逗号分隔
+            if isinstance(value, str):
+                value = value.split(",")
+            if not isinstance(value, list):
+                logger.warning("租户自动会签人的 %s 取值需为数组", severity)
+                effective[severity] = []
+                continue
+            try:
+                effective[severity] = normalize_approvers(
+                    [str(item) for item in value]
+                )
+            except ValueError as exc:
+                logger.warning("租户自动会签人配置无效：%s", exc)
+                effective[severity] = []
+        override = {
+            severity: emails for severity, emails in effective.items() if emails
+        }
+        return (override, effective, global_map)
+
+    async def update_remediation_approvers(
+        self,
+        tenant_id: str,
+        actor_email: str,
+        *,
+        by_severity: dict | None,
+    ) -> TenantSettings:
+        """保存租户级自动会签人；`None` 表示清除覆盖、回落全局配置。
+
+        非 `None` 时整表替换：只保留非空列表，缺失的严重度不自动带出。
+        """
+        if by_severity is not None:
+            cleaned: dict[str, list[str]] = {}
+            for severity in APPROVER_SEVERITIES:
+                emails = normalize_approvers(
+                    [str(item) for item in by_severity.get(severity) or []]
+                )
+                if emails:
+                    cleaned[severity] = emails
+            by_severity = cleaned
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.remediation_approvers_by_severity = by_severity
         row.updated_by = actor_email
         await self.session.commit()
         await self.session.refresh(row)

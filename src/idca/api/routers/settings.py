@@ -18,9 +18,12 @@ from idca.api.schemas import (
     ClassificationRuleVersionRead,
     ClassificationSettingsRead,
     ClassificationSettingsUpdate,
+    RemediationApproversRead,
+    RemediationApproversUpdate,
     ReportSettingsRead,
     ReportSettingsUpdate,
 )
+from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.settings.service import SettingsService
 from idca.knowledge.classification import (
     available_matrices,
@@ -339,6 +342,69 @@ async def update_attachment_limits(
             "limit": payload.limit,
             "quota_overridden": payload.quota_mb is not None,
             "limit_overridden": payload.limit is not None,
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _approvers_read(
+    service: SettingsService, tenant_id: str
+) -> RemediationApproversRead:
+    row = await service.get_report(tenant_id)
+    override, effective, global_map = await service.remediation_approvers(tenant_id)
+    return RemediationApproversRead(
+        by_severity=override,
+        effective_by_severity=effective,
+        global_by_severity=global_map,
+        max_approvers=MAX_APPROVERS,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/remediation-approvers", response_model=ApiResponse[RemediationApproversRead]
+)
+async def read_remediation_approvers(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[RemediationApproversRead]:
+    """读取自动会签人：`by_severity` 为空表示未覆盖、创建任务时回落全局配置。"""
+    service = SettingsService(session)
+    data = await _approvers_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/remediation-approvers", response_model=ApiResponse[RemediationApproversRead]
+)
+async def update_remediation_approvers(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: RemediationApproversUpdate,
+) -> ApiResponse[RemediationApproversRead]:
+    """保存自动会签人；整表替换，留空档位（或整体空值）表示该档不自动带出、回落全局。"""
+    service = SettingsService(session)
+    await service.update_remediation_approvers(
+        user.tenant_id,
+        user.email,
+        by_severity=payload.by_severity,
+    )
+    data = await _approvers_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "remediation_approvers",
+            "overridden": payload.by_severity is not None,
+            "counts": {
+                severity: len(emails)
+                for severity, emails in (data.by_severity or {}).items()
+            },
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

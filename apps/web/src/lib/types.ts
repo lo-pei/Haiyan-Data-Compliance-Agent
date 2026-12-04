@@ -207,6 +207,17 @@ export type AttachmentLimits = {
   updated_at: string | null;
 };
 
+export type RemediationApproverSeverity = "high" | "medium" | "low";
+
+export type RemediationApprovers = {
+  by_severity: Partial<Record<RemediationApproverSeverity, string[]>> | null;
+  effective_by_severity: Record<RemediationApproverSeverity, string[]>;
+  global_by_severity: Record<RemediationApproverSeverity, string[]>;
+  max_approvers: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"
