@@ -48,6 +48,7 @@ import type {
   Review,
   ReviewPage,
   ReviewStats,
+  ReportCoverSettings,
   ReportSettings,
   RemediationAlertRecipients,
   RemediationApprovers,
@@ -347,6 +348,19 @@ export function updateApprovalGroups(payload: {
   groups: { name: string; members: string[] }[] | null;
 }): Promise<ApprovalGroups> {
   return request<ApprovalGroups>("/api/v1/settings/approval-groups", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getReportCover(): Promise<ReportCoverSettings> {
+  return request<ReportCoverSettings>("/api/v1/settings/report-cover");
+}
+
+export function updateReportCover(payload: {
+  cover: { recipient: string; note: string } | null;
+}): Promise<ReportCoverSettings> {
+  return request<ReportCoverSettings>("/api/v1/settings/report-cover", {
     method: "PUT",
     body: JSON.stringify(payload),
   });

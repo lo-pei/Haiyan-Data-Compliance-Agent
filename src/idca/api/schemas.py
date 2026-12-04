@@ -489,6 +489,30 @@ class ApprovalGroupsUpdate(BaseModel):
         return self
 
 
+class ReportCoverItem(BaseModel):
+    """报告封面附加文案：报送对象一行 + 附加说明（可多行）。"""
+
+    recipient: str = ""
+    note: str = ""
+
+
+class ReportCoverRead(BaseModel):
+    """封面附加文案：`cover` 为租户配置（`None` 表示未配置、封面不显示附加文案）。"""
+
+    cover: ReportCoverItem | None = None
+    effective_cover: ReportCoverItem
+    max_recipient: int
+    max_note: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class ReportCoverUpdate(BaseModel):
+    """封面附加文案保存；`None` 或两项都为空表示清除配置。"""
+
+    cover: ReportCoverItem | None = None
+
+
 class RemediationAlertRecipientsRead(BaseModel):
     """整改告警接收人：`by_severity` 为租户覆盖原始值（`None` 表示未覆盖、回落全局）。"""
 

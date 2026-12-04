@@ -33,13 +33,21 @@ from idca.api.schemas import (
     RemediationReopenApprovalUpdate,
     RemediationReopenLimitRead,
     RemediationReopenLimitUpdate,
+    ReportCoverItem,
+    ReportCoverRead,
+    ReportCoverUpdate,
     ReportSettingsRead,
     ReportSettingsUpdate,
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
 from idca.domains.law.updates import MAX_LAW_APPROVER_CODES
-from idca.domains.settings.service import MAX_APPROVAL_GROUPS, SettingsService
+from idca.domains.settings.service import (
+    MAX_APPROVAL_GROUPS,
+    MAX_COVER_NOTE,
+    MAX_COVER_RECIPIENT,
+    SettingsService,
+)
 from idca.knowledge.classification import (
     available_matrices,
     classify_preview,
@@ -554,6 +562,67 @@ async def update_approval_groups(
             "counts": {
                 group.name: len(group.members) for group in data.groups or []
             },
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+async def _report_cover_read(
+    service: SettingsService, tenant_id: str
+) -> ReportCoverRead:
+    row = await service.get_report(tenant_id)
+    override, effective = await service.report_cover(tenant_id)
+    return ReportCoverRead(
+        cover=None if override is None else ReportCoverItem(**override),
+        effective_cover=ReportCoverItem(**effective),
+        max_recipient=MAX_COVER_RECIPIENT,
+        max_note=MAX_COVER_NOTE,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("/report-cover", response_model=ApiResponse[ReportCoverRead])
+async def read_report_cover(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[ReportCoverRead]:
+    """读取封面附加文案：`cover` 为空表示未配置，封面只显示标题与元信息。"""
+    service = SettingsService(session)
+    data = await _report_cover_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put("/report-cover", response_model=ApiResponse[ReportCoverRead])
+async def update_report_cover(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: ReportCoverUpdate,
+) -> ApiResponse[ReportCoverRead]:
+    """保存封面附加文案；`null` 或两项都为空表示清除，之后导出的报告按新文案生成封面。"""
+    service = SettingsService(session)
+    cover = None if payload.cover is None else payload.cover.model_dump()
+    try:
+        await service.update_report_cover(user.tenant_id, user.email, cover=cover)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    data = await _report_cover_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "report_cover",
+            "overridden": data.cover is not None,
+            # 审计只记是否覆盖与长度，不记录客户自由文本
+            "has_recipient": bool(data.effective_cover.recipient),
+            "note_lines": len(
+                [line for line in data.effective_cover.note.splitlines() if line.strip()]
+            ),
+            "note_chars": len(data.effective_cover.note),
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

@@ -81,9 +81,12 @@ def add_pdf_cover(
     subtitle: str,
     meta_lines: list[str],
     confidential: str,
+    recipient: str = "",
+    note: str = "",
 ) -> None:
-    """封面页：机构名、标题、副标题、元信息、日期与保密声明，居中排版。
+    """封面页：机构名、标题、副标题、元信息、报送对象、日期、附加说明与保密声明，居中排版。
 
+    `recipient` / `note` 为租户级封面附加文案（CR-176），空串不显示。
     调用方随后 `pdf.add_page()` 让正文另起一页。
     """
 
@@ -100,7 +103,14 @@ def add_pdf_cover(
     pdf.ln(12)
     for line in meta_lines:
         centered(line, 11, 8)
+    if recipient:
+        centered(recipient, 11, 8)
     pdf.ln(8)
     centered(datetime.now().strftime("%Y-%m-%d"), 11, 8)
-    pdf.ln(18)
+    if note:
+        pdf.ln(6)
+        centered(note, 10, 8)
+        pdf.ln(10)
+    else:
+        pdf.ln(18)
     centered(confidential, 10, 8)

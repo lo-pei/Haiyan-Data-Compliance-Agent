@@ -35,6 +35,9 @@ class ReportBranding:
     org_name: str = "IDCA 智能数据合规"
     title: str = "个人信息保护合规审查报告"
     confidential: str = "内部资料 · 请勿外传"
+    # 租户级封面附加文案（CR-176）：报送对象一行与附加说明（可多行），空串不显示
+    recipient: str = ""
+    note: str = ""
 
     @property
     def footer(self) -> str:
@@ -436,7 +439,7 @@ def add_docx_cover(
     subtitle: str,
     meta_lines: list[str],
 ) -> None:
-    """封面：机构名、报告标题、副标题、元信息与保密声明，调用方随后插分页符。"""
+    """封面：机构名、报告标题、副标题、元信息、报送对象、日期、附加说明与保密声明，调用方随后插分页符。"""
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Pt
 
@@ -455,7 +458,14 @@ def add_docx_cover(
     centered(subtitle, 16, space_after=36)
     for line in meta_lines:
         centered(line, 11, space_after=8)
-    centered(datetime.now().strftime("%Y-%m-%d"), 11, space_after=60)
+    if brand.recipient:
+        centered(brand.recipient, 11, space_after=8)
+    # 有附加说明时日期后不留大段空白，说明单独占一段
+    centered(
+        datetime.now().strftime("%Y-%m-%d"), 11, space_after=12 if brand.note else 60
+    )
+    if brand.note:
+        centered(brand.note, 10, space_after=24)
     centered(brand.confidential, 10)
 
 
@@ -709,6 +719,8 @@ def _pdf_new(review: Review, brand: ReportBranding, *, title: str | None = None)
         subtitle=review.document_filename,
         meta_lines=[f"审查编号：{review.id}", f"规则集版本：{review.rule_set_version}"],
         confidential=brand.confidential,
+        recipient=brand.recipient,
+        note=brand.note,
     )
     pdf.add_page()
     return pdf

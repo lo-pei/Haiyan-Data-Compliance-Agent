@@ -399,6 +399,9 @@ class TenantSettings(Base):
     report_confidential: Mapped[str] = mapped_column(String(120), default="")
     # 分模板覆盖：{"executive": {"title": "...", "confidential": "..."}}，空值回落上面的通用配置
     report_template_branding: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 封面附加文案：{"recipient": "报送对象一行", "note": "附加说明（可多行）"}，
+    # NULL 表示未配置，封面不显示附加文案
+    report_cover: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # standard / executive / audit，与 report.TEMPLATES 保持一致
     default_template: Mapped[str] = mapped_column(String(20), default="standard")
     # 分级矩阵模板 ID（knowledge/matrices），空值使用默认模板

@@ -321,6 +321,8 @@ def report_pdf(item: DpiaAssessment, *, branding: ReportBranding | None = None) 
             f"得分：{item.score}"
         ],
         confidential=brand.confidential,
+        recipient=brand.recipient,
+        note=brand.note,
     )
     pdf.add_page()
 

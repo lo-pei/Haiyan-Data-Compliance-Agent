@@ -14,6 +14,7 @@ import {
   getRemediationEmailTemplates,
   getRemediationReopenApproval,
   getRemediationReopenLimit,
+  getReportCover,
   getReportSettings,
   listClassificationRuleVersions,
   restoreClassificationRuleVersion,
@@ -27,6 +28,7 @@ import {
   updateRemediationEmailTemplates,
   updateRemediationReopenApproval,
   updateRemediationReopenLimit,
+  updateReportCover,
   updateReportSettings,
 } from "@/lib/api";
 import type {
@@ -43,6 +45,7 @@ import type {
   RemediationEmailTemplates,
   RemediationReopenApproval,
   RemediationReopenLimit,
+  ReportCoverSettings,
   ReportSettings,
 } from "@/lib/types";
 
@@ -383,11 +386,18 @@ export default function ReportSettingsPage() {
   const [approvalGroupsBusy, setApprovalGroupsBusy] = useState(false);
   const [approvalGroupsNotice, setApprovalGroupsNotice] = useState("");
   const [approvalGroupsError, setApprovalGroupsError] = useState("");
+  const [reportCover, setReportCover] = useState<ReportCoverSettings | null>(null);
+  const [coverRecipient, setCoverRecipient] = useState("");
+  const [coverNote, setCoverNote] = useState("");
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverNotice, setCoverNotice] = useState("");
+  const [coverError, setCoverError] = useState("");
 
   const load = useCallback(async () => {
     try {
       const [
         report,
+        reportCoverData,
         classification,
         history,
         limitsData,
@@ -400,6 +410,7 @@ export default function ReportSettingsPage() {
         approvalGroupsData,
       ] = await Promise.all([
         getReportSettings(),
+        getReportCover(),
         getClassificationSettings(),
         listClassificationRuleVersions(HISTORY_PAGE_SIZE, 0).catch(() => null),
         getAttachmentLimits(),
@@ -413,6 +424,9 @@ export default function ReportSettingsPage() {
       ]);
       setSaved(report);
       setForm(brandingForm(report));
+      setReportCover(reportCoverData);
+      setCoverRecipient(reportCoverData.effective_cover.recipient);
+      setCoverNote(reportCoverData.effective_cover.note);
       setMatrixData(classification);
       setMatrix(classification.matrix);
       setRules((classification.custom_rules ?? []).map(ruleToForm));
@@ -761,6 +775,49 @@ export default function ReportSettingsPage() {
       setApprovalGroupsError(err instanceof ApiError ? err.message : "清空审批组失败");
     } finally {
       setApprovalGroupsBusy(false);
+    }
+  }
+
+  async function submitReportCover() {
+    setCoverNotice("");
+    setCoverError("");
+    setCoverBusy(true);
+    try {
+      const data = await updateReportCover({
+        cover: {
+          recipient: coverRecipient.trim(),
+          note: coverNote.trim(),
+        },
+      });
+      setReportCover(data);
+      setCoverRecipient(data.effective_cover.recipient);
+      setCoverNote(data.effective_cover.note);
+      setCoverNotice(
+        data.cover
+          ? "已保存，之后导出的审查报告与 DPIA 报告封面按此文案生成"
+          : "两项均为空，已清除封面附加文案",
+      );
+    } catch (err) {
+      setCoverError(err instanceof ApiError ? err.message : "保存封面文案失败");
+    } finally {
+      setCoverBusy(false);
+    }
+  }
+
+  async function clearReportCover() {
+    setCoverNotice("");
+    setCoverError("");
+    setCoverBusy(true);
+    try {
+      const data = await updateReportCover({ cover: null });
+      setReportCover(data);
+      setCoverRecipient("");
+      setCoverNote("");
+      setCoverNotice("已清除封面附加文案，封面恢复默认布局");
+    } catch (err) {
+      setCoverError(err instanceof ApiError ? err.message : "清除封面文案失败");
+    } finally {
+      setCoverBusy(false);
     }
   }
 
@@ -1172,6 +1229,98 @@ export default function ReportSettingsPage() {
         <p className="mt-2 font-mono text-[11px]">
           最近操作人 {saved?.updated_by || "—"}
         </p>
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">封面附加文案</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {reportCover
+              ? reportCover.cover === null
+                ? "未配置"
+                : "租户配置"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          审查报告与 DPIA 报告的 Word / PDF 封面可增加一行「报送对象」与一段「附加说明」（如文号、用途说明），
+          保存后立即对导出生效；留空则不显示。报送对象最多{" "}
+          {reportCover?.max_recipient ?? 80} 字，附加说明最多{" "}
+          {reportCover?.max_note ?? 300} 字，可分多行。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <label className="block text-xs text-ink-muted">
+              报送对象（可选，一行）
+              <input
+                aria-label="封面报送对象"
+                value={coverRecipient}
+                maxLength={reportCover?.max_recipient ?? 80}
+                onChange={(event) => setCoverRecipient(event.target.value)}
+                placeholder="如 报送：集团合规委员会"
+                className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="block text-xs text-ink-muted">
+              附加说明（可选，可多行）
+              <textarea
+                aria-label="封面附加说明"
+                value={coverNote}
+                maxLength={reportCover?.max_note ?? 300}
+                onChange={(event) => setCoverNote(event.target.value)}
+                rows={3}
+                placeholder="如 本报告仅用于内部合规审查，未经授权不得对外提供。"
+                className="mt-1.5 w-full border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+              生效：
+              {reportCover &&
+              (reportCover.effective_cover.recipient ||
+                reportCover.effective_cover.note)
+                ? [
+                    reportCover.effective_cover.recipient,
+                    reportCover.effective_cover.note,
+                  ]
+                    .filter(Boolean)
+                    .join("；")
+                : "未配置（封面不显示附加文案）"}
+            </p>
+            {coverError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {coverError}
+              </p>
+            ) : null}
+            {coverNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {coverNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={coverBusy}
+                onClick={() => void submitReportCover()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {coverBusy ? "保存中…" : "保存封面文案"}
+              </button>
+              <button
+                type="button"
+                disabled={coverBusy}
+                onClick={() => void clearReportCover()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空封面文案
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {reportCover?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">

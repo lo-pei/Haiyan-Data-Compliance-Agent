@@ -39,6 +39,35 @@ logger = logging.getLogger(__name__)
 MAX_APPROVAL_GROUPS = 20
 MAX_APPROVAL_GROUP_NAME = 60
 
+# 报告封面附加文案：报送对象一行 + 附加说明（可多行）
+MAX_COVER_RECIPIENT = 80
+MAX_COVER_NOTE = 300
+
+
+def normalize_report_cover(cover: dict | None) -> dict | None:
+    """封面附加文案归一：去除首尾空白、逐行清理附加说明并丢弃空行。
+
+    `None` 表示未配置；两项都为空同样视为未配置，返回 `None`。
+    校验失败抛中文 `ValueError`；返回 `{"recipient": ..., "note": ...}`。
+    """
+    if cover is None:
+        return None
+    if not isinstance(cover, dict):
+        raise ValueError("封面文案需为对象")
+    recipient = str(cover.get("recipient") or "").strip()
+    note = "\n".join(
+        line.strip()
+        for line in str(cover.get("note") or "").strip().splitlines()
+        if line.strip()
+    )
+    if len(recipient) > MAX_COVER_RECIPIENT:
+        raise ValueError(f"报送对象最多 {MAX_COVER_RECIPIENT} 个字符")
+    if len(note) > MAX_COVER_NOTE:
+        raise ValueError(f"附加说明最多 {MAX_COVER_NOTE} 个字符")
+    if not recipient and not note:
+        return None
+    return {"recipient": recipient, "note": note}
+
 
 def normalize_approval_groups(groups: list | None) -> list[dict]:
     """审批组整表归一：名称去空白、忽略大小写去重；成员走会签人归一（小写去重、≤10）。
@@ -189,11 +218,49 @@ class SettingsService:
         if isinstance(override, dict):
             title = override.get("title") or title
             confidential = override.get("confidential") or confidential
+        try:
+            cover = normalize_report_cover(row.report_cover)
+        except ValueError as exc:
+            # 脏数据不阻断导出：按未配置封面文案处理
+            logger.warning("租户封面文案配置无效：%s", exc)
+            cover = None
         return ReportBranding(
             org_name=row.report_org_name or base.org_name,
             title=title,
             confidential=confidential,
+            recipient=(cover or {}).get("recipient", ""),
+            note=(cover or {}).get("note", ""),
         )
+
+    async def report_cover(self, tenant_id: str) -> tuple[dict | None, dict]:
+        """封面附加文案：返回租户覆盖（归一后）与生效值；`None` 表示未配置。
+
+        脏数据（非对象、超长）按未配置处理并告警，不阻断设置页读取。
+        """
+        row = await self._row(tenant_id)
+        try:
+            cleaned = normalize_report_cover(
+                row.report_cover if row is not None else None
+            )
+        except ValueError as exc:
+            logger.warning("租户封面文案配置无效：%s", exc)
+            cleaned = None
+        return (cleaned, cleaned or {"recipient": "", "note": ""})
+
+    async def update_report_cover(
+        self, tenant_id: str, actor_email: str, *, cover: dict | None
+    ) -> TenantSettings:
+        """保存封面附加文案；`None` 或两项都为空表示清除配置。"""
+        cleaned = normalize_report_cover(cover)
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.report_cover = cleaned
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
 
     async def attachment_limits(
         self, tenant_id: str

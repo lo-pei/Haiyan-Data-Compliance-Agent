@@ -257,6 +257,20 @@ export type ApprovalGroups = {
   updated_at: string | null;
 };
 
+export type ReportCover = {
+  recipient: string;
+  note: string;
+};
+
+export type ReportCoverSettings = {
+  cover: ReportCover | null;
+  effective_cover: ReportCover;
+  max_recipient: number;
+  max_note: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type RemediationAlertRecipients = {
   by_severity: Partial<Record<RemediationApproverSeverity, string[]>> | null;
   effective_by_severity: Record<RemediationApproverSeverity, string[]>;
