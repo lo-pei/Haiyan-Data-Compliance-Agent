@@ -97,6 +97,18 @@ const DIFF_STATUS_LABELS: Record<string, string> = {
   removed: "删除条",
   updated: "修订",
 };
+// 差评原因分类：与后端 qa_history.FEEDBACK_REASONS 保持同码同序
+const QA_FEEDBACK_REASONS: { value: string; label: string }[] = [
+  { value: "citation_issue", label: "引用不准确或缺失" },
+  { value: "conclusion_wrong", label: "结论不正确" },
+  { value: "incomplete", label: "回答不完整" },
+  { value: "outdated", label: "法规文本过期" },
+  { value: "irrelevant", label: "答非所问" },
+  { value: "other", label: "其他原因" },
+];
+const QA_FEEDBACK_REASON_LABELS: Record<string, string> = Object.fromEntries(
+  QA_FEEDBACK_REASONS.map((item) => [item.value, item.label]),
+);
 
 /** 逐字差异：删除段红色删除线、新增段绿色下划线，相同段正常显示。 */
 function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
@@ -337,16 +349,22 @@ export default function LawPage() {
     }
   }
 
-  async function rateQaRecord(recordId: string, useful: boolean) {
-    let note = "";
-    if (!useful) {
+  async function rateQaRecord(
+    recordId: string,
+    useful: boolean,
+    reason = "",
+    existingNote?: string,
+  ) {
+    let note = existingNote ?? "";
+    if (!useful && existingNote === undefined) {
       const input = window.prompt("这个答案哪里没用？（可留空）", "");
       if (input === null) return;
       note = input;
     }
+    const nextReason = useful ? "" : reason;
     setQaHistoryError("");
     try {
-      await submitLawQaFeedback(recordId, { useful, note });
+      await submitLawQaFeedback(recordId, { useful, note, reason: nextReason });
       setQaRecords((rows) =>
         rows.map((row) =>
           row.id === recordId
@@ -354,6 +372,7 @@ export default function LawPage() {
                 ...row,
                 feedback: useful ? "helpful" : "unhelpful",
                 feedback_note: note,
+                feedback_reason: nextReason,
               }
             : row,
         ),
@@ -1013,6 +1032,15 @@ export default function LawPage() {
                   .join(" · ")}
               </p>
             ) : null}
+            {qaFeedbackStats && qaFeedbackStats.by_reason.length > 0 ? (
+              <p className="mt-1 font-mono text-[11px] leading-5 text-ink-muted">
+                差评原因：
+                {qaFeedbackStats.by_reason
+                  .slice(0, 8)
+                  .map((row) => `${row.label} ${row.count}`)
+                  .join(" · ")}
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 状态
@@ -1093,6 +1121,13 @@ export default function LawPage() {
                       {record.feedback ? (
                         <p className="mt-1 text-[11px] text-ink-muted">
                           反馈：{record.feedback === "helpful" ? "有用" : "没用"}
+                          {record.feedback === "unhelpful" &&
+                          record.feedback_reason
+                            ? ` · ${
+                                QA_FEEDBACK_REASON_LABELS[record.feedback_reason] ??
+                                record.feedback_reason
+                              }`
+                            : ""}
                           {record.feedback_note ? ` · ${record.feedback_note}` : ""}
                         </p>
                       ) : null}
@@ -1120,6 +1155,28 @@ export default function LawPage() {
                       >
                         没用
                       </button>
+                      {record.feedback === "unhelpful" ? (
+                        <select
+                          value={record.feedback_reason}
+                          onChange={(event) =>
+                            void rateQaRecord(
+                              record.id,
+                              false,
+                              event.target.value,
+                              record.feedback_note,
+                            )
+                          }
+                          aria-label="差评原因"
+                          className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                        >
+                          <option value="">未注明原因</option>
+                          {QA_FEEDBACK_REASONS.map((reason) => (
+                            <option key={reason.value} value={reason.value}>
+                              {reason.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => void exportQaRecord(record.id)}

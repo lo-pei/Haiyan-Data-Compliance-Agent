@@ -11,6 +11,17 @@ from idca.platform.models import LawQaRecord
 
 PURGE_DEFAULT_DAYS = 180
 
+# 差评原因分类：代码 → 中文标签。代码落库与统计聚合，标签供接口与页面展示。
+FEEDBACK_REASONS: dict[str, str] = {
+    "citation_issue": "引用不准确或缺失",
+    "conclusion_wrong": "结论不正确",
+    "incomplete": "回答不完整",
+    "outdated": "法规文本过期",
+    "irrelevant": "答非所问",
+    "other": "其他原因",
+}
+FEEDBACK_REASON_UNSPECIFIED = "未注明原因"
+
 
 async def save_record(
     session: AsyncSession,
@@ -108,15 +119,24 @@ async def record_feedback(
     *,
     useful: bool,
     note: str = "",
+    reason: str = "",
     actor: str = "",
     now: datetime | None = None,
 ) -> LawQaRecord | None:
-    """记录用户对答案的评价，同一记录以最后一次反馈为准。"""
+    """记录用户对答案的评价，同一记录以最后一次反馈为准。
+
+    差评原因只对差评有意义：好评一律清空；未知代码按未注明处理（路由已先行
+    校验，这里兜住直接调用服务的场景）。
+    """
     item = await get_record(session, tenant_id, record_id)
     if item is None:
         return None
     item.feedback = "helpful" if useful else "unhelpful"
     item.feedback_note = note.strip()[:500]
+    reason = reason.strip()
+    item.feedback_reason = (
+        reason if not useful and reason in FEEDBACK_REASONS else ""
+    )
     item.feedback_by = actor[:255]
     item.feedback_at = now or datetime.now(UTC)
     await session.commit()
@@ -131,7 +151,7 @@ async def feedback_stats(
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> dict:
-    """租户内问答反馈汇总：整体计数、好评率与按法规 / Prompt 版本分组。
+    """租户内问答反馈汇总：整体计数、好评率与按法规 / Prompt 版本 / 差评原因分组。
 
     时间范围按提问时间（`created_at`）过滤，而不是反馈时间：未评价记录没有
     `feedback_at`，按反馈时间过滤会把它们整体排除，`unrated` 就失去意义。
@@ -203,6 +223,22 @@ async def feedback_stats(
         by_prompt.append(bucket)
     by_prompt.sort(key=lambda item: (-item["total"], item["prompt_version"]))
 
+    # 差评原因分布：只统计差评记录，空代码归入「未注明原因」
+    reason_rows = await session.execute(
+        select(LawQaRecord.feedback_reason, func.count())
+        .where(*conditions, LawQaRecord.feedback == "unhelpful")
+        .group_by(LawQaRecord.feedback_reason)
+    )
+    by_reason = [
+        {
+            "reason": reason or "",
+            "label": FEEDBACK_REASONS.get(reason or "", FEEDBACK_REASON_UNSPECIFIED),
+            "count": int(count or 0),
+        }
+        for reason, count in reason_rows
+    ]
+    by_reason.sort(key=lambda item: (-item["count"], item["reason"]))
+
     rated = helpful + unhelpful
     return {
         "total": total,
@@ -212,6 +248,7 @@ async def feedback_stats(
         "helpful_ratio": round(helpful / rated, 3) if rated else 0.0,
         "by_law": by_law,
         "by_prompt": by_prompt,
+        "by_reason": by_reason,
     }
 
 

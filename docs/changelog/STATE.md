@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.117.1` · 对应 CR [CR-20261204-157](2026/CR-20261204-157-report-placeholder-inventory.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.118.0` · 对应 CR [CR-20261204-158](2026/CR-20261204-158-law-qa-feedback-reason.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.117.1` |
+| 当前版本 | `v0.118.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.113.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0045，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0046，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -131,6 +131,7 @@
 | 删除条文引用检查 | `domains/law/updates.py` 新增 `removed_rule_refs`（删除条文仍被哪些内置规则引用，写入 diff 的 `removed_references`，创建时持久化、应用时按最新状态重算）与 `qa_reference_check`（租户内已回答问答对删除条文的引用，只扫最近 5000 条、超限 `truncated`）；更新单创建与详情响应新增 `qa_references`（按请求租户现算，列表不计算）；`/law` 更新单对删除条文显示规则引用红色提示与「问答引用检查」按钮（CR-150） |
 | 开放 API | 迁移 0045 新建 `api_keys`（只存 SHA-256 哈希，明文仅创建响应返回一次）；独立前缀 `/open/v1` 提供 4 条只读路由（审查列表/详情、统计、归档投递状态，覆盖 D5 的三个 M2 能力），用受限 API Key 鉴权（`X-API-Key` 优先、兼容 `Bearer idca_sk_...`）；范围白名单仅 `review:read` / `report:read`，单租户有效 Key 上限 20，`last_used_at` 60 秒节流回填，吊销幂等；管理接口 `/api/v1/api-keys`（签发/列表/吊销，新权限码 `apikey:manage`），审计 `api_key_created` / `api_key_revoked`；读模型抽到 `api/presenters.py` 与内部接口同源；限流、请求级审计与版本化弃用留待 GA 前（CR-156） |
 | 报告占位符清单 | 试点交付包附件 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md)（D4 交付物）：三套模板结构与定位、四项可配置项（机构名/标题/保密声明/默认模板）与回落链、占位符矩阵（抬头、基本信息 8 行、逐条 13 字段 × 模板 × 格式）、覆盖缺口两态措辞、关联导出物、法务验收核对表与已知限制；如实记录 DOCX 与 Markdown 的字段覆盖差异（CR-157） |
+| 问答差评原因分类 | 迁移 0046 给 `law_qa_records` 加 `feedback_reason`（`String(32)`，默认空串）：6 类固定原因代码 → 中文标签定义在 `qa_history.FEEDBACK_REASONS`；反馈接口 `reason` 非空且不在枚举内 422、好评清空、审计记代码；`feedback-stats` 增 `by_reason[]`（只统计差评、含「未注明原因」桶、标签由后端返回、计数降序）；`/law` 页差评后行内原因下拉、统计区原因分布（CR-158） |
 
 ## 3. 接口清单
 
@@ -189,8 +190,8 @@
 | POST | `/api/v1/law/ask` | `law:read`，单轮问答 `{question(2..500), law, top_k(1..8)}`；返回 `status=answered|refused`、五段式答案、已校验引用 `basis[]`、`confidence`、`prompt_version`、召回条文 `retrieved[]` 与 `record_id`；作答/拒答均落问答记录，未配置模型 503 |
 | GET | `/api/v1/law/qa-records` | `law:read`，租户内问答记录分页（`limit` / `offset`），时间倒序；可按 `status`（`answered` / `refused`，其它值 422）/ `law_code`（去空格转大写精确匹配）/ `keyword`（问题原文包含匹配）过滤，计数与查询同条件；摘要不含完整快照 |
 | GET | `/api/v1/law/qa-records/{id}` | `law:read`，问答详情（含 `result` 快照），跨租户 404 |
-| GET | `/api/v1/law/qa-records/feedback-stats` | `law:read`，问答反馈汇总：`total` / `helpful` / `unhelpful` / `unrated` / `helpful_ratio`（3 位小数，只算有反馈记录）与 `by_law[]`（法规代号、总数、好评、差评、好评率，总数降序）；可选 `since` / `until`（按提问时间闭区间，倒置 422）与 `by_prompt[]`（Prompt 版本同口径分组）；租户内聚合，不含原文 |
-| POST | `/api/v1/law/qa-records/{id}/feedback` | `law:read`，提交有用 / 没用评价 `{useful, note(≤500)}`，同一记录以最后一次为准，返回记录详情；跨租户 404；审计 `law_qa_feedback_recorded`（不记原因原文） |
+| GET | `/api/v1/law/qa-records/feedback-stats` | `law:read`，问答反馈汇总：`total` / `helpful` / `unhelpful` / `unrated` / `helpful_ratio`（3 位小数，只算有反馈记录）与 `by_law[]`（法规代号、总数、好评、差评、好评率，总数降序）；可选 `since` / `until`（按提问时间闭区间，倒置 422）与 `by_prompt[]`（Prompt 版本同口径分组）与 `by_reason[]`（差评原因代码、中文标签与计数，只统计差评，空代码为「未注明原因」，计数降序）；租户内聚合，不含原文 |
+| POST | `/api/v1/law/qa-records/{id}/feedback` | `law:read`，提交有用 / 没用评价 `{useful, note(≤500), reason(≤32，可选)}`，`reason` 只接受 `qa_history.FEEDBACK_REASONS` 代码、未知 422，好评清空原因；同一记录以最后一次为准，返回记录详情；跨租户 404；审计 `law_qa_feedback_recorded`（记 `feedback` / `reason` / `note_chars`，不记原因原文） |
 | GET | `/api/v1/law/qa-records/{id}/report` | `law:read`，导出 Markdown（提问、结论、依据、条件/例外/建议与元信息）；审计 `law_qa_report_exported` |
 | POST | `/api/v1/law/updates` | `law:write`，提交新语料（`payload` 对象或整份 `yaml` 二选一，另可带 `note` 与可选 `approvers`/`approval_threshold`），返回待审更新单（差异三态、字段新旧值、正文 diff、影响规则、删除条文仍被规则引用的 `removed_references`、本租户问答引用 `qa_references`、版本对比）；无差异或缺 `corpus_version` 422 |
 | GET | `/api/v1/law/updates` | `law:read`，更新单分页 `{items,total,limit,offset}`，时间倒序，可按 `status` / `law` 过滤，含会签人与逐人结论 |
@@ -244,7 +245,6 @@
 ## 4. 未开始
 
 - DPIA PDF（需确定中文字体渲染方案）；法规问答记录无归档式清理
-- 问答反馈差评原因分类（Prompt 版本与时间范围统计已支持，CR-148）
 - 按严重程度自动选会签人已支持（全局 JSON 配置）；短信通道（邮件与 Webhook 已可用，邮件模板仍未做）
 - 法规更新单会签人仍需手工填写
 
@@ -275,7 +275,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 486 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 488 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -347,7 +347,7 @@ docker compose up -d --build
 - 预置角色权限在启动时对齐代码预设：自建角色不受影响，但若未来开放角色自定义，这套覆盖式同步需改为增量补权限。设置页对非管理员不显示入口，直接访问 URL 会看到 403 文案。
 - 批量审查上限 50 份、逐条事务提交，单条失败只跳过不重试；只写一条 `reviews_batch_created` 审计，不为每条审查补 `review_created`；进度看板只有当前快照，无历史趋势与预计完成时间。
 - 严重度/状态筛选只在前端生效、不入 URL；勾选与筛选刷新后重置。
-- 问答反馈统计已支持按法规 / Prompt 版本分组与提问时间范围（CR-148，前端有日期控件与 `by_prompt` 明细）；仍无差评原因分类；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
+- 问答反馈统计已支持按法规 / Prompt 版本分组、提问时间范围（CR-148，前端有日期控件与 `by_prompt` 明细）与差评原因分类（CR-158：6 类固定枚举、`by_reason` 含「未注明」桶、页面行内下拉与分布展示）；原因不可租户自定义、未与法规/版本交叉分组；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
 - 整改自动会签人依赖全局 JSON 配置，无租户级与页面维护；自动模式通过人数固定为全员通过；配置非法只在创建任务时告警并退回单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级、法规来源失败/恢复与自动建单失败；同步告警仍只有 Webhook；正文为 JSON 无 HTML 模板；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
 - 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff，款/项级结构化对齐未做）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条、无页码跳转；批量确认只覆盖当前页已勾选），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
@@ -360,7 +360,7 @@ docker compose up -d --build
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；后续可选：结构化款/项对齐、快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道（投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
-6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；问答反馈差评原因分类（Prompt 版本与时间范围已完成，CR-148）。
+6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化（问答反馈差评原因分类已完成，CR-158）。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
 ## 9. 关键文件索引
@@ -389,7 +389,7 @@ docker compose up -d --build
 | [src/idca/domains/law/watch.py](../../src/idca/domains/law/watch.py) | 法规来源监听：抓取、整页与逐段指纹比对、受影响条号、状态与失败累计、失败退避（含确定性抖动）、进程内巡检、变化后自动建待审更新单（默认关闭；跨来源合并与建单失败告警） |
 | [tests/test_law_watch.py](../../tests/test_law_watch.py) | 来源监听：基线/变化/确认、自动建单去重、跨来源合并、条号冲突保留与人工单不合并用例 |
 | [tests/test_law_watch_alerts.py](../../tests/test_law_watch_alerts.py) | 退避告警：阈值跨越与恢复、双通道投递记录、自动建单失败告警用例 |
-| [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计（时间范围 / Prompt 版本分组）与 Markdown 报告 |
+| [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计（时间范围 / Prompt 版本 / 差评原因分组，`FEEDBACK_REASONS` 枚举）与 Markdown 报告 |
 | [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、失败与自动建单失败 payload 构造、收件人解析与 Webhook / 邮件推送 |
 | [tests/test_law_source_changes.py](../../tests/test_law_source_changes.py) | 来源变化历史：留档条件、确认留痕、批量确认、接口分页与确认人回显、筛选与待确认计数用例 |
@@ -451,14 +451,14 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0045 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0046 |
 | [alembic/env.py](../../alembic/env.py) | 迁移入口：PostgreSQL 上预建/加宽版本表到 VARCHAR(255) 后再执行迁移（CR-146） |
 | [scripts/check_compose.py](../../scripts/check_compose.py) | compose 编排静态校验：context/dockerfile、端口 vs EXPOSE、健康依赖、命名卷、NEXT_PUBLIC_* 构建参数 |
 | [deploy/vllm/docker-compose.vllm.yml](../../deploy/vllm/docker-compose.vllm.yml) | vLLM 私有化推理叠加编排：GPU 预留、权重只读挂载、`/health` 健康检查与 api 接入（`service_healthy` 依赖） |
 | [deploy/vllm/README.md](../../deploy/vllm/README.md) | vLLM 部署手册：14B/32B 档位、模型获取、启动验证、D2 回归流程与排障 |
 | [src/idca/llm/probe.py](../../src/idca/llm/probe.py) | 端点自检逻辑：模型列表、首条语义规则、semantic-v4 单规则判定 |
 | [scripts/check_vllm_endpoint.py](../../scripts/check_vllm_endpoint.py) | vLLM 端点自检 CLI（模型名核对 + 语义冒烟，退出码 0/1/2） |
-| [apps/web/src/app/law/page.tsx](../../apps/web/src/app/law/page.tsx) | 法规页：检索、问答与反馈统计（时间范围 / Prompt 版本）、更新单（删除条文引用检查）、来源监听与变化历史（逐字差异展开、分页与批量确认） |
+| [apps/web/src/app/law/page.tsx](../../apps/web/src/app/law/page.tsx) | 法规页：检索、问答与反馈统计（时间范围 / Prompt 版本 / 差评原因）、更新单（删除条文引用检查）、来源监听与变化历史（逐字差异展开、分页与批量确认） |
 | [src/idca/domains/open_api/service.py](../../src/idca/domains/open_api/service.py) | 开放接口 API Key：签发、哈希校验、只读范围白名单、上限、吊销与使用时间节流回填 |
 | [src/idca/api/routers/api_keys.py](../../src/idca/api/routers/api_keys.py) | API Key 管理接口（签发/列表/吊销）与审计落点 |
 | [src/idca/api/routers/open_api.py](../../src/idca/api/routers/open_api.py) | 开放只读接口（`/open/v1`）：审查列表/详情、统计、归档投递状态 |

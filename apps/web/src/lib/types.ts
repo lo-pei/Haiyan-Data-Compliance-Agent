@@ -494,6 +494,7 @@ export type LawQaRecord = {
   created_at: string;
   feedback: "" | "helpful" | "unhelpful";
   feedback_note: string;
+  feedback_reason: string;
   feedback_by: string;
   feedback_at: string | null;
 };
@@ -521,6 +522,12 @@ export type LawQaFeedbackPromptStat = {
   helpful_ratio: number;
 };
 
+export type LawQaFeedbackReasonStat = {
+  reason: string;
+  label: string;
+  count: number;
+};
+
 export type LawQaFeedbackStats = {
   total: number;
   helpful: number;
@@ -529,6 +536,7 @@ export type LawQaFeedbackStats = {
   helpful_ratio: number;
   by_law: LawQaFeedbackLawStat[];
   by_prompt: LawQaFeedbackPromptStat[];
+  by_reason: LawQaFeedbackReasonStat[];
 };
 
 export type LawCorpusDiffItem = {

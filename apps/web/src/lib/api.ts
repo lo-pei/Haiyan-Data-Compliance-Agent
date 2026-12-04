@@ -707,11 +707,15 @@ export function getLawQaFeedbackStats(
 
 export function submitLawQaFeedback(
   recordId: string,
-  params: { useful: boolean; note?: string },
+  params: { useful: boolean; note?: string; reason?: string },
 ): Promise<LawQaRecord> {
   return request<LawQaRecord>(`/api/v1/law/qa-records/${recordId}/feedback`, {
     method: "POST",
-    body: JSON.stringify({ useful: params.useful, note: params.note ?? "" }),
+    body: JSON.stringify({
+      useful: params.useful,
+      note: params.note ?? "",
+      reason: params.reason ?? "",
+    }),
   });
 }
 

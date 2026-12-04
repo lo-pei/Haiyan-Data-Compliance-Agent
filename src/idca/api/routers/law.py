@@ -307,13 +307,20 @@ async def submit_qa_feedback(
     record_id: str,
     payload: LawQaFeedbackRequest,
 ) -> ApiResponse[LawQaRecordDetail]:
-    """记录用户对答案的评价（有用 / 没用），同一记录以最后一次为准。"""
+    """记录用户对答案的评价（有用 / 没用），同一记录以最后一次为准。
+
+    `reason` 只接受 `qa_history.FEEDBACK_REASONS` 内的差评原因代码；好评时忽略。
+    """
+    reason = payload.reason.strip()
+    if reason and reason not in qa_history.FEEDBACK_REASONS:
+        raise InvalidPayloadError("反馈原因不在可选范围")
     item = await qa_history.record_feedback(
         session,
         user.tenant_id,
         record_id,
         useful=payload.useful,
         note=payload.note,
+        reason=reason,
         actor=user.email,
     )
     if item is None:
@@ -328,7 +335,8 @@ async def submit_qa_feedback(
         detail={
             "record_id": item.id,
             "feedback": item.feedback,
-            # 反馈原文可能含业务信息，审计只留长度
+            # 原因代码是固定枚举，可安全入审计；反馈原文可能含业务信息，只留长度
+            "reason": item.feedback_reason,
             "note_chars": len(item.feedback_note),
             "status": item.status,
         },

@@ -641,3 +641,142 @@ async def test_feedback_stats_group_by_prompt_and_filter_time(
     )
     assert reversed_range.status_code == 422
     assert "开始时间不能晚于结束时间" in reversed_range.json()["message"]
+
+
+async def test_qa_feedback_reason_categorized_in_stats(client, tokens, session, monkeypatch):
+    """差评原因落库、好评清空、非法代码 422，统计按原因分组且带中文标签。"""
+    _use_client(monkeypatch, _payload())
+    before = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+        )
+    ).json()["data"]
+
+    async def ask(question: str) -> str:
+        response = await client.post(
+            ASK_PATH,
+            json={"question": question, "law": "TESTQA"},
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["data"]["record_id"]
+
+    cited_id = await ask("个人信息的查阅权如何行使")
+    vague_id = await ask("个人信息能否转移到其他处理者")
+    other_id = await ask("个人信息的复制权如何实现")
+
+    first = await client.post(
+        f"{HISTORY_PATH}/{cited_id}/feedback",
+        json={"useful": False, "reason": "citation_issue", "note": "引用条号不对"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["feedback_reason"] == "citation_issue"
+
+    no_reason = await client.post(
+        f"{HISTORY_PATH}/{vague_id}/feedback",
+        json={"useful": False},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert no_reason.status_code == 200
+    assert no_reason.json()["data"]["feedback_reason"] == ""
+
+    other = await client.post(
+        f"{HISTORY_PATH}/{other_id}/feedback",
+        json={"useful": False, "reason": "other"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert other.status_code == 200
+
+    invalid = await client.post(
+        f"{HISTORY_PATH}/{vague_id}/feedback",
+        json={"useful": False, "reason": "made-up"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert invalid.status_code == 422
+    assert "反馈原因不在可选范围" in invalid.json()["message"]
+
+    cleared = await client.post(
+        f"{HISTORY_PATH}/{cited_id}/feedback",
+        json={"useful": True, "reason": "citation_issue"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["data"]["feedback_reason"] == ""
+
+    detail = await client.get(
+        f"{HISTORY_PATH}/{cited_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert detail.json()["data"]["feedback_reason"] == ""
+
+    stats = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+        )
+    ).json()["data"]
+
+    def reason_count(data: dict, reason: str) -> int:
+        return next(
+            (row["count"] for row in data["by_reason"] if row["reason"] == reason),
+            0,
+        )
+
+    assert stats["unhelpful"] == before["unhelpful"] + 2
+    assert stats["helpful"] == before["helpful"] + 1
+    assert reason_count(stats, "other") == reason_count(before, "other") + 1
+    assert reason_count(stats, "") == reason_count(before, "") + 1
+    # citation_issue 已由差评改为好评：原因随之清空、不计入差评原因分布
+    assert reason_count(stats, "citation_issue") == reason_count(before, "citation_issue")
+    labels = {row["reason"]: row["label"] for row in stats["by_reason"]}
+    assert labels["other"] == "其他原因"
+    assert labels[""] == "未注明原因"
+
+    rows, _ = await list_audit_logs(
+        session, TENANT_A, event="law_qa_feedback_recorded", limit=10
+    )
+    assert any(
+        row.detail.get("record_id") == other_id and row.detail.get("reason") == "other"
+        for row in rows
+    )
+    assert any(
+        row.detail.get("record_id") == cited_id and row.detail.get("reason") == ""
+        for row in rows
+    )
+
+
+async def test_feedback_by_reason_respects_time_window(client, tokens, session, monkeypatch):
+    """按原因分组同样受提问时间窗约束：窗外差评不计入。"""
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    record_id = answered.json()["data"]["record_id"]
+    await client.post(
+        f"{HISTORY_PATH}/{record_id}/feedback",
+        json={"useful": False, "reason": "outdated"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    await session.execute(
+        update(LawQaRecord)
+        .where(LawQaRecord.id == record_id)
+        .values(created_at=datetime.now(UTC) - timedelta(days=30))
+    )
+    await session.commit()
+
+    since = _iso(datetime.now(UTC) - timedelta(days=7))
+    window = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats?since={since}",
+            headers=auth_header(tokens["reviewer"]),
+        )
+    ).json()["data"]
+    assert "outdated" not in {row["reason"] for row in window["by_reason"]}
+
+    full = (
+        await client.get(
+            f"{HISTORY_PATH}/feedback-stats", headers=auth_header(tokens["reviewer"])
+        )
+    ).json()["data"]
+    assert "outdated" in {row["reason"] for row in full["by_reason"]}

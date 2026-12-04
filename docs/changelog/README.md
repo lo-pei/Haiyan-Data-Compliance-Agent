@@ -300,6 +300,7 @@ docs/changelog/
 | [CR-20261204-155](2026/CR-20261204-155-vllm-deploy.md) | 2026-12-04 | v0.115.0 → v0.116.0 | feat | vLLM 私有化部署脚本（D6）：compose 叠加层、操作手册与 D2 回归流程、端点自检（probe + CLI）、叠加文件静态校验入 CI | deploy/vllm、src/idca/llm、scripts、tests | A | 生效 |
 | [CR-20261204-156](2026/CR-20261204-156-open-api-key.md) | 2026-12-04 | v0.116.0 → v0.117.0 | feat | 开放 API Key 与只读接口（D5 · M2 步骤）：api_keys 表与迁移 0045、Key 服务（SHA-256/只读白名单/上限）、`/open/v1` 四条只读路由、管理接口与 `apikey:manage` 权限码、接入文档 | src/idca/api、src/idca/domains/open_api、src/idca/platform、alembic、tests、docs | A | 生效 |
 | [CR-20261204-157](2026/CR-20261204-157-report-placeholder-inventory.md) | 2026-12-04 | v0.117.0 → v0.117.1 | docs | 报告占位符与可配置项清单（D4 交付物）：三套模板结构、四项可配置项与回落链、占位符矩阵、法务验收核对表与已知限制 | docs | A | 生效 |
+| [CR-20261204-158](2026/CR-20261204-158-law-qa-feedback-reason.md) | 2026-12-04 | v0.117.1 → v0.118.0 | feat | 问答差评原因分类：`feedback_reason` 列与迁移 0046、6 类原因枚举与 422 校验、`by_reason` 统计分组、审计 reason 字段、`/law` 页面原因下拉与分布展示 | src/idca、alembic、tests、apps/web | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

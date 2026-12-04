@@ -648,6 +648,8 @@ class LawQaRecord(Base):
     # 用户反馈：helpful / unhelpful，空表示未反馈；同一记录只保留最后一次
     feedback: Mapped[str] = mapped_column(String(10), default="")
     feedback_note: Mapped[str] = mapped_column(Text, default="")
+    # 差评原因分类代码（见 qa_history.FEEDBACK_REASONS），空表示未注明或好评
+    feedback_reason: Mapped[str] = mapped_column(String(32), default="")
     feedback_by: Mapped[str] = mapped_column(String(255), default="")
     feedback_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

@@ -768,6 +768,7 @@ class LawQaRecordRead(BaseModel):
     created_at: datetime
     feedback: str = ""
     feedback_note: str = ""
+    feedback_reason: str = ""
     feedback_by: str = ""
     feedback_at: datetime | None = None
 
@@ -777,10 +778,15 @@ class LawQaRecordDetail(LawQaRecordRead):
 
 
 class LawQaFeedbackRequest(BaseModel):
-    """问答记录反馈：有用 / 没用，可附原因，覆盖上一次反馈。"""
+    """问答记录反馈：有用 / 没用，可附原因，覆盖上一次反馈。
+
+    `reason` 是差评原因分类代码（见 `qa_history.FEEDBACK_REASONS`）；好评时
+    忽略并清空，未知代码由路由校验拒绝。
+    """
 
     useful: bool
     note: str = Field(default="", max_length=500)
+    reason: str = Field(default="", max_length=32)
 
 
 class LawQaRecordPage(BaseModel):
@@ -810,6 +816,14 @@ class LawQaFeedbackPromptStat(BaseModel):
     helpful_ratio: float = 0.0
 
 
+class LawQaFeedbackReasonStat(BaseModel):
+    """差评原因分组计数，`reason` 为空表示未注明原因。"""
+
+    reason: str = ""
+    label: str = ""
+    count: int = 0
+
+
 class LawQaFeedbackStatsRead(BaseModel):
     """问答反馈汇总：未评价记录只计入 unrated，不参与好评率。"""
 
@@ -820,6 +834,7 @@ class LawQaFeedbackStatsRead(BaseModel):
     helpful_ratio: float = 0.0
     by_law: list[LawQaFeedbackLawStat] = Field(default_factory=list)
     by_prompt: list[LawQaFeedbackPromptStat] = Field(default_factory=list)
+    by_reason: list[LawQaFeedbackReasonStat] = Field(default_factory=list)
 
 
 class LawCorpusUpdateCreate(BaseModel):
