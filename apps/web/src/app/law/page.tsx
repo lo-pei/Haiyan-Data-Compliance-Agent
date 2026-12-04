@@ -74,6 +74,19 @@ const SOURCE_STATUS_LABELS: Record<string, string> = {
 };
 const EMPTY_SOURCE_FORM = { law_code: "PIPL", law_name: "", url: "", interval: "1440" };
 
+// 变化历史筛选：全部 / 待确认 / 已确认
+type ChangeFilter = "all" | "pending" | "acked";
+const CHANGE_FILTERS: { key: ChangeFilter; label: string }[] = [
+  { key: "all", label: "全部" },
+  { key: "pending", label: "待确认" },
+  { key: "acked", label: "已确认" },
+];
+const CHANGE_EMPTY_TEXT: Record<ChangeFilter, string> = {
+  all: "暂无变化记录：建立基线后内容一致，或尚未发生指纹变化。",
+  pending: "没有待确认的变化。",
+  acked: "没有已确认的变化。",
+};
+
 function formatTime(value: string | null): string {
   if (!value) return "—";
   return new Date(value).toLocaleString("zh-CN", { hour12: false });
@@ -134,8 +147,10 @@ export default function LawPage() {
   const [sourceBusy, setSourceBusy] = useState("");
   const [sourceError, setSourceError] = useState("");
   const [sourceMessage, setSourceMessage] = useState("");
-  // 变化历史：按来源懒加载，再次点击收起（值为空数组表示已加载但无记录）
+  // 变化历史：按来源懒加载与筛选（全部 / 待确认 / 已确认），再次点击收起
   const [sourceChanges, setSourceChanges] = useState<Record<string, LawSourceChange[]>>({});
+  const [changeFilters, setChangeFilters] = useState<Record<string, ChangeFilter>>({});
+  const [changePending, setChangePending] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const user = getUser();
@@ -547,6 +562,20 @@ export default function LawPage() {
     }
   }
 
+  async function loadSourceChanges(item: LawSource, filter: ChangeFilter) {
+    setSourceError("");
+    try {
+      const page = await listLawSourceChanges(item.id, {
+        limit: 5,
+        acknowledged: filter === "pending" ? false : filter === "acked" ? true : undefined,
+      });
+      setSourceChanges((prev) => ({ ...prev, [item.id]: page.items }));
+      setChangePending((prev) => ({ ...prev, [item.id]: page.pending_total }));
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "加载变化历史失败，请稍后重试");
+    }
+  }
+
   async function toggleSourceChanges(item: LawSource) {
     if (sourceChanges[item.id]) {
       setSourceChanges((prev) => {
@@ -556,13 +585,13 @@ export default function LawPage() {
       });
       return;
     }
-    setSourceError("");
-    try {
-      const page = await listLawSourceChanges(item.id, { limit: 5 });
-      setSourceChanges((prev) => ({ ...prev, [item.id]: page.items }));
-    } catch (err) {
-      setSourceError(err instanceof ApiError ? err.message : "加载变化历史失败，请稍后重试");
-    }
+    await loadSourceChanges(item, changeFilters[item.id] ?? "all");
+  }
+
+  function switchSourceChangeFilter(item: LawSource, filter: ChangeFilter) {
+    if ((changeFilters[item.id] ?? "all") === filter) return;
+    setChangeFilters((prev) => ({ ...prev, [item.id]: filter }));
+    void loadSourceChanges(item, filter);
   }
 
   async function toggleSource(item: LawSource) {
@@ -1404,7 +1433,9 @@ export default function LawPage() {
                   <p className="py-6 text-xs text-ink-muted">暂无监听来源。</p>
                 ) : (
                   <ul className="mt-3 flex flex-col gap-3">
-                    {sources.map((item) => (
+                    {sources.map((item) => {
+                      const activeFilter = changeFilters[item.id] ?? "all";
+                      return (
                       <li key={item.id} className="border-l-2 border-line pl-3">
                         <div className="flex flex-wrap items-baseline gap-3">
                           <span className="font-mono text-xs text-ink">{item.law_code}</span>
@@ -1509,12 +1540,32 @@ export default function LawPage() {
                           </button>
                         </div>
                         {sourceChanges[item.id] ? (
-                          sourceChanges[item.id].length === 0 ? (
-                            <p className="mt-2 text-[11px] text-ink-muted">
-                              暂无变化记录：建立基线后内容一致，或尚未发生指纹变化。
-                            </p>
-                          ) : (
-                            <ul className="mt-2 flex flex-col gap-1 border-t border-line pt-2">
+                          <div className="mt-2 border-t border-line pt-2">
+                            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                              {CHANGE_FILTERS.map((option) => (
+                                <button
+                                  key={option.key}
+                                  type="button"
+                                  onClick={() => switchSourceChangeFilter(item, option.key)}
+                                  className={
+                                    activeFilter === option.key
+                                      ? "text-ink underline underline-offset-4"
+                                      : "text-ink-muted underline underline-offset-4 hover:text-ink"
+                                  }
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                              <span className="text-ink-muted">
+                                待确认 {changePending[item.id] ?? 0} 条
+                              </span>
+                            </div>
+                            {sourceChanges[item.id].length === 0 ? (
+                              <p className="mt-2 text-[11px] text-ink-muted">
+                                {CHANGE_EMPTY_TEXT[activeFilter]}
+                              </p>
+                            ) : (
+                              <ul className="mt-2 flex flex-col gap-1">
                               {sourceChanges[item.id].map((change) => (
                                 <li
                                   key={change.id}
@@ -1543,11 +1594,13 @@ export default function LawPage() {
                                   ) : null}
                                 </li>
                               ))}
-                            </ul>
-                          )
+                              </ul>
+                            )}
+                          </div>
                         ) : null}
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </div>

@@ -814,11 +814,22 @@ export function acknowledgeLawSource(sourceId: string): Promise<LawSource> {
 
 export function listLawSourceChanges(
   sourceId: string,
-  params: { limit?: number; offset?: number } = {},
+  params: {
+    limit?: number;
+    offset?: number;
+    acknowledged?: boolean;
+    since?: string;
+    until?: string;
+  } = {},
 ): Promise<LawSourceChangePage> {
   const query = new URLSearchParams();
   query.set("limit", String(params.limit ?? 20));
   query.set("offset", String(params.offset ?? 0));
+  if (params.acknowledged !== undefined) {
+    query.set("acknowledged", String(params.acknowledged));
+  }
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
   return request<LawSourceChangePage>(
     `/api/v1/law/sources/${sourceId}/changes?${query.toString()}`,
   );

@@ -463,19 +463,34 @@ async def list_changes(
     session: AsyncSession,
     source_id: str,
     *,
+    acknowledged: bool | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[LawSourceChange], int]:
-    """某来源的变化历史，按发现时间倒序分页。"""
+    """某来源的变化历史，按发现时间倒序分页。
+
+    `acknowledged` 为 True 只看已确认、False 只看待确认、None 不筛；`since` / `until`
+    按发现时间闭区间过滤，便于定位某次监管发布前后的变化。
+    """
+    conditions = [LawSourceChange.source_id == source_id]
+    if acknowledged is True:
+        conditions.append(LawSourceChange.acknowledged_at.is_not(None))
+    elif acknowledged is False:
+        conditions.append(LawSourceChange.acknowledged_at.is_(None))
+    if since is not None:
+        conditions.append(LawSourceChange.detected_at >= since)
+    if until is not None:
+        conditions.append(LawSourceChange.detected_at <= until)
+
     total = await session.scalar(
-        select(func.count())
-        .select_from(LawSourceChange)
-        .where(LawSourceChange.source_id == source_id)
+        select(func.count()).select_from(LawSourceChange).where(*conditions)
     )
     rows = list(
         await session.scalars(
             select(LawSourceChange)
-            .where(LawSourceChange.source_id == source_id)
+            .where(*conditions)
             .order_by(
                 LawSourceChange.detected_at.desc(), LawSourceChange.id.desc()
             )
@@ -484,6 +499,19 @@ async def list_changes(
         )
     )
     return rows, int(total or 0)
+
+
+async def pending_change_count(session: AsyncSession, source_id: str) -> int:
+    """该来源尚未确认的变化条数：页面在收起状态下也能提示待办。"""
+    total = await session.scalar(
+        select(func.count())
+        .select_from(LawSourceChange)
+        .where(
+            LawSourceChange.source_id == source_id,
+            LawSourceChange.acknowledged_at.is_(None),
+        )
+    )
+    return int(total or 0)
 
 
 def draft_signature(item: LawSourceWatch, changed_sections: list[str]) -> str:

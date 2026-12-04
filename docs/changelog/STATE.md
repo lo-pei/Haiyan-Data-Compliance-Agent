@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.100.0` · 对应 CR [CR-20261204-137](2026/CR-20261204-137-law-source-changes-retention.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.101.0` · 对应 CR [CR-20261204-138](2026/CR-20261204-138-law-source-changes-filter.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.100.0` |
+| 当前版本 | `v0.101.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.80.0，M2 试点「3 家客户跑通真实文档」门槛未达成） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -120,7 +120,7 @@
 | 法规来源段落指纹 | 迁移 0038 给 `law_source_watches` 加 `segment_fingerprints`（条号 → 段哈希）与 `changed_sections`（最近变化条号）；`domains/law/watch.py` 新增 `split_articles`（只认行首/空白后的「第X条」，排除正文引用）、`segment_fingerprints`、`article_number`（中文条号解析排序）、`changed_articles`（新增/修改/删除）；整页指纹变化时给出受影响条号，首次只建基线、抓取失败保留旧值、确认后清空；`LawSourceRead` 增 `segment_count` / `changed_sections`，`/law` 来源行展示受影响条号或「整页变化」提示 |
 | 法规问答历史 | 迁移 0039 新建 `law_qa_records`：问答时把提问与完整结果快照（依据/条件/例外/建议/召回/置信度）按租户落库，正常作答、模型拒答与未检索到条文三条路径都保存，返回体补 `record_id`；`domains/law/qa_history.py` 提供保存、分页、详情与 Markdown 报告；`GET /law/qa-records`（摘要列表）、`/{id}`（含快照）、`/{id}/report`（导出，审计 `law_qa_report_exported`）；`/law` 页新增「问答记录」区块（最近 5 条、拒答理由与导出） |
 | 法规告警邮件通道 | `domains/law/alerts.py` 新增 `parse_recipients` / `email_recipients` 与 `send_email_alert`（复用 `platform/email.payload_email`）；`watch.notify_check_result` 改为按通道各发一次并各落一条 `alert_deliveries`（`channel=webhook` 目标为 URL、`channel=email` 目标为逗号收件人），任一成功即算通知成功，全失败保留 `failed` 记录供 `scripts/retry_alert_deliveries.py` 按通道重投；收件人取 `IDCA_LAW_WATCH_ALERT_RECIPIENTS`（逗号/分号分隔，留空不启用），配了收件人但无 `IDCA_SMTP_HOST` 时静默跳过、不留记录；审计事件 `law_source_failed` / `law_source_recovered` 不变 |
-| 法规来源变化历史 | 迁移 0042 新建 `law_source_changes`（来源、法规、受影响条号 JSON、内容指纹、`trigger=manual|auto`、发现时间、确认时间与确认人）：`watch.check_source` 判定变化时与来源状态同事务追加一条，首次建基线与未变化不写；`acknowledge_source` 确认时把未确认历史逐条置确认人与时间且不删记录；`GET /law/sources/{id}/changes`（`law:read`）按发现时间倒序分页，只含条号与时间不存正文；`/law` 来源条新增「变化历史」懒加载最近 5 条 |
+| 法规来源变化历史 | 迁移 0042 新建 `law_source_changes`（来源、法规、受影响条号 JSON、内容指纹、`trigger=manual|auto`、发现时间、确认时间与确认人）：`watch.check_source` 判定变化时与来源状态同事务追加一条，首次建基线与未变化不写；`acknowledge_source` 确认时把未确认历史逐条置确认人与时间且不删记录；`GET /law/sources/{id}/changes`（`law:read`）按发现时间倒序分页，可按确认状态（`acknowledged`）与发现时间（`since`/`until`）筛选并返回与筛选无关的 `pending_total`；`/law` 来源条新增「变化历史」懒加载最近 5 条，含「全部 / 待确认 / 已确认」筛选与待确认计数 |
 | 法规来源变化历史留存 | `domains/law/retention.py` 的 `purge_source_changes` 按 `detected_at` 删除超期且已确认的 `law_source_changes`（未确认一律保留，`days<=0` 抛错，`dry_run` 只统计）；[scripts/purge_law_source_changes.py](../../scripts/purge_law_source_changes.py)（`--days` 缺省取 `IDCA_LAW_SOURCE_CHANGE_RETENTION_DAYS`，默认 180、0 关闭；实际删除写审计 `law_source_changes_purged`）；不自动调度、无归档 |
 
 ## 3. 接口清单
@@ -196,7 +196,7 @@
 | PATCH | `/api/v1/law/sources/{id}` | `law:write`，改名称/地址/间隔或停用；改地址清空指纹并重置状态；审计 `law_source_updated` |
 | POST | `/api/v1/law/sources/{id}/check` | `law:write`，立即抓取一次，返回是否首次建基线/是否变化/上次状态；变化写 `law_source_changed`、首次失败写 `law_source_check_failed` |
 | POST | `/api/v1/law/sources/{id}/ack` | `law:write`，确认来源变化，状态回到 ok 并把该来源未确认的变化历史逐条置确认时间与确认人；无待确认变化 422；审计 `law_source_acknowledged` |
-| GET | `/api/v1/law/sources/{id}/changes` | `law:read`，来源变化历史分页（`limit`/`offset`），按发现时间倒序；只含受影响条号、触发方式（manual/auto）、发现与确认时间、确认人；不存在 404 |
+| GET | `/api/v1/law/sources/{id}/changes` | `law:read`，来源变化历史分页（`limit`/`offset`），按发现时间倒序；可按 `acknowledged`（true 已确认 / false 待确认）与 `since` / `until`（发现时间闭区间）筛选；`pending_total` 恒为该来源待确认数、不随筛选变化；只含受影响条号、触发方式（manual/auto）、发现与确认时间、确认人；不存在 404 |
 | GET | `/api/v1/dpia/template` | `workflow:read`，DPIA 问卷：场景、题目、选项分值与建议话术 |
 | POST | `/api/v1/dpia` | `workflow:write`，创建评估 `{title, scenario, answers}`，非法场景/选项 422（`code=1008`）；写审计 `dpia_created` |
 | GET | `/api/v1/dpia` | `workflow:read`，租户内分页，时间倒序 |
@@ -256,7 +256,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 432 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
+uv run pytest -q            # 434 passed + 6 skipped（RLS / PG / MySQL 连接器需对应数据库）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -330,13 +330,13 @@ docker compose up -d --build
 - 问答反馈统计只按法规分组，未按 Prompt 版本与时间范围拆分；无差评原因分类；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
 - 整改自动会签人依赖全局 JSON 配置，无租户级与页面维护；自动模式通过人数固定为全员通过；配置非法只在创建任务时告警并退回单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级与法规来源失败/恢复；同步告警仍只有 Webhook；正文为 JSON 无 HTML 模板；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
-- 来源变化历史只存条号与指纹不存正文，不能做逐字 diff；无按时间/未确认筛选，页面只展示最近 5 条；留存清理由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
+- 来源变化历史只存条号与指纹不存正文，不能做逐字 diff；已支持按确认状态与发现时间筛选、返回待确认总数，但页面一次只拉 5 条、无页码与批量确认，时间筛选未做页面日期控件；留存清理由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
 
 ## 8. 下一步（按优先级）
 
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
-3. 来源监听补充：逐字 diff、历史按时间/未确认筛选与批量确认、退避抖动、自动建单的跨来源合并与失败告警（历史已支持 CR-136，留存清理见 CR-137，自动建单见 CR-134）。
+3. 来源监听补充：逐字 diff、待确认历史批量确认与页面时间筛选、退避抖动、自动建单的跨来源合并与失败告警（历史已支持 CR-136，筛选见 CR-138，留存清理见 CR-137，自动建单见 CR-134）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道、投递详情与批量重投。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签、删除条文的引用检查。
 6. 报告补充：DPIA PDF（中文字体方案）、Word 页脚/封面与模板化；问答反馈按 Prompt 版本 / 时间范围统计与差评分类。
@@ -367,7 +367,7 @@ docker compose up -d --build
 | [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计与 Markdown 报告 |
 | [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、payload 构造、收件人解析与 Webhook / 邮件推送 |
-| [tests/test_law_source_changes.py](../../tests/test_law_source_changes.py) | 来源变化历史：留档条件、确认留痕、接口分页与确认人回显用例 |
+| [tests/test_law_source_changes.py](../../tests/test_law_source_changes.py) | 来源变化历史：留档条件、确认留痕、接口分页与确认人回显、筛选与待确认计数用例 |
 | [src/idca/domains/law/retention.py](../../src/idca/domains/law/retention.py) | 来源变化历史留存清理：只删过期且已确认记录 |
 | [scripts/purge_law_source_changes.py](../../scripts/purge_law_source_changes.py) | 来源变化历史清理脚本（`--days` / `--dry-run`，写审计） |
 | [tests/test_law_source_changes_purge.py](../../tests/test_law_source_changes_purge.py) | 留存清理范围、预演、保留期边界与非法天数用例 |

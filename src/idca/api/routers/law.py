@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 from urllib.parse import quote
 
@@ -735,16 +736,30 @@ async def list_law_source_changes(
     session: SessionDep,
     user: LawReadUser,
     source_id: str,
+    acknowledged: bool | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[LawSourceChangePage]:
-    """来源变化历史：每次指纹变化一条，只含条号与时间，按发现时间倒序。"""
+    """来源变化历史：每次指纹变化一条，只含条号与时间，按发现时间倒序。
+
+    `acknowledged` 筛选待确认（false）/已确认（true）；`since` / `until` 按发现时间
+    闭区间过滤；`pending_total` 始终返回该来源待确认总数，不随筛选变化。
+    """
     item = await watch_service.get_source(session, source_id)
     if item is None:
         raise NotFoundError("法规来源不存在")
     rows, total = await watch_service.list_changes(
-        session, source_id, limit=limit, offset=offset
+        session,
+        source_id,
+        acknowledged=acknowledged,
+        since=since,
+        until=until,
+        limit=limit,
+        offset=offset,
     )
+    pending_total = await watch_service.pending_change_count(session, source_id)
     return ApiResponse(
         data=LawSourceChangePage(
             items=[
@@ -754,6 +769,7 @@ async def list_law_source_changes(
             total=total,
             limit=limit,
             offset=offset,
+            pending_total=pending_total,
         ),
         trace_id=getattr(request.state, "trace_id", ""),
     )

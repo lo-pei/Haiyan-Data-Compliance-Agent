@@ -981,6 +981,8 @@ class LawSourceChangePage(BaseModel):
     total: int
     limit: int
     offset: int
+    # 该来源待确认条数：与筛选无关，供页面在收起状态提示待办
+    pending_total: int = 0
 
 
 class DpiaOptionRead(BaseModel):

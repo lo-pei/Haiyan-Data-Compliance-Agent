@@ -632,6 +632,8 @@ export type LawSourceChangePage = {
   total: number;
   limit: number;
   offset: number;
+  // 该来源待确认总数，不随筛选变化
+  pending_total: number;
 };
 
 export type LawSourceCheckResult = {

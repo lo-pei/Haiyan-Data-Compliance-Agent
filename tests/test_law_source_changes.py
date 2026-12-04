@@ -1,5 +1,7 @@
 """法规来源变化历史：每次指纹变化留档、确认只置确认时间、接口分页与权限。"""
 
+from datetime import timedelta
+
 import pytest_asyncio
 from conftest import auth_header
 from sqlalchemy import select
@@ -83,6 +85,34 @@ async def test_check_source_records_history_and_ack_marks(session):
     assert len(history) == 2
 
 
+async def test_list_changes_filters_by_acknowledged_and_window(session):
+    source = await _make_source(session, "TESTHFLT")
+    await check_source(session, source, fetcher=_fetcher(TEXT_V1))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V2))
+    await acknowledge_source(session, source, actor_email="ops@example.com")
+    await check_source(session, source, fetcher=_fetcher(TEXT_V3))
+
+    pending_rows, pending_total = await list_changes(
+        session, source.id, acknowledged=False
+    )
+    assert pending_total == 1
+    assert pending_rows[0].changed_sections == ["第三条"]
+
+    rows, total = await list_changes(session, source.id, acknowledged=True)
+    assert total == 1
+    assert rows[0].changed_sections == ["第一条"]
+    assert rows[0].acknowledged_by == "ops@example.com"
+
+    latest = pending_rows[0].detected_at
+    # 时间窗口按发现时间闭区间：从最新一条起算只剩它；提前一秒作为上界则一条不剩
+    _, windowed = await list_changes(session, source.id, since=latest)
+    assert windowed == 1
+    _, windowed = await list_changes(
+        session, source.id, until=latest - timedelta(seconds=1)
+    )
+    assert windowed == 0
+
+
 async def test_source_changes_api_lists_and_acknowledges(client, tokens, monkeypatch):
     created = await client.post(
         SOURCES_PATH,
@@ -114,6 +144,7 @@ async def test_source_changes_api_lists_and_acknowledges(client, tokens, monkeyp
     assert listed.status_code == 200, listed.text
     body = listed.json()["data"]
     assert body["total"] == 1
+    assert body["pending_total"] == 1
     item = body["items"][0]
     assert item["changed_sections"] == ["第一条"]
     assert item["trigger"] == "manual"
@@ -139,3 +170,66 @@ async def test_source_changes_api_lists_and_acknowledges(client, tokens, monkeyp
         f"{SOURCES_PATH}/not-exist/changes", headers=auth_header(tokens["reviewer"])
     )
     assert missing.status_code == 404
+
+
+async def test_source_changes_api_filters_and_pending_total(client, tokens, monkeypatch):
+    created = await client.post(
+        SOURCES_PATH,
+        json={
+            "law_code": "TESTHFLT",
+            "url": "https://example.gov.cn/hflt",
+            "check_interval_minutes": 15,
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    texts = iter([TEXT_V1, TEXT_V2, TEXT_V3])
+
+    async def fake_fetch(url: str) -> str:
+        return next(texts)
+
+    monkeypatch.setattr(watch_service, "fetch_source", fake_fetch)
+
+    for _ in range(2):
+        checked = await client.post(
+            f"{SOURCES_PATH}/{source_id}/check", headers=auth_header(tokens["admin"])
+        )
+        assert checked.status_code == 200, checked.text
+    acked = await client.post(
+        f"{SOURCES_PATH}/{source_id}/ack", headers=auth_header(tokens["admin"])
+    )
+    assert acked.status_code == 200, acked.text
+    # 确认后再变一次：一条已确认 + 一条待确认
+    checked = await client.post(
+        f"{SOURCES_PATH}/{source_id}/check", headers=auth_header(tokens["admin"])
+    )
+    assert checked.status_code == 200, checked.text
+
+    path = f"{SOURCES_PATH}/{source_id}/changes"
+    pending = await client.get(
+        f"{path}?acknowledged=false", headers=auth_header(tokens["reviewer"])
+    )
+    body = pending.json()["data"]
+    assert body["total"] == 1
+    assert body["pending_total"] == 1
+    assert body["items"][0]["changed_sections"] == ["第三条"]
+    assert body["items"][0]["acknowledged_at"] is None
+
+    acked_only = await client.get(
+        f"{path}?acknowledged=true", headers=auth_header(tokens["reviewer"])
+    )
+    body = acked_only.json()["data"]
+    assert body["total"] == 1
+    # 待确认总数与筛选无关
+    assert body["pending_total"] == 1
+    assert body["items"][0]["changed_sections"] == ["第一条"]
+    assert body["items"][0]["acknowledged_at"]
+
+    outside = await client.get(
+        f"{path}?until=2000-01-01T00:00:00", headers=auth_header(tokens["reviewer"])
+    )
+    body = outside.json()["data"]
+    assert body["total"] == 0
+    assert body["pending_total"] == 1
