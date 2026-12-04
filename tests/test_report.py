@@ -1,4 +1,7 @@
+from io import BytesIO
+
 from conftest import auth_header, wait_review
+from docx import Document as DocxDocument
 
 POLICY = """一、我们收集的信息
 我们会收集您的姓名与手机号，并与第三方共享。
@@ -69,6 +72,25 @@ async def test_docx_report(client, tokens):
     assert response.status_code == 200
     assert response.content[:2] == b"PK"
     assert "wordprocessingml" in response.headers["content-type"]
+
+    document = DocxDocument(BytesIO(response.content))
+    section = document.sections[0]
+    # 首页为封面（不继承页眉），其余页页眉带机构名与保密声明
+    assert section.different_first_page_header_footer is True
+    assert section.first_page_header.paragraphs[0].text == ""
+    assert "IDCA 智能数据合规" in section.header.paragraphs[0].text
+    assert "内部资料" in section.header.paragraphs[0].text
+    # 页脚带机构名与 PAGE 域页码
+    footer_text = section.footer.paragraphs[0].text
+    assert "IDCA 智能数据合规" in footer_text and "页" in footer_text
+    assert "PAGE" in section.footer._element.xml
+    # 封面含机构名、报告标题、受审文档名与审查编号，正文前有分页符
+    cover_text = "\n".join(paragraph.text for paragraph in document.paragraphs[:12])
+    assert "IDCA 智能数据合规" in cover_text
+    assert "个人信息保护合规审查报告" in cover_text
+    assert "report.txt" in cover_text
+    assert f"审查编号：{review_id}" in cover_text
+    assert 'w:type="page"' in document.element.xml
 
 
 async def test_report_rejects_unknown_format(client, tokens):

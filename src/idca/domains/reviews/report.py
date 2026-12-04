@@ -403,16 +403,90 @@ def build_docx(
     return _docx_standard(review, brand)
 
 
+def add_docx_page_footer(paragraph, brand: ReportBranding) -> None:
+    """页脚：机构名 · 保密声明 · 第 N 页（PAGE 域，由 Word 打开或打印时计算）。"""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    head = paragraph.add_run(f"{brand.footer} · 第 ")
+    head.font.size = Pt(8)
+    field = paragraph.add_run()
+    field.font.size = Pt(8)
+    begin = OxmlElement("w:fldChar")
+    begin.set(qn("w:fldCharType"), "begin")
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = "PAGE"
+    end = OxmlElement("w:fldChar")
+    end.set(qn("w:fldCharType"), "end")
+    for node in (begin, instr, end):
+        field._r.append(node)
+    tail = paragraph.add_run(" 页")
+    tail.font.size = Pt(8)
+
+
+def add_docx_cover(
+    document,
+    brand: ReportBranding,
+    *,
+    title: str,
+    subtitle: str,
+    meta_lines: list[str],
+) -> None:
+    """封面：机构名、报告标题、副标题、元信息与保密声明，调用方随后插分页符。"""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    def centered(text: str, size: int, *, bold: bool = False, space_after: int = 0) -> None:
+        paragraph = document.add_paragraph()
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = paragraph.add_run(text)
+        run.font.size = Pt(size)
+        run.bold = bold
+        paragraph.paragraph_format.space_after = Pt(space_after)
+
+    for _ in range(5):
+        document.add_paragraph()
+    centered(brand.org_name, 16, bold=True, space_after=18)
+    centered(title, 26, bold=True, space_after=12)
+    centered(subtitle, 16, space_after=36)
+    for line in meta_lines:
+        centered(line, 11, space_after=8)
+    centered(datetime.now().strftime("%Y-%m-%d"), 11, space_after=60)
+    centered(brand.confidential, 10)
+
+
+def _docx_document(brand: ReportBranding):
+    """新建文档并配好抬头：首页（封面）不继承页眉页脚，其余页带页眉与页码页脚。"""
+    from docx import Document as DocxDocument
+
+    document = DocxDocument()
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    section.header.paragraphs[0].text = brand.footer
+    add_docx_page_footer(section.footer.paragraphs[0], brand)
+    return document
+
+
 def _docx_footer(document, brand: ReportBranding) -> None:
     document.add_paragraph(brand.footer)
 
 
 def _docx_standard(review: Review, brand: ReportBranding) -> bytes:
-    from docx import Document as DocxDocument
-
     data = summarize(review)
     evidence, gaps = split_findings(review)
-    document = DocxDocument()
+    document = _docx_document(brand)
+    add_docx_cover(
+        document,
+        brand,
+        title=brand.title,
+        subtitle=review.document_filename,
+        meta_lines=[f"审查编号：{review.id}", f"规则集版本：{review.rule_set_version}"],
+    )
+    document.add_page_break()
     document.add_heading(brand.title, level=1)
 
     document.add_heading("一、基本信息", level=2)
@@ -478,12 +552,18 @@ def _docx_standard(review: Review, brand: ReportBranding) -> bytes:
 
 
 def _docx_executive(review: Review, brand: ReportBranding) -> bytes:
-    from docx import Document as DocxDocument
-
     data = summarize(review)
     evidence, _ = split_findings(review)
     high = [item for item in evidence if item.severity == "high"]
-    document = DocxDocument()
+    document = _docx_document(brand)
+    add_docx_cover(
+        document,
+        brand,
+        title=f"{brand.title}（管理层摘要）",
+        subtitle=review.document_filename,
+        meta_lines=[f"审查编号：{review.id}", f"规则集版本：{review.rule_set_version}"],
+    )
+    document.add_page_break()
     document.add_heading(f"{brand.title}（管理层摘要）", level=1)
     document.add_heading("一、审查对象", level=2)
     table = document.add_table(rows=0, cols=2)
@@ -526,11 +606,17 @@ def _docx_executive(review: Review, brand: ReportBranding) -> bytes:
 
 
 def _docx_audit(review: Review, brand: ReportBranding) -> bytes:
-    from docx import Document as DocxDocument
-
     data = summarize(review)
     evidence, gaps = split_findings(review)
-    document = DocxDocument()
+    document = _docx_document(brand)
+    add_docx_cover(
+        document,
+        brand,
+        title=f"{brand.title}（监管举证）",
+        subtitle=review.document_filename,
+        meta_lines=[f"审查编号：{review.id}", f"规则集版本：{review.rule_set_version}"],
+    )
+    document.add_page_break()
     document.add_heading(f"{brand.title}（监管举证）", level=1)
     document.add_paragraph(brand.confidential)
 

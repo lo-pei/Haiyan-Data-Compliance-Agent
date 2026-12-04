@@ -1,4 +1,7 @@
+from io import BytesIO
+
 from conftest import auth_header, wait_review
+from docx import Document as DocxDocument
 
 POLICY = """一、我们收集的信息
 我们会收集您的姓名与手机号，并与第三方共享。
@@ -71,3 +74,9 @@ async def test_executive_docx(client, tokens):
     )
     assert response.status_code == 200
     assert response.content[:2] == b"PK"
+
+    document = DocxDocument(BytesIO(response.content))
+    cover_text = "\n".join(paragraph.text for paragraph in document.paragraphs[:12])
+    assert "个人信息保护合规审查报告（管理层摘要）" in cover_text
+    assert "template.txt" in cover_text
+    assert 'w:type="page"' in document.element.xml

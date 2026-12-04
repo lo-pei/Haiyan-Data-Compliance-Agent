@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-04 · 对应版本 `v0.120.0` · 对应 CR [CR-20261204-160](2026/CR-20261204-160-dpia-word-cover-footer.md)
+> 最后更新：2026-12-04 · 对应版本 `v0.121.0` · 对应 CR [CR-20261204-161](2026/CR-20261204-161-review-docx-cover-footer.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.120.0` |
+| 当前版本 | `v0.121.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.113.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -45,6 +45,7 @@
 | 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持类别/严重度/状态组合筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
 | 复核历史 | 迁移 0023 新建 `finding_decisions`：每次采纳/驳回追加一行（规则与名称快照、结论、意见、操作者邮箱、时间），重跑审查重建风险项也不覆盖；`GET /reviews/{id}/decisions`（`review:read`）时间倒序分页，迁移 0025 加 `restored_from`；审查页「复核记录」服务端分页（每页 10 条），`POST /reviews/{id}/decisions/{decision_id}/restore` 按历史结论重写当前风险项并追加恢复记录（风险项已被重跑重建时 400），写审计 `finding_decision_restored`；归档一并写入 `decisions`（含 `restored_from`），清理时随审查删除 |
 | 报告导出 | Markdown 与 Word 两种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明按租户配置并可按模板覆盖，默认值开箱可用 |
+| 报告 Word 封面与页码 | 审查报告三模板 DOCX 均带封面（机构名/标题/受审文档名/审查编号/规则集版本/日期/保密声明）、页眉与 PAGE 页码页脚，首页封面不继承页眉页脚；共享助手 `add_docx_cover` / `add_docx_page_footer` 沉淀于 `reviews/report.py`，DPIA 同步复用去重（无迁移、无接口变化，CR-161） |
 | 批量审查与看板 | `POST /reviews/batch`（1–50 份、去重、单条失败跳过）+ `GET /reviews/stats`；工作台四格进度看板、文档多选与批量发起，进行中自动刷新 |
 | 语义通道 | OpenAI 兼容接入，8 条规则启用语义判定，冲突标记交人工，异常自动降级；`semantic-v4` 按「动作 + 业务对象」判定目的具体性；23-001 判据补充「承诺告知接收方即算满足」后，2026-12-03 在 dev-3 用 `deepseek-v4.1-flash` 真机复测：23-001 TP=2 / FP=0 / FN=0（d3-06 不再误报、d3-08/d3-09 仍判违反），10 份 `semantic_status` 全部 ok；同日冲突复核后 17-001 判据认「服务级目的算具体」、29-001 补「体检」，dev-3 冲突 4 → 2（只剩 44-001 规则偏宽），dev-4 / semantic-1 复跑 P/R 1.000；CR-098 用 dev-5 证明 44-001 语义过严（四项齐全口径），改为「任一可执行途径即达标」后 dev-5 P/R 1.000、dev-3 冲突 2 → 1；test-v9 复核 P=0.875 / R=1.000 / 高风险 1.000、17-001 TP=3 / FP=0 |
 | 评测方案 | [金标集评测方案](../eval/金标集评测方案.md)：36 份分层样本、标注口径、9 项发布门槛 |
@@ -309,7 +310,7 @@ docker compose up -d --build
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核历史已按次追加（`finding_decisions`）并支持服务端分页与「恢复到某条历史结论」，但只能逐条恢复：无批量恢复、无恢复预览（差异对比）；风险项被重跑重建后旧历史不可恢复（`finding_id` 不重映射）；历史无按结论/操作者/时间筛选，页大小固定 10 条、无页码跳转；恢复不校验规则集版本变化；`Finding` 上只有最后一次状态，无「当前结论来自哪条历史」的反向指针；批量复核对选中项各写一行，意见相同；历史随审查留存清理删除（仅归档文件保留）。
 - 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文查看、单条审查读取与报告正文查看不留痕；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索只支持事件/操作者/时间，不能按 IP 或 trace_id 查；`actor_email` 仅精确匹配，时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警；新写入行时间戳带微秒，历史行仅到秒，同秒并列仍靠 UUID 兜底，极端并发下不保证严格写入顺序。
-- 报告正文结构固定，无客户模板编辑、签章与页码；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖，但仍无历史版本、无预览对比；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；字段级差异如实列入 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md) §4.4（DOCX 监管举证缺「判定来源/复核人/通道冲突」、DOCX 标准缺「判定来源」，Markdown 齐全；生成时间为服务器本地时区、无时区标识）。
+- 报告正文结构固定，无客户模板编辑、签章与目录；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖，但封面文案不可配置、仍无历史版本、无预览对比；Markdown 无页码（纯文本），DOCX 三模板均带封面、页眉与 PAGE 页码页脚（CR-161），审查报告仍无 PDF 导出；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；字段级差异如实列入 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md) §4.4（DOCX 监管举证缺「判定来源/复核人/通道冲突」、DOCX 标准缺「判定来源」，Markdown 齐全；生成时间为服务器本地时区、无时区标识）。
 - 审查由 API 进程内的 worker 执行：单并发、无进度百分比；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
 - 队列指标只覆盖近 24 小时平均等待与滚动 1 小时完成数，无历史趋势、无告警阈值，不按租户配置；退避期间审查 `status=running` 但 `error` 非空，外部调用方若以 `error` 判失败需调整。
@@ -362,7 +363,7 @@ docker compose up -d --build
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；后续可选：结构化款/项对齐、快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
 4. 整改补充：按严重度/租户配置接收人、转派通知与批量转派、租户级配额与单任务附件上限的设置界面、重开审批与次数统计、自动会签人的租户级配置与页面维护、告警邮件模板化与短信通道（投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：会签人配置化（审批组）、结构化款/项 diff 与并排视图、回滚走会签（删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
-6. 报告补充：Word 模板化（Word 封面与页脚已完成，CR-160；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）。
+6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出未做；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158）。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
 ## 9. 关键文件索引
@@ -400,7 +401,7 @@ docker compose up -d --build
 | [tests/test_law_source_changes_purge.py](../../tests/test_law_source_changes_purge.py) | 留存清理范围、预演、保留期边界与非法天数用例 |
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
-| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 支持封面、页眉页脚与 PAGE 页码，PDF 内嵌中文字体） |
+| [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 封面与页脚复用 `reviews.report` 共享助手，PDF 内嵌中文字体） |
 | [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
 | [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签、逾期统计、转派/期限、重开与附件上传/下载/删除 |
 | [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派、重开、会签与附件接口及审计落点 |
@@ -434,7 +435,7 @@ docker compose up -d --build
 | [src/idca/domains/assets/connectors.py](../../src/idca/domains/assets/connectors.py) | 连接器：DSN 解析、内省、表结构指纹与限量采样 |
 | [src/idca/domains/reviews/service.py](../../src/idca/domains/reviews/service.py) | 审查创建、执行、复核与统计 |
 | [src/idca/domains/reviews/worker.py](../../src/idca/domains/reviews/worker.py) | 任务领取、执行、超时与中断回收 |
-| [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成 |
+| [src/idca/domains/reviews/report.py](../../src/idca/domains/reviews/report.py) | Markdown / DOCX 报告生成；共享 DOCX 封面、页脚页码与抬头助手（DPIA 复用） |
 | [src/idca/domains/reviews/archive.py](../../src/idca/domains/reviews/archive.py) | 审查归档：按租户 gzip NDJSON + SHA-256 清单，临时文件 + fsync + 原子替换 |
 | [src/idca/domains/reviews/archive_retention.py](../../src/idca/domains/reviews/archive_retention.py) | 归档文件/投递记录留存清理与失败投递重试 |
 | [scripts/purge_archives.py](../../scripts/purge_archives.py) | 本地归档留存清理（`--days` / `--dry-run` / `--archive-dir`） |
