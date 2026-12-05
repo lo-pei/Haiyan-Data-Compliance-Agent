@@ -182,6 +182,11 @@ class Settings(BaseSettings):
     open_api_rate_limit_qps: int = 5
     open_api_daily_quota: int = 10000
 
+    # 请求级审计：/open/v1 每个请求写一行 open_api_request_logs；留存天数供
+    # scripts/purge_open_api_request_logs.py 作默认值，0 表示长期保留
+    open_api_request_log_enabled: bool = True
+    open_api_request_log_days: int = 30
+
     # 报告抬头与页脚：客户化占位符，留空则用内置默认值
     report_org_name: str = "IDCA 智能数据合规"
     report_title: str = "个人信息保护合规审查报告"

@@ -343,6 +343,31 @@ class AuditLogPage(BaseModel):
     offset: int
 
 
+class OpenApiRequestLogRead(BaseModel):
+    """开放接口请求级审计流水：不含请求体与查询参数，只留方法与路径。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    tenant_id: str
+    key_id: str
+    method: str
+    path: str
+    status_code: int
+    duration_ms: int
+    ip: str
+    user_agent: str
+    trace_id: str
+    created_at: datetime
+
+
+class OpenApiRequestLogPage(BaseModel):
+    items: list[OpenApiRequestLogRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class TemplateBranding(BaseModel):
     """单个报告模板的标题与保密声明覆盖；空值表示沿用租户通用配置。"""
 

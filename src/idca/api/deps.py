@@ -102,6 +102,9 @@ async def get_api_key_context(
     key = await ApiKeyService(session).authenticate(raw)
     # authenticate 可能提交 last_used_at：租户上下文要在其后的新事务里设置
     await set_tenant_context(session, key.tenant_id)
+    # 先记下调用方身份再限流：429 也要能在请求级审计中归属到具体 Key
+    request.state.tenant_id = key.tenant_id
+    request.state.api_key_id = key.id
     state = await ratelimit.enforce(session, key)
     if state.qps_limit > 0:
         response.headers["X-RateLimit-Limit"] = str(state.qps_limit)
@@ -109,8 +112,6 @@ async def get_api_key_context(
     if state.daily_limit > 0:
         response.headers["X-Quota-Limit"] = str(state.daily_limit)
         response.headers["X-Quota-Remaining"] = str(state.daily_remaining)
-    request.state.tenant_id = key.tenant_id
-    request.state.api_key_id = key.id
     return ApiKeyContext(
         tenant_id=key.tenant_id,
         key_id=key.id,

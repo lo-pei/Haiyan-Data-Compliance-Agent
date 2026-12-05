@@ -1,3 +1,4 @@
+import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
@@ -5,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from idca import __version__
+from idca.api.deps import client_ip
 from idca.api.routers import (
     alert_deliveries,
     api_keys,
@@ -18,6 +20,7 @@ from idca.api.routers import (
     incidents,
     law,
     open_api,
+    open_api_logs,
     remediation,
     reviews,
     rules,
@@ -28,6 +31,7 @@ from idca.domains.auth.service import AuthService
 from idca.domains.compliance.remediation_watch import RemediationWatchWorker
 from idca.domains.law.service import ensure_builtin_corpus
 from idca.domains.law.watch import LawWatchWorker
+from idca.domains.open_api import request_log
 from idca.domains.reviews.retention_worker import ReviewRetentionWorker
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
@@ -98,7 +102,32 @@ def create_app() -> FastAPI:
     async def attach_trace_id(request: Request, call_next):
         trace_id = request.headers.get("X-Trace-Id") or uuid4().hex
         request.state.trace_id = trace_id
-        response = await call_next(request)
+        is_open_api = request_log.is_open_api_path(request.url.path)
+        started = time.perf_counter()
+
+        async def log_open_api(status_code: int) -> None:
+            # 请求级审计是旁路行为：失败只记日志，绝不影响响应
+            await request_log.record_request(
+                tenant_id=getattr(request.state, "tenant_id", ""),
+                key_id=getattr(request.state, "api_key_id", ""),
+                method=request.method,
+                path=request.url.path,
+                status_code=status_code,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                ip=client_ip(request),
+                user_agent=request.headers.get("user-agent", ""),
+                trace_id=trace_id,
+            )
+
+        try:
+            response = await call_next(request)
+        except Exception:
+            # 未处理异常会由外层改用 500 响应；流水先按 500 记录再向上抛
+            if is_open_api:
+                await log_open_api(500)
+            raise
+        if is_open_api:
+            await log_open_api(response.status_code)
         response.headers["X-Trace-Id"] = trace_id
         return response
 
@@ -114,6 +143,7 @@ def create_app() -> FastAPI:
     app.include_router(remediation.router, prefix="/api/v1")
     app.include_router(alert_deliveries.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
+    app.include_router(open_api_logs.router, prefix="/api/v1")
     app.include_router(assets.router, prefix="/api/v1")
     app.include_router(settings_router.router, prefix="/api/v1")
     app.include_router(api_keys.router, prefix="/api/v1")

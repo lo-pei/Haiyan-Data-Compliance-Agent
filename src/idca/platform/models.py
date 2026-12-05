@@ -122,6 +122,35 @@ class ApiKeyUsage(Base):
     count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class OpenApiRequestLog(Base):
+    """开放接口请求级审计流水：每个 /open/v1 请求一行，只追加不修改。
+
+    旁路写入（独立会话提交），失败只记日志，不影响主流程。未通过鉴权的请求
+    （401）同样记录，key_id / tenant_id 为空，用于排查集成方配置问题。
+    只记录方法与路径，不落请求体、查询参数与响应内容。
+    """
+
+    __tablename__ = "open_api_request_logs"
+    __table_args__ = (
+        Index("ix_open_api_request_logs_tenant_created", "tenant_id", "created_at"),
+        Index("ix_open_api_request_logs_key_created", "key_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), default="")
+    key_id: Mapped[str] = mapped_column(String(36), default="")
+    method: Mapped[str] = mapped_column(String(10))
+    path: Mapped[str] = mapped_column(String(255))
+    status_code: Mapped[int] = mapped_column(Integer)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(255), default="")
+    trace_id: Mapped[str] = mapped_column(String(36), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
 class AuditLog(Base):
     """安全审计流水，只追加不修改。
 
