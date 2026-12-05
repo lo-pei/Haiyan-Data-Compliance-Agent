@@ -41,7 +41,9 @@ def test_retry_delay_doubles_and_caps():
 
 
 async def test_record_delivery_success_and_failure(session):
-    now = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+    # 固定远期时间：失败行的 next_attempt_at = now + 300s 永不因真实时间流逝变成
+    # 「到期」行，避免污染同进程共享测试库里的 list_due/retry_due 用例
+    now = datetime(2099, 12, 4, 12, 0, tzinfo=UTC)
     sent = await record_delivery(
         session,
         tenant_id=TENANT_A,
@@ -100,8 +102,11 @@ async def test_retry_due_resends_and_stops(session):
     report = await retry_due(session, limit=100, sender=fake_sender)
     assert report["attempted"] >= 1
     assert report["succeeded"] >= 1
-    assert calls and calls[0][0] == "https://hook.example.com/retry"
-    assert calls[0][1]["value"] == "x"
+    # 测试库在进程内跨用例共享，可能有其它到期行排在前面：按目标地址断言，
+    # 不假设自己的记录一定是 calls[0]
+    retried = {target: payload for target, payload in calls}
+    assert "https://hook.example.com/retry" in retried
+    assert retried["https://hook.example.com/retry"]["value"] == "x"
 
     await session.refresh(row)
     assert row.status == "sent"

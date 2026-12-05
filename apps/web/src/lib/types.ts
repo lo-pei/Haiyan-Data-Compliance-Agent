@@ -807,17 +807,48 @@ export type LawSourceDiffSegment = {
   text: string;
 };
 
+export type LawSourceStructuredChange = {
+  // paragraph 款 / item 项
+  kind: "paragraph" | "item" | string;
+  type: "added" | "removed" | "updated" | string;
+  old_index: number | null;
+  new_index: number | null;
+  old_label: string;
+  new_label: string;
+  old: string;
+  new: string;
+};
+
+export type LawSourceStructuredDiff = {
+  summary?: {
+    paragraphs_old: number;
+    paragraphs_new: number;
+    items_old: number;
+    items_new: number;
+    added: number;
+    removed: number;
+    updated: number;
+  };
+  changes?: LawSourceStructuredChange[];
+  // 单条号内变化条数超出上限被截断
+  truncated?: boolean;
+};
+
 export type LawSourceDiffSection = {
   article_no: string;
   // added 新增条 / removed 删除条 / updated 修订
   status: "added" | "removed" | "updated" | string;
   segments: LawSourceDiffSegment[];
+  // 修订条号的款/项结构化差异；历史记录可能没有该字段
+  structured?: LawSourceStructuredDiff;
 };
 
 export type LawSourceChangeDiff = {
   sections?: LawSourceDiffSection[];
   // 条数或片段过多被截断
   truncated?: boolean;
+  // 结构化差异因总载荷上限被摘除部分条号
+  structured_truncated?: boolean;
 };
 
 export type LawSourceChange = {

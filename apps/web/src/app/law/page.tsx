@@ -242,31 +242,73 @@ function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
   }
   return (
     <div className="mt-1 flex flex-col gap-2 border-l border-line pl-2">
-      {sections.map((section) => (
-        <div key={section.article_no} className="text-[11px] leading-5">
-          <div className="flex flex-wrap items-center gap-2 text-ink-muted">
-            <span className="font-mono">{section.article_no}</span>
-            <span>{DIFF_STATUS_LABELS[section.status] ?? section.status}</span>
+      {sections.map((section) => {
+        const structured = section.structured;
+        const structuredChanges = structured?.changes ?? [];
+        return (
+          <div key={section.article_no} className="text-[11px] leading-5">
+            <div className="flex flex-wrap items-center gap-2 text-ink-muted">
+              <span className="font-mono">{section.article_no}</span>
+              <span>{DIFF_STATUS_LABELS[section.status] ?? section.status}</span>
+            </div>
+            <p className="whitespace-pre-wrap break-all text-ink">
+              {section.segments.map((segment, index) =>
+                segment.op === "delete" ? (
+                  <span key={index} className="text-danger line-through">
+                    {segment.text}
+                  </span>
+                ) : segment.op === "insert" ? (
+                  <span key={index} className="text-ok underline underline-offset-2">
+                    {segment.text}
+                  </span>
+                ) : (
+                  <span key={index}>{segment.text}</span>
+                ),
+              )}
+            </p>
+            {structured && structuredChanges.length > 0 ? (
+              <div className="mt-1 border-l-2 border-warn/40 pl-2">
+                <p className="text-ink-muted">
+                  {structured.summary
+                    ? `款/项对齐：修订 ${structured.summary.updated} · 删除 ${structured.summary.removed} · 新增 ${structured.summary.added}（款 ${structured.summary.paragraphs_old}→${structured.summary.paragraphs_new}，项 ${structured.summary.items_old}→${structured.summary.items_new}）`
+                    : `款/项对齐：${structuredChanges.length} 条`}
+                  {structured.truncated ? "，超出上限已截断" : ""}
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {structuredChanges.map((change, index) => (
+                    <li
+                      key={index}
+                      className={STRUCTURED_CHANGE_COLORS[change.type] ?? "text-ink-muted"}
+                    >
+                      <span className="font-mono">
+                        【{STRUCTURED_CHANGE_LABELS[change.type] ?? change.type}】
+                        {change.kind === "item" ? "项" : "款"} {change.new_label || change.old_label}
+                      </span>
+                      {change.type === "updated" ? (
+                        <>
+                          <span className="block whitespace-pre-wrap text-danger">- {change.old}</span>
+                          <span className="block whitespace-pre-wrap text-ok">+ {change.new}</span>
+                        </>
+                      ) : (
+                        <span className="block whitespace-pre-wrap">
+                          {change.type === "added" ? `+ ${change.new}` : `- ${change.old}`}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
-          <p className="whitespace-pre-wrap break-all text-ink">
-            {section.segments.map((segment, index) =>
-              segment.op === "delete" ? (
-                <span key={index} className="text-danger line-through">
-                  {segment.text}
-                </span>
-              ) : segment.op === "insert" ? (
-                <span key={index} className="text-ok underline underline-offset-2">
-                  {segment.text}
-                </span>
-              ) : (
-                <span key={index}>{segment.text}</span>
-              ),
-            )}
-          </p>
-        </div>
-      ))}
+        );
+      })}
       {diff.truncated ? (
         <p className="text-[11px] text-ink-muted">差异较长，已截断显示。</p>
+      ) : null}
+      {diff.structured_truncated ? (
+        <p className="text-[11px] text-ink-muted">
+          部分条号的款/项对齐超出存储上限，已省略。
+        </p>
       ) : null}
     </div>
   );

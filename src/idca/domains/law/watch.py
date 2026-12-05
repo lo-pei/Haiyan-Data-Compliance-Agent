@@ -69,6 +69,10 @@ DIFF_MAX_SEGMENTS = 60
 DIFF_SEGMENT_MAX_CHARS = 300
 DIFF_EQUAL_KEEP_CHARS = 60
 DIFF_MAX_CHARS = 12_000
+# 修订条号的款/项结构化差异：与逐字差异共用 diff JSON 列（无迁移），变化条数与
+# 总载荷单独设限；结构化超限只摘自己的数据，不反向挤占逐字差异的 12_000 字符口径
+SOURCE_STRUCTURED_MAX_CHANGES = 20
+SOURCE_STRUCTURED_MAX_CHARS = 8_000
 
 Fetcher = Callable[[str], Awaitable[str]]
 
@@ -203,6 +207,29 @@ def _inline_segments(old_text: str, new_text: str) -> list[dict]:
     return segments
 
 
+def _compact_structured_diff(old_text: str, new_text: str) -> dict:
+    """修订条号内的款/项对齐差异（紧凑形态，不带并排单元列表）。
+
+    来源快照是折叠空白后的整段文本（没有换行），带 `inline_items=True` 按项标记
+    断行后再拆款/项；变化条数超过上限时截断并置 `truncated`（摘要仍按全量计数）。
+    """
+    result = updates.structured_content_diff(old_text, new_text, inline_items=True)
+    changes = result["changes"]
+    truncated = bool(result["truncated"])
+    if len(changes) > SOURCE_STRUCTURED_MAX_CHANGES:
+        changes = changes[:SOURCE_STRUCTURED_MAX_CHANGES]
+        truncated = True
+    return {"summary": result["summary"], "changes": changes, "truncated": truncated}
+
+
+def _structured_total_chars(sections: list[dict]) -> int:
+    return sum(
+        len(json.dumps(section["structured"], ensure_ascii=False))
+        for section in sections
+        if "structured" in section
+    )
+
+
 def build_section_diff(
     previous: dict[str, str] | None,
     current: dict[str, str],
@@ -212,10 +239,13 @@ def build_section_diff(
 
     没有上一次正文快照（升级前的变化、整页超过快照上限）时返回空字典，页面显示
     「无逐字差异」；条数、片段数与总载荷均有上限，超出部分截断并置 `truncated`。
+    修订条号另附款/项结构化差异（`structured`，自有预算，见模块常量）；结构化
+    因总上限被摘除时置顶层 `structured_truncated`。
     """
     if not previous:
         return {}
     sections: list[dict] = []
+    structured_by_label: dict[str, dict] = {}
     truncated = False
     for label in changed_sections[:DIFF_MAX_SECTIONS]:
         old_text = previous.get(label)
@@ -250,6 +280,7 @@ def build_section_diff(
             sections.append(
                 {"article_no": label, "status": "updated", "segments": segments}
             )
+            structured_by_label[label] = _compact_structured_diff(old_text, new_text)
     if len(changed_sections) > DIFF_MAX_SECTIONS:
         truncated = True
     diff = {"sections": sections, "truncated": truncated}
@@ -257,6 +288,22 @@ def build_section_diff(
     while sections and len(json.dumps(diff, ensure_ascii=False)) > DIFF_MAX_CHARS:
         sections.pop()
         diff["truncated"] = True
+    # 逐字差异裁剪后再附款/项结构化差异：只为保留下来的修订条号附加，结构化按
+    # 自身预算从后往前摘除，互不挤占（新增/删除条号没有对齐可比，不附结构化）
+    for section in sections:
+        payload = structured_by_label.get(section["article_no"])
+        if payload is not None:
+            section["structured"] = payload
+    structured_chars = _structured_total_chars(sections)
+    while structured_chars > SOURCE_STRUCTURED_MAX_CHARS:
+        target = next(
+            (section for section in reversed(sections) if "structured" in section),
+            None,
+        )
+        if target is None:
+            break
+        structured_chars -= len(json.dumps(target.pop("structured"), ensure_ascii=False))
+        diff["structured_truncated"] = True
     return diff if sections else {}
 
 

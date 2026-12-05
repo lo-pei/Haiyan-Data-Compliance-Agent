@@ -248,6 +248,53 @@ async def test_source_changes_api_lists_and_acknowledges(client, tokens, monkeyp
     assert missing.status_code == 404
 
 
+async def test_source_changes_api_includes_structured_alignment(client, tokens, monkeypatch):
+    created = await client.post(
+        SOURCES_PATH,
+        json={
+            "law_code": "TESTHSDA",
+            "url": "https://example.gov.cn/hsda",
+            "check_interval_minutes": 15,
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    v1 = (
+        "第一条 为了规范个人信息处理活动，制定本法。"
+        "（一）处理目的明确、合理。"
+        "（二）取得个人同意。"
+    )
+    v2 = (
+        "第一条 为了规范个人信息处理活动，制定本法。"
+        "（一）处理目的应当明确、合理。"
+        "（二）取得个人同意。"
+    )
+    texts = iter([v1, v2])
+
+    async def fake_fetch(url: str) -> str:
+        return next(texts)
+
+    monkeypatch.setattr(watch_service, "fetch_source", fake_fetch)
+    for _ in range(2):
+        checked = await client.post(
+            f"{SOURCES_PATH}/{source_id}/check", headers=auth_header(tokens["admin"])
+        )
+        assert checked.status_code == 200, checked.text
+
+    listed = await client.get(
+        f"{SOURCES_PATH}/{source_id}/changes", headers=auth_header(tokens["reviewer"])
+    )
+    assert listed.status_code == 200, listed.text
+    item = listed.json()["data"]["items"][0]
+    section = item["diff"]["sections"][0]
+    structured = section["structured"]
+    assert structured["summary"]["updated"] == 1
+    assert structured["changes"][0]["old_label"] == "（一）"
+    assert "应当明确" in structured["changes"][0]["new"]
+
+
 async def test_source_changes_api_filters_and_pending_total(client, tokens, monkeypatch):
     created = await client.post(
         SOURCES_PATH,

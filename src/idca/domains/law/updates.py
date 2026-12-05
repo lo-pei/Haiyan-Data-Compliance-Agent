@@ -44,6 +44,9 @@ STRUCTURED_DIFF_CHANGES = 60
 STRUCTURED_UNIT_CHARS = 500
 # 项的行首标记：（一）（二）… 用中文数字编号
 _ITEM_MARKER = re.compile(r"^（[零〇一二两三四五六七八九十百千]+）")
+# 来源页快照是折叠空白后的整段文本（没有换行），按项标记在任意位置断行，
+# 把项恢复成行首形态后再拆款/项；仅用于来源变化历史，更新单正文本身带换行
+_INLINE_ITEM = re.compile(r"(?=（[零〇一二两三四五六七八九十百千]+）)")
 # 问答引用检查只扫描租户最近的这些记录，避免全表扫描
 QA_SCAN_LIMIT = 5000
 
@@ -194,14 +197,21 @@ def content_diff(old: str, new: str) -> list[str]:
     return lines
 
 
-def _content_units(text: str) -> list[dict]:
+def _split_inline_items(text: str) -> str:
+    """在每个「（一）」项标记前断行，把折叠空白后没有换行的正文恢复成行首形态。"""
+    return _INLINE_ITEM.sub("\n", text or "")
+
+
+def _content_units(text: str, *, inline_items: bool = False) -> list[dict]:
     """把条文正文按行拆成款/项单元：以（一）（二）… 开头的行为项，其余非空行为款。
 
     款按出现顺序编号「第N款」，项沿用行首标记作标签；中文法规的项直接写在款下。
+    `inline_items` 为真时先按项标记断行，适配没有换行的来源页快照。
     """
+    source = _split_inline_items(text) if inline_items else text
     units: list[dict] = []
     paragraph_no = 0
-    for line in (text or "").splitlines():
+    for line in (source or "").splitlines():
         value = line.strip()
         if not value:
             continue
@@ -220,16 +230,16 @@ def _clip_unit(text: str) -> str:
     return text[:STRUCTURED_UNIT_CHARS] + "…（已截断）"
 
 
-def structured_content_diff(old: str, new: str) -> dict:
+def structured_content_diff(old: str, new: str, *, inline_items: bool = False) -> dict:
     """按款/项对齐正文变化，返回结构化差异与并排视图数据。
 
     `old_units` / `new_units` 为两侧完整（受上限约束）的款/项单元，供页面并排展示；
     `changes` 只列出有变化的单元配对（一一配对的变化记 updated，多出的一侧记
     added / removed），并用两侧下标指回单元列表。单元数、变化数与单条字数都有
-    上限，任一上限触发即置 `truncated`。
+    上限，任一上限触发即置 `truncated`。`inline_items` 见 `_content_units`。
     """
-    old_all = _content_units(old)
-    new_all = _content_units(new)
+    old_all = _content_units(old, inline_items=inline_items)
+    new_all = _content_units(new, inline_items=inline_items)
     summary = {
         "paragraphs_old": sum(1 for unit in old_all if unit["kind"] == "paragraph"),
         "paragraphs_new": sum(1 for unit in new_all if unit["kind"] == "paragraph"),

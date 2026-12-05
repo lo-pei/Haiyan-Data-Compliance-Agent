@@ -192,6 +192,89 @@ def test_build_section_diff_produces_inline_segments():
     assert build_section_diff({}, current, ["第一条"]) == {}
 
 
+def test_build_section_diff_adds_item_alignment_for_updated_sections():
+    # 来源快照是折叠空白后的整段文本（没有换行），项标记直接跟在款后
+    previous = {
+        "第一条": (
+            "第一条 为了规范个人信息处理活动，制定本法。"
+            "（一）处理目的明确、合理。"
+            "（二）取得个人同意。"
+        )
+    }
+    current = {
+        "第一条": (
+            "第一条 为了规范个人信息处理活动，制定本法。"
+            "（一）处理目的应当明确、合理。"
+            "（二）取得个人同意。"
+        )
+    }
+    diff = build_section_diff(previous, current, ["第一条"])
+    section = diff["sections"][0]
+    assert section["status"] == "updated"
+    structured = section["structured"]
+    assert structured["summary"] == {
+        "paragraphs_old": 1,
+        "paragraphs_new": 1,
+        "items_old": 2,
+        "items_new": 2,
+        "added": 0,
+        "removed": 0,
+        "updated": 1,
+    }
+    assert structured["truncated"] is False
+    assert len(structured["changes"]) == 1
+    change = structured["changes"][0]
+    assert change["kind"] == "item"
+    assert change["type"] == "updated"
+    assert change["old_label"] == change["new_label"] == "（一）"
+    # 两侧文本来自同一行内的项，不含相邻项的正文
+    assert change["old"].startswith("（一）处理目的明确")
+    assert "应当明确" in change["new"]
+    assert "（二）" not in change["old"]
+    assert "structured_truncated" not in diff
+
+    # 新增/删除条号没有对齐可比，不附结构化差异
+    moved = build_section_diff(
+        {"第一条": "第一条 甲。"}, {"第二条": "第二条 乙。"}, ["第一条", "第二条"]
+    )
+    assert all("structured" not in row for row in moved["sections"])
+
+
+def test_build_section_diff_caps_structured_changes_per_section():
+    old_text = "第一条 总则。\n" + "\n".join(
+        f"旧款第{index}段：处理活动应当遵守规定。" for index in range(30)
+    )
+    new_text = "第一条 总则。\n" + "\n".join(
+        f"新款第{index}段：处理活动应当严格遵守规定。" for index in range(30)
+    )
+    diff = build_section_diff({"第一条": old_text}, {"第一条": new_text}, ["第一条"])
+    structured = diff["sections"][0]["structured"]
+    # 摘要按全量变化计数，明细只保留上限条数并标记截断
+    assert structured["summary"]["updated"] == 30
+    assert structured["truncated"] is True
+    assert len(structured["changes"]) == watch_service.SOURCE_STRUCTURED_MAX_CHANGES
+
+
+def test_build_section_diff_trims_structured_payload_by_budget():
+    numerals = "一二三四五六七八九十"
+    previous: dict[str, str] = {}
+    current: dict[str, str] = {}
+    labels: list[str] = []
+    for numeral in numerals:
+        label = f"第{numeral}条"
+        labels.append(label)
+        previous[label] = f"{label} " + "旧" * 600
+        current[label] = f"{label} " + "新" * 600
+    diff = build_section_diff(previous, current, labels)
+    # 结构化总载荷超预算：从后往前摘除结构化数据，逐字差异保留全部条号
+    assert diff["structured_truncated"] is True
+    assert len(diff["sections"]) == len(labels)
+    kept = [row for row in diff["sections"] if "structured" in row]
+    assert 0 < len(kept) < len(labels)
+    # 排在前面的条号优先保留
+    assert "structured" in diff["sections"][0]
+
+
 async def test_check_source_stores_snapshot_and_section_diff(session):
     item = await _make_source(session, "TESTDIFFA", "https://example.gov.cn/diff-a")
     await check_source(session, item, fetcher=_fetcher("第一条 条文甲。 第二条 条文乙。"))
