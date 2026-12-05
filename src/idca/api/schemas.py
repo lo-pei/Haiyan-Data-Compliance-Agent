@@ -1653,6 +1653,16 @@ class ApiKeyCreate(BaseModel):
     # 只读权限范围；缺省为 review:read + report:read，只能从开放接口白名单中选
     permissions: list[str] | None = None
     expires_at: datetime | None = None
+    # 限流覆盖：缺省（null）用全局配置，0 表示该 Key 关闭该类限制
+    rate_limit_qps: int | None = Field(default=None, ge=0, le=1000)
+    daily_quota: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class ApiKeyLimitsUpdate(BaseModel):
+    """限流覆盖更新：只更新请求中出现的字段，显式传 null 表示回落全局配置。"""
+
+    rate_limit_qps: int | None = Field(default=None, ge=0, le=1000)
+    daily_quota: int | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class ApiKeyRead(BaseModel):
@@ -1670,6 +1680,8 @@ class ApiKeyRead(BaseModel):
     last_used_at: datetime | None = None
     expires_at: datetime | None = None
     revoked_at: datetime | None = None
+    rate_limit_qps: int | None = None
+    daily_quota: int | None = None
 
 
 class ApiKeyCreatedRead(ApiKeyRead):

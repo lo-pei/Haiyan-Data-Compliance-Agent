@@ -102,6 +102,24 @@ class ApiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 限流覆盖：NULL 表示用全局配置，0 表示该 Key 关闭该类限制
+    rate_limit_qps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    daily_quota: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ApiKeyUsage(Base):
+    """开放接口 Key 的每日调用计数：按 (key_id, UTC 日期) 一行，跨副本共享。
+
+    每日配额检查与自增不在同一事务：多副本同时打满边界时可能轻微超出。
+    """
+
+    __tablename__ = "api_key_usage"
+    __table_args__ = (Index("ix_api_key_usage_day", "day"),)
+
+    key_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # UTC 日期（YYYY-MM-DD）：配额按 UTC 日界重置
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class AuditLog(Base):

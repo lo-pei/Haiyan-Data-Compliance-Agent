@@ -71,8 +71,20 @@ class PdfRenderUnavailableError(AppError):
     message = "PDF 中文字体未配置"
 
 
+class RateLimitExceededError(AppError):
+    """开放接口限流：429 + Retry-After，客户端据此退避。"""
+
+    code = 1010
+    status_code = 429
+    message = "请求过于频繁"
+
+    def __init__(self, message: str | None = None, *, retry_after: int | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
-    return UTF8JSONResponse(
+    response = UTF8JSONResponse(
         status_code=exc.status_code,
         content={
             "code": exc.code,
@@ -81,3 +93,7 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
             "trace_id": getattr(request.state, "trace_id", ""),
         },
     )
+    retry_after = getattr(exc, "retry_after", None)
+    if retry_after is not None:
+        response.headers["Retry-After"] = str(retry_after)
+    return response

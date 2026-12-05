@@ -177,6 +177,11 @@ class Settings(BaseSettings):
     # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
     trusted_proxies: str = ""
 
+    # 开放接口按 Key 限流：每秒请求上限（进程内滑动窗口）与每日配额（库内计数），
+    # 0 表示关闭该类限制；单个 Key 可在签发时或通过管理接口单独覆盖
+    open_api_rate_limit_qps: int = 5
+    open_api_daily_quota: int = 10000
+
     # 报告抬头与页脚：客户化占位符，留空则用内置默认值
     report_org_name: str = "IDCA 智能数据合规"
     report_title: str = "个人信息保护合规审查报告"

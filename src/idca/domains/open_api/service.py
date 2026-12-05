@@ -1,7 +1,8 @@
-"""开放接口 API Key 的签发、吊销与校验。
+"""开放接口 API Key 的签发、吊销、校验与限流配置维护。
 
 密钥只在创建时返回一次明文，库里只保存 SHA-256 哈希；权限范围收敛为只读
-（review:read / report:read）。限流、请求级审计与版本化策略属 GA 前工作。
+（review:read / report:read）。按 Key 限流由 `ratelimit` 模块执行；请求级
+审计与版本化策略仍属 GA 前工作。
 """
 
 import hashlib
@@ -55,6 +56,8 @@ class ApiKeyService:
         name: str = "",
         permissions: list[str] | None = None,
         expires_at: datetime | None = None,
+        rate_limit_qps: int | None = None,
+        daily_quota: int | None = None,
         created_by: str = "",
         created_by_email: str = "",
     ) -> tuple[ApiKey, str]:
@@ -89,6 +92,8 @@ class ApiKeyService:
             created_by=created_by,
             created_by_email=created_by_email,
             expires_at=expires_at,
+            rate_limit_qps=rate_limit_qps,
+            daily_quota=daily_quota,
         )
         self.session.add(key)
         await self.session.commit()
@@ -117,6 +122,30 @@ class ApiKeyService:
             key.revoked_at = datetime.now(UTC)
             await self.session.commit()
         return key
+
+    async def update_limits(
+        self,
+        tenant_id: str,
+        key_id: str,
+        *,
+        changes: dict[str, int | None],
+    ) -> tuple[ApiKey, dict[str, int | None]]:
+        """调整 Key 级限流覆盖；字段显式传 null 表示回落全局配置。
+
+        返回 (更新后的记录, 变更前的旧值快照)，供审计留痕。
+        """
+        unknown = sorted(set(changes) - {"rate_limit_qps", "daily_quota"})
+        if unknown or not changes:
+            raise AppError("没有可更新的限流配置")
+        key = await self.get(tenant_id, key_id)
+        if key.revoked_at is not None:
+            raise AppError("已吊销的 API Key 不能调整限流")
+        before = {name: getattr(key, name) for name in changes}
+        for name, value in changes.items():
+            setattr(key, name, value)
+        await self.session.commit()
+        await self.session.refresh(key)
+        return key, before
 
     async def authenticate(self, raw: str) -> ApiKey:
         """按明文校验 Key；成功时顺带刷新 last_used_at（60 秒节流）。"""

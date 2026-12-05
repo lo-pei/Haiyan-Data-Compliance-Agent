@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-05 · 对应版本 `v0.138.0` · 对应 CR [CR-20261205-178](2026/CR-20261205-178-source-change-structured-diff.md)
+> 最后更新：2026-12-05 · 对应版本 `v0.139.0` · 对应 CR [CR-20261205-179](2026/CR-20261205-179-open-api-key-rate-limit.md)
 
 ---
 
@@ -11,8 +11,8 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.138.0` |
-| 当前里程碑 | M1 内测（进行中；版本号已进入 0.138.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
+| 当前版本 | `v0.139.0` |
+| 当前里程碑 | M1 内测（进行中；版本号已进入 0.139.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
 | 前端 | Next.js 15.5 + React 19 + Tailwind v4（`apps/web`） |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
-| 迁移 | Alembic 0001–0057，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0058，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -130,7 +130,7 @@
 | 问答反馈统计增强 | 迁移 0044 给 `law_qa_records` 加 `prompt_version`（旧记录按方言从 `result` JSON 回填，保存问答时写入摘要值）；`GET /law/qa-records/feedback-stats` 新增 `since` / `until`（按提问时间闭区间，倒置 422）与 `by_prompt[]`（按版本分组的计数与好评率，总数降序），前端统计区补起止日期控件与「按 Prompt 版本」明细（CR-148） |
 | 投递详情与批量重投 | `platform/alert_delivery.py` 新增 `payload_dict`（坏 JSON 回 `{}`）、`get_record` 与 `retry_many`；`GET /alert-deliveries/{id}` 返回解析后的原始载荷与签名，`POST /alert-deliveries/retry-batch`（1–20 个 ID、去重）先整批校验（不存在或跨租户 404、非 failed 422）再发送，任一条不合规则整批不发，写审计 `alert_deliveries_retried`；`/deliveries` 页可勾选失败记录批量重投、逐条展开载荷（CR-149） |
 | 删除条文引用检查 | `domains/law/updates.py` 新增 `removed_rule_refs`（删除条文仍被哪些内置规则引用，写入 diff 的 `removed_references`，创建时持久化、应用时按最新状态重算）与 `qa_reference_check`（租户内已回答问答对删除条文的引用，只扫最近 5000 条、超限 `truncated`）；更新单创建与详情响应新增 `qa_references`（按请求租户现算，列表不计算）；`/law` 更新单对删除条文显示规则引用红色提示与「问答引用检查」按钮（CR-150） |
-| 开放 API | 迁移 0045 新建 `api_keys`（只存 SHA-256 哈希，明文仅创建响应返回一次）；独立前缀 `/open/v1` 提供 4 条只读路由（审查列表/详情、统计、归档投递状态，覆盖 D5 的三个 M2 能力），用受限 API Key 鉴权（`X-API-Key` 优先、兼容 `Bearer idca_sk_...`）；范围白名单仅 `review:read` / `report:read`，单租户有效 Key 上限 20，`last_used_at` 60 秒节流回填，吊销幂等；管理接口 `/api/v1/api-keys`（签发/列表/吊销，新权限码 `apikey:manage`），审计 `api_key_created` / `api_key_revoked`；读模型抽到 `api/presenters.py` 与内部接口同源；限流、请求级审计与版本化弃用留待 GA 前（CR-156） |
+| 开放 API | 迁移 0045 新建 `api_keys`（只存 SHA-256 哈希，明文仅创建响应返回一次）；独立前缀 `/open/v1` 提供 4 条只读路由（审查列表/详情、统计、归档投递状态，覆盖 D5 的三个 M2 能力），用受限 API Key 鉴权（`X-API-Key` 优先、兼容 `Bearer idca_sk_...`）；范围白名单仅 `review:read` / `report:read`，单租户有效 Key 上限 20，`last_used_at` 60 秒节流回填，吊销幂等；管理接口 `/api/v1/api-keys`（签发/列表/吊销，新权限码 `apikey:manage`），审计 `api_key_created` / `api_key_revoked`；读模型抽到 `api/presenters.py` 与内部接口同源；按 Key 限流已实现（CR-179：进程内 1 秒滑动窗口 QPS + 库内每日配额（迁移 0058 加 `rate_limit_qps` / `daily_quota` 两列与 `api_key_usage` 表）、429/1010 + `Retry-After`、`X-RateLimit-*` / `X-Quota-*` 响应头、Key 级覆盖与 `POST /api/v1/api-keys/{id}/limits`（审计 `api_key_limits_updated`），默认 5 QPS / 每日 10000 次、0 关闭）；请求级审计与版本化弃用仍留待 GA 前（CR-156） |
 | 报告占位符清单 | 试点交付包附件 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md)（D4 交付物）：三套模板结构与定位、四项可配置项（机构名/标题/保密声明/默认模板）与回落链、占位符矩阵（抬头、基本信息 8 行、逐条 13 字段 × 模板 × 格式）、覆盖缺口两态措辞、关联导出物、法务验收核对表与已知限制；如实记录 DOCX 与 Markdown 的字段覆盖差异（CR-157） |
 | 问答差评原因分类 | 迁移 0046 给 `law_qa_records` 加 `feedback_reason`（`String(32)`，默认空串）：6 类固定原因代码 → 中文标签定义在 `qa_history.FEEDBACK_REASONS`；反馈接口 `reason` 非空且不在枚举内 422、好评清空、审计记代码；`feedback-stats` 增 `by_reason[]`（只统计差评、含「未注明原因」桶、标签由后端返回、计数降序）；`/law` 页差评后行内原因下拉、统计区原因分布（CR-158） |
 | DPIA 报告 PDF 导出 | 引入 `fpdf2` 2.9：`report_pdf` 内嵌中文字体生成 A4 报告（概览 / 答案明细 / 待补充项 / 结论，页脚含机构名、保密声明与页码）；字体由 `IDCA_PDF_FONT_PATH` 指定，未设置时按候选表探测（Windows 黑体/雅黑/宋体、Linux 文泉驿/Noto），全部缺失返回 503（`code=1009`）而不生成乱码文件；`GET /dpia/{id}/report?format=pdf`、审计 `dpia_report_exported` 记 `format=pdf`；`/dpia` 页加「导出 PDF」；API 镜像安装 fonts-wqy-microhei（CR-159） |
@@ -274,7 +274,8 @@
 | GET | `/api/v1/api-keys` | `apikey:manage`，本租户 Key 列表（仅前缀与元信息，不含明文与哈希），时间倒序 |
 | POST | `/api/v1/api-keys` | `apikey:manage`，签发 Key（明文 `key` 仅在创建响应出现一次；范围仅 `review:read` / `report:read`，越界 400；有效上限 20），写审计 `api_key_created` |
 | POST | `/api/v1/api-keys/{id}/revoke` | `apikey:manage`，吊销 Key（幂等，保留记录），写审计 `api_key_revoked` |
-| GET | `/open/v1/reviews` | API Key（`review:read`），开放审查结果分页 `{items,total,limit,offset}`，租户取自 Key |
+| POST | `/api/v1/api-keys/{id}/limits` | `apikey:manage`，调整 Key 级限流覆盖（只改传入字段、显式 null 回落全局；空变更与已吊销 400），写审计 `api_key_limits_updated` |
+| GET | `/open/v1/reviews` | API Key（`review:read`），开放审查结果分页 `{items,total,limit,offset}`，租户取自 Key；鉴权通过后按 Key 限流，放行回写 `X-RateLimit-*` / `X-Quota-*`，超限 429 + `Retry-After`（CR-179） |
 | GET | `/open/v1/reviews/{id}` | API Key（`review:read`），开放审查详情（含风险项），跨租户 404 |
 | GET | `/open/v1/stats` | API Key（`review:read`），开放统计看板（状态汇总、队列与导出指标） |
 | GET | `/open/v1/archive-deliveries` | API Key（`report:read`），归档投递状态分页，`status=success\|failed` 可筛 |
@@ -312,7 +313,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 610 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 615 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -388,7 +389,7 @@ docker compose up -d --build
 - 整改自动会签人可按租户配置三档（CR-165：整表替换、空对象显式关闭、无覆盖回落全局 JSON 配置），创建任务也可按审批组整体带出会签人（CR-174：租户级组名 + 成员模板、与手填互斥），但仍无审批角色与组织架构选人，也不校验邮箱是否为本租户成员；自动模式通过人数固定为全员通过；配置非法只在读取/创建任务时告警并退回空或单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级、法规来源失败/恢复与自动建单失败；同步告警仍只有 Webhook；整改提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户可按事件覆盖、占位符按事件白名单校验、主题保持 `[IDCA] <事件>：<标题>`），其它事件（法规来源告警等）仍为载荷 JSON 正文；无 HTML 模板、发送预览与测试发送，占位符不做转义（纯文本邮件）；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
 - 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff；修订条号另附款/项结构化对齐，见 CR-178：按「（一）」项标记断行，款边界不可恢复（项前导整段算第 1 款），单条号 ≤20 条/总 8000 字符、超限截断，仅覆盖修订条号、历史记录不回溯）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条、无页码跳转；批量确认只覆盖当前页已勾选），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
-- 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；无按 Key 限流（QPS/日配额与 429）、无请求级审计（只审计 Key 生命周期）、无版本化弃用策略与面向集成方的 OpenAPI 子集；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口暂无前端页面。
+- 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；按 Key 限流已实现（CR-179：进程内 1 秒滑动窗口 QPS——多副本按副本数放大；库内每日配额 `api_key_usage`——UTC 日界、检查与自增非同事务、边界可轻微超出；默认 5 QPS / 每日 10000 次、0 关闭；Key 级覆盖可在签发或 `POST /api/v1/api-keys/{id}/limits` 设置），请求级审计（只审计 Key 生命周期与限流配置变更）与版本化弃用策略、面向集成方的 OpenAPI 子集仍缺；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口暂无前端页面，`api_key_usage` 无留存清理。
 
 ## 8. 下一步（按优先级）
 
@@ -398,7 +399,7 @@ docker compose up -d --build
 4. 整改补充：~~按严重度/租户配置接收人~~（已完成，CR-167）、~~转派通知~~（已完成，CR-166）、~~批量转派~~（已完成，CR-168）、~~租户级配额与单任务附件上限的设置界面~~（已完成，CR-164）、~~重开次数统计与上限~~（已完成，CR-169）、~~重开审批~~（已完成，CR-170）、~~自动会签人的租户级配置与页面维护~~（已完成，CR-165）、~~告警邮件模板化~~（已完成，CR-171：整改提醒/升级/转派邮件按事件模板渲染、内置中文默认、租户可覆盖）、短信通道（外部阻塞，需服务商账号；投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：~~会签人按法规自动带出~~（已完成，CR-172：租户级按法规代码配置、`*` 默认组兜底、显式 `[]` 关闭、无全局回落）、~~回滚走会签~~（已完成，CR-173：同一批会签人同一阈值、达阈值先重校验再执行、驳回即取消可重新申请、可撤回）、~~审批组成员管理~~（已完成，CR-174：租户级「组名 + 成员」模板、创建更新单/整改任务可按组整体带出、与手填互斥）、~~结构化款/项 diff 与并排视图~~（已完成，CR-175：按行拆款/项、SequenceMatcher 同类型配对、更新单返回并排视图数据、超限截断；删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
 6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出已完成，CR-162：三模板封面 + 页码页脚、与 Markdown 字段同构；DOCX 与 Markdown 的字段缺口已补齐，CR-163：标准补判定来源、监管举证补判定来源/复核人/通道冲突，三格式逐条字段同构；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158；封面附加文案（报送对象 + 附加说明）已完成，CR-176；Word 报告版式三选一按租户配置已完成，CR-177）；报告侧无剩余开发项。
-7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key，限流/请求级审计/版本化留待 GA 前）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
+7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计与版本化仍留待 GA 前；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
 ## 9. 关键文件索引
 
@@ -505,7 +506,7 @@ docker compose up -d --build
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0055 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0058 |
 | [alembic/env.py](../../alembic/env.py) | 迁移入口：PostgreSQL 上预建/加宽版本表到 VARCHAR(255) 后再执行迁移（CR-146） |
 | [scripts/check_compose.py](../../scripts/check_compose.py) | compose 编排静态校验：context/dockerfile、端口 vs EXPOSE、健康依赖、命名卷、NEXT_PUBLIC_* 构建参数 |
 | [deploy/vllm/docker-compose.vllm.yml](../../deploy/vllm/docker-compose.vllm.yml) | vLLM 私有化推理叠加编排：GPU 预留、权重只读挂载、`/health` 健康检查与 api 接入（`service_healthy` 依赖） |
@@ -513,12 +514,14 @@ docker compose up -d --build
 | [src/idca/llm/probe.py](../../src/idca/llm/probe.py) | 端点自检逻辑：模型列表、首条语义规则、semantic-v4 单规则判定 |
 | [scripts/check_vllm_endpoint.py](../../scripts/check_vllm_endpoint.py) | vLLM 端点自检 CLI（模型名核对 + 语义冒烟，退出码 0/1/2） |
 | [apps/web/src/app/law/page.tsx](../../apps/web/src/app/law/page.tsx) | 法规页：检索、问答与反馈统计（时间范围 / Prompt 版本 / 差评原因）、更新单（删除条文引用检查；会签人留空按租户配置自动带出、可从审批组填入；正文差异按款/项结构化展示并排视图，CR-175）、来源监听与变化历史（逐字差异展开、修订条号款/项对齐列表（CR-178）、分页与批量确认） |
-| [src/idca/domains/open_api/service.py](../../src/idca/domains/open_api/service.py) | 开放接口 API Key：签发、哈希校验、只读范围白名单、上限、吊销与使用时间节流回填 |
-| [src/idca/api/routers/api_keys.py](../../src/idca/api/routers/api_keys.py) | API Key 管理接口（签发/列表/吊销）与审计落点 |
+| [src/idca/domains/open_api/service.py](../../src/idca/domains/open_api/service.py) | 开放接口 API Key：签发、哈希校验、只读范围白名单、上限、吊销、使用时间节流回填与限流覆盖维护（CR-179） |
+| [src/idca/domains/open_api/ratelimit.py](../../src/idca/domains/open_api/ratelimit.py) | 按 Key 限流：进程内 1 秒滑动窗口 QPS、库内每日配额（`api_key_usage`，UTC 日界）、429 + `Retry-After`（CR-179） |
+| [src/idca/api/routers/api_keys.py](../../src/idca/api/routers/api_keys.py) | API Key 管理接口（签发/列表/吊销/限流调整）与审计落点 |
 | [src/idca/api/routers/open_api.py](../../src/idca/api/routers/open_api.py) | 开放只读接口（`/open/v1`）：审查列表/详情、统计、归档投递状态 |
 | [src/idca/api/presenters.py](../../src/idca/api/presenters.py) | 审查读模型装配：内部与开放接口同源（含覆盖缺口标注） |
 | [tests/test_open_api.py](../../tests/test_open_api.py) | 开放接口与 Key 管理：权限、泄露防护、吊销/过期、租户隔离、范围与上限用例 |
-| [docs/开放接口接入.md](../开放接口接入.md) | 开放接口接入说明：鉴权、接口清单、错误码、数据边界与 GA 前限制 |
+| [tests/test_open_api_rate_limit.py](../../tests/test_open_api_rate_limit.py) | 按 Key 限流：窗口滑动与恢复、QPS 429 与响应头、配额落库与 Retry-After、Key 级覆盖与 limits 管理端点（CR-179） |
+| [docs/开放接口接入.md](../开放接口接入.md) | 开放接口接入说明：鉴权、接口清单、限流与配额、错误码、数据边界与 GA 前限制 |
 | [docs/报告占位符与可配置项清单.md](../报告占位符与可配置项清单.md) | 试点交付包附件（D4）：三套报告模板、可配置项与回落链、占位符矩阵、法务验收核对表与已知限制 |
 
 ## 10. 协作约定摘要

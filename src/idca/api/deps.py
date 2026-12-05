@@ -2,10 +2,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.open_api import ratelimit
 from idca.domains.open_api.service import API_KEY_PREFIX, ApiKeyService
 from idca.platform.audit import AuditContext
 from idca.platform.config import get_settings
@@ -83,8 +84,14 @@ class ApiKeyContext:
     permissions: frozenset[str]
 
 
-async def get_api_key_context(request: Request, session: SessionDep) -> ApiKeyContext:
-    """X-API-Key 优先；兼容 Authorization: Bearer idca_sk_... 的服务端集成。"""
+async def get_api_key_context(
+    request: Request, session: SessionDep, response: Response
+) -> ApiKeyContext:
+    """X-API-Key 优先；兼容 Authorization: Bearer idca_sk_... 的服务端集成。
+
+    鉴权通过后立即执行按 Key 限流（QPS + 每日配额）：超限 429 + Retry-After，
+    放行时把限额余量写入响应头，便于集成方自适应退避。
+    """
     raw = request.headers.get("x-api-key", "").strip()
     if not raw:
         scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
@@ -95,6 +102,13 @@ async def get_api_key_context(request: Request, session: SessionDep) -> ApiKeyCo
     key = await ApiKeyService(session).authenticate(raw)
     # authenticate 可能提交 last_used_at：租户上下文要在其后的新事务里设置
     await set_tenant_context(session, key.tenant_id)
+    state = await ratelimit.enforce(session, key)
+    if state.qps_limit > 0:
+        response.headers["X-RateLimit-Limit"] = str(state.qps_limit)
+        response.headers["X-RateLimit-Remaining"] = str(state.qps_remaining)
+    if state.daily_limit > 0:
+        response.headers["X-Quota-Limit"] = str(state.daily_limit)
+        response.headers["X-Quota-Remaining"] = str(state.daily_remaining)
     request.state.tenant_id = key.tenant_id
     request.state.api_key_id = key.id
     return ApiKeyContext(

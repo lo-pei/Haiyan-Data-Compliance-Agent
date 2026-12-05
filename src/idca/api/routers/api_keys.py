@@ -1,9 +1,15 @@
-"""开放接口 API Key 管理：签发、列表与吊销（JWT + apikey:manage 权限）。"""
+"""开放接口 API Key 管理：签发、列表、吊销与限流配置（JWT + apikey:manage 权限）。"""
 
 from fastapi import APIRouter, Request, status
 
 from idca.api.deps import ApiKeyManageUser, SessionDep, audit_context
-from idca.api.schemas import ApiKeyCreate, ApiKeyCreatedRead, ApiKeyRead, ApiResponse
+from idca.api.schemas import (
+    ApiKeyCreate,
+    ApiKeyCreatedRead,
+    ApiKeyLimitsUpdate,
+    ApiKeyRead,
+    ApiResponse,
+)
 from idca.domains.open_api.service import ApiKeyService
 from idca.platform.audit import record_audit
 
@@ -29,6 +35,8 @@ async def create_api_key(
         name=payload.name,
         permissions=payload.permissions,
         expires_at=payload.expires_at,
+        rate_limit_qps=payload.rate_limit_qps,
+        daily_quota=payload.daily_quota,
         created_by=user.id,
         created_by_email=user.email,
     )
@@ -58,6 +66,31 @@ async def list_api_keys(
     return ApiResponse(
         data=[ApiKeyRead.model_validate(key) for key in keys], trace_id=_trace(request)
     )
+
+
+@router.post("/{key_id}/limits", response_model=ApiResponse[ApiKeyRead])
+async def update_api_key_limits(
+    request: Request,
+    session: SessionDep,
+    user: ApiKeyManageUser,
+    key_id: str,
+    payload: ApiKeyLimitsUpdate,
+) -> ApiResponse[ApiKeyRead]:
+    """调整 Key 级限流覆盖；只改本次传入的字段，显式 null 回落全局配置。"""
+    changes = payload.model_dump(exclude_unset=True)
+    key, before = await ApiKeyService(session).update_limits(
+        user.tenant_id, key_id, changes=changes
+    )
+    await record_audit(
+        session,
+        event="api_key_limits_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"api_key_id": key.id, "name": key.name, "before": before, "after": changes},
+    )
+    return ApiResponse(data=ApiKeyRead.model_validate(key), trace_id=_trace(request))
 
 
 @router.post("/{key_id}/revoke", response_model=ApiResponse[ApiKeyRead])
