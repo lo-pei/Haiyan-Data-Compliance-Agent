@@ -46,6 +46,39 @@ function formatHistoryTime(value: string): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+const SEVERITY_VALUES = ["high", "medium", "low"];
+const STATUS_VALUES = ["pending", "accepted", "rejected"];
+const SELECTION_STORAGE_PREFIX = "idca.review-selection.";
+
+/** 从地址栏读取筛选条件；非法值一律回落「全部」，类别由数据加载后再校验。 */
+function readUrlFilters(): { category: string; severity: string; status: string } {
+  if (typeof window === "undefined") {
+    return { category: "all", severity: "all", status: "all" };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const severity = params.get("severity") ?? "all";
+  const status = params.get("status") ?? "all";
+  return {
+    category: params.get("category") ?? "all",
+    severity: SEVERITY_VALUES.includes(severity) ? severity : "all",
+    status: STATUS_VALUES.includes(status) ? status : "all",
+  };
+}
+
+/** 读取本标签页内该审查已勾选的风险项（刷新后恢复批量操作上下文）。 */
+function readSelection(reviewId: string): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.sessionStorage.getItem(`${SELECTION_STORAGE_PREFIX}${reviewId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return [];
+  }
+}
+
 const STATUS = {
   pending: { label: "待复核", color: "var(--ink-muted)" },
   accepted: { label: "已采纳", color: "var(--ok)" },
@@ -88,6 +121,7 @@ export default function ReviewPage() {
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [viewRestored, setViewRestored] = useState(false);
 
   async function loadHistory(page = 0) {
     try {
@@ -201,6 +235,64 @@ export default function ReviewPage() {
     }
     return [...counts.entries()].sort((left, right) => left[0].localeCompare(right[0], "zh-CN"));
   }, [findings]);
+
+  // —— 视图上下文持久化：筛选进 URL，勾选进 sessionStorage ——
+  // 先恢复再回写（viewRestored 闸门），避免首帧用一个「全部」的空状态把地址栏参数冲掉。
+  useEffect(() => {
+    const filters = readUrlFilters();
+    setCategory(filters.category);
+    setSeverityFilter(filters.severity);
+    setStatusFilter(filters.status);
+    setCheckedIds(readSelection(reviewId));
+    setViewRestored(true);
+  }, [reviewId]);
+
+  useEffect(() => {
+    if (!viewRestored) return;
+    const params = new URLSearchParams();
+    if (category !== "all") params.set("category", category);
+    if (severityFilter !== "all") params.set("severity", severityFilter);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [viewRestored, category, severityFilter, statusFilter]);
+
+  useEffect(() => {
+    if (!viewRestored) return;
+    const key = `${SELECTION_STORAGE_PREFIX}${reviewId}`;
+    try {
+      if (checkedIds.length === 0) {
+        window.sessionStorage.removeItem(key);
+      } else {
+        window.sessionStorage.setItem(key, JSON.stringify(checkedIds));
+      }
+    } catch {
+      // 隐私模式或配额耗尽时放弃持久化，不影响页面功能
+    }
+  }, [viewRestored, reviewId, checkedIds]);
+
+  // URL 里的类别可能在重跑后不复存在，结论就绪后回落「全部」
+  useEffect(() => {
+    if (!viewRestored || review?.status !== "completed") return;
+    if (category !== "all" && !categories.some(([name]) => name === category)) {
+      setCategory("all");
+    }
+  }, [viewRestored, review?.status, category, categories]);
+
+  // 勾选里可能残留已被重跑替换的旧风险项，剔除已不存在的 id
+  useEffect(() => {
+    if (!viewRestored || review?.status !== "completed") return;
+    const valid = new Set(review.findings.map((finding) => finding.id));
+    setCheckedIds((current) => {
+      if (current.every((id) => valid.has(id))) return current;
+      return current.filter((id) => valid.has(id));
+    });
+  }, [viewRestored, review]);
+
   const visibleFindings = useMemo(
     () =>
       findings.filter(
