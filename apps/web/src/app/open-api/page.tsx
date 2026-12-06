@@ -1,0 +1,859 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import {
+  ApiError,
+  createApiKey,
+  getOpenApiMeta,
+  getUser,
+  listApiKeys,
+  listOpenApiRequestLogs,
+  revokeApiKey,
+  updateApiKeyLimits,
+} from "@/lib/api";
+import type {
+  ApiKeyCreated,
+  ApiKeyItem,
+  OpenApiMeta,
+  OpenApiRequestLogItem,
+} from "@/lib/types";
+
+const PAGE_SIZE = 20;
+const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
+const MANAGE_ROLES = ["platform_admin", "tenant_admin"];
+// 与后端 OPEN_API_SCOPES 保持一致：Key 只读权限范围
+const PERMISSION_OPTIONS = [
+  { value: "review:read", label: "读取审查结果" },
+  { value: "report:read", label: "读取报告与统计" },
+];
+const STATUS_OPTIONS = [
+  { value: "", label: "全部状态码" },
+  { value: "200", label: "200 成功" },
+  { value: "401", label: "401 未认证" },
+  { value: "403", label: "403 权限不足" },
+  { value: "404", label: "404 不存在" },
+  { value: "429", label: "429 限流" },
+  { value: "500", label: "500 服务错误" },
+];
+
+type LogFilters = {
+  keyId: string;
+  statusCode: string;
+  since: string;
+  until: string;
+};
+
+const EMPTY_LOG_FILTERS: LogFilters = {
+  keyId: "",
+  statusCode: "",
+  since: "",
+  until: "",
+};
+
+type LimitDraft = { qps: string; quota: string };
+
+function formatTime(value: string | null): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function statusTone(code: number): string {
+  if (code >= 500) return "text-danger";
+  if (code === 401 || code === 403) return "text-danger";
+  if (code >= 400) return "text-warn";
+  return "text-ok";
+}
+
+function keyState(item: ApiKeyItem): { label: string; tone: string } {
+  if (item.revoked_at) return { label: "已吊销", tone: "text-danger" };
+  if (item.expires_at && new Date(item.expires_at).getTime() <= Date.now()) {
+    return { label: "已过期", tone: "text-warn" };
+  }
+  return { label: "有效", tone: "text-ok" };
+}
+
+function parseLimit(
+  raw: string,
+  max: number,
+): { value: number | null; error: string } {
+  const text = raw.trim();
+  if (text === "") return { value: null, error: "" };
+  const parsed = Number(text);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > max) {
+    return { value: null, error: `需为 0–${max} 的整数，留空表示跟随全局` };
+  }
+  return { value: parsed, error: "" };
+}
+
+export default function OpenApiPage() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [canManage, setCanManage] = useState(false);
+
+  const [meta, setMeta] = useState<OpenApiMeta | null>(null);
+  const [metaError, setMetaError] = useState("");
+
+  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
+  const [keysDenied, setKeysDenied] = useState(false);
+  const [keysError, setKeysError] = useState("");
+  const [keysLoading, setKeysLoading] = useState(false);
+  const [created, setCreated] = useState<ApiKeyCreated | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [limits, setLimits] = useState<Record<string, LimitDraft>>({});
+  const [savingKeyId, setSavingKeyId] = useState("");
+  const [revokingKeyId, setRevokingKeyId] = useState("");
+
+  const [form, setForm] = useState({
+    name: "",
+    permissions: ["review:read", "report:read"],
+    expiresAt: "",
+    qps: "",
+    quota: "",
+  });
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const [items, setItems] = useState<OpenApiRequestLogItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [logDraft, setLogDraft] = useState<LogFilters>(EMPTY_LOG_FILTERS);
+  const [logFilters, setLogFilters] = useState<LogFilters>(EMPTY_LOG_FILTERS);
+  const [logsLoading, setLogsLoading] = useState(true);
+  const [logsError, setLogsError] = useState("");
+
+  useEffect(() => {
+    const user = getUser();
+    const roles = user?.roles ?? [];
+    setAllowed(
+      Boolean(
+        user && (user.is_superuser || roles.some((role) => OPEN_API_ROLES.includes(role))),
+      ),
+    );
+    setCanManage(
+      Boolean(
+        user && (user.is_superuser || roles.some((role) => MANAGE_ROLES.includes(role))),
+      ),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    void getOpenApiMeta()
+      .then((data) => {
+        setMeta(data);
+        setMetaError("");
+      })
+      .catch((err) => {
+        setMetaError(err instanceof ApiError ? err.message : "加载开放接口元信息失败");
+      });
+  }, [allowed]);
+
+  const refreshKeys = useCallback(async () => {
+    if (!canManage) return;
+    setKeysLoading(true);
+    try {
+      const list = await listApiKeys();
+      setKeys(list);
+      setLimits(
+        Object.fromEntries(
+          list.map((item) => [
+            item.id,
+            {
+              qps: item.rate_limit_qps === null ? "" : String(item.rate_limit_qps),
+              quota: item.daily_quota === null ? "" : String(item.daily_quota),
+            },
+          ]),
+        ),
+      );
+      setKeysError("");
+      setKeysDenied(false);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setKeysDenied(true);
+      } else {
+        setKeysError(err instanceof ApiError ? err.message : "加载 API Key 列表失败");
+      }
+    } finally {
+      setKeysLoading(false);
+    }
+  }, [canManage]);
+
+  useEffect(() => {
+    if (allowed && canManage) void refreshKeys();
+  }, [allowed, canManage, refreshKeys]);
+
+  const refreshLogs = useCallback(async () => {
+    setLogsLoading(true);
+    try {
+      const page = await listOpenApiRequestLogs({
+        apiKeyId: logFilters.keyId.trim() || undefined,
+        statusCode: logFilters.statusCode ? Number(logFilters.statusCode) : undefined,
+        since: logFilters.since ? `${logFilters.since}T00:00:00` : undefined,
+        until: logFilters.until ? `${logFilters.until}T23:59:59` : undefined,
+        limit: PAGE_SIZE,
+        offset: pageIndex * PAGE_SIZE,
+      });
+      setItems(page.items);
+      setTotal(page.total);
+      setLogsError("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) {
+        setAllowed(false);
+      } else {
+        setLogsError(err instanceof ApiError ? err.message : "加载请求流水失败");
+      }
+    } finally {
+      setLogsLoading(false);
+    }
+  }, [logFilters, pageIndex]);
+
+  useEffect(() => {
+    if (allowed) void refreshLogs();
+  }, [allowed, refreshLogs]);
+
+  function togglePermission(value: string) {
+    setForm((current) => ({
+      ...current,
+      permissions: current.permissions.includes(value)
+        ? current.permissions.filter((permission) => permission !== value)
+        : [...current.permissions, value],
+    }));
+  }
+
+  async function submitCreate() {
+    if (form.permissions.length === 0) {
+      setFormError("至少选择一个权限范围");
+      return;
+    }
+    const qps = parseLimit(form.qps, 1000);
+    if (qps.error) {
+      setFormError(`QPS 覆盖${qps.error}`);
+      return;
+    }
+    const quota = parseLimit(form.quota, 1_000_000);
+    if (quota.error) {
+      setFormError(`每日额度覆盖${quota.error}`);
+      return;
+    }
+    setCreating(true);
+    setFormError("");
+    setCreated(null);
+    setCopied(false);
+    try {
+      const result = await createApiKey({
+        name: form.name.trim(),
+        permissions: form.permissions,
+        expires_at: form.expiresAt ? `${form.expiresAt}T23:59:59` : null,
+        rate_limit_qps: qps.value,
+        daily_quota: quota.value,
+      });
+      setCreated(result);
+      setForm({
+        name: "",
+        permissions: ["review:read", "report:read"],
+        expiresAt: "",
+        qps: "",
+        quota: "",
+      });
+      await refreshKeys();
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "签发 API Key 失败");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function saveLimits(item: ApiKeyItem) {
+    const draft = limits[item.id] ?? { qps: "", quota: "" };
+    const qps = parseLimit(draft.qps, 1000);
+    if (qps.error) {
+      setKeysError(`QPS 覆盖${qps.error}`);
+      return;
+    }
+    const quota = parseLimit(draft.quota, 1_000_000);
+    if (quota.error) {
+      setKeysError(`每日额度覆盖${quota.error}`);
+      return;
+    }
+    setSavingKeyId(item.id);
+    setKeysError("");
+    try {
+      const updated = await updateApiKeyLimits(item.id, {
+        rate_limit_qps: qps.value,
+        daily_quota: quota.value,
+      });
+      setKeys((current) => current.map((key) => (key.id === updated.id ? updated : key)));
+      setLimits((current) => ({
+        ...current,
+        [updated.id]: {
+          qps: updated.rate_limit_qps === null ? "" : String(updated.rate_limit_qps),
+          quota: updated.daily_quota === null ? "" : String(updated.daily_quota),
+        },
+      }));
+    } catch (err) {
+      setKeysError(err instanceof ApiError ? err.message : "保存限流覆盖失败");
+    } finally {
+      setSavingKeyId("");
+    }
+  }
+
+  async function revokeKey(item: ApiKeyItem) {
+    const label = item.name || item.key_prefix;
+    if (!window.confirm(`确定吊销 Key「${label}」？吊销后立即失效，且不可恢复。`)) return;
+    setRevokingKeyId(item.id);
+    setKeysError("");
+    try {
+      const updated = await revokeApiKey(item.id);
+      setKeys((current) => current.map((key) => (key.id === updated.id ? updated : key)));
+    } catch (err) {
+      setKeysError(err instanceof ApiError ? err.message : "吊销 API Key 失败");
+    } finally {
+      setRevokingKeyId("");
+    }
+  }
+
+  async function copyKey(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  function setLimitField(keyId: string, field: keyof LimitDraft, value: string) {
+    setLimits((current) => ({
+      ...current,
+      [keyId]: { ...(current[keyId] ?? { qps: "", quota: "" }), [field]: value },
+    }));
+  }
+
+  function applyFilters() {
+    setPageIndex(0);
+    setLogFilters(logDraft);
+  }
+
+  function resetFilters() {
+    setLogDraft(EMPTY_LOG_FILTERS);
+    setPageIndex(0);
+    setLogFilters(EMPTY_LOG_FILTERS);
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const subsetUrl = meta ? meta.docs.replace(/\/docs$/, "/open/v1/openapi.json") : "#";
+
+  return (
+    <AppShell active="open-api">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">开放接口</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            面向集成方的只读 API：签发与吊销 Key、配置按 Key
+            限流，并核对每次调用的状态码与耗时。所有响应携带 X-API-Version 版本头。
+          </p>
+        </div>
+        <div className="font-mono text-xs text-ink-muted">共 {total} 条请求流水</div>
+      </div>
+
+      {allowed === false ? (
+        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+          <p className="text-sm text-ink">当前角色无权查看开放接口管理</p>
+          <p className="mt-2 text-xs text-ink-muted">
+            开放接口管理仅对平台管理员、租户管理员与只读审计员开放，请联系管理员调整角色。
+          </p>
+        </div>
+      ) : (
+        <>
+          <section className="mt-8 border border-line bg-surface px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm text-ink">接入信息</h2>
+              <span className="font-mono text-[11px] text-ink-muted">公开端点 · 无需 API Key</span>
+            </div>
+            {metaError ? (
+              <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">
+                {metaError}
+              </p>
+            ) : meta ? (
+              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
+                <div>
+                  <dt className="text-ink-muted">接口版本</dt>
+                  <dd className="mt-0.5 font-mono text-ink">{meta.version}</dd>
+                </div>
+                <div>
+                  <dt className="text-ink-muted">应用版本</dt>
+                  <dd className="mt-0.5 font-mono text-ink">{meta.app_version}</dd>
+                </div>
+                <div>
+                  <dt className="text-ink-muted">弃用状态</dt>
+                  <dd className={`mt-0.5 ${meta.deprecated ? "text-warn" : "text-ok"}`}>
+                    {meta.deprecated
+                      ? `已宣布弃用${meta.sunset_at ? ` · ${meta.sunset_at} 停用` : ""}`
+                      : "正常服务"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-ink-muted">文档入口</dt>
+                  <dd className="mt-0.5">
+                    <a
+                      href={meta.docs}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-ink underline underline-offset-4 hover:text-accent"
+                    >
+                      Swagger UI
+                    </a>
+                    <span className="px-1 text-line">/</span>
+                    <a
+                      href={subsetUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-ink underline underline-offset-4 hover:text-accent"
+                    >
+                      OpenAPI 子集
+                    </a>
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-3 text-xs text-ink-muted">正在加载…</p>
+            )}
+          </section>
+
+          <section className="mt-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+              <h2 className="text-sm text-ink">API Key 管理</h2>
+              <span className="text-xs text-ink-muted">
+                明文只在签发时显示一次 · 单租户最多 20 个有效 Key
+              </span>
+            </div>
+
+            {!canManage ? (
+              <p className="mt-4 text-xs text-ink-muted">
+                当前角色无权管理 API Key：签发、吊销与限流配置仅对平台管理员与租户管理员开放，你仍可查看下方的请求流水。
+              </p>
+            ) : keysDenied ? (
+              <div className="mt-4 border border-line bg-surface px-5 py-6 text-center">
+                <p className="text-sm text-ink">当前账号缺少 Key 管理权限</p>
+                <p className="mt-2 text-xs text-ink-muted">
+                  管理 API Key 需要 apikey:manage 权限，请联系平台管理员调整角色。
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mt-4 border border-line bg-surface px-5 py-4">
+                  <p className="text-xs text-ink">签发新 Key</p>
+                  <div className="mt-3 flex flex-wrap items-end gap-4">
+                    <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                      名称
+                      <input
+                        type="text"
+                        value={form.name}
+                        onChange={(event) => setForm({ ...form, name: event.target.value })}
+                        maxLength={100}
+                        placeholder="如：CRM 集成"
+                        className="h-9 w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                      />
+                    </label>
+                    <div className="flex flex-col gap-1 text-xs text-ink-muted">
+                      权限范围
+                      <div className="flex h-9 items-center gap-4">
+                        {PERMISSION_OPTIONS.map((option) => (
+                          <label
+                            key={option.value}
+                            className="flex items-center gap-1.5 text-xs text-ink"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={form.permissions.includes(option.value)}
+                              onChange={() => togglePermission(option.value)}
+                              className="accent-ink"
+                            />
+                            {option.label}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                      到期日期
+                      <input
+                        type="date"
+                        value={form.expiresAt}
+                        onChange={(event) => setForm({ ...form, expiresAt: event.target.value })}
+                        className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                      QPS 覆盖
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        value={form.qps}
+                        onChange={(event) => setForm({ ...form, qps: event.target.value })}
+                        placeholder="跟随全局"
+                        className="h-9 w-[110px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                      每日额度覆盖
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000000}
+                        value={form.quota}
+                        onChange={(event) => setForm({ ...form, quota: event.target.value })}
+                        placeholder="跟随全局"
+                        className="h-9 w-[130px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void submitCreate()}
+                      disabled={creating}
+                      className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                    >
+                      {creating ? "正在签发…" : "签发 Key"}
+                    </button>
+                  </div>
+                  {formError ? (
+                    <p
+                      role="alert"
+                      className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger"
+                    >
+                      {formError}
+                    </p>
+                  ) : null}
+                </div>
+
+                {created ? (
+                  <div className="mt-4 border-l-2 border-accent bg-surface px-5 py-4">
+                    <p className="text-xs text-ink">
+                      Key「{created.name || created.key_prefix}」已签发 —— 请立即复制保存，明文只显示这一次。
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <code className="break-all font-mono text-xs text-accent">{created.key}</code>
+                      <button
+                        type="button"
+                        onClick={() => void copyKey(created.key)}
+                        className="h-8 border border-ink px-3 text-[11px] text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                      >
+                        {copied ? "已复制" : "复制"}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCreated(null)}
+                      className="mt-2 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                    >
+                      我已保存，隐藏明文
+                    </button>
+                  </div>
+                ) : null}
+
+                {keysError ? (
+                  <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                    {keysError}
+                  </p>
+                ) : null}
+
+                <div className="mt-6">
+                  {keysLoading ? (
+                    <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+                  ) : keys.length === 0 ? (
+                    <div className="py-14 text-center">
+                      <p className="text-sm text-ink">尚未签发任何 API Key</p>
+                      <p className="mt-2 text-xs text-ink-muted">
+                        使用上方表单签发第一把 Key；明文只在创建响应中出现一次，落库仅存哈希。
+                      </p>
+                    </div>
+                  ) : (
+                    <table className="w-full border-collapse text-left">
+                      <thead>
+                        <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                          <th className="py-2 pr-4 font-normal">名称</th>
+                          <th className="hidden py-2 pr-4 font-normal xl:table-cell">权限</th>
+                          <th className="py-2 pr-4 font-normal">限流覆盖</th>
+                          <th className="hidden py-2 pr-4 font-normal lg:table-cell">最近使用</th>
+                          <th className="py-2 pr-4 font-normal">状态</th>
+                          <th className="py-2 font-normal">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {keys.map((item) => {
+                          const state = keyState(item);
+                          const draft = limits[item.id] ?? { qps: "", quota: "" };
+                          const revoked = Boolean(item.revoked_at);
+                          return (
+                            <tr key={item.id} className="border-b border-line align-top">
+                              <td className="py-3 pr-4 text-xs">
+                                <span className="block text-ink">{item.name || "未命名 Key"}</span>
+                                <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">
+                                  {item.key_prefix}…
+                                </span>
+                                {item.created_by_email ? (
+                                  <span className="block font-mono text-[11px] text-ink-muted">
+                                    {item.created_by_email}
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="hidden py-3 pr-4 font-mono text-[11px] text-ink-muted xl:table-cell">
+                                {item.permissions.join(" · ") || "—"}
+                              </td>
+                              <td className="py-3 pr-4">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+                                    QPS
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000}
+                                      value={draft.qps}
+                                      onChange={(event) =>
+                                        setLimitField(item.id, "qps", event.target.value)
+                                      }
+                                      disabled={revoked}
+                                      placeholder="全局"
+                                      className="h-8 w-[72px] border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
+                                    />
+                                  </label>
+                                  <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+                                    日额度
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000000}
+                                      value={draft.quota}
+                                      onChange={(event) =>
+                                        setLimitField(item.id, "quota", event.target.value)
+                                      }
+                                      disabled={revoked}
+                                      placeholder="全局"
+                                      className="h-8 w-[88px] border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => void saveLimits(item)}
+                                    disabled={revoked || savingKeyId === item.id}
+                                    className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40 disabled:no-underline"
+                                  >
+                                    {savingKeyId === item.id ? "保存中…" : "保存"}
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                                {formatTime(item.last_used_at)}
+                              </td>
+                              <td className="py-3 pr-4 text-xs">
+                                <span className={state.tone}>{state.label}</span>
+                                {item.expires_at ? (
+                                  <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">
+                                    {formatTime(item.expires_at)} 到期
+                                  </span>
+                                ) : null}
+                                <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                                  最近使用 {formatTime(item.last_used_at)}
+                                </span>
+                              </td>
+                              <td className="py-3 text-xs">
+                                {revoked ? (
+                                  <span className="font-mono text-[11px] text-ink-muted">
+                                    {formatTime(item.revoked_at)} 吊销
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => void revokeKey(item)}
+                                    disabled={revokingKeyId === item.id}
+                                    className="text-ink-muted underline underline-offset-4 hover:text-danger disabled:opacity-40"
+                                  >
+                                    {revokingKeyId === item.id ? "吊销中…" : "吊销"}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+
+          <section className="mt-10">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+              <h2 className="text-sm text-ink">请求流水</h2>
+              <span className="text-xs text-ink-muted">按请求时间倒序 · 含 401/429 等失败请求</span>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                Key ID
+                <input
+                  type="text"
+                  value={logDraft.keyId}
+                  onChange={(event) => setLogDraft({ ...logDraft, keyId: event.target.value })}
+                  placeholder="可选，Key 的 ID"
+                  className="h-9 w-[230px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                状态码
+                <select
+                  value={logDraft.statusCode}
+                  onChange={(event) =>
+                    setLogDraft({ ...logDraft, statusCode: event.target.value })
+                  }
+                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  {STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                起始日期
+                <input
+                  type="date"
+                  value={logDraft.since}
+                  onChange={(event) => setLogDraft({ ...logDraft, since: event.target.value })}
+                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                截止日期
+                <input
+                  type="date"
+                  value={logDraft.until}
+                  onChange={(event) => setLogDraft({ ...logDraft, until: event.target.value })}
+                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <div className="flex items-center gap-3 pb-0.5">
+                <button
+                  type="button"
+                  onClick={applyFilters}
+                  className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                >
+                  查询
+                </button>
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+
+            {logsError ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {logsError}
+              </p>
+            ) : null}
+
+            <div className="mt-6">
+              {logsLoading ? (
+                <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+              ) : items.length === 0 ? (
+                <div className="py-14 text-center">
+                  <p className="text-sm text-ink">没有匹配的请求流水</p>
+                  <p className="mt-2 text-xs text-ink-muted">
+                    调整 Key、状态码或时间范围后重试；流水由 /open/v1 调用自动产生。
+                  </p>
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                      <th className="hidden py-2 pr-4 font-normal lg:table-cell">时间</th>
+                      <th className="py-2 pr-4 font-normal">请求</th>
+                      <th className="py-2 pr-4 font-normal">状态</th>
+                      <th className="hidden py-2 pr-4 font-normal sm:table-cell">耗时</th>
+                      <th className="hidden py-2 pr-4 font-normal xl:table-cell">Key ID</th>
+                      <th className="hidden py-2 pr-4 font-normal xl:table-cell">IP</th>
+                      <th className="hidden py-2 font-normal 2xl:table-cell">追踪 ID</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item) => (
+                      <tr key={item.id} className="border-b border-line align-top">
+                        <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                          {formatTime(item.created_at)}
+                        </td>
+                        <td className="py-3 pr-4 text-xs">
+                          <span className="font-mono text-[12px] text-ink">
+                            {item.method} {item.path}
+                          </span>
+                          <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                            {formatTime(item.created_at)}
+                          </span>
+                        </td>
+                        <td className={`py-3 pr-4 font-mono text-xs ${statusTone(item.status_code)}`}>
+                          {item.status_code}
+                        </td>
+                        <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted sm:table-cell">
+                          {item.duration_ms} ms
+                        </td>
+                        <td className="hidden py-3 pr-4 font-mono text-[11px] text-ink-muted xl:table-cell">
+                          <span className="block max-w-[18ch] truncate" title={item.key_id}>
+                            {item.key_id}
+                          </span>
+                        </td>
+                        <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted xl:table-cell">
+                          {item.ip || "—"}
+                        </td>
+                        <td className="hidden py-3 font-mono text-[11px] text-ink-muted 2xl:table-cell">
+                          <span className="block max-w-[20ch] truncate" title={item.trace_id}>
+                            {item.trace_id || "—"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {items.length > 0 ? (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+                  <span className="font-mono">
+                    共 {total} 条 · 每页 {PAGE_SIZE} 条
+                  </span>
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                      disabled={pageIndex === 0}
+                      className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                    >
+                      上一页
+                    </button>
+                    <span className="font-mono">
+                      第 {pageIndex + 1} / {pageCount} 页
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPageIndex((index) => index + 1)}
+                      disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                      className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
+                    >
+                      下一页
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        </>
+      )}
+    </AppShell>
+  );
+}

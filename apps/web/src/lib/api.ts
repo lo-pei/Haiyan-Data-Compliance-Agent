@@ -3,6 +3,8 @@ import type {
   AlertDeliveryDetail,
   AlertDeliveryPage,
   AlertDeliveryRetryBatch,
+  ApiKeyCreated,
+  ApiKeyItem,
   ApprovalGroups,
   AssetField,
   AssetFieldPage,
@@ -45,6 +47,8 @@ import type {
   LawSourceChangePage,
   LawSourceCheckResult,
   LawSourcePage,
+  OpenApiMeta,
+  OpenApiRequestLogPage,
   Review,
   ReviewPage,
   ReviewStats,
@@ -1171,6 +1175,59 @@ export function updateIncident(
 
 export function downloadIncidentReport(incidentId: string, title: string): Promise<void> {
   return downloadMarkdown(`/api/v1/incidents/${incidentId}/report`, `事件报告-${title}.md`);
+}
+
+export function getOpenApiMeta(): Promise<OpenApiMeta> {
+  return request<OpenApiMeta>("/open/v1/meta");
+}
+
+export function listApiKeys(): Promise<ApiKeyItem[]> {
+  return request<ApiKeyItem[]>("/api/v1/api-keys");
+}
+
+export function createApiKey(payload: {
+  name?: string;
+  permissions?: string[];
+  expires_at?: string | null;
+  rate_limit_qps?: number | null;
+  daily_quota?: number | null;
+}): Promise<ApiKeyCreated> {
+  return request<ApiKeyCreated>("/api/v1/api-keys", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function revokeApiKey(keyId: string): Promise<ApiKeyItem> {
+  return request<ApiKeyItem>(`/api/v1/api-keys/${keyId}/revoke`, { method: "POST" });
+}
+
+export function updateApiKeyLimits(
+  keyId: string,
+  payload: { rate_limit_qps?: number | null; daily_quota?: number | null },
+): Promise<ApiKeyItem> {
+  return request<ApiKeyItem>(`/api/v1/api-keys/${keyId}/limits`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listOpenApiRequestLogs(params: {
+  apiKeyId?: string;
+  statusCode?: number;
+  since?: string;
+  until?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<OpenApiRequestLogPage> {
+  const query = new URLSearchParams();
+  if (params.apiKeyId) query.set("api_key_id", params.apiKeyId);
+  if (params.statusCode) query.set("status_code", String(params.statusCode));
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<OpenApiRequestLogPage>(`/api/v1/open-api-request-logs?${query.toString()}`);
 }
 
 export function listRemediationTasks(params: {

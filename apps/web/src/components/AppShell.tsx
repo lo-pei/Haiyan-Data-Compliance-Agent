@@ -16,6 +16,7 @@ const NAV = [
   { key: "deliveries", label: "通知投递", href: "/deliveries" },
   { key: "rules", label: "规则库", href: null },
   { key: "assets", label: "数据资产", href: "/assets" },
+  { key: "open-api", label: "开放接口", href: "/open-api" },
   { key: "audit", label: "审计日志", href: "/audit" },
   { key: "settings", label: "平台设置", href: "/settings" },
 ] as const;
@@ -23,6 +24,7 @@ const NAV = [
 const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 
 export default function AppShell({
   active,
@@ -58,9 +60,12 @@ export default function AppShell({
   const canAskLaw = Boolean(user?.is_superuser) || roles.some((role) => LAW_ROLES.includes(role));
   const canUseWorkflow =
     Boolean(user?.is_superuser) || roles.some((role) => WORKFLOW_ROLES.includes(role));
+  const canOpenApi =
+    Boolean(user?.is_superuser) || roles.some((role) => OPEN_API_ROLES.includes(role));
   const nav = NAV.filter((item) => {
     if (item.key === "settings") return canManage;
     if (item.key === "assets") return canReadAssets;
+    if (item.key === "open-api") return canOpenApi;
     if (item.key === "law") return canAskLaw;
     if (
       item.key === "dpia" ||

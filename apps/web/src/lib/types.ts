@@ -124,6 +124,53 @@ export type AuditLogPage = {
   offset: number;
 };
 
+export type ApiKeyItem = {
+  id: string;
+  name: string;
+  key_prefix: string;
+  permissions: string[];
+  created_by: string;
+  created_by_email: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  rate_limit_qps: number | null;
+  daily_quota: number | null;
+};
+
+export type ApiKeyCreated = ApiKeyItem & { key: string };
+
+export type OpenApiRequestLogItem = {
+  id: string;
+  tenant_id: string;
+  key_id: string;
+  method: string;
+  path: string;
+  status_code: number;
+  duration_ms: number;
+  ip: string;
+  user_agent: string;
+  trace_id: string;
+  created_at: string;
+};
+
+export type OpenApiRequestLogPage = {
+  items: OpenApiRequestLogItem[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type OpenApiMeta = {
+  version: string;
+  deprecated: boolean;
+  sunset_at: string;
+  sunset_header: string;
+  app_version: string;
+  docs: string;
+};
+
 export type ReportExportTrendPoint = {
   date: string;
   count: number;
