@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
   createApiKey,
   exportOpenApiRequestLogs,
+  getApiKeyUsageHistory,
   getOpenApiMeta,
   getUser,
   listApiKeys,
@@ -18,6 +19,7 @@ import type {
   ApiKeyCreated,
   ApiKeyItem,
   ApiKeyListItem,
+  ApiKeyUsagePoint,
   OpenApiMeta,
   OpenApiRequestLogItem,
 } from "@/lib/types";
@@ -108,6 +110,13 @@ export default function OpenApiPage() {
   const [limits, setLimits] = useState<Record<string, LimitDraft>>({});
   const [savingKeyId, setSavingKeyId] = useState("");
   const [revokingKeyId, setRevokingKeyId] = useState("");
+  const [usageTrendKeyId, setUsageTrendKeyId] = useState("");
+  const [usageTrendDays, setUsageTrendDays] = useState(30);
+  const [usageTrendPoints, setUsageTrendPoints] = useState<ApiKeyUsagePoint[]>([]);
+  const [usageTrendLoading, setUsageTrendLoading] = useState(false);
+  const [usageTrendError, setUsageTrendError] = useState("");
+  // 快速切换 Key/窗口时丢弃过期响应
+  const usageTrendSeq = useRef(0);
 
   const [form, setForm] = useState({
     name: "",
@@ -228,6 +237,43 @@ export default function OpenApiPage() {
     const timer = window.setInterval(() => void refreshLogs(true), AUTO_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [allowed, autoRefresh, refreshLogs]);
+
+  const loadUsageTrend = useCallback(async (keyId: string, days: number) => {
+    const seq = ++usageTrendSeq.current;
+    setUsageTrendKeyId(keyId);
+    setUsageTrendPoints([]);
+    setUsageTrendError("");
+    setUsageTrendLoading(true);
+    try {
+      const points = await getApiKeyUsageHistory(keyId, days);
+      if (usageTrendSeq.current !== seq) return;
+      setUsageTrendPoints(points);
+    } catch (err) {
+      if (usageTrendSeq.current !== seq) return;
+      setUsageTrendError(
+        err instanceof ApiError ? err.message : "加载用量趋势失败，请稍后重试",
+      );
+    } finally {
+      if (usageTrendSeq.current === seq) setUsageTrendLoading(false);
+    }
+  }, []);
+
+  function toggleUsageTrend(keyId: string) {
+    if (usageTrendKeyId === keyId) {
+      usageTrendSeq.current += 1;
+      setUsageTrendKeyId("");
+      setUsageTrendPoints([]);
+      setUsageTrendError("");
+      setUsageTrendLoading(false);
+      return;
+    }
+    void loadUsageTrend(keyId, usageTrendDays);
+  }
+
+  function changeUsageTrendDays(days: number) {
+    setUsageTrendDays(days);
+    if (usageTrendKeyId) void loadUsageTrend(usageTrendKeyId, days);
+  }
 
   async function exportLogs() {
     setExporting(true);
@@ -615,8 +661,20 @@ export default function OpenApiPage() {
                           const revoked = Boolean(item.revoked_at);
                           const usageExhausted =
                             item.daily_limit > 0 && item.usage_today >= item.daily_limit;
+                          const trendOpen = usageTrendKeyId === item.id;
+                          const trendPoints = trendOpen ? usageTrendPoints : [];
+                          const trendMax = Math.max(1, ...trendPoints.map((point) => point.count));
+                          const trendTotal = trendPoints.reduce(
+                            (sum, point) => sum + point.count,
+                            0,
+                          );
+                          const trendPeak = trendPoints.reduce<ApiKeyUsagePoint | null>(
+                            (best, point) => (best === null || point.count > best.count ? point : best),
+                            null,
+                          );
                           return (
-                            <tr key={item.id} className="border-b border-line align-top">
+                            <Fragment key={item.id}>
+                            <tr className="border-b border-line align-top">
                               <td className="py-3 pr-4 text-xs">
                                 <span className="block text-ink">{item.name || "未命名 Key"}</span>
                                 <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">
@@ -681,6 +739,13 @@ export default function OpenApiPage() {
                                   {" / "}
                                   {item.daily_limit > 0 ? item.daily_limit : "不限"}
                                 </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleUsageTrend(item.id)}
+                                  className="mt-1 block font-sans text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                                >
+                                  {trendOpen ? "收起趋势" : "趋势"}
+                                </button>
                               </td>
                               <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
                                 {formatTime(item.last_used_at)}
@@ -699,6 +764,13 @@ export default function OpenApiPage() {
                                 <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
                                   最近使用 {formatTime(item.last_used_at)}
                                 </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleUsageTrend(item.id)}
+                                  className="mt-1 block text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink lg:hidden"
+                                >
+                                  {trendOpen ? "收起趋势" : "用量趋势"}
+                                </button>
                               </td>
                               <td className="py-3 text-xs">
                                 {revoked ? (
@@ -717,6 +789,62 @@ export default function OpenApiPage() {
                                 )}
                               </td>
                             </tr>
+                            {trendOpen ? (
+                              <tr className="border-b border-line align-top">
+                                <td colSpan={7} className="pb-4 pt-2">
+                                  <div className="border-l-2 border-accent bg-surface px-4 py-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <p className="text-[11px] text-ink-muted">
+                                        按日用量趋势（UTC 日界，缺日计 0）
+                                      </p>
+                                      <select
+                                        value={usageTrendDays}
+                                        onChange={(event) =>
+                                          changeUsageTrendDays(Number(event.target.value))
+                                        }
+                                        className="h-7 border border-line bg-surface px-1 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                      >
+                                        {[7, 30, 90].map((value) => (
+                                          <option key={value} value={value}>
+                                            近 {value} 天
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    {usageTrendError ? (
+                                      <p role="alert" className="mt-2 text-xs text-danger">
+                                        {usageTrendError}
+                                      </p>
+                                    ) : usageTrendLoading ? (
+                                      <p className="mt-2 text-xs text-ink-muted">正在加载趋势…</p>
+                                    ) : (
+                                      <>
+                                        <div className="mt-3 flex h-14 items-end gap-px overflow-x-auto">
+                                          {trendPoints.map((point) => (
+                                            <div
+                                              key={point.day}
+                                              title={`${point.day} · ${point.count} 次`}
+                                              style={{
+                                                height: `${Math.max(2, Math.round((point.count / trendMax) * 56))}px`,
+                                              }}
+                                              className={`max-w-2 min-w-[4px] flex-1 ${
+                                                point.count > 0 ? "bg-ink" : "bg-line"
+                                              }`}
+                                            />
+                                          ))}
+                                        </div>
+                                        <p className="mt-2 font-mono text-[11px] text-ink-muted">
+                                          {trendTotal === 0
+                                            ? `近 ${usageTrendDays} 天暂无调用记录`
+                                            : `近 ${usageTrendDays} 天合计 ${trendTotal} 次 · 单日峰值 ${trendPeak?.count ?? 0} 次（${trendPeak?.day ?? "—"}）`}
+                                        </p>
+                                      </>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : null}
+                            </Fragment>
                           );
                         })}
                       </tbody>

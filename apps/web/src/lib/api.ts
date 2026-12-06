@@ -6,6 +6,7 @@ import type {
   ApiKeyCreated,
   ApiKeyItem,
   ApiKeyListItem,
+  ApiKeyUsagePoint,
   ApprovalGroups,
   AssetField,
   AssetFieldPage,
@@ -1184,6 +1185,15 @@ export function getOpenApiMeta(): Promise<OpenApiMeta> {
 
 export function listApiKeys(): Promise<ApiKeyListItem[]> {
   return request<ApiKeyListItem[]>("/api/v1/api-keys");
+}
+
+export function getApiKeyUsageHistory(
+  keyId: string,
+  days = 30,
+): Promise<ApiKeyUsagePoint[]> {
+  return request<ApiKeyUsagePoint[]>(
+    `/api/v1/api-keys/${encodeURIComponent(keyId)}/usage-history?days=${days}`,
+  );
 }
 
 export function createApiKey(payload: {

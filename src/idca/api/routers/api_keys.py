@@ -1,6 +1,8 @@
 """开放接口 API Key 管理：签发、列表、吊销与限流配置（JWT + apikey:manage 权限）。"""
 
-from fastapi import APIRouter, Request, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, status
 
 from idca.api.deps import ApiKeyManageUser, SessionDep, audit_context
 from idca.api.schemas import (
@@ -8,10 +10,17 @@ from idca.api.schemas import (
     ApiKeyCreatedRead,
     ApiKeyLimitsUpdate,
     ApiKeyRead,
+    ApiKeyUsagePoint,
     ApiKeyUsageRead,
     ApiResponse,
 )
-from idca.domains.open_api.ratelimit import daily_usage_map, resolve_limits, utc_day
+from idca.domains.open_api.ratelimit import (
+    MAX_USAGE_HISTORY_DAYS,
+    daily_usage_map,
+    resolve_limits,
+    usage_history,
+    utc_day,
+)
 from idca.domains.open_api.service import ApiKeyService
 from idca.platform.audit import record_audit
 
@@ -75,6 +84,23 @@ async def list_api_keys(
         )
         for key in keys
     ]
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.get(
+    "/{key_id}/usage-history", response_model=ApiResponse[list[ApiKeyUsagePoint]]
+)
+async def get_api_key_usage_history(
+    request: Request,
+    session: SessionDep,
+    user: ApiKeyManageUser,
+    key_id: str,
+    days: Annotated[int, Query(ge=1, le=MAX_USAGE_HISTORY_DAYS)] = 30,
+) -> ApiResponse[list[ApiKeyUsagePoint]]:
+    """按日用量趋势：最近 days 天（含今日，UTC 日界），缺日补 0，日期升序。"""
+    key = await ApiKeyService(session).get(user.tenant_id, key_id)
+    points = await usage_history(session, key.id, days=days)
+    data = [ApiKeyUsagePoint(day=day, count=count) for day, count in points]
     return ApiResponse(data=data, trace_id=_trace(request))
 
 

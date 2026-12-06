@@ -1727,6 +1727,13 @@ class ApiKeyUsageRead(ApiKeyRead):
     daily_limit: int = 0
 
 
+class ApiKeyUsagePoint(BaseModel):
+    """用量趋势单点：一个 UTC 日与当日已用次数（缺日由服务端补 0）。"""
+
+    day: str
+    count: int
+
+
 class OpenApiMetaRead(BaseModel):
     """开放接口版本元信息（公开端点，无需 API Key）。"""
 

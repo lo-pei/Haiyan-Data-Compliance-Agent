@@ -101,6 +101,32 @@ async def daily_usage_map(
     return {key_id: int(count or 0) for key_id, count in rows}
 
 
+# 用量趋势窗口上限：与默认留存（90 天）对齐，更早的按日行默认已清理
+MAX_USAGE_HISTORY_DAYS = 90
+
+
+async def usage_history(
+    session: AsyncSession, key_id: str, *, days: int
+) -> list[tuple[str, int]]:
+    """最近 days 天（含今日，UTC 日界）的按日用量，缺日补 0，日期升序。"""
+    days = max(1, min(days, MAX_USAGE_HISTORY_DAYS))
+    today = datetime.now(UTC).date()
+    start = today - timedelta(days=days - 1)
+    rows = await session.execute(
+        select(ApiKeyUsage.day, ApiKeyUsage.count).where(
+            ApiKeyUsage.key_id == key_id,
+            ApiKeyUsage.day >= start.isoformat(),
+            ApiKeyUsage.day <= today.isoformat(),
+        )
+    )
+    counts = {day: int(count or 0) for day, count in rows}
+    series: list[tuple[str, int]] = []
+    for offset in range(days):
+        day = (start + timedelta(days=offset)).isoformat()
+        series.append((day, counts.get(day, 0)))
+    return series
+
+
 async def purge_usage(
     session: AsyncSession, *, days: int, dry_run: bool = False
 ) -> int:

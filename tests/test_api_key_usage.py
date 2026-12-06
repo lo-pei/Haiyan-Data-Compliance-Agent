@@ -81,6 +81,73 @@ async def test_list_scoped_to_tenant_and_keeps_revoked_usage(
     assert rows[own.id]["revoked_at"]
 
 
+async def test_usage_history_zero_fills_window(client, tokens, session):
+    key, _ = await _make_key(session)
+    today = datetime.now(UTC).date()
+    entries = {
+        today.isoformat(): 5,
+        (today - timedelta(days=1)).isoformat(): 3,
+        (today - timedelta(days=10)).isoformat(): 2,
+        (today - timedelta(days=40)).isoformat(): 9,
+    }
+    for day, count in entries.items():
+        session.add(ApiKeyUsage(key_id=key.id, day=day, count=count))
+    await session.commit()
+
+    response = await client.get(
+        f"/api/v1/api-keys/{key.id}/usage-history",
+        params={"days": 7},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    points = response.json()["data"]
+    # 窗口内逐日连续、升序，今日在末尾；窗口外的 10 天前与 40 天前不计入
+    assert len(points) == 7
+    days = [point["day"] for point in points]
+    assert days == sorted(days)
+    assert days[-1] == today.isoformat()
+    by_day = {point["day"]: point["count"] for point in points}
+    assert by_day[today.isoformat()] == 5
+    assert by_day[(today - timedelta(days=1)).isoformat()] == 3
+    assert sum(by_day.values()) == 8
+
+    # days=1 只回今日；越界（>90）与 0 均为 422
+    one = await client.get(
+        f"/api/v1/api-keys/{key.id}/usage-history",
+        params={"days": 1},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert [point["count"] for point in one.json()["data"]] == [5]
+    for invalid in (0, 91):
+        bad = await client.get(
+            f"/api/v1/api-keys/{key.id}/usage-history",
+            params={"days": invalid},
+            headers=auth_header(tokens["admin"]),
+        )
+        assert bad.status_code == 422
+
+
+async def test_usage_history_tenant_isolation_and_permission(client, tokens, session):
+    other, _ = await _make_key(session, tenant_id=TENANT_B)
+    # 无 apikey:manage 的账号不可读
+    denied = await client.get(
+        f"/api/v1/api-keys/{other.id}/usage-history",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert denied.status_code == 403
+    # 跨租户与不存在的 Key 一律 404，不泄露存在性
+    cross = await client.get(
+        f"/api/v1/api-keys/{other.id}/usage-history",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert cross.status_code == 404
+    missing = await client.get(
+        "/api/v1/api-keys/not-exist/usage-history",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert missing.status_code == 404
+
+
 async def test_purge_removes_only_expired_usage_rows(session):
     today = ratelimit.utc_day()
     old_day = (datetime.now(UTC) - timedelta(days=40)).date().isoformat()
