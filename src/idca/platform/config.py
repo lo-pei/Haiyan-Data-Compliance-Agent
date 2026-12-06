@@ -187,6 +187,10 @@ class Settings(BaseSettings):
     open_api_request_log_enabled: bool = True
     open_api_request_log_days: int = 30
 
+    # 每日配额计数表 api_key_usage 的留存天数：供 scripts/purge_api_key_usage.py
+    # 作默认值，0 表示长期保留（按日聚合行，体积很小）
+    open_api_usage_retention_days: int = 90
+
     # 开放接口版本与弃用策略（GA 前收口）：/open/v1 响应始终带 X-API-Version；
     # 开启 deprecated 后响应额外带 Deprecation 与 Sunset 头（RFC 8594），
     # sunset_at 为 ISO 8601 日期或日期时间（如 2027-06-30），非法值不输出 Sunset

@@ -141,6 +141,11 @@ export type ApiKeyItem = {
 
 export type ApiKeyCreated = ApiKeyItem & { key: string };
 
+export type ApiKeyListItem = ApiKeyItem & {
+  usage_today: number;
+  daily_limit: number;
+};
+
 export type OpenApiRequestLogItem = {
   id: string;
   tenant_id: string;

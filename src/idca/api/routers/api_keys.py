@@ -8,8 +8,10 @@ from idca.api.schemas import (
     ApiKeyCreatedRead,
     ApiKeyLimitsUpdate,
     ApiKeyRead,
+    ApiKeyUsageRead,
     ApiResponse,
 )
+from idca.domains.open_api.ratelimit import daily_usage_map, resolve_limits, utc_day
 from idca.domains.open_api.service import ApiKeyService
 from idca.platform.audit import record_audit
 
@@ -58,14 +60,22 @@ async def create_api_key(
     return ApiResponse(data=data, trace_id=_trace(request))
 
 
-@router.get("", response_model=ApiResponse[list[ApiKeyRead]])
+@router.get("", response_model=ApiResponse[list[ApiKeyUsageRead]])
 async def list_api_keys(
     request: Request, session: SessionDep, user: ApiKeyManageUser
-) -> ApiResponse[list[ApiKeyRead]]:
+) -> ApiResponse[list[ApiKeyUsageRead]]:
+    """本租户 Key 列表：附带当日（UTC）已用次数与生效每日配额。"""
     keys = await ApiKeyService(session).list_keys(user.tenant_id)
-    return ApiResponse(
-        data=[ApiKeyRead.model_validate(key) for key in keys], trace_id=_trace(request)
-    )
+    usage = await daily_usage_map(session, [key.id for key in keys], utc_day())
+    data = [
+        ApiKeyUsageRead(
+            **ApiKeyRead.model_validate(key).model_dump(),
+            usage_today=usage.get(key.id, 0),
+            daily_limit=resolve_limits(key)[1],
+        )
+        for key in keys
+    ]
+    return ApiResponse(data=data, trace_id=_trace(request))
 
 
 @router.post("/{key_id}/limits", response_model=ApiResponse[ApiKeyRead])

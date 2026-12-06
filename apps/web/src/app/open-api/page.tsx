@@ -16,6 +16,7 @@ import {
 import type {
   ApiKeyCreated,
   ApiKeyItem,
+  ApiKeyListItem,
   OpenApiMeta,
   OpenApiRequestLogItem,
 } from "@/lib/types";
@@ -96,7 +97,7 @@ export default function OpenApiPage() {
   const [meta, setMeta] = useState<OpenApiMeta | null>(null);
   const [metaError, setMetaError] = useState("");
 
-  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
+  const [keys, setKeys] = useState<ApiKeyListItem[]>([]);
   const [keysDenied, setKeysDenied] = useState(false);
   const [keysError, setKeysError] = useState("");
   const [keysLoading, setKeysLoading] = useState(false);
@@ -266,7 +267,7 @@ export default function OpenApiPage() {
     }
   }
 
-  async function saveLimits(item: ApiKeyItem) {
+  async function saveLimits(item: ApiKeyListItem) {
     const draft = limits[item.id] ?? { qps: "", quota: "" };
     const qps = parseLimit(draft.qps, 1000);
     if (qps.error) {
@@ -281,18 +282,12 @@ export default function OpenApiPage() {
     setSavingKeyId(item.id);
     setKeysError("");
     try {
-      const updated = await updateApiKeyLimits(item.id, {
+      await updateApiKeyLimits(item.id, {
         rate_limit_qps: qps.value,
         daily_quota: quota.value,
       });
-      setKeys((current) => current.map((key) => (key.id === updated.id ? updated : key)));
-      setLimits((current) => ({
-        ...current,
-        [updated.id]: {
-          qps: updated.rate_limit_qps === null ? "" : String(updated.rate_limit_qps),
-          quota: updated.daily_quota === null ? "" : String(updated.daily_quota),
-        },
-      }));
+      // 生效每日配额由服务端按「覆盖回落全局」计算，改后重拉列表以刷新显示
+      await refreshKeys();
     } catch (err) {
       setKeysError(err instanceof ApiError ? err.message : "保存限流覆盖失败");
     } finally {
@@ -300,14 +295,14 @@ export default function OpenApiPage() {
     }
   }
 
-  async function revokeKey(item: ApiKeyItem) {
+  async function revokeKey(item: ApiKeyListItem) {
     const label = item.name || item.key_prefix;
     if (!window.confirm(`确定吊销 Key「${label}」？吊销后立即失效，且不可恢复。`)) return;
     setRevokingKeyId(item.id);
     setKeysError("");
     try {
-      const updated = await revokeApiKey(item.id);
-      setKeys((current) => current.map((key) => (key.id === updated.id ? updated : key)));
+      await revokeApiKey(item.id);
+      await refreshKeys();
     } catch (err) {
       setKeysError(err instanceof ApiError ? err.message : "吊销 API Key 失败");
     } finally {
@@ -576,6 +571,7 @@ export default function OpenApiPage() {
                           <th className="py-2 pr-4 font-normal">名称</th>
                           <th className="hidden py-2 pr-4 font-normal xl:table-cell">权限</th>
                           <th className="py-2 pr-4 font-normal">限流覆盖</th>
+                          <th className="hidden py-2 pr-4 font-normal lg:table-cell">今日用量</th>
                           <th className="hidden py-2 pr-4 font-normal lg:table-cell">最近使用</th>
                           <th className="py-2 pr-4 font-normal">状态</th>
                           <th className="py-2 font-normal">操作</th>
@@ -586,6 +582,8 @@ export default function OpenApiPage() {
                           const state = keyState(item);
                           const draft = limits[item.id] ?? { qps: "", quota: "" };
                           const revoked = Boolean(item.revoked_at);
+                          const usageExhausted =
+                            item.daily_limit > 0 && item.usage_today >= item.daily_limit;
                           return (
                             <tr key={item.id} className="border-b border-line align-top">
                               <td className="py-3 pr-4 text-xs">
@@ -644,6 +642,15 @@ export default function OpenApiPage() {
                                   </button>
                                 </div>
                               </td>
+                              <td className="hidden py-3 pr-4 font-mono text-[12px] lg:table-cell">
+                                <span className={usageExhausted ? "text-danger" : "text-ink"}>
+                                  {item.usage_today}
+                                </span>
+                                <span className="text-ink-muted">
+                                  {" / "}
+                                  {item.daily_limit > 0 ? item.daily_limit : "不限"}
+                                </span>
+                              </td>
                               <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
                                 {formatTime(item.last_used_at)}
                               </td>
@@ -654,6 +661,10 @@ export default function OpenApiPage() {
                                     {formatTime(item.expires_at)} 到期
                                   </span>
                                 ) : null}
+                                <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                                  今日用量 {item.usage_today} /{" "}
+                                  {item.daily_limit > 0 ? item.daily_limit : "不限"}
+                                </span>
                                 <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
                                   最近使用 {formatTime(item.last_used_at)}
                                 </span>

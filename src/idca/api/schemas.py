@@ -1715,6 +1715,18 @@ class ApiKeyCreatedRead(ApiKeyRead):
     key: str
 
 
+class ApiKeyUsageRead(ApiKeyRead):
+    """Key 列表视图：附带当日用量与生效每日配额。
+
+    `usage_today` 为当日（UTC 日界）已放行请求数；`daily_limit` 为 Key 级
+    覆盖回落全局后的生效值，0 表示不限制。用量取自库内跨副本共享的
+    `api_key_usage` 计数，只在列表接口返回。
+    """
+
+    usage_today: int = 0
+    daily_limit: int = 0
+
+
 class OpenApiMetaRead(BaseModel):
     """开放接口版本元信息（公开端点，无需 API Key）。"""
 

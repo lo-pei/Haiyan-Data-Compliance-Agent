@@ -14,7 +14,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,6 +85,41 @@ async def daily_usage(session: AsyncSession, key_id: str, day: str) -> int:
         )
     )
     return int(used or 0)
+
+
+async def daily_usage_map(
+    session: AsyncSession, key_ids: list[str], day: str
+) -> dict[str, int]:
+    """批量读取指定 Key 在给定 UTC 日期的已用次数；无记录视为 0。"""
+    if not key_ids:
+        return {}
+    rows = await session.execute(
+        select(ApiKeyUsage.key_id, ApiKeyUsage.count).where(
+            ApiKeyUsage.key_id.in_(key_ids), ApiKeyUsage.day == day
+        )
+    )
+    return {key_id: int(count or 0) for key_id, count in rows}
+
+
+async def purge_usage(
+    session: AsyncSession, *, days: int, dry_run: bool = False
+) -> int:
+    """删除早于保留期的按日用量行，返回删除（或 dry-run 命中）条数。
+
+    留存是平台级运维动作，不按租户拆分；`days <= 0` 视为长期保留，不清理。
+    """
+    if days <= 0:
+        return 0
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).date().isoformat()
+    condition = ApiKeyUsage.day < cutoff
+    if dry_run:
+        matched = await session.scalar(
+            select(func.count()).select_from(ApiKeyUsage).where(condition)
+        )
+        return int(matched or 0)
+    result = await session.execute(delete(ApiKeyUsage).where(condition))
+    await session.commit()
+    return int(result.rowcount or 0)
 
 
 async def _increment_daily_usage(session: AsyncSession, key_id: str, day: str) -> int:

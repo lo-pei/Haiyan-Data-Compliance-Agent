@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-06 · 对应版本 `v0.143.0` · 对应 CR [CR-20261206-183](2026/CR-20261206-183-open-api-management-page.md)
+> 最后更新：2026-12-06 · 对应版本 `v0.144.0` · 对应 CR [CR-20261206-184](2026/CR-20261206-184-api-key-usage-visibility.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.143.0` |
+| 当前版本 | `v0.144.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -149,6 +149,7 @@
 | 租户级法规更新会签人 | 迁移 0053 给 `tenant_settings` 加 `law_approvers_by_code`（JSON，NULL = 未配置、提交更新单不自动带出；非 NULL 整表替换、键为法规代码大写、特殊键 `*` 为默认组）；`GET/PUT /settings/law-approvers`（`settings:read` / `settings:write`）读写覆盖、生效映射、单法规 10 位与法规数 20 个上限，PUT 校验非法键/超限 422，null 清除覆盖，写审计 `settings_updated`（`section=law_approvers`）；创建更新单省略 `approvers` 时按「精确法规代码 → `*` 默认组」自动带出，显式 `[]` 表示本次不会签、手填优先，审计 detail 带 `approvers_source`；watch 自动草稿按部署默认租户配置带出（CR-172） |
 | 法规更新回滚走会签 | 迁移 0054 给 `law_corpus_updates` 加 `rollback_requested_by` / `rollback_requested_at`，新建 `law_corpus_rollback_approvals`（逐人 pending/approved/rejected、意见与时间，`(update_id, approver_email)` 唯一）；配置了会签人的更新单回滚不再立即执行，而是登记回滚申请（`pending=true`、result 为空），由同一批会签人按同一阈值会签，达阈值时先重新校验前置条件（已应用、无更晚应用、有快照）再自动执行（status→rolled_back）；任一驳回即取消本次申请并在备注追加理由，任何人可撤回（`/rollback/cancel`）与重新申请（上一轮会签行重置 pending）；未配置会签人的更新单保持立即回滚；审计 `law_corpus_update_rollback_requested/approved/rejected/cancelled`，回滚事件 detail 带 `via=direct|countersign`；`/law` 页面展示回滚会签进度 x/y、逐人结论、申请人与时间，会签人可通过/驳回、任何人可撤回（CR-173） |
 | 审批组成员管理 | 迁移 0055 给 `tenant_settings` 加 `approval_groups`（JSON，NULL = 未配置；非 NULL 为 `[{name, members}]` 整表替换，最多 20 组、组名 1~60 字符且忽略大小写唯一、每组 1~10 位成员，成员复用 `normalize_approvers` 去空去重小写）；`GET/PUT /settings/approval-groups`（`settings:read` / `settings:write`）读写覆盖、生效组、组数/成员数上限，null 清空，脏数据逐组告警跳过，写审计 `settings_updated`（`section=approval_groups`）；创建法规更新单与整改任务新增可选 `approver_group`，服务端按名称大小写不敏感解析并整体带出会签人（与手填 `approvers` 互斥 422、未知组 422，审计 detail 带 `approver_group` 与 `approvers_source`）；审批组只是模板，修改不影响已建单据；设置页新增「审批组」区块，`/law` 与 `/remediation` 创建表单新增「从审批组填入」下拉（读取失败静默隐藏，提交仍走手填 approvers）（CR-174） |
+| 开放接口 Key 用量可见与用量留存 | `GET /api/v1/api-keys` 响应新增 `usage_today`（当日 UTC 已用次数，取自跨副本共享的 `api_key_usage`）与 `daily_limit`（Key 覆盖回落全局后的生效每日配额，0 = 不限；新读模型 `ApiKeyUsageRead`，create/revoke/limits 响应不变）；`/open-api` Key 列表新增「今日用量」列（已用 / 配额，用尽标红，窄屏并入状态列），保存限流覆盖与吊销后重拉列表以刷新生效值；`ratelimit.daily_usage_map` 批量读取当日用量、`purge_usage` 按 `day` 字符串比较清理过期行（`days<=0` 长期保留），新增 `IDCA_OPEN_API_USAGE_RETENTION_DAYS`（默认 90）与 `scripts/purge_api_key_usage.py`（`--days` / `--dry-run`，审计 `api_key_usage_purged`）（CR-184） |
 
 ## 3. 接口清单
 
@@ -272,7 +273,7 @@
 | DELETE | `/api/v1/remediation/tasks/{id}/attachments/{attachment_id}` | `workflow:write`，删除附件记录与磁盘文件；审计 `remediation_attachment_deleted` |
 | GET | `/api/v1/audit-logs` | `audit:read`，租户内分页 `{items,total,limit,offset}`，按 `created_at` 倒序，支持 `event` / `actor_email` / `ip` / `trace_id` / `since` / `until`（IP 与追踪 ID 精确匹配，CR-181） |
 | GET | `/api/v1/audit-logs/export` | `audit:read`，按同一组筛选导出 CSV（上限 5000 条，带 BOM，含「追踪ID」列） |
-| GET | `/api/v1/api-keys` | `apikey:manage`，本租户 Key 列表（仅前缀与元信息，不含明文与哈希），时间倒序；前端「开放接口」页消费（CR-183） |
+| GET | `/api/v1/api-keys` | `apikey:manage`，本租户 Key 列表（仅前缀与元信息，不含明文与哈希），时间倒序；附带 `usage_today`（当日 UTC 已用次数）与 `daily_limit`（生效每日配额，0 = 不限，CR-184）；前端「开放接口」页消费（CR-183） |
 | POST | `/api/v1/api-keys` | `apikey:manage`，签发 Key（明文 `key` 仅在创建响应出现一次；范围仅 `review:read` / `report:read`，越界 400；有效上限 20），写审计 `api_key_created` |
 | POST | `/api/v1/api-keys/{id}/revoke` | `apikey:manage`，吊销 Key（幂等，保留记录），写审计 `api_key_revoked` |
 | POST | `/api/v1/api-keys/{id}/limits` | `apikey:manage`，调整 Key 级限流覆盖（只改传入字段、显式 null 回落全局；空变更与已吊销 400），写审计 `api_key_limits_updated` |
@@ -326,6 +327,7 @@ uv run python scripts/remask_field_samples.py --dry-run     # 历史样例重掩
 uv run python scripts/diff_law_corpus.py --file <语料.yaml> # 法规语料差异预演（加 --submit 生成更新单）
 uv run python scripts/check_law_sources.py --dry-run        # 法规来源监听：列出到期来源（去掉 --dry-run 实际抓取）
 uv run python scripts/purge_law_source_changes.py --dry-run # 来源变化历史留存清理（只删已确认，预演）
+uv run python scripts/purge_api_key_usage.py --dry-run      # API Key 每日用量留存清理（默认 90 天，预演）
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 ```
 
@@ -393,7 +395,7 @@ docker compose up -d --build
 - 整改自动会签人可按租户配置三档（CR-165：整表替换、空对象显式关闭、无覆盖回落全局 JSON 配置），创建任务也可按审批组整体带出会签人（CR-174：租户级组名 + 成员模板、与手填互斥），但仍无审批角色与组织架构选人，也不校验邮箱是否为本租户成员；自动模式通过人数固定为全员通过；配置非法只在读取/创建任务时告警并退回空或单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级、法规来源失败/恢复与自动建单失败；同步告警仍只有 Webhook；整改提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户可按事件覆盖、占位符按事件白名单校验、主题保持 `[IDCA] <事件>：<标题>`），其它事件（法规来源告警等）仍为载荷 JSON 正文；无 HTML 模板、发送预览与测试发送，占位符不做转义（纯文本邮件）；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
 - 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff；修订条号另附款/项结构化对齐，见 CR-178：按「（一）」项标记断行，款边界不可恢复（项前导整段算第 1 款），单条号 ≤20 条/总 8000 字符、超限截断，仅覆盖修订条号、历史记录不回溯）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条、无页码跳转；批量确认只覆盖当前页已勾选），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
-- 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；按 Key 限流已实现（CR-179：进程内 1 秒滑动窗口 QPS——多副本按副本数放大；库内每日配额 `api_key_usage`——UTC 日界、检查与自增非同事务、边界可轻微超出；默认 5 QPS / 每日 10000 次、0 关闭；Key 级覆盖可在签发或 `POST /api/v1/api-keys/{id}/limits` 设置），请求级审计已实现（CR-180：逐请求落库、401 也记录但无 Key/租户归属、同步旁路写且失败不影响响应；页面由 CR-183 补上（`/open-api` 请求流水区），高 QPS 下每请求一次库写有写放大，未鉴权请求同样落库、恶意刷 401 会放大写入；留存默认 30 天由脚本 + cron 清理、全局配置不按租户区分）；版本化与弃用已支持（CR-182：`X-API-Version` 恒带、`IDCA_OPEN_API_DEPRECATED` 开关输出 `Deprecation`/`Sunset`，公开 `/meta` 与集成方 `/openapi.json` 子集；弃用只做信号、不做自动停服，不支持多版本并存）；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口已有前端页面（CR-183：`/open-api` 页含 Key 管理与请求流水，Key 区仅平台/租户管理员、审计员只读流水；页面无用量统计与流水导出/自动刷新），`api_key_usage` 无留存清理。
+- 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；按 Key 限流已实现（CR-179：进程内 1 秒滑动窗口 QPS——多副本按副本数放大；库内每日配额 `api_key_usage`——UTC 日界、检查与自增非同事务、边界可轻微超出；默认 5 QPS / 每日 10000 次、0 关闭；Key 级覆盖可在签发或 `POST /api/v1/api-keys/{id}/limits` 设置），请求级审计已实现（CR-180：逐请求落库、401 也记录但无 Key/租户归属、同步旁路写且失败不影响响应；页面由 CR-183 补上（`/open-api` 请求流水区），高 QPS 下每请求一次库写有写放大，未鉴权请求同样落库、恶意刷 401 会放大写入；留存默认 30 天由脚本 + cron 清理、全局配置不按租户区分）；版本化与弃用已支持（CR-182：`X-API-Version` 恒带、`IDCA_OPEN_API_DEPRECATED` 开关输出 `Deprecation`/`Sunset`，公开 `/meta` 与集成方 `/openapi.json` 子集；弃用只做信号、不做自动停服，不支持多版本并存）；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口已有前端页面（CR-183：`/open-api` 页含 Key 管理与请求流水，Key 区仅平台/租户管理员、审计员只读流水；流水导出与自动刷新仍无），Key 列表已展示当日用量与生效每日配额（CR-184：`usage_today` / `daily_limit`，用尽标红），`api_key_usage` 留存清理由 `scripts/purge_api_key_usage.py` 按 `IDCA_OPEN_API_USAGE_RETENTION_DAYS`（默认 90、0 长期保留）执行，需部署侧 cron 调度。
 
 ## 8. 下一步（按优先级）
 
@@ -403,7 +405,7 @@ docker compose up -d --build
 4. 整改补充：~~按严重度/租户配置接收人~~（已完成，CR-167）、~~转派通知~~（已完成，CR-166）、~~批量转派~~（已完成，CR-168）、~~租户级配额与单任务附件上限的设置界面~~（已完成，CR-164）、~~重开次数统计与上限~~（已完成，CR-169）、~~重开审批~~（已完成，CR-170）、~~自动会签人的租户级配置与页面维护~~（已完成，CR-165）、~~告警邮件模板化~~（已完成，CR-171：整改提醒/升级/转派邮件按事件模板渲染、内置中文默认、租户可覆盖）、短信通道（外部阻塞，需服务商账号；投递详情与批量重投已完成，CR-149）。
 5. 法规更新补充：~~会签人按法规自动带出~~（已完成，CR-172：租户级按法规代码配置、`*` 默认组兜底、显式 `[]` 关闭、无全局回落）、~~回滚走会签~~（已完成，CR-173：同一批会签人同一阈值、达阈值先重校验再执行、驳回即取消可重新申请、可撤回）、~~审批组成员管理~~（已完成，CR-174：租户级「组名 + 成员」模板、创建更新单/整改任务可按组整体带出、与手填互斥）、~~结构化款/项 diff 与并排视图~~（已完成，CR-175：按行拆款/项、SequenceMatcher 同类型配对、更新单返回并排视图数据、超限截断；删除条文引用检查已完成，CR-150，限最近 5000 条问答、条号粒度）。
 6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出已完成，CR-162：三模板封面 + 页码页脚、与 Markdown 字段同构；DOCX 与 Markdown 的字段缺口已补齐，CR-163：标准补判定来源、监管举证补判定来源/复核人/通道冲突，三格式逐条字段同构；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158；封面附加文案（报送对象 + 附加说明）已完成，CR-176；Word 报告版式三选一按租户配置已完成，CR-177）；报告侧无剩余开发项。
-7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计已完成（CR-180，v0.140.0：迁移 0059 + 查询接口 + 留存清理脚本），版本化与弃用已完成（CR-182，v0.142.0：X-API-Version 响应头、Deprecation/Sunset 配置开关、公开 `/open/v1/meta` 与集成方 OpenAPI 子集），管理端页面已交付（CR-183，v0.143.0：`/open-api` 的 Key 管理与请求流水）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
+7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计已完成（CR-180，v0.140.0：迁移 0059 + 查询接口 + 留存清理脚本），版本化与弃用已完成（CR-182，v0.142.0：X-API-Version 响应头、Deprecation/Sunset 配置开关、公开 `/open/v1/meta` 与集成方 OpenAPI 子集），管理端页面已交付（CR-183，v0.143.0：`/open-api` 的 Key 管理与请求流水），Key 当日用量可见与用量留存清理已完成（CR-184，v0.144.0）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 
 ## 9. 关键文件索引
 
@@ -472,6 +474,8 @@ docker compose up -d --build
 | [scripts/retry_alert_deliveries.py](../../scripts/retry_alert_deliveries.py) | 通知投递重投脚本（`--limit` / `--dry-run`） |
 | [scripts/purge_alert_deliveries.py](../../scripts/purge_alert_deliveries.py) | 投递留存清理脚本（`--days` / `--dry-run`，写审计） |
 | [scripts/purge_open_api_request_logs.py](../../scripts/purge_open_api_request_logs.py) | 开放接口请求流水留存清理脚本（`--days` 默认取 `IDCA_OPEN_API_REQUEST_LOG_DAYS` 30 / `--dry-run`，写审计） |
+| [scripts/purge_api_key_usage.py](../../scripts/purge_api_key_usage.py) | API Key 每日用量留存清理脚本（`--days` 默认取 `IDCA_OPEN_API_USAGE_RETENTION_DAYS` 90 / `--dry-run`，写审计 `api_key_usage_purged`） |
+| [tests/test_api_key_usage.py](../../tests/test_api_key_usage.py) | Key 列表当日用量与生效配额、租户隔离、吊销后用量保留与用量留存清理用例 |
 | [scripts/purge_law_qa_records.py](../../scripts/purge_law_qa_records.py) | 法规问答记录留存清理脚本（`--days` 默认 180 / `--dry-run`，写审计） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
@@ -520,7 +524,7 @@ docker compose up -d --build
 | [scripts/check_vllm_endpoint.py](../../scripts/check_vllm_endpoint.py) | vLLM 端点自检 CLI（模型名核对 + 语义冒烟，退出码 0/1/2） |
 | [apps/web/src/app/law/page.tsx](../../apps/web/src/app/law/page.tsx) | 法规页：检索、问答与反馈统计（时间范围 / Prompt 版本 / 差评原因）、更新单（删除条文引用检查；会签人留空按租户配置自动带出、可从审批组填入；正文差异按款/项结构化展示并排视图，CR-175）、来源监听与变化历史（逐字差异展开、修订条号款/项对齐列表（CR-178）、分页与批量确认） |
 | [src/idca/domains/open_api/service.py](../../src/idca/domains/open_api/service.py) | 开放接口 API Key：签发、哈希校验、只读范围白名单、上限、吊销、使用时间节流回填与限流覆盖维护（CR-179） |
-| [src/idca/domains/open_api/ratelimit.py](../../src/idca/domains/open_api/ratelimit.py) | 按 Key 限流：进程内 1 秒滑动窗口 QPS、库内每日配额（`api_key_usage`，UTC 日界）、429 + `Retry-After`（CR-179） |
+| [src/idca/domains/open_api/ratelimit.py](../../src/idca/domains/open_api/ratelimit.py) | 按 Key 限流：进程内 1 秒滑动窗口 QPS、库内每日配额（`api_key_usage`，UTC 日界）、429 + `Retry-After`（CR-179）；`daily_usage_map` 批量读当日用量与 `purge_usage` 留存清理（CR-184） |
 | [src/idca/domains/open_api/request_log.py](../../src/idca/domains/open_api/request_log.py) | 请求级审计：/open/v1 每请求旁路落库（独立会话、失败只记日志）、租户内查询过滤与留存清理（CR-180） |
 | [src/idca/api/routers/api_keys.py](../../src/idca/api/routers/api_keys.py) | API Key 管理接口（签发/列表/吊销/限流调整）与审计落点 |
 | [src/idca/api/routers/open_api.py](../../src/idca/api/routers/open_api.py) | 开放只读接口（`/open/v1`）：审查列表/详情、统计、归档投递状态；公开版本元信息 `/meta` 与集成方子集 `/openapi.json`（CR-182） |

@@ -5,6 +5,7 @@ import type {
   AlertDeliveryRetryBatch,
   ApiKeyCreated,
   ApiKeyItem,
+  ApiKeyListItem,
   ApprovalGroups,
   AssetField,
   AssetFieldPage,
@@ -1181,8 +1182,8 @@ export function getOpenApiMeta(): Promise<OpenApiMeta> {
   return request<OpenApiMeta>("/open/v1/meta");
 }
 
-export function listApiKeys(): Promise<ApiKeyItem[]> {
-  return request<ApiKeyItem[]>("/api/v1/api-keys");
+export function listApiKeys(): Promise<ApiKeyListItem[]> {
+  return request<ApiKeyListItem[]>("/api/v1/api-keys");
 }
 
 export function createApiKey(payload: {
