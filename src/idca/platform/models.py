@@ -173,6 +173,9 @@ class AuditLog(Base):
     actor_email: Mapped[str] = mapped_column(String(255), default="")
     ip: Mapped[str] = mapped_column(String(64), default="")
     user_agent: Mapped[str] = mapped_column(String(255), default="")
+    # 与响应头 X-Trace-Id 对齐的追踪标识。CR-181 前只存在 detail JSON 里无法检索，
+    # 提升为带索引的一等列；detail 里的同名字段保留，兼容既有导出与消费方。
+    trace_id: Mapped[str] = mapped_column(String(36), default="", index=True)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True

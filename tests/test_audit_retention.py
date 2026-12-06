@@ -61,7 +61,7 @@ async def test_export_csv(client, tokens):
     text = response.text
     assert text.startswith("\ufeff")
     lines = text.lstrip("\ufeff").splitlines()
-    assert lines[0] == "时间,事件,操作者邮箱,操作者ID,IP,User-Agent,详情"
+    assert lines[0] == "时间,事件,操作者邮箱,操作者ID,IP,追踪ID,User-Agent,详情"
     assert any(",login_success," in line for line in lines[1:])
 
 

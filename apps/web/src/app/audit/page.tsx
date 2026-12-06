@@ -121,9 +121,23 @@ const EVENT_COLOR: Record<string, string> = {
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 
-type Filters = { event: string; actorEmail: string; since: string; until: string };
+type Filters = {
+  event: string;
+  actorEmail: string;
+  ip: string;
+  traceId: string;
+  since: string;
+  until: string;
+};
 
-const EMPTY_FILTERS: Filters = { event: "", actorEmail: "", since: "", until: "" };
+const EMPTY_FILTERS: Filters = {
+  event: "",
+  actorEmail: "",
+  ip: "",
+  traceId: "",
+  since: "",
+  until: "",
+};
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -163,6 +177,8 @@ export default function AuditPage() {
       const page = await listAuditLogs({
         event: filters.event || undefined,
         actorEmail: filters.actorEmail.trim() || undefined,
+        ip: filters.ip.trim() || undefined,
+        traceId: filters.traceId.trim() || undefined,
         since: filters.since ? `${filters.since}T00:00:00` : undefined,
         until: filters.until ? `${filters.until}T23:59:59` : undefined,
         limit: PAGE_SIZE,
@@ -204,6 +220,8 @@ export default function AuditPage() {
       await exportAuditLogs({
         event: filters.event || undefined,
         actorEmail: filters.actorEmail.trim() || undefined,
+        ip: filters.ip.trim() || undefined,
+        traceId: filters.traceId.trim() || undefined,
         since: filters.since ? `${filters.since}T00:00:00` : undefined,
         until: filters.until ? `${filters.until}T23:59:59` : undefined,
       });
@@ -222,7 +240,8 @@ export default function AuditPage() {
         <div>
           <h1 className="font-serif text-2xl text-ink">审计日志</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            登录、上传、审查与复核等关键操作流水，只追加不修改，可按租户内事件与操作者检索。
+            登录、上传、审查与复核等关键操作流水，只追加不修改，可按租户内事件、操作者、IP
+            与追踪 ID 检索。
           </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">共 {total} 条流水</div>
@@ -260,6 +279,26 @@ export default function AuditPage() {
                 onChange={(event) => setDraft({ ...draft, actorEmail: event.target.value })}
                 placeholder="完整邮箱"
                 className="h-9 w-[220px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              IP
+              <input
+                type="text"
+                value={draft.ip}
+                onChange={(event) => setDraft({ ...draft, ip: event.target.value })}
+                placeholder="完整 IP"
+                className="h-9 w-[160px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-ink-muted">
+              追踪 ID
+              <input
+                type="text"
+                value={draft.traceId}
+                onChange={(event) => setDraft({ ...draft, traceId: event.target.value })}
+                placeholder="响应头 X-Trace-Id"
+                className="h-9 w-[260px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-ink-muted">

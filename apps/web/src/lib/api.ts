@@ -419,6 +419,8 @@ export function updateRemediationEmailTemplates(payload: {
 export function listAuditLogs(params: {
   event?: string;
   actorEmail?: string;
+  ip?: string;
+  traceId?: string;
   since?: string;
   until?: string;
   limit?: number;
@@ -427,6 +429,8 @@ export function listAuditLogs(params: {
   const query = new URLSearchParams();
   if (params.event) query.set("event", params.event);
   if (params.actorEmail) query.set("actor_email", params.actorEmail);
+  if (params.ip) query.set("ip", params.ip);
+  if (params.traceId) query.set("trace_id", params.traceId);
   if (params.since) query.set("since", params.since);
   if (params.until) query.set("until", params.until);
   query.set("limit", String(params.limit ?? 20));
@@ -437,12 +441,16 @@ export function listAuditLogs(params: {
 export async function exportAuditLogs(params: {
   event?: string;
   actorEmail?: string;
+  ip?: string;
+  traceId?: string;
   since?: string;
   until?: string;
 }): Promise<void> {
   const query = new URLSearchParams();
   if (params.event) query.set("event", params.event);
   if (params.actorEmail) query.set("actor_email", params.actorEmail);
+  if (params.ip) query.set("ip", params.ip);
+  if (params.traceId) query.set("trace_id", params.traceId);
   if (params.since) query.set("since", params.since);
   if (params.until) query.set("until", params.until);
   const url = `${baseUrl()}/api/v1/audit-logs/export?${query.toString()}`;

@@ -15,7 +15,16 @@ from idca.platform.models import AuditLog
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
 EXPORT_LIMIT = 5000
-CSV_HEADER = ["时间", "事件", "操作者邮箱", "操作者ID", "IP", "User-Agent", "详情"]
+CSV_HEADER = [
+    "时间",
+    "事件",
+    "操作者邮箱",
+    "操作者ID",
+    "IP",
+    "追踪ID",
+    "User-Agent",
+    "详情",
+]
 
 
 def _to_csv(items: list[AuditLog]) -> str:
@@ -33,6 +42,7 @@ def _to_csv(items: list[AuditLog]) -> str:
                 item.actor_email,
                 item.actor_id,
                 item.ip,
+                item.trace_id,
                 item.user_agent,
                 json.dumps(item.detail or {}, ensure_ascii=False, separators=(",", ":")),
             ]
@@ -47,6 +57,8 @@ async def list_audit_logs_endpoint(
     user: AuditReadUser,
     event: str | None = None,
     actor_email: str | None = None,
+    ip: str | None = None,
+    trace_id: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -57,6 +69,8 @@ async def list_audit_logs_endpoint(
         user.tenant_id,
         event=event,
         actor_email=actor_email,
+        ip=ip,
+        trace_id=trace_id,
         since=since,
         until=until,
         limit=limit,
@@ -79,6 +93,9 @@ async def list_audit_logs_endpoint(
         detail={
             "event": event or "",
             "actor_email": actor_email or "",
+            # 前缀 filter_ 避免与 record_audit 自动并入的请求级 trace_id 冲突
+            "filter_ip": ip or "",
+            "filter_trace_id": trace_id or "",
             "since": since.isoformat() if since else "",
             "until": until.isoformat() if until else "",
             "limit": limit,
@@ -96,6 +113,8 @@ async def export_audit_logs(
     user: AuditReadUser,
     event: str | None = None,
     actor_email: str | None = None,
+    ip: str | None = None,
+    trace_id: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> Response:
@@ -105,6 +124,8 @@ async def export_audit_logs(
         user.tenant_id,
         event=event,
         actor_email=actor_email,
+        ip=ip,
+        trace_id=trace_id,
         since=since,
         until=until,
         limit=EXPORT_LIMIT,
@@ -120,6 +141,8 @@ async def export_audit_logs(
         detail={
             "event": event or "",
             "actor_email": actor_email or "",
+            "filter_ip": ip or "",
+            "filter_trace_id": trace_id or "",
             "since": since.isoformat() if since else "",
             "until": until.isoformat() if until else "",
             "count": len(items),

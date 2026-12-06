@@ -50,6 +50,7 @@ async def record_audit(
                 actor_email=actor_email,
                 ip=ctx.ip,
                 user_agent=ctx.user_agent[:USER_AGENT_MAX],
+                trace_id=ctx.trace_id,
                 detail=payload,
                 # SQLite 的 CURRENT_TIMESTAMP 只到秒，显式写微秒，避免同一秒内的流水
                 # 靠随机 UUID 兜底排序，把「最新一条」判错
@@ -71,6 +72,8 @@ async def list_audit_logs(
     *,
     event: str | None = None,
     actor_email: str | None = None,
+    ip: str | None = None,
+    trace_id: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     limit: int = 20,
@@ -82,6 +85,10 @@ async def list_audit_logs(
         conditions.append(AuditLog.event == event)
     if actor_email:
         conditions.append(AuditLog.actor_email == actor_email)
+    if ip:
+        conditions.append(AuditLog.ip == ip)
+    if trace_id:
+        conditions.append(AuditLog.trace_id == trace_id)
     if since is not None:
         conditions.append(AuditLog.created_at >= since)
     if until is not None:

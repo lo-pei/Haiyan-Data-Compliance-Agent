@@ -332,6 +332,7 @@ class AuditLogRead(BaseModel):
     actor_email: str
     ip: str
     user_agent: str
+    trace_id: str
     detail: dict
     created_at: datetime
 

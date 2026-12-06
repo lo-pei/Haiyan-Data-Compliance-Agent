@@ -112,6 +112,7 @@ export type AuditLogItem = {
   actor_email: string;
   ip: string;
   user_agent: string;
+  trace_id: string;
   detail: Record<string, unknown>;
   created_at: string;
 };
