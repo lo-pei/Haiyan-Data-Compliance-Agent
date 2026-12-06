@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   createApiKey,
+  exportOpenApiRequestLogs,
   getOpenApiMeta,
   getUser,
   listApiKeys,
@@ -22,6 +23,7 @@ import type {
 } from "@/lib/types";
 
 const PAGE_SIZE = 20;
+const AUTO_REFRESH_MS = 15_000;
 const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 const MANAGE_ROLES = ["platform_admin", "tenant_admin"];
 // 与后端 OPEN_API_SCOPES 保持一致：Key 只读权限范围
@@ -124,6 +126,8 @@ export default function OpenApiPage() {
   const [logFilters, setLogFilters] = useState<LogFilters>(EMPTY_LOG_FILTERS);
   const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState("");
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const user = getUser();
@@ -186,34 +190,61 @@ export default function OpenApiPage() {
     if (allowed && canManage) void refreshKeys();
   }, [allowed, canManage, refreshKeys]);
 
-  const refreshLogs = useCallback(async () => {
-    setLogsLoading(true);
-    try {
-      const page = await listOpenApiRequestLogs({
-        apiKeyId: logFilters.keyId.trim() || undefined,
-        statusCode: logFilters.statusCode ? Number(logFilters.statusCode) : undefined,
-        since: logFilters.since ? `${logFilters.since}T00:00:00` : undefined,
-        until: logFilters.until ? `${logFilters.until}T23:59:59` : undefined,
-        limit: PAGE_SIZE,
-        offset: pageIndex * PAGE_SIZE,
-      });
-      setItems(page.items);
-      setTotal(page.total);
-      setLogsError("");
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
-        setAllowed(false);
-      } else {
-        setLogsError(err instanceof ApiError ? err.message : "加载请求流水失败");
+  const refreshLogs = useCallback(
+    async (silent = false) => {
+      if (!silent) setLogsLoading(true);
+      try {
+        const page = await listOpenApiRequestLogs({
+          apiKeyId: logFilters.keyId.trim() || undefined,
+          statusCode: logFilters.statusCode ? Number(logFilters.statusCode) : undefined,
+          since: logFilters.since ? `${logFilters.since}T00:00:00` : undefined,
+          until: logFilters.until ? `${logFilters.until}T23:59:59` : undefined,
+          limit: PAGE_SIZE,
+          offset: pageIndex * PAGE_SIZE,
+        });
+        setItems(page.items);
+        setTotal(page.total);
+        setLogsError("");
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 403) {
+          setAllowed(false);
+        } else {
+          setLogsError(err instanceof ApiError ? err.message : "加载请求流水失败");
+        }
+      } finally {
+        if (!silent) setLogsLoading(false);
       }
-    } finally {
-      setLogsLoading(false);
-    }
-  }, [logFilters, pageIndex]);
+    },
+    [logFilters, pageIndex],
+  );
 
   useEffect(() => {
     if (allowed) void refreshLogs();
   }, [allowed, refreshLogs]);
+
+  // 自动刷新走静默模式：不置加载态，避免表格每 15 秒闪成「正在加载…」
+  useEffect(() => {
+    if (!allowed || !autoRefresh) return;
+    const timer = window.setInterval(() => void refreshLogs(true), AUTO_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [allowed, autoRefresh, refreshLogs]);
+
+  async function exportLogs() {
+    setExporting(true);
+    try {
+      await exportOpenApiRequestLogs({
+        apiKeyId: logFilters.keyId.trim() || undefined,
+        statusCode: logFilters.statusCode ? Number(logFilters.statusCode) : undefined,
+        since: logFilters.since ? `${logFilters.since}T00:00:00` : undefined,
+        until: logFilters.until ? `${logFilters.until}T23:59:59` : undefined,
+      });
+      setLogsError("");
+    } catch (err) {
+      setLogsError(err instanceof ApiError ? err.message : "导出请求流水失败");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function togglePermission(value: string) {
     setForm((current) => ({
@@ -699,7 +730,26 @@ export default function OpenApiPage() {
           <section className="mt-10">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
               <h2 className="text-sm text-ink">请求流水</h2>
-              <span className="text-xs text-ink-muted">按请求时间倒序 · 含 401/429 等失败请求</span>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-ink-muted">
+                <span>按请求时间倒序 · 含 401/429 等失败请求</span>
+                <label className="flex cursor-pointer select-none items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={autoRefresh}
+                    onChange={(event) => setAutoRefresh(event.target.checked)}
+                    className="accent-ink"
+                  />
+                  自动刷新（15 秒）
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void exportLogs()}
+                  disabled={exporting || logsLoading}
+                  className="text-ink underline underline-offset-4 hover:text-ink-muted disabled:text-ink-muted/40 disabled:no-underline"
+                >
+                  {exporting ? "导出中…" : "导出 CSV"}
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">

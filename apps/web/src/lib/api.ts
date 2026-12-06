@@ -1231,6 +1231,37 @@ export function listOpenApiRequestLogs(params: {
   return request<OpenApiRequestLogPage>(`/api/v1/open-api-request-logs?${query.toString()}`);
 }
 
+export async function exportOpenApiRequestLogs(params: {
+  apiKeyId?: string;
+  statusCode?: number;
+  since?: string;
+  until?: string;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.apiKeyId) query.set("api_key_id", params.apiKeyId);
+  if (params.statusCode) query.set("status_code", String(params.statusCode));
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
+  const url = `${baseUrl()}/api/v1/open-api-request-logs/export?${query.toString()}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "导出请求流水失败", response.status);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = "开放接口请求流水.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export function listRemediationTasks(params: {
   status?: string;
   ownerEmail?: string;

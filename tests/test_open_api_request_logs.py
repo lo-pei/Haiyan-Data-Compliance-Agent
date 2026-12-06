@@ -212,3 +212,63 @@ async def test_purge_removes_only_expired_rows(session):
 
     # days<=0 视为不清理
     assert await purge_requests(session, days=0) == 0
+
+
+async def test_export_csv_filters_and_audit(client, tokens, session):
+    key, raw = await _make_key(session)
+    headers = {"X-API-Key": raw}
+    for _ in range(2):
+        assert (await client.get(OPEN_STATS, headers=headers)).status_code == 200
+
+    exported = await client.get(
+        "/api/v1/open-api-request-logs/export",
+        params={"api_key_id": key.id},
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["content-type"].startswith("text/csv")
+    # 带 BOM 的 UTF-8：Excel 直接打开不乱码
+    assert exported.content.startswith(b"\xef\xbb\xbf")
+    lines = [line for line in exported.content.decode("utf-8-sig").splitlines() if line]
+    assert lines[0].split(",")[0] == "时间"
+    assert len(lines) == 3  # 表头 + 2 条流水
+    assert OPEN_STATS in lines[1] and "200" in lines[1]
+
+    # 状态码过滤生效：本 Key 没有 500，导出只剩表头
+    empty = await client.get(
+        "/api/v1/open-api-request-logs/export",
+        params={"api_key_id": key.id, "status_code": 500},
+        headers=auth_header(tokens["auditor"]),
+    )
+    empty_lines = [line for line in empty.content.decode("utf-8-sig").splitlines() if line]
+    assert len(empty_lines) == 1
+
+    # 导出行为本身必须留痕
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "open_api_request_logs_exported"},
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert audit.json()["data"]["total"] >= 1
+
+
+async def test_export_requires_permission_and_tenant_isolation(client, tokens, session):
+    # 无 audit:read 的账号不可导出
+    denied = await client.get(
+        "/api/v1/open-api-request-logs/export",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert denied.status_code == 403
+
+    # 跨租户：B 租户 Key 的流水不出现在 A 租户审计员的导出结果里
+    key_b, raw_b = await _make_key(session, tenant_id=TENANT_B)
+    assert (
+        await client.get(OPEN_STATS, headers={"X-API-Key": raw_b})
+    ).status_code == 200
+    exported = await client.get(
+        "/api/v1/open-api-request-logs/export",
+        params={"api_key_id": key_b.id},
+        headers=auth_header(tokens["auditor"]),
+    )
+    lines = [line for line in exported.content.decode("utf-8-sig").splitlines() if line]
+    assert len(lines) == 1
