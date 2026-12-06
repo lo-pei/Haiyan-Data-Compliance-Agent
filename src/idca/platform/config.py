@@ -187,6 +187,12 @@ class Settings(BaseSettings):
     open_api_request_log_enabled: bool = True
     open_api_request_log_days: int = 30
 
+    # 开放接口版本与弃用策略（GA 前收口）：/open/v1 响应始终带 X-API-Version；
+    # 开启 deprecated 后响应额外带 Deprecation 与 Sunset 头（RFC 8594），
+    # sunset_at 为 ISO 8601 日期或日期时间（如 2027-06-30），非法值不输出 Sunset
+    open_api_deprecated: bool = False
+    open_api_sunset_at: str = ""
+
     # 报告抬头与页脚：客户化占位符，留空则用内置默认值
     report_org_name: str = "IDCA 智能数据合规"
     report_title: str = "个人信息保护合规审查报告"

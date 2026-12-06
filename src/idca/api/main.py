@@ -32,6 +32,7 @@ from idca.domains.compliance.remediation_watch import RemediationWatchWorker
 from idca.domains.law.service import ensure_builtin_corpus
 from idca.domains.law.watch import LawWatchWorker
 from idca.domains.open_api import request_log
+from idca.domains.open_api.version import version_headers
 from idca.domains.reviews.retention_worker import ReviewRetentionWorker
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
@@ -94,7 +95,8 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Trace-Id"],
+        # 浏览器端集成方通过 CORS 读取追踪与版本/弃用头
+        expose_headers=["X-Trace-Id", "X-API-Version", "Deprecation", "Sunset"],
     )
     app.add_exception_handler(AppError, app_error_handler)
 
@@ -128,6 +130,9 @@ def create_app() -> FastAPI:
             raise
         if is_open_api:
             await log_open_api(response.status_code)
+            # 版本头叠加在成功与失败的开放接口响应上（含 401/429），便于集成方定位
+            for name, value in version_headers().items():
+                response.headers[name] = value
         response.headers["X-Trace-Id"] = trace_id
         return response
 

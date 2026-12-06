@@ -1,32 +1,66 @@
 """对外开放只读接口（M2 试点）：审查结果查询、统计与导出/归档投递状态。
 
 独立版本化前缀 `/open/v1`，用受限 API Key（X-API-Key）鉴权；只读，
-不提供任何写操作。按 Key 限流与请求级审计已接入（v0.139/v0.140），
-版本化弃用策略仍属 GA 前工作。
+不提供任何写操作。按 Key 限流与请求级审计已接入（v0.139/v0.140）；
+版本标识随每个响应下发（X-API-Version），`/meta` 与面向集成方的
+OpenAPI 子集 `/openapi.json` 自 v0.142 起公开，弃用策略（Deprecation/
+Sunset，RFC 8594）经配置开关启用。
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 
+from idca import __version__
 from idca.api.deps import OpenReportRead, OpenReviewRead, SessionDep
 from idca.api.presenters import review_read
 from idca.api.schemas import (
     ApiResponse,
     ArchiveDeliveryPage,
     ArchiveDeliveryRead,
+    OpenApiMetaRead,
     ReviewPage,
     ReviewRead,
     ReviewStatsRead,
     ReviewSummary,
 )
+from idca.domains.open_api.openapi_subset import build_open_api_subset
+from idca.domains.open_api.version import OPEN_API_VERSION, sunset_http_date
 from idca.domains.reviews.service import ReviewService
+from idca.platform.config import get_settings
 
 router = APIRouter(tags=["open"])
 
 
 def _trace(request: Request) -> str:
     return getattr(request.state, "trace_id", "")
+
+
+@router.get("/meta", response_model=ApiResponse[OpenApiMetaRead])
+async def open_api_meta(request: Request) -> ApiResponse[OpenApiMetaRead]:
+    """版本元信息：当前版本、弃用状态与文档入口；无需 API Key。"""
+    settings = get_settings()
+    return ApiResponse(
+        data=OpenApiMetaRead(
+            version=OPEN_API_VERSION,
+            deprecated=settings.open_api_deprecated,
+            sunset_at=settings.open_api_sunset_at.strip(),
+            sunset_header=sunset_http_date(),
+            app_version=__version__,
+            docs=str(request.base_url).rstrip("/") + "/docs",
+        ),
+        trace_id=_trace(request),
+    )
+
+
+@router.get("/openapi.json", response_model=None, include_in_schema=False)
+async def open_api_openapi(request: Request) -> dict:
+    """面向集成方的 OpenAPI 子集；结果缓存在 app.state，无需 API Key。"""
+    subset = getattr(request.app.state, "open_api_subset", None)
+    if subset is None:
+        subset = build_open_api_subset(request.app.openapi())
+        request.app.state.open_api_subset = subset
+    return subset
 
 
 @router.get("/reviews", response_model=ApiResponse[ReviewPage])

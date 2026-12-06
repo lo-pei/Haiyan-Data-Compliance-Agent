@@ -1713,3 +1713,16 @@ class ApiKeyRead(BaseModel):
 class ApiKeyCreatedRead(ApiKeyRead):
     # 明文只在创建响应中出现一次，之后任何接口都不再返回
     key: str
+
+
+class OpenApiMetaRead(BaseModel):
+    """开放接口版本元信息（公开端点，无需 API Key）。"""
+
+    version: str
+    deprecated: bool
+    # 配置原值（ISO 8601），便于集成方展示计划停用时间
+    sunset_at: str
+    # 实际下发的 Sunset 头（HTTP-date）；未配置、非法或未弃用时为空串
+    sunset_header: str
+    app_version: str
+    docs: str
