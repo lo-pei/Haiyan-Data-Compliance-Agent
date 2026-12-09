@@ -737,6 +737,7 @@ class ReviewService:
         offset: int = 0,
         document_id: str | None = None,
         status: str | None = None,
+        keyword: str | None = None,
     ) -> tuple[list[ReviewSummaryRow], int]:
         """轻量列表：不加载 findings，统计走一次分组查询。"""
         conditions = [Review.tenant_id == tenant_id]
@@ -744,6 +745,9 @@ class ReviewService:
             conditions.append(Review.document_id == document_id)
         if status:
             conditions.append(Review.status == status)
+        cleaned = (keyword or "").strip()
+        if cleaned:
+            conditions.append(Review.document_filename.ilike(f"%{cleaned}%"))
 
         total = await self.session.scalar(
             select(func.count()).select_from(Review).where(*conditions)

@@ -32,8 +32,8 @@ const REVIEW_STATUS_FILTERS = [
 ] as const;
 
 /** 从地址栏读取审查列表的页码（1 起，转 0 起）与状态筛选；非法值回落默认。 */
-function readReviewListState(): { page: number; status: string } {
-  if (typeof window === "undefined") return { page: 0, status: "all" };
+function readReviewListState(): { page: number; status: string; keyword: string } {
+  if (typeof window === "undefined") return { page: 0, status: "all", keyword: "" };
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
@@ -41,6 +41,7 @@ function readReviewListState(): { page: number; status: string } {
   return {
     page,
     status: REVIEW_STATUS_VALUES.includes(status) ? status : "all",
+    keyword: (params.get("q") ?? "").trim().slice(0, 100),
   };
 }
 
@@ -98,6 +99,9 @@ export default function WorkbenchPage() {
   const [docQuery, setDocQuery] = useState("");
   const [docKeyword, setDocKeyword] = useState("");
   const [docHasMore, setDocHasMore] = useState(false);
+  // 审查记录按文件名搜索（写入 URL 的 q 参数，与状态下拉一致）
+  const [reviewKeywordInput, setReviewKeywordInput] = useState("");
+  const [reviewQuery, setReviewQuery] = useState("");
   const [scope, setScope] = useState<ScopeValue>("auto");
   const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
@@ -117,7 +121,12 @@ export default function WorkbenchPage() {
         const [documentList, reviewPage, reviewStats] = await Promise.all([
           listDocuments(DOC_PAGE_SIZE + 1, docIndex, keyword),
           // 默认视图不携带状态参数，避免后端把 "all" 当作非法枚举
-          listReviews(PAGE_SIZE, index * PAGE_SIZE, status === "all" ? "" : status),
+          listReviews(
+            PAGE_SIZE,
+            index * PAGE_SIZE,
+            status === "all" ? "" : status,
+            reviewQuery,
+          ),
           getReviewStats(),
         ]);
         setDocuments(documentList.slice(0, DOC_PAGE_SIZE));
@@ -137,7 +146,7 @@ export default function WorkbenchPage() {
         setLoading(false);
       }
     },
-    [pageIndex, statusFilter, docOffset, docQuery],
+    [pageIndex, statusFilter, docOffset, docQuery, reviewQuery],
   );
 
   // 先恢复地址栏里的筛选与页码，再发第一次列表请求（避免先请求默认视图再纠正）
@@ -145,6 +154,8 @@ export default function WorkbenchPage() {
     const state = readReviewListState();
     setStatusFilter(state.status);
     setPageIndex(state.page);
+    setReviewKeywordInput(state.keyword);
+    setReviewQuery(state.keyword);
     setListRestored(true);
   }, []);
 
@@ -152,6 +163,7 @@ export default function WorkbenchPage() {
     if (!listRestored) return;
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter);
+    if (reviewQuery) params.set("q", reviewQuery);
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -159,7 +171,7 @@ export default function WorkbenchPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, statusFilter, pageIndex]);
+  }, [listRestored, statusFilter, reviewQuery, pageIndex]);
 
   useEffect(() => {
     if (!listRestored) return;
@@ -197,6 +209,11 @@ export default function WorkbenchPage() {
     const keyword = docKeyword.trim();
     setDocOffset(0);
     setDocQuery(keyword);
+  }
+
+  function applyReviewSearch() {
+    setReviewQuery(reviewKeywordInput.trim());
+    setPageIndex(0);
   }
 
   async function runBatchReviews() {
@@ -421,7 +438,7 @@ export default function WorkbenchPage() {
       <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2">
           <h2 className="text-sm text-ink">审查记录</h2>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <label htmlFor="review-status-filter" className="text-xs text-ink-muted">
               状态
             </label>
@@ -440,6 +457,36 @@ export default function WorkbenchPage() {
                 </option>
               ))}
             </select>
+            <input
+              id="review-keyword"
+              value={reviewKeywordInput}
+              onChange={(event) => setReviewKeywordInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") applyReviewSearch();
+              }}
+              placeholder="按文档文件名搜索"
+              className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            />
+            <button
+              type="button"
+              onClick={applyReviewSearch}
+              className="h-8 border border-line px-3 text-xs text-ink-muted hover:border-ink hover:text-ink"
+            >
+              搜索
+            </button>
+            {reviewQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setReviewKeywordInput("");
+                  setReviewQuery("");
+                  setPageIndex(0);
+                }}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                清空
+              </button>
+            ) : null}
             <span className="text-xs text-ink-muted">按审查时间倒序</span>
           </div>
         </div>
@@ -449,12 +496,18 @@ export default function WorkbenchPage() {
         ) : reviews.length === 0 ? (
           <div className="py-12 text-center">
             <p className="text-sm text-ink">
-              {statusFilter === "all" ? "还没有审查记录" : "当前状态下没有审查记录"}
+              {reviewQuery
+                ? `没有匹配「${reviewQuery}」的审查记录`
+                : statusFilter === "all"
+                  ? "还没有审查记录"
+                  : "当前状态下没有审查记录"}
             </p>
             <p className="mt-2 text-xs text-ink-muted">
-              {statusFilter === "all"
-                ? "上传文档或从下方文档列表发起审查，结论会出现在这里。"
-                : "可切换状态筛选查看其他记录。"}
+              {reviewQuery
+                ? "可换关键词或点「清空」恢复完整列表。"
+                : statusFilter === "all"
+                  ? "上传文档或从下方文档列表发起审查，结论会出现在这里。"
+                  : "可切换状态筛选查看其他记录。"}
             </p>
           </div>
         ) : (

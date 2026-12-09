@@ -27,14 +27,49 @@ COMPLETE_POLICY = """一、我们如何收集与使用信息
 """.encode()
 
 
-async def _upload(client, token: str) -> str:
+async def _upload(client, token: str, filename: str = "bad_policy.txt") -> str:
     response = await client.post(
         "/api/v1/documents",
-        files={"file": ("bad_policy.txt", BAD_POLICY, "text/plain")},
+        files={"file": (filename, BAD_POLICY, "text/plain")},
         headers=auth_header(token),
     )
     assert response.status_code == 201, response.text
     return response.json()["data"]["id"]
+
+
+async def test_list_reviews_filtered_by_keyword(client, tokens):
+    headers = auth_header(tokens["reviewer"])
+    doc_a = await _upload(client, tokens["reviewer"], filename="kwtest-alpha-政策.txt")
+    doc_b = await _upload(client, tokens["reviewer"], filename="kwtest-beta-政策.txt")
+    created_a = await client.post("/api/v1/reviews", json={"document_id": doc_a}, headers=headers)
+    created_b = await client.post("/api/v1/reviews", json={"document_id": doc_b}, headers=headers)
+    await wait_review(client, tokens["reviewer"], created_a.json()["data"]["id"])
+    await wait_review(client, tokens["reviewer"], created_b.json()["data"]["id"])
+
+    filtered = await client.get(
+        "/api/v1/reviews", params={"keyword": "kwtest-alpha"}, headers=headers
+    )
+    assert filtered.status_code == 200
+    page = filtered.json()["data"]
+    assert page["total"] == 1
+    assert page["items"][0]["document_filename"] == "kwtest-alpha-政策.txt"
+
+    both = await client.get(
+        "/api/v1/reviews", params={"keyword": "kwtest"}, headers=headers
+    )
+    assert both.json()["data"]["total"] == 2
+
+    combined = await client.get(
+        "/api/v1/reviews",
+        params={"keyword": "kwtest", "status": "failed"},
+        headers=headers,
+    )
+    assert combined.json()["data"]["total"] == 0
+
+    none = await client.get(
+        "/api/v1/reviews", params={"keyword": "不存在的关键词"}, headers=headers
+    )
+    assert none.json()["data"]["total"] == 0
 
 
 async def test_declared_scope_overrides_auto_detection(client, tokens):

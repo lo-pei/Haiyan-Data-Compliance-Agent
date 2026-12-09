@@ -209,9 +209,19 @@ export function listDocuments(
   return request<DocumentItem[]>(`/api/v1/documents?${query.toString()}`);
 }
 
-export function listReviews(limit = 10, offset = 0, status = ""): Promise<ReviewPage> {
-  const statusQuery = status ? `&status=${encodeURIComponent(status)}` : "";
-  return request<ReviewPage>(`/api/v1/reviews?limit=${limit}&offset=${offset}${statusQuery}`);
+export function listReviews(
+  limit = 10,
+  offset = 0,
+  status = "",
+  keyword = "",
+): Promise<ReviewPage> {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (status) query.set("status", status);
+  if (keyword) query.set("keyword", keyword);
+  return request<ReviewPage>(`/api/v1/reviews?${query.toString()}`);
 }
 
 export function getReviewStats(): Promise<ReviewStats> {

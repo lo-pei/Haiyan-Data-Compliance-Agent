@@ -339,6 +339,7 @@ docs/changelog/
 | [CR-20261209-194](2026/CR-20261209-194-cross-border-frontend.md) | 2026-12-09 | v0.153.0 → v0.154.0 | feat | 数据出境评估前端页：`/cross-border` 模板动态渲染 14 题问卷（单选/多选豁免/文本）、路径标签+义务清单（状态着色）+判定依据+结论、Markdown/Word/PDF 导出、记录列表与详情；导航「数据出境」（workflow 角色）；浏览器实测五条判定路径。五 CR 计划（产品审查 190–192 + 数据出境 193–194）收官 | apps/web、docs | A | 生效 |
 | [CR-20261210-195](2026/CR-20261210-195-review-semantic-snapshot.md) | 2026-12-10 | v0.154.0 → v0.155.0 | feat | 审查记录写入语义通道快照：`SemanticChannel` 暴露 `model/prompt_version`，`execute` 在调用前写入（失败也保留「尝试了什么」）；`reviews` 新增 `semantic_model` / `semantic_prompt_version` 两列（迁移 0063）；ReviewRead 与审查详情页展示（空串隐藏）；测试覆盖成功/失败两条快照断言 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-196](2026/CR-20261210-196-documents-search-pagination.md) | 2026-12-10 | v0.155.0 → v0.156.0 | feat | 工作台「最近文档」搜索与分页：`GET /api/v1/documents` 新增可选 `keyword`（文件名 ilike、≤100 字符），响应形状不变（兼容）；前端多取一条探测 hasMore、文件名搜索框（按钮/Enter）与清空、每页 20 的上一页/下一页、筛选态摘要与空态；勾选跨页保留、全选仅当前页；新增分页/关键词测试；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-197](2026/CR-20261210-197-review-keyword-filter.md) | 2026-12-10 | v0.156.0 → v0.157.0 | feat | 工作台审查记录按文档文件名搜索：`GET /api/v1/reviews` 新增可选 `keyword`（≤100 字符，`document_filename` ilike，与 status/document_id 并列、total 同步收紧）；前端搜索框（按钮/Enter）+ 清空、关键词写入 URL `q`（与 status/page 一并恢复与回填、搜索重置页码）、空态区分；测试覆盖精确/公共/组合/无命中；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
