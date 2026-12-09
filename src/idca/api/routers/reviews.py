@@ -80,11 +80,14 @@ async def list_reviews(
     session: SessionDep,
     user: ReviewReadUser,
     document_id: str | None = None,
+    status: Annotated[
+        str | None, Query(pattern="^(pending|running|completed|failed)$")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[ReviewPage]:
     items, total = await ReviewService(session).list_review_summaries(
-        user.tenant_id, limit=limit, offset=offset, document_id=document_id
+        user.tenant_id, limit=limit, offset=offset, document_id=document_id, status=status
     )
     return ApiResponse(
         data=ReviewPage(

@@ -331,6 +331,7 @@ docs/changelog/
 | [CR-20261206-186](2026/CR-20261206-186-api-key-usage-history.md) | 2026-12-06 | v0.145.0 → v0.146.0 | feat | API Key 按日用量趋势：`GET /api/v1/api-keys/{key_id}/usage-history`（`apikey:manage`，`days` 默认 30 / 1–90，缺日补 0、日期升序，租户级 404；读用量不写审计）；`ratelimit.usage_history` 复用 `api_key_usage`；`/open-api` Key 行内「趋势」展开 30 天迷你柱状图（7/30/90 三档窗口切换、合计与单日峰值摘要、零值柱 `bg-line`），`useRef` 序号守竞态；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261206-187](2026/CR-20261206-187-review-view-persistence.md) | 2026-12-06 | v0.146.0 → v0.147.0 | feat | 审查详情页视图持久化：类别/严重度/状态筛选写入 URL（`category` / `severity` / `status`，`replaceState` 不产生历史栈，非法值回落「全部」，类别在结论加载后校验）；勾选按审查存 sessionStorage（同标签页刷新恢复、清空删键、重跑后剔除失效 id）；`viewRestored` 闸门恢复先于回写；无迁移、无后端变化 | apps/web、docs | A | 生效 |
 | [CR-20261209-188](2026/CR-20261209-188-review-history-draft-persistence.md) | 2026-12-09 | v0.147.0 → v0.148.0 | feat | 审查详情页复核记录页码、报告模板与意见草稿持久化：页码按审查存 sessionStorage（0 不落键、越界钳制最后一页、非法值回落第 1 页，初值直接读存储修复回写先于装载的竞态）；导出模板存 localStorage（枚举校验、仅手动切换写入，租户默认回填以最新存储为准）；未提交单条/批量意见草稿存 sessionStorage（输入即写、提交成功与恢复历史结论时清除、重跑剔除失效 id）；无迁移、无后端变化 | apps/web、docs | A | 生效 |
+| [CR-20261209-189](2026/CR-20261209-189-review-list-status-url.md) | 2026-12-09 | v0.148.0 → v0.149.0 | feat | 工作台审查记录状态筛选与分页入 URL：`GET /api/v1/reviews` 新增可选 `status`（pending/running/completed/failed 正则枚举、非法 422、服务端过滤且 total 与分页一致）；前端状态下拉 + `?status=&page=` 写入地址栏（非默认才写、`replaceState`、非法值回落、越界页码钳制、切换筛选重置页码、先恢复后请求、默认视图不传 status 避免 422）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

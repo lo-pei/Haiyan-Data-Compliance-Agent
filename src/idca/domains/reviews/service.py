@@ -733,11 +733,14 @@ class ReviewService:
         limit: int = 20,
         offset: int = 0,
         document_id: str | None = None,
+        status: str | None = None,
     ) -> tuple[list[ReviewSummaryRow], int]:
         """轻量列表：不加载 findings，统计走一次分组查询。"""
         conditions = [Review.tenant_id == tenant_id]
         if document_id:
             conditions.append(Review.document_id == document_id)
+        if status:
+            conditions.append(Review.status == status)
 
         total = await self.session.scalar(
             select(func.count()).select_from(Review).where(*conditions)

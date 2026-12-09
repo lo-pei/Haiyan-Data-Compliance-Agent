@@ -194,8 +194,9 @@ export function listDocuments(): Promise<DocumentItem[]> {
   return request<DocumentItem[]>("/api/v1/documents");
 }
 
-export function listReviews(limit = 10, offset = 0): Promise<ReviewPage> {
-  return request<ReviewPage>(`/api/v1/reviews?limit=${limit}&offset=${offset}`);
+export function listReviews(limit = 10, offset = 0, status = ""): Promise<ReviewPage> {
+  const statusQuery = status ? `&status=${encodeURIComponent(status)}` : "";
+  return request<ReviewPage>(`/api/v1/reviews?limit=${limit}&offset=${offset}${statusQuery}`);
 }
 
 export function getReviewStats(): Promise<ReviewStats> {

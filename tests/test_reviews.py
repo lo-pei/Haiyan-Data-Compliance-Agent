@@ -265,6 +265,43 @@ async def test_list_reviews_filtered_by_document(client, tokens):
     assert page["items"][0]["gap_count"] == body["gap_count"]
 
 
+async def test_list_reviews_filtered_by_status(client, tokens):
+    document_id = await _upload(client, tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document_id},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    await wait_review(client, tokens["reviewer"], created.json()["data"]["id"])
+
+    completed = await client.get(
+        "/api/v1/reviews",
+        params={"document_id": document_id, "status": "completed"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert completed.status_code == 200
+    page = completed.json()["data"]
+    assert page["total"] == 1
+    assert len(page["items"]) == 1
+    assert page["items"][0]["status"] == "completed"
+
+    failed = await client.get(
+        "/api/v1/reviews",
+        params={"document_id": document_id, "status": "failed"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert failed.status_code == 200
+    assert failed.json()["data"]["total"] == 0
+    assert failed.json()["data"]["items"] == []
+
+    invalid = await client.get(
+        "/api/v1/reviews",
+        params={"status": "bogus"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert invalid.status_code == 422
+
+
 async def test_list_reviews_paginates(client, tokens):
     document_id = await _upload(client, tokens["reviewer"])
     for _ in range(2):

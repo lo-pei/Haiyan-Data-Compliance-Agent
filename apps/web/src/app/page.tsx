@@ -19,6 +19,29 @@ import type { DocumentItem, ReviewStats, ReviewSummary } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 
+const REVIEW_STATUS_VALUES = ["pending", "running", "completed", "failed"];
+
+const REVIEW_STATUS_FILTERS = [
+  { value: "all", label: "全部状态" },
+  { value: "pending", label: "排队中" },
+  { value: "running", label: "审查中" },
+  { value: "completed", label: "已完成" },
+  { value: "failed", label: "失败" },
+] as const;
+
+/** 从地址栏读取审查列表的页码（1 起，转 0 起）与状态筛选；非法值回落默认。 */
+function readReviewListState(): { page: number; status: string } {
+  if (typeof window === "undefined") return { page: 0, status: "all" };
+  const params = new URLSearchParams(window.location.search);
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const status = params.get("status") ?? "all";
+  return {
+    page,
+    status: REVIEW_STATUS_VALUES.includes(status) ? status : "all",
+  };
+}
+
 const SCOPES = [
   { value: "auto", label: "自动识别" },
   { value: "full", label: "完整政策" },
@@ -66,6 +89,8 @@ export default function WorkbenchPage() {
   const [stats, setStats] = useState<ReviewStats | null>(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [pageIndex, setPageIndex] = useState(0);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [listRestored, setListRestored] = useState(false);
   const [scope, setScope] = useState<ScopeValue>("auto");
   const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
@@ -74,32 +99,63 @@ export default function WorkbenchPage() {
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  const refresh = useCallback(async (index = pageIndex) => {
-    try {
-      const [documentList, reviewPage, reviewStats] = await Promise.all([
-        listDocuments(),
-        listReviews(PAGE_SIZE, index * PAGE_SIZE),
-        getReviewStats(),
-      ]);
-      setDocuments(documentList);
-      setReviews(reviewPage.items);
-      setReviewTotal(reviewPage.total);
-      setStats(reviewStats);
-      setError("");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "加载文档失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [pageIndex]);
+  const refresh = useCallback(
+    async (index = pageIndex, status = statusFilter) => {
+      try {
+        const [documentList, reviewPage, reviewStats] = await Promise.all([
+          listDocuments(),
+          // 默认视图不携带状态参数，避免后端把 "all" 当作非法枚举
+        listReviews(PAGE_SIZE, index * PAGE_SIZE, status === "all" ? "" : status),
+          getReviewStats(),
+        ]);
+        setDocuments(documentList);
+        setReviews(reviewPage.items);
+        setReviewTotal(reviewPage.total);
+        setStats(reviewStats);
+        setError("");
+        const lastPage = Math.max(0, Math.ceil(reviewPage.total / PAGE_SIZE) - 1);
+        if (index > lastPage) {
+          // 筛选或记录数变化后页码越界：回落到最后一页
+          setPageIndex(lastPage);
+        }
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "加载文档失败");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [pageIndex, statusFilter],
+  );
+
+  // 先恢复地址栏里的筛选与页码，再发第一次列表请求（避免先请求默认视图再纠正）
+  useEffect(() => {
+    const state = readReviewListState();
+    setStatusFilter(state.status);
+    setPageIndex(state.page);
+    setListRestored(true);
+  }, []);
 
   useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, statusFilter, pageIndex]);
+
+  useEffect(() => {
+    if (!listRestored) return;
     // 会话由 httpOnly Cookie 承载，401 时由 api 层自动续期或跳回登录页
     void refresh();
     void getRuleSetVersion()
       .then(setRuleVersion)
       .catch(() => setRuleVersion(""));
-  }, [refresh]);
+  }, [refresh, listRestored]);
 
   // 有审查在后台执行时自动刷新列表，避免用户手动刷页面
   const hasRunning =
@@ -344,18 +400,42 @@ export default function WorkbenchPage() {
       ) : null}
 
       <section className="mt-8">
-        <div className="flex items-center justify-between border-b border-line pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2">
           <h2 className="text-sm text-ink">审查记录</h2>
-          <span className="text-xs text-ink-muted">按审查时间倒序</span>
+          <div className="flex items-center gap-4">
+            <label htmlFor="review-status-filter" className="text-xs text-ink-muted">
+              状态
+            </label>
+            <select
+              id="review-status-filter"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPageIndex(0);
+              }}
+              className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              {REVIEW_STATUS_FILTERS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-ink-muted">按审查时间倒序</span>
+          </div>
         </div>
 
         {loading ? (
           <p className="py-10 text-xs text-ink-muted">正在加载…</p>
         ) : reviews.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm text-ink">还没有审查记录</p>
+            <p className="text-sm text-ink">
+              {statusFilter === "all" ? "还没有审查记录" : "当前状态下没有审查记录"}
+            </p>
             <p className="mt-2 text-xs text-ink-muted">
-              上传文档或从下方文档列表发起审查，结论会出现在这里。
+              {statusFilter === "all"
+                ? "上传文档或从下方文档列表发起审查，结论会出现在这里。"
+                : "可切换状态筛选查看其他记录。"}
             </p>
           </div>
         ) : (
