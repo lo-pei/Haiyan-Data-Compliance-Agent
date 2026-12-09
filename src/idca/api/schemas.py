@@ -1609,6 +1609,20 @@ class AlertDeliveryEventStat(BaseModel):
     total: int = 0
 
 
+class AlertDeliveryChannelStat(BaseModel):
+    channel: str
+    sent: int = 0
+    failed: int = 0
+    total: int = 0
+
+
+class AlertDeliveryDailyPoint(BaseModel):
+    date: str
+    sent: int = 0
+    failed: int = 0
+    total: int = 0
+
+
 class AlertDeliveryStatsRead(BaseModel):
     window_days: int
     total: int
@@ -1616,6 +1630,8 @@ class AlertDeliveryStatsRead(BaseModel):
     failed: int
     success_rate: float | None = None
     by_event: list[AlertDeliveryEventStat] = []
+    by_channel: list[AlertDeliveryChannelStat] = []
+    daily: list[AlertDeliveryDailyPoint] = []
 
 
 class AlertDeliveryPage(BaseModel):

@@ -1274,6 +1274,20 @@ export type AlertDeliveryEventStat = {
   total: number;
 };
 
+export type AlertDeliveryChannelStat = {
+  channel: string;
+  sent: number;
+  failed: number;
+  total: number;
+};
+
+export type AlertDeliveryDailyPoint = {
+  date: string;
+  sent: number;
+  failed: number;
+  total: number;
+};
+
 export type AlertDeliveryStats = {
   window_days: number;
   total: number;
@@ -1281,6 +1295,8 @@ export type AlertDeliveryStats = {
   failed: number;
   success_rate: number | null;
   by_event: AlertDeliveryEventStat[];
+  by_channel: AlertDeliveryChannelStat[];
+  daily: AlertDeliveryDailyPoint[];
 };
 
 export type RemediationAttachment = {

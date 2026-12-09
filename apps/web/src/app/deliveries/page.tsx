@@ -175,6 +175,7 @@ export default function DeliveriesPage() {
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const dailyMax = Math.max(1, ...(stats?.daily ?? []).map((point) => point.total));
 
   return (
     <AppShell active="deliveries">
@@ -227,6 +228,48 @@ export default function DeliveriesPage() {
                   .join("、")}
               </span>
             ) : null}
+            {stats.by_channel.length > 0 ? (
+              <span>
+                通道：
+                {stats.by_channel
+                  .map(
+                    (entry) =>
+                      `${entry.channel === "email" ? "邮件" : "Webhook"} 送达 ${entry.sent} / 失败 ${entry.failed}`,
+                  )
+                  .join("、")}
+              </span>
+            ) : null}
+            <span className="flex items-center gap-2">
+              近 {stats.window_days} 天趋势
+              <span className="flex h-5 items-end gap-[2px]" aria-hidden>
+                {stats.daily.map((point) => {
+                  const totalHeight =
+                    point.total > 0
+                      ? Math.max(4, Math.round((point.total / dailyMax) * 20))
+                      : 2;
+                  const failedHeight =
+                    point.total > 0
+                      ? Math.round((point.failed / point.total) * totalHeight)
+                      : 0;
+                  return (
+                    <span
+                      key={point.date}
+                      title={`${point.date} · 送达 ${point.sent} / 失败 ${point.failed}`}
+                      className="flex w-2 flex-col justify-end"
+                    >
+                      <span
+                        style={{ height: `${failedHeight}px` }}
+                        className={`${failedHeight > 0 ? "bg-danger" : ""}`}
+                      />
+                      <span
+                        style={{ height: `${totalHeight - failedHeight}px` }}
+                        className="bg-ink-muted"
+                      />
+                    </span>
+                  );
+                })}
+              </span>
+            </span>
             <span className="text-[11px]">按当前租户统计</span>
           </section>
         ) : null}

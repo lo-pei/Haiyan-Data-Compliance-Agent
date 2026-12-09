@@ -7,6 +7,8 @@ from fastapi import APIRouter, Query, Request
 
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
+    AlertDeliveryChannelStat,
+    AlertDeliveryDailyPoint,
     AlertDeliveryDetail,
     AlertDeliveryEventStat,
     AlertDeliveryPage,
@@ -84,6 +86,10 @@ async def delivery_stats(
             failed=data["failed"],
             success_rate=data["success_rate"],
             by_event=[AlertDeliveryEventStat(**item) for item in data["by_event"]],
+            by_channel=[
+                AlertDeliveryChannelStat(**item) for item in data["by_channel"]
+            ],
+            daily=[AlertDeliveryDailyPoint(**item) for item in data["daily"]],
         ),
         trace_id=getattr(request.state, "trace_id", ""),
     )

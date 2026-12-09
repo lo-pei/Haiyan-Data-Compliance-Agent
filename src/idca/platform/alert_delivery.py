@@ -80,6 +80,53 @@ async def delivery_stats(
         events.append(entry)
     events.sort(key=lambda item: (-item["total"], item["event"]))
 
+    channel_rows = await session.execute(
+        select(AlertDelivery.channel, AlertDelivery.status, func.count())
+        .where(*base)
+        .group_by(AlertDelivery.channel, AlertDelivery.status)
+    )
+    by_channel: dict[str, dict] = {}
+    for channel, status, count in channel_rows:
+        key = channel or "webhook"
+        entry = by_channel.setdefault(key, {"channel": key, "sent": 0, "failed": 0})
+        if status == STATUS_SENT:
+            entry["sent"] += int(count)
+        elif status == STATUS_FAILED:
+            entry["failed"] += int(count)
+    channels = []
+    for entry in by_channel.values():
+        entry["total"] = entry["sent"] + entry["failed"]
+        channels.append(entry)
+    channels.sort(key=lambda item: (-item["total"], item["channel"]))
+
+    # 逐日趋势：SQLite 与 PostgreSQL 的 date() 都可用，键统一转成 YYYY-MM-DD
+    daily_rows = await session.execute(
+        select(func.date(AlertDelivery.created_at), AlertDelivery.status, func.count())
+        .where(*base)
+        .group_by(func.date(AlertDelivery.created_at), AlertDelivery.status)
+    )
+    daily_map: dict[str, dict] = {}
+    for day, status, count in daily_rows:
+        key = str(day)
+        entry = daily_map.setdefault(key, {"sent": 0, "failed": 0})
+        if status == STATUS_SENT:
+            entry["sent"] += int(count)
+        elif status == STATUS_FAILED:
+            entry["failed"] += int(count)
+    today = datetime.now(UTC).date()
+    daily = []
+    for offset in range(days - 1, -1, -1):
+        day = (today - timedelta(days=offset)).isoformat()
+        entry = daily_map.get(day, {"sent": 0, "failed": 0})
+        daily.append(
+            {
+                "date": day,
+                "sent": entry["sent"],
+                "failed": entry["failed"],
+                "total": entry["sent"] + entry["failed"],
+            }
+        )
+
     return {
         "window_days": days,
         "total": total,
@@ -87,6 +134,8 @@ async def delivery_stats(
         "failed": failed,
         "success_rate": (sent / total) if total else None,
         "by_event": events[:5],
+        "by_channel": channels,
+        "daily": daily,
     }
 
 Sender = Callable[[str, dict], Awaitable[tuple[bool, str]]]

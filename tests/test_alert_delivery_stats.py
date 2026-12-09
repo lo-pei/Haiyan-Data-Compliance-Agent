@@ -22,7 +22,13 @@ async def _clean(session):
 
 
 async def _record(
-    session, *, event: str, delivered: bool, days_ago: int = 1, tenant: str = TENANT_A
+    session,
+    *,
+    event: str,
+    delivered: bool,
+    days_ago: int = 1,
+    tenant: str = TENANT_A,
+    channel: str = "webhook",
 ):
     return await record_delivery(
         session,
@@ -31,6 +37,7 @@ async def _record(
         target="https://hook.example.com/stats",
         payload={"event": event},
         delivered=delivered,
+        channel=channel,
         now=datetime.now(UTC) - timedelta(days=days_ago),
     )
 
@@ -60,6 +67,27 @@ async def test_stats_counts_and_success_rate(client, tokens, session):
         "total": 3,
     }
     assert data["by_event"][1]["event"] == "stats-law"
+
+
+async def test_stats_channel_and_daily(client, tokens, session):
+    await _record(session, event="stats-mail", delivered=True, channel="email", days_ago=2)
+    await _record(session, event="stats-mail", delivered=False, channel="email", days_ago=3)
+    await _record(session, event="stats-hook", delivered=True, days_ago=1)
+
+    response = await client.get(
+        f"{PATH}?days=7", headers=auth_header(tokens["reviewer"])
+    )
+    data = response.json()["data"]
+
+    channels = {item["channel"]: item for item in data["by_channel"]}
+    assert channels["email"] == {"channel": "email", "sent": 1, "failed": 1, "total": 2}
+    assert channels["webhook"]["sent"] == 1
+
+    assert len(data["daily"]) == 7
+    assert sum(point["sent"] for point in data["daily"]) == data["sent"] == 2
+    assert sum(point["failed"] for point in data["daily"]) == data["failed"] == 1
+    dates = [point["date"] for point in data["daily"]]
+    assert dates == sorted(dates)
 
 
 async def test_stats_window_parameter_and_isolation(client, tokens, session):
