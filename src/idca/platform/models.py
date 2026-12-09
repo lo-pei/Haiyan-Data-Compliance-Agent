@@ -326,6 +326,8 @@ class ReviewJob(Base):
     # queued / running / done / failed
     status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # 分阶段进度（0–100）：10 领取清场、25 画像、55 规则、85 合并前、100 完成；失败/重排归零
+    progress: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     enqueued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

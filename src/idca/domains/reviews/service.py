@@ -236,6 +236,9 @@ class ReviewService:
     async def execute(self, tenant_id: str, review_id: str) -> Review:
         """执行审查。可被后台任务调用，异常由调用方负责置 failed。"""
         review = await self._load(tenant_id, review_id)
+        job = await self.session.scalar(
+            select(ReviewJob).where(ReviewJob.review_id == review.id)
+        )
         # 重试的审查可能残留上次失败前的部分结论，先清空并提交，避免重复累积
         await self.session.execute(
             delete(Evidence).where(
@@ -246,6 +249,8 @@ class ReviewService:
         )
         await self.session.execute(delete(Finding).where(Finding.review_id == review.id))
         review.findings_count = 0
+        if job is not None:
+            job.progress = 10
         await self.session.commit()
 
         document = await DocumentService(self.session).get(tenant_id, review.document_id)
@@ -265,8 +270,14 @@ class ReviewService:
             declared_scope=document.declared_scope or "auto",
         )
         review.document_profile = profile.to_dict()
+        if job is not None:
+            job.progress = 25
+            await self.session.commit()
 
         hits = await asyncio.to_thread(RuleEngine(rules).run, segments, profile.traits)
+        if job is not None:
+            job.progress = 55
+            await self.session.commit()
 
         verdicts: list[SemanticVerdict] = []
         if self.semantic is not None:
@@ -279,6 +290,10 @@ class ReviewService:
             except Exception:  # 模型不可用不影响规则结论，降级并记录
                 review.semantic_status = "failed"
                 verdicts = []
+
+        if job is not None:
+            job.progress = 85
+            await self.session.commit()
 
         merged = merge_channels(hits, verdicts, rules, segments)
         for item in merged:
@@ -316,11 +331,9 @@ class ReviewService:
         review.findings_count = len(merged)
         review.error = None
         # 结论与任务终态同一事务写入：避免「审查已完成、任务仍显示执行中」的窗口
-        job = await self.session.scalar(
-            select(ReviewJob).where(ReviewJob.review_id == review.id)
-        )
         if job is not None:
             job.status = "done"
+            job.progress = 100
             job.error = None
             job.finished_at = datetime.now(UTC)
             # 结束即释放租约：此后旧执行实例的收尾不得再改动该行
@@ -695,6 +708,7 @@ class ReviewService:
         else:
             job.status = "queued"
             job.error = None
+            job.progress = 0
             job.enqueued_at = now
             # 手动重试忽略自动退避的等待时间，立即回到可领取状态
             job.next_run_at = None

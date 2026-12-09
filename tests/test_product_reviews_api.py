@@ -491,7 +491,8 @@ async def test_product_retry_refetch_branch(client, session, tokens, monkeypatch
     )
     assert response.status_code == 200, response.text
     data = response.json()["data"]
-    assert data["status"] == "running"
+    # 小样本下新审查可能在响应前就已完成（惰性定稿），两种状态都合法
+    assert data["status"] in {"running", "completed"}
     assert data["review_id"]
     assert data["fetch_error"] == ""
     assert len(data["observations"]) == 7
@@ -545,7 +546,8 @@ async def test_product_retry_review_branch(client, session, tokens, monkeypatch)
     )
     assert retried.status_code == 200, retried.text
     body = retried.json()["data"]
-    assert body["status"] == "running"
+    # 重建的审查可能在响应前已完成，惰性定稿会直接把产品置为 completed
+    assert body["status"] in {"running", "completed"}
     assert body["review_id"] != old_review_id
     assert len(body["observations"]) == 7
     await wait_review(client, tokens["reviewer"], body["review_id"])

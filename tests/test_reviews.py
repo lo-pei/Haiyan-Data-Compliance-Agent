@@ -377,6 +377,8 @@ async def test_review_job_persisted_and_completed(client, session, tokens):
     job = await _wait_job(session, review_id)
     assert job.status == "done"
     assert job.attempts == 1
+    # 分阶段进度在完成时收口到 100
+    assert job.progress == 100
     assert job.started_at is not None
     assert job.finished_at is not None
     assert job.error is None

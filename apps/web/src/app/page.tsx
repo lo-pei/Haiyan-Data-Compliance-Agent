@@ -540,6 +540,9 @@ export default function WorkbenchPage() {
                               : "排队中"
                             : "审查中"}
                           {review.job?.attempts ? ` · 第 ${review.job.attempts} 次` : ""}
+                          {review.job && review.job.status !== "queued"
+                            ? ` · ${review.job.progress ?? 0}%`
+                            : ""}
                         </span>
                       ) : null}
                       {review.status === "failed" ? (

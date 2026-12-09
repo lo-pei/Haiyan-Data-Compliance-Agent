@@ -63,6 +63,7 @@ export type Finding = {
 export type ReviewJob = {
   status: string;
   attempts: number;
+  progress: number;
   error: string | null;
   enqueued_at: string;
   started_at: string | null;

@@ -126,6 +126,8 @@ def _apply_failure(
     attempts = job.attempts or 0
     retry = attempts < settings.review_job_max_attempts
     job.status = "queued" if retry else "failed"
+    # 失败/重排后不再沿用上一轮的分阶段进度
+    job.progress = 0
     job.error = error
     job.finished_at = None if retry else now
     job.next_run_at = now + timedelta(seconds=backoff_delay(attempts)) if retry else None

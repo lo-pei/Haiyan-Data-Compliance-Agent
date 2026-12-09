@@ -178,6 +178,7 @@ class ReviewJobRead(BaseModel):
 
     status: str
     attempts: int
+    progress: int = 0
     error: str | None = None
     enqueued_at: datetime
     started_at: datetime | None = None

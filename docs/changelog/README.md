@@ -347,6 +347,7 @@ docs/changelog/
 | [CR-20261210-202](2026/CR-20261210-202-product-review-retry.md) | 2026-12-10 | v0.161.0 → v0.162.0 | feat | 产品审查失败原单重试：取证管线抽取为创建/重试共用（`_collect_evidence`/`_assign_evidence`/`_sync_observations` 先删后插/`_ingest_and_enqueue`）；`retry` 仅 failed——文档可复用则重建审查、有 URL 则重新取证、否则 422 重新发起；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried`）；前端失败态「重试审查」；3 项重试测试；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-203](2026/CR-20261210-203-report-note-ack-status.md) | 2026-12-10 | v0.162.0 → v0.163.0 | feat | 产品审查报告的复核章节展示处理状态：摘要「意见处理：已处理 x / y 条」、逐条「已处理 · 操作者 · 时间」或「未处理」；Markdown/Word/PDF 三格式同源生效；测试在标记前后分别断言报告文本；无迁移 | src/idca、tests、docs | A | 生效 |
 | [CR-20261210-204](2026/CR-20261210-204-delivery-stats-channel-daily.md) | 2026-12-10 | v0.163.0 → v0.164.0 | feat | 投递统计扩展：`delivery_stats` 新增 `by_channel`（通道 sent/failed/total）与 `daily`（逐日缺日补 0、UTC 日界、升序）；schema 只增字段；`/deliveries` 概览条新增通道明细与 7 天堆叠迷你趋势柱（失败段 danger、悬停日期/数量）；新增通道/逐日用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-205](2026/CR-20261210-205-review-job-progress.md) | 2026-12-10 | v0.164.0 → v0.165.0 | feat | 审查任务分阶段进度：`review_jobs` 新增 `progress`（迁移 0065），execute 在「尚无结论写入」的节点写入 10/25/55/85，完成同事务写 100；手动重试与失败重排归零；`ReviewJobRead` 增字段（只增）；详情页「执行中 · 进度 P%」与工作台列表行尾百分比；测试断言完成 100；浏览器实测 42% 展示 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
