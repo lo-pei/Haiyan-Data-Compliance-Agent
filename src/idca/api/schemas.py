@@ -1745,3 +1745,110 @@ class OpenApiMetaRead(BaseModel):
     sunset_header: str
     app_version: str
     docs: str
+
+
+class ProductReviewCreate(BaseModel):
+    """产品审查创建：网址与粘贴正文至少提供一项。"""
+
+    title: str
+    url: str = ""
+    pasted_text: str = ""
+
+
+class ProductObservationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    label: str
+    status: str
+    severity: str
+    evidence: str = ""
+    detail: dict = {}
+    heuristic: str = ""
+    false_positive_hint: str = ""
+
+
+class ProductReviewSummaryRead(BaseModel):
+    id: str
+    title: str
+    input_url: str
+    source_kind: str
+    fetch_status: str
+    policy_status: str
+    status: str
+    verdict: str
+    verdict_label: str = ""
+    reviewer_status: str
+    created_at: datetime
+
+
+class ProductReviewPage(BaseModel):
+    items: list[ProductReviewSummaryRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ProductContentReviewSummary(BaseModel):
+    review_id: str
+    status: str
+    findings_count: int = 0
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+    gap_count: int = 0
+    semantic_status: str = ""
+    rule_set_version: str = ""
+    error: str | None = None
+
+
+class ProductReviewerNoteRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    run_id: str
+    model: str = ""
+    prompt_version: str = ""
+    target_type: str
+    target_key: str
+    stance: str
+    comment: str
+    quote: str = ""
+    created_at: datetime
+
+
+class ProductReviewRead(BaseModel):
+    id: str
+    title: str
+    input_url: str
+    final_url: str
+    source_kind: str
+    fetch_status: str
+    fetch_error: str
+    http_status: int
+    fetched_at: datetime | None = None
+    html_sha256: str
+    snapshot_bytes: int
+    page_title: str
+    page_text_chars: int
+    content_warning: str
+    policy_found: bool
+    policy_url: str
+    policy_status: str
+    document_id: str | None = None
+    review_id: str | None = None
+    status: str
+    verdict: str
+    verdict_label: str = ""
+    verdict_basis: dict = {}
+    reviewer_status: str
+    reviewer_model: str
+    reviewer_prompt_version: str
+    reviewer_error: str
+    reviewer_reviewed_at: datetime | None = None
+    observations: list[ProductObservationRead] = []
+    review_summary: ProductContentReviewSummary | None = None
+    reviewer_notes: list[ProductReviewerNoteRead] = []
+    created_by: str
+    created_at: datetime
+    updated_at: datetime

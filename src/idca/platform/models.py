@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -1193,6 +1194,141 @@ class RemediationApproval(Base):
     decided_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ProductReview(Base):
+    """产品/平台合规审查：一次网页取证 + 政策内容审查 + 页面观测的聚合。"""
+
+    __tablename__ = "product_reviews"
+    __table_args__ = (
+        Index("ix_product_reviews_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    input_url: Mapped[str] = mapped_column(String(1024), default="")
+    # 重定向后的最终地址：快照证据的一部分
+    final_url: Mapped[str] = mapped_column(String(1024), default="")
+    # url=在线抓取；pasted=粘贴正文（抓取失败或未提供网址）
+    source_kind: Mapped[str] = mapped_column(String(16), default="url")
+    # ok / failed / skipped
+    fetch_status: Mapped[str] = mapped_column(String(16), default="skipped")
+    fetch_error: Mapped[str] = mapped_column(Text, default="")
+    http_status: Mapped[int] = mapped_column(Integer, default=0)
+    fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    html_sha256: Mapped[str] = mapped_column(String(64), default="")
+    # 原始 HTML 的 gzip 快照（解码后上限 2 MB，见 platform/webfetch.py）
+    snapshot_gzip: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    snapshot_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    fetch_meta: Mapped[dict] = mapped_column(JSON, default=dict)
+    page_title: Mapped[str] = mapped_column(String(255), default="")
+    page_text_chars: Mapped[int] = mapped_column(Integer, default=0)
+    policy_found: Mapped[bool] = mapped_column(Boolean, default=False)
+    policy_url: Mapped[str] = mapped_column(String(1024), default="")
+    # fetched / failed / absent / unknown
+    policy_status: Mapped[str] = mapped_column(String(20), default="unknown")
+    policy_sha256: Mapped[str] = mapped_column(String(64), default="")
+    policy_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    document_id: Mapped[str | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    review_id: Mapped[str | None] = mapped_column(
+        ForeignKey("reviews.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # pending / running / completed / failed
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    # high_risk / attention / no_issue（展示层映射中文标签）
+    verdict: Mapped[str] = mapped_column(String(20), default="")
+    verdict_basis: Mapped[dict] = mapped_column(JSON, default=dict)
+    content_warning: Mapped[str] = mapped_column(String(255), default="")
+    # none / ok / failed
+    reviewer_status: Mapped[str] = mapped_column(String(20), default="none")
+    reviewer_model: Mapped[str] = mapped_column(String(120), default="")
+    reviewer_prompt_version: Mapped[str] = mapped_column(String(40), default="")
+    reviewer_error: Mapped[str] = mapped_column(Text, default="")
+    reviewer_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    observations: Mapped[list["ProductObservation"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="ProductObservation.key",
+    )
+
+
+class ProductObservation(Base):
+    """页面观测项：启发式证据 + 误报提示，与政策审查结论并列。"""
+
+    __tablename__ = "product_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "product_review_id", "key", name="uq_product_observations_review_key"
+        ),
+        Index("ix_product_observations_tenant_review", "tenant_id", "product_review_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    product_review_id: Mapped[str] = mapped_column(
+        ForeignKey("product_reviews.id", ondelete="CASCADE"), index=True
+    )
+    key: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(200), default="")
+    # present / absent / unknown / warning
+    status: Mapped[str] = mapped_column(String(16), default="unknown")
+    # info / low / medium / high
+    severity: Mapped[str] = mapped_column(String(10), default="info")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    heuristic: Mapped[str] = mapped_column(String(500), default="")
+    false_positive_hint: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    product: Mapped["ProductReview"] = relationship(back_populates="observations")
+
+
+class ProductReviewerNote(Base):
+    """独立复核 agent 的逐条意见：只追加、不改变主结论。"""
+
+    __tablename__ = "product_reviewer_notes"
+    __table_args__ = (
+        Index("ix_product_reviewer_notes_review_run", "product_review_id", "run_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    product_review_id: Mapped[str] = mapped_column(
+        ForeignKey("product_reviews.id", ondelete="CASCADE"), index=True
+    )
+    run_id: Mapped[str] = mapped_column(String(36), default=new_id)
+    model: Mapped[str] = mapped_column(String(120), default="")
+    prompt_version: Mapped[str] = mapped_column(String(40), default="")
+    # conclusion / observation / finding / report
+    target_type: Mapped[str] = mapped_column(String(20), default="conclusion")
+    target_key: Mapped[str] = mapped_column(String(80), default="")
+    # support / question / supplement
+    stance: Mapped[str] = mapped_column(String(16), default="support")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    quote: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -1,0 +1,216 @@
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, Query, Request, Response
+
+from idca.api.deps import ReviewReadUser, ReviewWriteUser, SessionDep, audit_context
+from idca.api.schemas import (
+    ApiResponse,
+    ProductContentReviewSummary,
+    ProductObservationRead,
+    ProductReviewCreate,
+    ProductReviewerNoteRead,
+    ProductReviewPage,
+    ProductReviewRead,
+    ProductReviewSummaryRead,
+)
+from idca.domains.compliance import product as service
+from idca.domains.settings.service import SettingsService
+from idca.platform.audit import record_audit
+from idca.platform.errors import InvalidPayloadError
+
+router = APIRouter(prefix="/product-reviews", tags=["product-reviews"])
+
+
+def _trace(request: Request) -> str:
+    return getattr(request.state, "trace_id", "")
+
+
+def _detail_read(detail: service.ProductDetail) -> ProductReviewRead:
+    product = detail.product
+    summary = service.review_summary(detail)
+    return ProductReviewRead(
+        id=product.id,
+        title=product.title,
+        input_url=product.input_url,
+        final_url=product.final_url,
+        source_kind=product.source_kind,
+        fetch_status=product.fetch_status,
+        fetch_error=product.fetch_error,
+        http_status=product.http_status,
+        fetched_at=product.fetched_at,
+        html_sha256=product.html_sha256,
+        snapshot_bytes=product.snapshot_bytes,
+        page_title=product.page_title,
+        page_text_chars=product.page_text_chars,
+        content_warning=product.content_warning,
+        policy_found=product.policy_found,
+        policy_url=product.policy_url,
+        policy_status=product.policy_status,
+        document_id=product.document_id,
+        review_id=product.review_id,
+        status=product.status,
+        verdict=product.verdict,
+        verdict_label=service.VERDICT_LABELS.get(product.verdict, ""),
+        verdict_basis=product.verdict_basis or {},
+        reviewer_status=product.reviewer_status,
+        reviewer_model=product.reviewer_model,
+        reviewer_prompt_version=product.reviewer_prompt_version,
+        reviewer_error=product.reviewer_error,
+        reviewer_reviewed_at=product.reviewer_reviewed_at,
+        observations=[
+            ProductObservationRead.model_validate(item) for item in detail.observations
+        ],
+        review_summary=ProductContentReviewSummary(**summary) if summary else None,
+        reviewer_notes=[
+            ProductReviewerNoteRead.model_validate(note) for note in detail.reviewer_notes
+        ],
+        created_by=product.created_by,
+        created_at=product.created_at,
+        updated_at=product.updated_at,
+    )
+
+
+def _summary_read(product) -> ProductReviewSummaryRead:
+    return ProductReviewSummaryRead(
+        id=product.id,
+        title=product.title,
+        input_url=product.input_url,
+        source_kind=product.source_kind,
+        fetch_status=product.fetch_status,
+        policy_status=product.policy_status,
+        status=product.status,
+        verdict=product.verdict,
+        verdict_label=service.VERDICT_LABELS.get(product.verdict, ""),
+        reviewer_status=product.reviewer_status,
+        created_at=product.created_at,
+    )
+
+
+@router.post("", response_model=ApiResponse[ProductReviewRead], status_code=201)
+async def create_product_review(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    payload: ProductReviewCreate,
+) -> ApiResponse[ProductReviewRead]:
+    """创建产品审查：抓取取证 + 页面观测，可审文本转入既有审查流水线。"""
+    svc = service.ProductService(session)
+    product_id = await svc.create(
+        tenant_id=user.tenant_id,
+        created_by=user.email,
+        created_by_id=user.id,
+        title=payload.title,
+        url=payload.url,
+        pasted_text=payload.pasted_text,
+    )
+    detail = await svc.get(user.tenant_id, product_id)
+    product = detail.product
+    await record_audit(
+        session,
+        event="product_review_created",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "product_review_id": product.id,
+            "source_kind": product.source_kind,
+            "policy_status": product.policy_status,
+            "review_id": product.review_id,
+        },
+    )
+    return ApiResponse(data=_detail_read(detail), trace_id=_trace(request))
+
+
+@router.get("", response_model=ApiResponse[ProductReviewPage])
+async def list_product_reviews(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[ProductReviewPage]:
+    rows, total = await service.ProductService(session).list_products(
+        user.tenant_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=ProductReviewPage(
+            items=[_summary_read(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=_trace(request),
+    )
+
+
+@router.get("/{product_id}", response_model=ApiResponse[ProductReviewRead])
+async def get_product_review(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    product_id: str,
+) -> ApiResponse[ProductReviewRead]:
+    detail = await service.ProductService(session).get(user.tenant_id, product_id)
+    return ApiResponse(data=_detail_read(detail), trace_id=_trace(request))
+
+
+@router.get("/{product_id}/report")
+async def export_product_report(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    product_id: str,
+    format: Annotated[str, Query(pattern="^(md|docx|pdf)$")] = "md",
+) -> Response:
+    """导出产品审查报告：Markdown、Word 或 PDF，并写审计。"""
+    svc = service.ProductService(session)
+    detail = await svc.get(user.tenant_id, product_id)
+    product = detail.product
+    if product.status == "failed":
+        raise InvalidPayloadError("该产品审查失败，请先重试后再导出报告")
+    if product.status != "completed":
+        raise InvalidPayloadError("内容审查尚未完成，请稍后再导出报告")
+
+    settings_service = SettingsService(session)
+    if format == "docx":
+        branding = await settings_service.branding(user.tenant_id)
+        _, layout = await settings_service.report_word_layout(user.tenant_id)
+        content = service.report_docx(detail, branding=branding, layout=layout)
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        suffix = "docx"
+    elif format == "pdf":
+        branding = await settings_service.branding(user.tenant_id)
+        content = service.report_pdf(detail, branding=branding)
+        media_type = "application/pdf"
+        suffix = "pdf"
+    else:
+        content = service.report_markdown(detail).encode("utf-8")
+        media_type = "text/markdown; charset=utf-8"
+        suffix = "md"
+
+    await record_audit(
+        session,
+        event="product_review_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "product_review_id": product.id,
+            "format": format,
+            "verdict": product.verdict,
+            "reviewer_status": product.reviewer_status,
+        },
+    )
+    filename = f"{product.title[:40]}-产品合规审查报告.{suffix}"
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+        },
+    )

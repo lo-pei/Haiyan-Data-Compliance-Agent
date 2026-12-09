@@ -1,0 +1,829 @@
+"""产品/平台合规审查：抓取取证 → 页面观测 → 隐私政策内容审查（复用审查流水线）→ 报告。
+
+政策/粘贴正文通过 `DocumentService.create_from_text` 建档，再用 `ReviewService.create`
+入队到既有 worker；产品级结论在关联审查终态后「惰性定稿」（条件更新，幂等）。
+独立复核意见（只出意见、不改结论）由复核通道写入 `product_reviewer_notes`（CR-192）。
+
+口径：报告结论基于公开可观测信息与隐私政策文本，不构成法律意见；页面观测是
+启发式的，不等于产品实际的数据处理行为。
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from idca.domains.compliance.product_observations import (
+    VERDICT_LABELS,
+    PageEvidence,
+    derive_verdict,
+    observe,
+)
+from idca.domains.documents.service import DocumentService
+from idca.domains.reviews.report import (
+    ReportBranding,
+    add_docx_cover,
+    add_docx_page_footer,
+    apply_docx_layout,
+    word_layout,
+)
+from idca.domains.reviews.service import ReviewService
+from idca.knowledge.profile import is_coverage_gap
+from idca.platform.config import get_settings
+from idca.platform.errors import InvalidPayloadError, NotFoundError
+from idca.platform.models import (
+    ProductObservation,
+    ProductReview,
+    ProductReviewerNote,
+    Review,
+)
+from idca.platform.pdf import add_pdf_cover, make_pdf
+from idca.platform.webfetch import FetchedPage, FetchError, fetch_page
+
+Fetcher = Callable[[str], Awaitable[FetchedPage]]
+
+SEVERITY_LABELS = {"high": "高", "medium": "中", "low": "低"}
+SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+OBS_STATUS_LABELS = {
+    "present": "已观察到",
+    "absent": "未观察到",
+    "warning": "异常",
+    "unknown": "无法观测",
+}
+SOURCE_LABELS = {"rule": "规则通道", "llm": "语义通道", "both": "规则 + 语义"}
+DECISION_LABELS = {"pending": "待复核", "accepted": "已采纳", "rejected": "已驳回"}
+STANCE_LABELS = {"support": "支持", "question": "质疑", "supplement": "补充"}
+FETCH_LABELS = {"ok": "抓取成功", "failed": "抓取失败", "skipped": "未抓取"}
+REVIEW_STATUS_LABELS = {
+    "pending": "排队中",
+    "running": "审查中",
+    "completed": "已完成",
+    "failed": "失败",
+}
+
+DISCLAIMER_LINES = (
+    "本报告基于用户提供的网址/正文与抓取时点的公开可观测信息生成：",
+    "（1）静态抓取不执行 JavaScript，页面动态渲染的链接、同意组件与表单可能未被观测到；",
+    "（2）页面观测是启发式的，只描述「页面上能看到什么」，不等于产品的实际数据处理行为；",
+    "（3）隐私政策内容审查基于内置规则集（关键词级）+ 语义通道（可选），需人工复核兜底；",
+    "（4）本报告不构成法律意见，最终合规判断由合规人员或专业机构作出。",
+)
+
+
+@dataclass
+class ProductDetail:
+    product: ProductReview
+    observations: list[ProductObservation]
+    review: Review | None
+    reviewer_notes: list[ProductReviewerNote]
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _safe_filename(value: str, limit: int = 60) -> str:
+    """标题进文件名前清洗路径分隔符与控制字符，避免存储层路径注入。"""
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", value or "").strip().strip(".")
+    return (cleaned or "product")[:limit]
+
+
+def _observation_counts(observations) -> dict[str, int]:
+    counts = {"high": 0, "medium": 0, "low": 0, "info": 0}
+    for item in observations:
+        severity = getattr(item, "severity", "info")
+        counts[severity] = counts.get(severity, 0) + 1
+    return counts
+
+
+def review_summary(detail: ProductDetail) -> dict | None:
+    """内容审查摘要（数量、缺口、语义状态），供详情接口与报告复用。"""
+    review = detail.review
+    if review is None:
+        return None
+    counts = {"high": 0, "medium": 0, "low": 0}
+    profile = review.document_profile or {}
+    gap_count = 0
+    for finding in review.findings:
+        counts[finding.severity] = counts.get(finding.severity, 0) + 1
+        if is_coverage_gap(finding.category, profile):
+            gap_count += 1
+    return {
+        "review_id": review.id,
+        "status": review.status,
+        "findings_count": review.findings_count,
+        "high": counts["high"],
+        "medium": counts["medium"],
+        "low": counts["low"],
+        "gap_count": gap_count,
+        "semantic_status": review.semantic_status,
+        "rule_set_version": review.rule_set_version,
+        "error": review.error,
+    }
+
+
+class ProductService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        fetcher: Fetcher | None = None,
+    ) -> None:
+        self.session = session
+        self.fetcher: Fetcher = fetcher or fetch_page
+
+    # ---------- 创建 ----------
+
+    async def create(
+        self,
+        tenant_id: str,
+        created_by: str,
+        *,
+        title: str,
+        created_by_id: str = "",
+        url: str = "",
+        pasted_text: str = "",
+    ) -> str:
+        settings = get_settings()
+        title = (title or "").strip()
+        if not title:
+            raise InvalidPayloadError("产品名称不能为空")
+        if len(title) > 200:
+            raise InvalidPayloadError("产品名称不能超过 200 字")
+        url = (url or "").strip()
+        pasted = (pasted_text or "").strip()
+        if len(pasted) > settings.product_pasted_max_chars:
+            raise InvalidPayloadError(
+                f"粘贴正文过长（上限 {settings.product_pasted_max_chars} 字符）"
+            )
+        if not url and not pasted:
+            raise InvalidPayloadError("请提供产品网址，或粘贴页面正文/产品描述")
+        if url and not url.startswith(("http://", "https://")):
+            raise InvalidPayloadError("网址需以 http:// 或 https:// 开头")
+
+        page: FetchedPage | None = None
+        fetch_status = "skipped"
+        fetch_error = ""
+        if url:
+            try:
+                page = await self.fetcher(url)
+                fetch_status = "ok"
+            except FetchError as exc:
+                fetch_status, fetch_error = "failed", str(exc)[:500]
+                if not pasted:
+                    raise InvalidPayloadError(
+                        f"网页抓取失败：{exc}。可粘贴页面正文后重试。"
+                    ) from exc
+            except Exception as exc:  # 抓取器之外的意外异常一律按失败处理
+                fetch_status, fetch_error = "failed", str(exc)[:500]
+                if not pasted:
+                    raise InvalidPayloadError("网页抓取失败，可粘贴页面正文后重试。") from exc
+
+        policy_url = ""
+        policy_status = "unknown"
+        policy_text = ""
+        policy_sha = ""
+        policy_at: datetime | None = None
+        if page is not None:
+            candidates = page.facts.policy_candidates
+            if candidates:
+                policy_url = candidates[0][:1024]
+                try:
+                    policy_page = await self.fetcher(candidates[0])
+                    if len(policy_page.text.strip()) >= 500:
+                        policy_status = "fetched"
+                        policy_text = policy_page.text
+                        policy_sha = policy_page.sha256
+                        policy_at = policy_page.fetched_at
+                    else:
+                        policy_status = "failed"
+                except FetchError:
+                    policy_status = "failed"
+                except Exception:  # 政策页抓取的意外异常按「不可达」处理，不影响主流程
+                    policy_status = "failed"
+            else:
+                policy_status = "absent"
+
+        evidence = PageEvidence(
+            final_url=page.final_url if page else "",
+            text=page.text if page else pasted,
+            facts=page.facts if page else None,
+            policy_status=policy_status if page else "unknown",
+            policy_url=policy_url,
+            pasted=page is None,
+        )
+        observations = observe(evidence)
+
+        review_text = policy_text or pasted
+        content_warning = ""
+        if page is not None and len(page.text.strip()) < 200:
+            content_warning = "页面正文过短，可能为 SPA 或需登录，建议粘贴页面正文后重试"
+
+        product = ProductReview(
+            tenant_id=tenant_id,
+            title=title,
+            input_url=url[:1024],
+            final_url=(page.final_url if page else "")[:1024],
+            source_kind="url" if page else "pasted",
+            fetch_status=fetch_status,
+            fetch_error=fetch_error,
+            http_status=page.http_status if page else 0,
+            fetched_at=page.fetched_at if page else None,
+            html_sha256=page.sha256 if page else "",
+            snapshot_gzip=page.gzip_bytes if page else None,
+            snapshot_bytes=len(page.body) if page else 0,
+            fetch_meta=(
+                {
+                    "redirects": page.redirects,
+                    "content_type": page.content_type,
+                    "charset": page.charset,
+                    "elapsed_ms": page.elapsed_ms,
+                }
+                if page
+                else {}
+            ),
+            page_title=(page.facts.title if page else "")[:255],
+            page_text_chars=len(page.text) if page else 0,
+            policy_found=bool(policy_url),
+            policy_url=policy_url,
+            policy_status=policy_status if page else "unknown",
+            policy_sha256=policy_sha,
+            policy_fetched_at=policy_at,
+            status="pending",
+            verdict="",
+            verdict_basis={},
+            content_warning=content_warning,
+            reviewer_status="none",
+            created_by=created_by[:120],
+        )
+        self.session.add(product)
+        await self.session.flush()
+
+        for item in observations:
+            self.session.add(
+                ProductObservation(
+                    tenant_id=tenant_id,
+                    product_review_id=product.id,
+                    key=item["key"],
+                    label=item["label"],
+                    status=item["status"],
+                    severity=item["severity"],
+                    evidence=item["evidence"],
+                    detail=item["detail"],
+                    heuristic=item["heuristic"],
+                    false_positive_hint=item["false_positive_hint"],
+                )
+            )
+
+        if review_text.strip():
+            filename = f"{_safe_filename(title)}-{'隐私政策' if policy_text else '页面正文'}.md"
+            document = await DocumentService(self.session).create_from_text(
+                tenant_id,
+                filename,
+                review_text,
+                "full" if policy_text else "fragment",
+            )
+            if document.status != "parsed":
+                product.status = "failed"
+                product.fetch_error = f"正文解析失败：{document.error or '未知原因'}"
+            else:
+                review = await ReviewService(self.session).create(
+                    tenant_id,
+                    document.id,
+                    created_by=created_by_id or created_by[:36],
+                    enqueue=True,
+                )
+                product.document_id = document.id
+                product.review_id = review.id
+                product.status = "running"
+        else:
+            product.verdict = derive_verdict(observations, [])
+            product.verdict_basis = {
+                "generated_at": datetime.now(UTC).isoformat(),
+                "findings": {},
+                "observations": _observation_counts(observations),
+                "policy_status": product.policy_status,
+                "note": "未发现可审查的隐私政策文本，结论仅基于页面观测",
+            }
+            product.status = "completed"
+
+        await self.session.commit()
+        return product.id
+
+    # ---------- 查询与惰性定稿 ----------
+
+    async def _row(self, tenant_id: str, product_id: str) -> ProductReview:
+        product = await self.session.get(ProductReview, product_id)
+        if product is None or product.tenant_id != tenant_id:
+            raise NotFoundError("产品审查不存在")
+        return product
+
+    async def list_products(
+        self, tenant_id: str, limit: int = 20, offset: int = 0
+    ) -> tuple[list[ProductReview], int]:
+        conditions = [ProductReview.tenant_id == tenant_id]
+        total = await self.session.scalar(
+            select(func.count()).select_from(ProductReview).where(*conditions)
+        )
+        rows = list(
+            await self.session.scalars(
+                select(ProductReview)
+                .where(*conditions)
+                .order_by(ProductReview.created_at.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        )
+        return rows, int(total or 0)
+
+    async def get(self, tenant_id: str, product_id: str) -> ProductDetail:
+        await self._finalize_if_needed(tenant_id, product_id)
+        product = await self._row(tenant_id, product_id)
+        review: Review | None = None
+        if product.review_id:
+            review = await self.session.get(Review, product.review_id)
+            if review is not None and review.tenant_id != tenant_id:
+                review = None
+        notes = list(
+            await self.session.scalars(
+                select(ProductReviewerNote)
+                .where(
+                    ProductReviewerNote.product_review_id == product.id,
+                    ProductReviewerNote.tenant_id == tenant_id,
+                )
+                .order_by(ProductReviewerNote.created_at.desc())
+            )
+        )
+        return ProductDetail(
+            product=product,
+            observations=list(product.observations),
+            review=review,
+            reviewer_notes=notes,
+        )
+
+    async def _finalize_if_needed(self, tenant_id: str, product_id: str) -> None:
+        product = await self.session.get(ProductReview, product_id)
+        if product is None or product.tenant_id != tenant_id:
+            return
+        if product.status != "running" or not product.review_id:
+            return
+        review = await self.session.get(Review, product.review_id)
+        if review is None or review.tenant_id != tenant_id:
+            return
+        if review.status == "completed":
+            observations = list(product.observations)
+            severities = [finding.severity for finding in review.findings]
+            verdict = derive_verdict(
+                [{"severity": item.severity} for item in observations], severities
+            )
+            basis = self._basis(review, observations)
+            await self.session.execute(
+                update(ProductReview)
+                .where(
+                    ProductReview.id == product.id,
+                    ProductReview.tenant_id == tenant_id,
+                    ProductReview.status == "running",
+                    ProductReview.verdict == "",
+                )
+                .values(
+                    status="completed",
+                    verdict=verdict,
+                    verdict_basis=basis,
+                    updated_at=func.now(),
+                )
+            )
+            await self.session.commit()
+        elif review.status == "failed":
+            await self.session.execute(
+                update(ProductReview)
+                .where(
+                    ProductReview.id == product.id,
+                    ProductReview.tenant_id == tenant_id,
+                    ProductReview.status == "running",
+                )
+                .values(
+                    status="failed",
+                    fetch_error=f"内容审查失败：{review.error or '未知原因'}",
+                    updated_at=func.now(),
+                )
+            )
+            await self.session.commit()
+
+    @staticmethod
+    def _basis(review: Review, observations) -> dict:
+        findings = {"high": 0, "medium": 0, "low": 0}
+        for finding in review.findings:
+            findings[finding.severity] = findings.get(finding.severity, 0) + 1
+        return {
+            "generated_at": datetime.now(UTC).isoformat(),
+            "findings": findings,
+            "observations": _observation_counts(observations),
+            "semantic_status": review.semantic_status,
+            "rule_set_version": review.rule_set_version,
+        }
+
+
+# ---------- 报告生成 ----------
+
+
+def _verdict_label(product: ProductReview) -> str:
+    return VERDICT_LABELS.get(product.verdict, "未定稿")
+
+
+def _sorted_findings(detail: ProductDetail):
+    if detail.review is None:
+        return []
+    return sorted(
+        detail.review.findings,
+        key=lambda finding: (SEVERITY_ORDER.get(finding.severity, 9), finding.rule_id),
+    )
+
+
+def _basic_rows(detail: ProductDetail) -> list[tuple[str, str]]:
+    product = detail.product
+    source = "在线抓取" if product.source_kind == "url" else "粘贴正文"
+    if product.source_kind == "pasted" and product.fetch_status == "failed":
+        source = "粘贴正文（网页抓取失败）"
+    fetched_at = (
+        product.fetched_at.strftime("%Y-%m-%d %H:%M UTC") if product.fetched_at else "—"
+    )
+    rows = [
+        ("审查编号", product.id),
+        ("产品/平台", product.title),
+        ("输入网址", product.input_url or "—"),
+        ("最终网址", product.final_url or "—"),
+        ("证据来源", source),
+        ("抓取状态", FETCH_LABELS.get(product.fetch_status, product.fetch_status)),
+        ("抓取时间", fetched_at),
+        ("HTTP 状态", str(product.http_status) if product.http_status else "—"),
+        ("快照 SHA-256", product.html_sha256 or "—"),
+        ("快照大小", f"{product.snapshot_bytes} 字节" if product.snapshot_bytes else "—"),
+        ("页面标题", product.page_title or "—"),
+        ("页面正文长度", f"{product.page_text_chars} 字符"),
+        ("隐私政策地址", product.policy_url or "—"),
+        ("隐私政策状态", product.policy_status),
+        ("生成时间", _now()),
+    ]
+    if product.content_warning:
+        rows.append(("内容提示", product.content_warning))
+    return rows
+
+
+def _conclusion_lines(detail: ProductDetail) -> list[str]:
+    product = detail.product
+    basis = product.verdict_basis or {}
+    lines = [f"产品级结论：{_verdict_label(product)}"]
+    note = basis.get("note")
+    if note:
+        lines.append(str(note))
+    findings = basis.get("findings") or {}
+    if findings:
+        lines.append(
+            "内容审查计数：高 {}/中 {}/低 {}".format(
+                findings.get("high", 0), findings.get("medium", 0), findings.get("low", 0)
+            )
+        )
+    observations = basis.get("observations") or {}
+    if observations:
+        lines.append(
+            "观测计数：高 {}/中 {}/低 {}/提示 {}".format(
+                observations.get("high", 0),
+                observations.get("medium", 0),
+                observations.get("low", 0),
+                observations.get("info", 0),
+            )
+        )
+    lines.append("该结论不宣称法律定性；「未发现明显问题」不代表合规。")
+    return lines
+
+
+def _review_section_lines(detail: ProductDetail) -> list[str]:
+    if detail.review is None:
+        return [
+            "未发现可审查的隐私政策文本，内容审查未执行。",
+            "建议在被审查产品页面补充公开发布的隐私政策后重新发起审查。",
+        ]
+    review = detail.review
+    summary = review_summary(detail) or {}
+    lines = [
+        "规则集 {} · 语义通道 {} · 结论 {} 条（高 {}/中 {}/低 {}，缺口 {}）".format(
+            review.rule_set_version or "—",
+            {"disabled": "未启用", "ok": "已启用", "failed": "调用失败已降级"}.get(
+                review.semantic_status, review.semantic_status or "—"
+            ),
+            summary.get("findings_count", 0),
+            summary.get("high", 0),
+            summary.get("medium", 0),
+            summary.get("low", 0),
+            summary.get("gap_count", 0),
+        )
+    ]
+    if review.status == "failed":
+        lines.append(f"内容审查失败：{review.error or '未知原因'}；可重试后重新导出。")
+    return lines
+
+
+def _reviewer_section_lines(detail: ProductDetail) -> list[str]:
+    if not detail.reviewer_notes:
+        return ["尚未执行独立复核。"]
+    product = detail.product
+    model = product.reviewer_model or "—"
+    prompt_version = product.reviewer_prompt_version or "—"
+    lines = [
+        f"复核模型：{model}（Prompt {prompt_version}）",
+        "复核意见由 AI 生成，仅供参考，不改变主结论；最终裁决人为合规人员。",
+        "",
+    ]
+    for note in detail.reviewer_notes:
+        lines.append(
+            f"- [{STANCE_LABELS.get(note.stance, note.stance)}] "
+            f"（{note.target_type}:{note.target_key}）{note.comment}"
+        )
+    return lines
+
+
+def _suggestion_lines(detail: ProductDetail) -> list[str]:
+    if detail.review is None:
+        return ["—"]
+    suggestions: list[str] = []
+    for finding in _sorted_findings(detail):
+        if finding.suggestion and finding.suggestion not in suggestions:
+            suggestions.append(finding.suggestion)
+        if len(suggestions) >= 10:
+            break
+    return suggestions or ["—"]
+
+
+def report_markdown(detail: ProductDetail) -> str:
+    """Markdown 版产品审查报告：证据来源、口径、结论、观测、内容审查、复核意见。"""
+    product = detail.product
+    lines = [
+        f"# 产品/平台个人信息保护合规审查报告 · {product.title}",
+        "",
+        "## 一、基本信息与证据来源",
+        "",
+        "| 项 | 值 |",
+        "| --- | --- |",
+    ]
+    lines += [f"| {label} | {value} |" for label, value in _basic_rows(detail)]
+    lines += ["", "## 二、口径与免责声明", ""]
+    lines += [f"- {line}" for line in DISCLAIMER_LINES]
+    lines += ["", "## 三、产品级结论", ""]
+    lines += [f"- {line}" for line in _conclusion_lines(detail)]
+    lines += ["", "## 四、页面可观测事实", ""]
+    lines += ["| 观测项 | 结果 | 严重度 | 证据 |", "| --- | --- | --- | --- |"]
+    for item in detail.observations:
+        lines.append(
+            f"| {item.label} | {OBS_STATUS_LABELS.get(item.status, item.status)} "
+            f"| {SEVERITY_LABELS.get(item.severity, item.severity)} | "
+            f"{item.evidence or '—'} |"
+        )
+    lines += ["", "观测方法与误报提示：", ""]
+    for item in detail.observations:
+        lines.append(
+            f"- {item.label}：启发式＝{item.heuristic}；误报提示＝{item.false_positive_hint}"
+        )
+    lines += ["", "## 五、隐私政策内容审查", ""]
+    lines += [f"- {line}" for line in _review_section_lines(detail)]
+    findings = _sorted_findings(detail)
+    if findings:
+        lines += [
+            "",
+            "| 严重度 | 分类 | 规则 | 法条 | 判定来源 | 复核状态 | 原文引用 |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for finding in findings:
+            quote = finding.evidences[0].quote if finding.evidences else ""
+            quote = " ".join(quote.split())[:80]
+            lines.append(
+                f"| {SEVERITY_LABELS.get(finding.severity, finding.severity)} "
+                f"| {finding.category} | {finding.rule_id} | {finding.law}·{finding.article} "
+                f"| {SOURCE_LABELS.get(finding.source, finding.source)} "
+                f"| {DECISION_LABELS.get(finding.status, finding.status)} | {quote or '—'} |"
+            )
+    lines += ["", "## 六、独立复核意见", ""]
+    lines += [f"- {line}" if line else "" for line in _reviewer_section_lines(detail)]
+    lines += ["", "## 七、建议与后续", ""]
+    lines += [f"- {line}" for line in _suggestion_lines(detail)]
+    lines += ["", "## 附录：报告局限", ""]
+    lines += [
+        "- 快照仅代表抓取时点的页面状态；页面改版后需重新发起审查。",
+        "- 观测项只覆盖页面可静态观测的事实，Cookie/同意组件、动态加载的表单与脚本可能漏检。",
+        "- 报告不包含对产品后台数据处理行为的核查，如需结论性判断请结合技术检测与法务意见。",
+    ]
+    return "\n".join(lines)
+
+
+def report_docx(
+    detail: ProductDetail,
+    *,
+    branding: ReportBranding | None = None,
+    layout: str = "classic",
+) -> bytes:
+    """Word 版产品审查报告：封面 + 与 Markdown 同构的章节。"""
+    from io import BytesIO
+
+    from docx import Document as DocxDocument
+
+    brand = branding or ReportBranding()
+    product = detail.product
+    document = DocxDocument()
+    apply_docx_layout(document, word_layout(layout))
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    section.header.paragraphs[0].text = brand.footer
+    add_docx_page_footer(section.footer.paragraphs[0], brand)
+    add_docx_cover(
+        document,
+        brand,
+        title="产品/平台个人信息保护合规审查报告",
+        subtitle=product.title,
+        meta_lines=[f"结论：{_verdict_label(product)}　生成时间：{_now()}"],
+    )
+    document.add_page_break()
+    document.add_heading(f"产品/平台个人信息保护合规审查报告 · {product.title}", level=0)
+
+    document.add_heading("一、基本信息与证据来源", level=1)
+    overview = document.add_table(rows=0, cols=2)
+    overview.style = "Table Grid"
+    for label, value in _basic_rows(detail):
+        cells = overview.add_row().cells
+        cells[0].text = label
+        cells[1].text = value
+
+    document.add_heading("二、口径与免责声明", level=1)
+    for line in DISCLAIMER_LINES:
+        document.add_paragraph(line, style="List Bullet")
+
+    document.add_heading("三、产品级结论", level=1)
+    for line in _conclusion_lines(detail):
+        document.add_paragraph(line, style="List Bullet")
+
+    document.add_heading("四、页面可观测事实", level=1)
+    obs_table = document.add_table(rows=1, cols=4)
+    obs_table.style = "Table Grid"
+    header = obs_table.rows[0].cells
+    for index, text in enumerate(("观测项", "结果", "严重度", "证据")):
+        header[index].text = text
+    for item in detail.observations:
+        cells = obs_table.add_row().cells
+        cells[0].text = item.label
+        cells[1].text = OBS_STATUS_LABELS.get(item.status, item.status)
+        cells[2].text = SEVERITY_LABELS.get(item.severity, item.severity)
+        cells[3].text = item.evidence or "—"
+    document.add_paragraph("观测方法与误报提示：")
+    for item in detail.observations:
+        document.add_paragraph(
+            f"{item.label}：启发式＝{item.heuristic}；误报提示＝{item.false_positive_hint}",
+            style="List Bullet",
+        )
+
+    document.add_heading("五、隐私政策内容审查", level=1)
+    for line in _review_section_lines(detail):
+        document.add_paragraph(line, style="List Bullet")
+    findings = _sorted_findings(detail)
+    if findings:
+        table = document.add_table(rows=1, cols=7)
+        table.style = "Table Grid"
+        header = table.rows[0].cells
+        for index, text in enumerate(
+            ("严重度", "分类", "规则", "法条", "判定来源", "复核状态", "原文引用")
+        ):
+            header[index].text = text
+        for finding in findings:
+            quote = finding.evidences[0].quote if finding.evidences else ""
+            quote = " ".join(quote.split())[:80]
+            cells = table.add_row().cells
+            cells[0].text = SEVERITY_LABELS.get(finding.severity, finding.severity)
+            cells[1].text = finding.category
+            cells[2].text = finding.rule_id
+            cells[3].text = f"{finding.law}·{finding.article}"
+            cells[4].text = SOURCE_LABELS.get(finding.source, finding.source)
+            cells[5].text = DECISION_LABELS.get(finding.status, finding.status)
+            cells[6].text = quote or "—"
+
+    document.add_heading("六、独立复核意见", level=1)
+    for line in _reviewer_section_lines(detail):
+        if line:
+            document.add_paragraph(line, style="List Bullet")
+
+    document.add_heading("七、建议与后续", level=1)
+    for line in _suggestion_lines(detail):
+        document.add_paragraph(line, style="List Bullet")
+
+    document.add_heading("附录：报告局限", level=1)
+    for line in (
+        "快照仅代表抓取时点的页面状态；页面改版后需重新发起审查。",
+        "观测项只覆盖页面可静态观测的事实，动态加载内容可能漏检。",
+        "报告不包含对产品后台数据处理行为的核查。",
+    ):
+        document.add_paragraph(line, style="List Bullet")
+
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def report_pdf(
+    detail: ProductDetail, *, branding: ReportBranding | None = None
+) -> bytes:
+    """PDF 版产品审查报告：结构与 Word 版一致；字体不可用时不生成文件。"""
+    brand = branding or ReportBranding()
+    product = detail.product
+
+    pdf = make_pdf(brand.footer, cover=True)
+    add_pdf_cover(
+        pdf,
+        org_name=brand.org_name,
+        title="产品/平台个人信息保护合规审查报告",
+        subtitle=product.title,
+        meta_lines=[f"结论：{_verdict_label(product)}　生成时间：{_now()}"],
+        confidential=brand.confidential,
+        recipient=brand.recipient,
+        note=brand.note,
+    )
+    pdf.add_page()
+
+    def section_title(text: str) -> None:
+        pdf.set_font("cjk", size=12)
+        pdf.multi_cell(0, 7, text, new_x="LMARGIN", new_y="NEXT")
+
+    def body(text: str, size: int = 9) -> None:
+        pdf.set_font("cjk", size=size)
+        pdf.multi_cell(0, 6, text, new_x="LMARGIN", new_y="NEXT")
+
+    section_title("一、基本信息与证据来源")
+    with pdf.table(col_widths=(1, 2), first_row_as_headings=False) as table:
+        for label, value in _basic_rows(detail):
+            row = table.row()
+            row.cell(label)
+            row.cell(value)
+    pdf.ln(3)
+
+    section_title("二、口径与免责声明")
+    for line in DISCLAIMER_LINES:
+        body(f"· {line}")
+    pdf.ln(2)
+
+    section_title("三、产品级结论")
+    for line in _conclusion_lines(detail):
+        body(f"· {line}")
+    pdf.ln(2)
+
+    section_title("四、页面可观测事实")
+    with pdf.table(col_widths=(2, 1, 1, 4), first_row_as_headings=False) as table:
+        row = table.row()
+        for text in ("观测项", "结果", "严重度", "证据"):
+            row.cell(text)
+        for item in detail.observations:
+            row = table.row()
+            row.cell(item.label)
+            row.cell(OBS_STATUS_LABELS.get(item.status, item.status))
+            row.cell(SEVERITY_LABELS.get(item.severity, item.severity))
+            row.cell(item.evidence or "—")
+    pdf.ln(2)
+    for item in detail.observations:
+        body(f"· {item.label}：启发式＝{item.heuristic}；误报提示＝{item.false_positive_hint}")
+    pdf.ln(2)
+
+    section_title("五、隐私政策内容审查")
+    for line in _review_section_lines(detail):
+        body(f"· {line}")
+    findings = _sorted_findings(detail)
+    if findings:
+        with pdf.table(col_widths=(1, 2, 2, 3, 2, 2), first_row_as_headings=False) as table:
+            row = table.row()
+            for text in ("严重度", "分类", "规则", "法条", "来源", "复核"):
+                row.cell(text)
+            for finding in findings:
+                row = table.row()
+                row.cell(SEVERITY_LABELS.get(finding.severity, finding.severity))
+                row.cell(finding.category)
+                row.cell(finding.rule_id)
+                row.cell(f"{finding.law}·{finding.article}")
+                row.cell(SOURCE_LABELS.get(finding.source, finding.source))
+                row.cell(DECISION_LABELS.get(finding.status, finding.status))
+    pdf.ln(3)
+
+    section_title("六、独立复核意见")
+    for line in _reviewer_section_lines(detail):
+        if line:
+            body(f"· {line}")
+    pdf.ln(2)
+
+    section_title("七、建议与后续")
+    for line in _suggestion_lines(detail):
+        body(f"· {line}")
+    pdf.ln(2)
+
+    section_title("附录：报告局限")
+    body("· 快照仅代表抓取时点的页面状态；页面改版后需重新发起审查。")
+    body("· 观测项只覆盖页面可静态观测的事实，动态加载内容可能漏检。")
+    body("· 报告不包含对产品后台数据处理行为的核查。")
+
+    return bytes(pdf.output())

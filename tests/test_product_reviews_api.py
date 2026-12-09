@@ -1,0 +1,325 @@
+"""产品审查接口：抓取注入（零外网）→ 建档入队 → 惰性定稿 → 报告导出。"""
+
+import gzip
+import hashlib
+from datetime import UTC, datetime
+
+import pytest
+from conftest import auth_header, wait_review
+
+from idca.knowledge.html_facts import extract_facts
+from idca.platform.webfetch import FetchedPage, FetchError
+
+PRODUCT_URL = "https://shop.example.com/"
+POLICY_URL = "https://shop.example.com/privacy"
+
+PRODUCT_HTML = """
+<html><head><title>示例商城</title></head>
+<body>
+  <h1>示例商城</h1>
+  <p>本网站使用 Cookie 改善体验，点击接受全部即表示同意。</p>
+  <form action="/login" method="post">
+    <input type="email" name="email">
+    <input type="tel" name="phone">
+  </form>
+  <a href="/privacy">隐私政策</a>
+  <script src="https://www.googletagmanager.com/gtag/js"></script>
+</body></html>
+"""
+
+POLICY_HTML = """<html><head><title>隐私政策</title></head><body>
+第一条 处理目的
+我们收集您的个人信息用于向您提供商品浏览、下单与配送服务，并在您同意的情况下用于改进服务体验。请您在使用前完整阅读本政策。
+
+第二条 收集范围
+我们可能收集您的姓名、手机号、收货地址、设备信息与浏览记录。当您使用第三方账号登录时，我们还会获取该账号的公开资料。
+
+第三条 共享与转让
+我们可能与我们的合作伙伴共享您的个人信息，用于联合营销与广告投放。未经您同意，我们不会向其他第三方提供您的个人信息，法律法规另有规定的除外。
+
+第四条 跨境传输
+我们可能会将您的个人信息传输至境外服务器进行存储与处理。我们将依照法律要求开展安全评估或签署标准合同，并保障您的权利不受影响。
+
+第五条 自动化决策
+我们可能通过自动化决策方式向您推送个性化商品推荐，您可以在设置中选择关闭该功能。关闭后您仍可正常使用商品浏览与下单功能。
+
+第六条 保存期限
+我们将在实现处理目的所必需的最短期限内保存您的个人信息，超出期限后将删除或匿名化处理，法律法规另有规定的除外。
+
+第七条 您的权利
+您有权查阅、复制、更正、删除您的个人信息，也可以撤回同意、注销账号。我们将在十五个工作日内响应您的请求，并说明处理结果。
+
+第八条 未成年人保护
+若您为不满十四周岁的未成年人，请在监护人陪同下阅读本政策，并由监护人代您行使相关权利。我们不会主动收集未成年人的个人信息。
+</body></html>"""
+
+NO_POLICY_HTML = (
+    "<html><head><title>普通产品页</title></head><body>"
+    "<h1>欢迎</h1><p>这是一个没有隐私政策链接的页面。</p></body></html>"
+)
+
+
+def test_safe_filename_strips_path_separators():
+    from idca.domains.compliance.product import _safe_filename
+
+    cleaned = _safe_filename("../../etc/passwd")
+    assert "/" not in cleaned and "\\" not in cleaned
+    assert _safe_filename("") == "product"
+
+
+def _page(url: str, html: str) -> FetchedPage:
+    facts = extract_facts(html, url)
+    body = html.encode("utf-8")
+    return FetchedPage(
+        requested_url=url,
+        final_url=url,
+        http_status=200,
+        content_type="text/html",
+        charset="utf-8",
+        fetched_at=datetime.now(UTC),
+        body=body,
+        sha256=hashlib.sha256(body).hexdigest(),
+        gzip_bytes=gzip.compress(body),
+        redirects=[],
+        elapsed_ms=5,
+        text=facts.text,
+        facts=facts,
+    )
+
+
+def _patch_fetch(monkeypatch, mapping: dict[str, FetchedPage], calls: list | None = None):
+    async def fake_fetch(url: str) -> FetchedPage:
+        if calls is not None:
+            calls.append(url)
+        if url in mapping:
+            return mapping[url]
+        raise FetchError(f"不在测试映射中：{url}")
+
+    monkeypatch.setattr("idca.domains.compliance.product.fetch_page", fake_fetch)
+
+
+async def test_product_review_with_policy_creates_review(client, session, tokens, monkeypatch):
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog
+
+    calls: list[str] = []
+    _patch_fetch(
+        monkeypatch,
+        {PRODUCT_URL: _page(PRODUCT_URL, PRODUCT_HTML), POLICY_URL: _page(POLICY_URL, POLICY_HTML)},
+        calls,
+    )
+    headers = auth_header(tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "示例商城", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["status"] == "running"
+    assert data["document_id"] and data["review_id"]
+    assert data["policy_status"] == "fetched"
+    assert data["source_kind"] == "url"
+    assert data["html_sha256"] and len(data["html_sha256"]) == 64
+    assert data["snapshot_bytes"] > 0
+    assert calls == [PRODUCT_URL, POLICY_URL]
+
+    observations = {item["key"]: item for item in data["observations"]}
+    assert observations["privacy_policy_link"]["status"] == "present"
+    assert observations["privacy_policy_reachable"]["status"] == "present"
+    assert observations["tracker_domains"]["status"] == "present"
+    assert observations["pi_collection_form"]["status"] == "present"
+
+    review = await wait_review(client, tokens["reviewer"], data["review_id"])
+    assert review["status"] == "completed"
+
+    detail = await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+    assert detail.status_code == 200
+    body = detail.json()["data"]
+    assert body["status"] == "completed"
+    assert body["verdict"] in {"high_risk", "attention"}
+    assert body["verdict_label"]
+    assert body["review_summary"]["findings_count"] == review["findings_count"]
+    assert body["verdict_basis"]["rule_set_version"]
+
+    report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    assert report.status_code == 200
+    text = report.content.decode()
+    for keyword in (
+        "产品/平台个人信息保护合规审查报告",
+        "口径与免责声明",
+        "页面可观测事实",
+        "隐私政策内容审查",
+        "独立复核意见",
+    ):
+        assert keyword in text
+
+    docx = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=docx", headers=headers
+    )
+    assert docx.status_code == 200
+    assert docx.content[:2] == b"PK"
+
+    events = list(
+        await session.scalars(
+            select(AuditLog).where(AuditLog.event == "product_review_created")
+        )
+    )
+    assert events
+    exported = list(
+        await session.scalars(
+            select(AuditLog).where(AuditLog.event == "product_review_exported")
+        )
+    )
+    assert len(exported) >= 2
+
+
+async def test_product_review_report_pdf(client, tokens, monkeypatch):
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from idca.platform import pdf as pdf_service
+    from idca.platform.errors import PdfRenderUnavailableError
+
+    try:
+        pdf_service.resolve_pdf_font()
+    except PdfRenderUnavailableError:
+        pytest.skip("测试环境没有可用的中文字体")
+
+    _patch_fetch(
+        monkeypatch,
+        {
+            PRODUCT_URL: _page(PRODUCT_URL, PRODUCT_HTML),
+            POLICY_URL: _page(POLICY_URL, POLICY_HTML),
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "PDF 产品审查", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    await wait_review(client, tokens["reviewer"], data["review_id"])
+    # 触发惰性定稿
+    await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+
+    pdf = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=pdf", headers=headers
+    )
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content[:5] == b"%PDF-"
+    text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+    assert "PDF 产品审查" in text
+
+
+async def test_product_review_without_policy_is_high_risk(client, tokens, monkeypatch):
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    headers = auth_header(tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "无政策产品", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["status"] == "completed"
+    assert data["verdict"] == "high_risk"
+    assert data["review_id"] is None
+    observations = {item["key"]: item for item in data["observations"]}
+    assert observations["privacy_policy_link"]["severity"] == "high"
+
+    report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    assert report.status_code == 200
+    assert "未发现可审查的隐私政策文本" in report.content.decode()
+
+
+async def test_pasted_text_skips_fetch(client, tokens, monkeypatch):
+    async def boom(url: str):
+        raise AssertionError("粘贴正文模式不应调用抓取器")
+
+    monkeypatch.setattr("idca.domains.compliance.product.fetch_page", boom)
+    headers = auth_header(tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/product-reviews",
+        json={
+            "title": "粘贴产品",
+            "pasted_text": (
+                "本产品收集您的手机号与邮箱。详见我们的隐私政策。"
+                "我们可能与合作伙伴共享您的个人信息。"
+            ),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["source_kind"] == "pasted"
+    assert data["fetch_status"] == "skipped"
+    assert data["review_id"]
+    observations = {item["key"]: item for item in data["observations"]}
+    assert observations["privacy_policy_link"]["status"] == "unknown"
+    assert observations["tracker_domains"]["status"] == "unknown"
+    await wait_review(client, tokens["reviewer"], data["review_id"])
+
+
+async def test_fetch_failure_without_paste_rejected(client, tokens, monkeypatch):
+    async def fail(url: str):
+        raise FetchError("域名解析失败：blocked.example")
+
+    monkeypatch.setattr("idca.domains.compliance.product.fetch_page", fail)
+    headers = auth_header(tokens["reviewer"])
+    response = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "抓取失败产品", "url": "https://blocked.example/"},
+        headers=headers,
+    )
+    assert response.status_code == 422
+    payload = response.json()
+    assert payload["code"] == 1008
+    assert "粘贴" in payload["message"]
+
+
+async def test_product_review_requires_validation_and_permissions(
+    client, tokens, monkeypatch
+):
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    reviewer_headers = auth_header(tokens["reviewer"])
+
+    # 既无网址也无正文 → 422
+    missing = await client.post(
+        "/api/v1/product-reviews", json={"title": "空输入"}, headers=reviewer_headers
+    )
+    assert missing.status_code == 422
+
+    # 审计员只有读权限 → 403
+    forbidden = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "越权", "url": PRODUCT_URL},
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert forbidden.status_code == 403
+
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "租户隔离产品", "url": PRODUCT_URL},
+        headers=reviewer_headers,
+    )
+    product_id = created.json()["data"]["id"]
+
+    # 跨租户不可见
+    outsider = await client.get(
+        f"/api/v1/product-reviews/{product_id}", headers=auth_header(tokens["outsider"])
+    )
+    assert outsider.status_code == 404
+
+    listing = await client.get(
+        "/api/v1/product-reviews", headers=reviewer_headers
+    )
+    assert listing.status_code == 200
+    assert listing.json()["data"]["total"] >= 1

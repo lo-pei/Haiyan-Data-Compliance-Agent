@@ -66,6 +66,25 @@ class DocumentService:
         await self.session.refresh(document)
         return document
 
+    async def create_from_text(
+        self,
+        tenant_id: str,
+        filename: str,
+        text: str,
+        declared_scope: str = "auto",
+    ) -> Document:
+        """把已抓取/粘贴的纯文本按 Markdown 建档，走与上传一致的解析/切分/状态流程。"""
+        payload = (text or "").replace("\r\n", "\n")
+        if not payload.strip():
+            raise AppError("正文为空，无法建档")
+        return await self.ingest(
+            tenant_id,
+            filename,
+            "text/markdown; charset=utf-8",
+            payload.encode("utf-8"),
+            declared_scope,
+        )
+
     async def get(self, tenant_id: str, document_id: str) -> Document:
         result = await self.session.execute(
             select(Document).where(Document.id == document_id, Document.tenant_id == tenant_id)

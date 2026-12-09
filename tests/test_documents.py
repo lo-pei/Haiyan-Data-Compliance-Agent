@@ -1,3 +1,4 @@
+import pytest
 from conftest import auth_header
 
 POLICY = """第一条 处理目的
@@ -34,6 +35,27 @@ async def test_upload_and_query(client, tokens):
     segments = await client.get(f"/api/v1/documents/{document['id']}/segments", headers=headers)
     assert segments.status_code == 200
     assert len(segments.json()["data"]) == 3
+
+
+async def test_create_from_text_document(session):
+    from idca.domains.documents.service import DocumentService
+    from idca.platform.errors import AppError
+
+    service = DocumentService(session)
+    document = await service.create_from_text(
+        "00000000-0000-0000-0000-000000000001",
+        "示例产品-隐私政策.md",
+        "一、总则\n\n本公司非常重视个人信息保护。\n\n二、共享\n\n我们可能与合作伙伴共享您的个人信息。",
+        "full",
+    )
+    assert document.status == "parsed"
+    assert document.char_count > 0
+    assert document.segments and document.segments[0].char_start == 0
+
+    with pytest.raises(AppError):
+        await service.create_from_text(
+            "00000000-0000-0000-0000-000000000001", "空.md", "   "
+        )
 
 
 async def test_upload_requires_auth(client):
