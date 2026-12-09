@@ -99,6 +99,42 @@ class AuthService:
             await self.session.commit()
         return user
 
+    async def unlock_login(
+        self, email: str, *, dry_run: bool = False
+    ) -> tuple[User | None, bool]:
+        """运维解锁：清零失败次数与锁定时间。
+
+        返回 (账号, 是否需要解锁)；dry_run 只判断不落库，也不写审计；
+        仅在实际发生清零时写 `account_unlocked` 审计。
+        """
+        normalized = (email or "").strip().lower()
+        user = await self.session.scalar(select(User).where(User.email == normalized))
+        if user is None:
+            return None, False
+        needs_unlock = user.locked_until is not None or (user.failed_attempts or 0) > 0
+        if needs_unlock and not dry_run:
+            user.failed_attempts = 0
+            user.locked_until = None
+            await self.session.commit()
+            await self._audit(
+                "account_unlocked",
+                tenant_id=user.tenant_id,
+                actor_id=user.id,
+                actor_email="ops-script",
+                detail={"target_email": user.email},
+            )
+        return user, needs_unlock
+
+    async def list_locked_accounts(self) -> list[User]:
+        """当前处于锁定期的账号（按锁定截止时间升序）。"""
+        now = datetime.now(UTC)
+        rows = await self.session.scalars(
+            select(User)
+            .where(User.locked_until.is_not(None))
+            .order_by(User.locked_until)
+        )
+        return [user for user in rows if (_aware(user.locked_until) or now) > now]
+
     async def audit_login_success(self, user: User) -> None:
         """登录成功的流水放在路由层最后写，避免审计失败牵连已签发的响应。"""
         await self._audit(

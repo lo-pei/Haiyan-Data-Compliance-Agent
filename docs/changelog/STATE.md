@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.166.0` · 对应 CR [CR-20261210-206](2026/CR-20261210-206-delivery-failure-reasons.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.167.0` · 对应 CR [CR-20261210-207](2026/CR-20261210-207-login-unlock-script.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.166.0` |
+| 当前版本 | `v0.167.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -169,6 +169,7 @@
 | 通知投递成功率统计 | `delivery_stats`（`platform/alert_delivery.py`）：租户内按 `created_at` 窗口计数 total/sent/failed，`success_rate`（无数据为 None）、`by_event` 前 5（sent/failed/total，按总量降序）；`GET /api/v1/alert-deliveries/stats?days=1..30`（`workflow:read`，越界 422）；`/deliveries` 页概览条（近 7 天总/送达/失败/成功率/失败最多事件，失败标红），随列表与重投刷新；2 项统计测试（CR-201）；已扩展 `by_channel`（通道 sent/failed/total）与 `daily`（逐日缺日补 0、UTC 日界、升序），前端概览条含通道明细与 7 天堆叠迷你趋势柱（失败段 danger、悬停日期/数量），新增通道/逐日用例（CR-204） |
 | 审查任务分阶段进度 | `review_jobs` 新增 `progress`（迁移 0065，存量 0）：execute 在「尚无结论写入」的节点写入 10/25/55/85，完成与任务终态同事务写 100；`retry()` 与 `_apply_failure` 归零；`ReviewJobRead` 增字段（只增）；详情页「执行中 · 进度 P%」与工作台列表行尾百分比；测试断言完成 100，浏览器实测 42%（CR-205） |
 | 投递失败原因归类 | `classify_failure_reason` 固定桶（超时/域名解析/证书·TLS/HTTP 4xx/5xx/连接失败/其他/无错误信息；timeout 优先于 connect）；`delivery_stats` 新增 `by_reason` 前 5（仅失败行，合计与 failed 相等）；schema 只增；投递概览条展示「失败原因：…」；测试覆盖各桶与空错误直写行（CR-206） |
+| 登录锁定运维解锁 | `AuthService.unlock_login(email, dry_run)`（仅真实清零时写 `account_unlocked` 审计、actor 固定 ops-script、detail 仅 target_email；dry-run 不落库不写审计；幂等）与 `list_locked_accounts`（按期未过账号升序）；`scripts/unlock_login.py`（`--list-locked`/`--email`/`--dry-run`，退出码 0/1/2）；审计页新增「账号解锁」筛选；测试覆盖预演/清零/幂等/未知账号，开发库端到端实测（CR-207） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -366,7 +367,7 @@ docker compose up -d --build
 
 - 刷新令牌已可服务端吊销（jti 名单 + 每次刷新轮换），但无 token family：旧 refresh 被重放只拒绝单次，不会吊销该用户整条令牌链；也无多设备会话管理与「踢下线」入口。
 - 刷新为轮换语义，多标签页并发刷新可能互相顶掉，落后的一次会 401 并回登录页。
-- 登录锁定是账号级：可被用来故意锁死他人账号，无验证码、无 IP 维度、无自动解锁入口（只能等 15 分钟或管理员改库）。
+- 登录锁定是账号级：可被用来故意锁死他人账号，无验证码、无 IP 维度；已提供运维解锁脚本 `scripts/unlock_login.py`（`--list-locked`/`--email`/`--dry-run`，审计 `account_unlocked`，CR-207），仍无界面解锁入口与自动解锁（到期自动解除是既有行为），解锁不区分运维人员（actor 固定 ops-script）。
 - Cookie 依赖同站部署：默认 `SameSite=Lax`、`cookie_secure=False`；HTTPS 上线必须置 `IDCA_COOKIE_SECURE=True`，前后端跨站时需改 `SameSite=None` 并补 CSRF token。
 - `/auth/login` 响应体仍返回 access 令牌（供脚本与评测），浏览器不再读取。
 - 规则是关键词级确定性判定，不覆盖「表述存在但实质不符」，同义改写会漏判、表述缺失会误报，需靠复核剔除。robust-1 实测全同义改写后精确率 0.000；robust-2~7 逐轮把误报与漏判降到 0，规则集 2026.12.16。否决仍是句内匹配为主，跨句只覆盖「附件/附表/《》」范围；「具体流程见官网」「详见用户协议」仍会漏；45-001 已能识别「如需转移，我们会提供协助」「协助迁移至指定平台」并否决「不得转移」，但对「转移流程见官网」仍会误报。
