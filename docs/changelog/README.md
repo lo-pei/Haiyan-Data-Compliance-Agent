@@ -345,6 +345,7 @@ docs/changelog/
 | [CR-20261210-200](2026/CR-20261210-200-reviewer-note-acknowledge.md) | 2026-12-10 | v0.159.0 → v0.160.0 | feat | 复核意见按 run 折叠与「已处理」标记：`product_reviewer_notes` 新增 `acknowledged_at`/`acknowledged_by`（迁移 0064）；`POST /product-reviews/{id}/reviewer-notes/{note}/acknowledge`（`review:write`，租户+产品双校验、幂等不覆盖、审计 `product_reviewer_note_acknowledged`）；前端复核区按 run 分组（最近展开/历史折叠）与标记按钮；测试覆盖幂等/跨租户/权限/审计 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-201](2026/CR-20261210-201-delivery-stats.md) | 2026-12-10 | v0.160.0 → v0.161.0 | feat | 通知投递成功率统计：`delivery_stats`（租户内按 created_at 窗口计数 total/sent/failed、success_rate、by_event 前 5）与 `GET /alert-deliveries/stats?days=1..30`；`/deliveries` 页新增概览条（近 7 天总/送达/失败/成功率/失败最多事件），随列表与重投刷新；2 项统计测试；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-202](2026/CR-20261210-202-product-review-retry.md) | 2026-12-10 | v0.161.0 → v0.162.0 | feat | 产品审查失败原单重试：取证管线抽取为创建/重试共用（`_collect_evidence`/`_assign_evidence`/`_sync_observations` 先删后插/`_ingest_and_enqueue`）；`retry` 仅 failed——文档可复用则重建审查、有 URL 则重新取证、否则 422 重新发起；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried`）；前端失败态「重试审查」；3 项重试测试；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-203](2026/CR-20261210-203-report-note-ack-status.md) | 2026-12-10 | v0.162.0 → v0.163.0 | feat | 产品审查报告的复核章节展示处理状态：摘要「意见处理：已处理 x / y 条」、逐条「已处理 · 操作者 · 时间」或「未处理」；Markdown/Word/PDF 三格式同源生效；测试在标记前后分别断言报告文本；无迁移 | src/idca、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

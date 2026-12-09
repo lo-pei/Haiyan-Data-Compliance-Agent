@@ -841,15 +841,24 @@ def _reviewer_section_lines(detail: ProductDetail) -> list[str]:
     product = detail.product
     model = product.reviewer_model or "—"
     prompt_version = product.reviewer_prompt_version or "—"
+    acked_count = sum(1 for note in detail.reviewer_notes if note.acknowledged_at)
     lines = [
         f"复核模型：{model}（Prompt {prompt_version}）",
         "复核意见由 AI 生成，仅供参考，不改变主结论；最终裁决人为合规人员。",
+        f"意见处理：已处理 {acked_count} / {len(detail.reviewer_notes)} 条。",
         "",
     ]
     for note in detail.reviewer_notes:
+        if note.acknowledged_at:
+            handled = (
+                f"已处理 · {note.acknowledged_by or '—'} · "
+                f"{note.acknowledged_at.strftime('%Y-%m-%d %H:%M UTC')}"
+            )
+        else:
+            handled = "未处理"
         lines.append(
             f"- [{STANCE_LABELS.get(note.stance, note.stance)}] "
-            f"（{note.target_type}:{note.target_key}）{note.comment}"
+            f"（{note.target_type}:{note.target_key}）{note.comment}（{handled}）"
         )
     return lines
 

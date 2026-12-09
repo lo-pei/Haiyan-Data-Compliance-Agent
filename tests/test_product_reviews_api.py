@@ -629,6 +629,14 @@ async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
     note = run.json()["data"]["notes"][0]
     assert note["acknowledged_at"] is None
 
+    # 报告在标记前展示「未处理」与计数
+    early_report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    early_text = early_report.content.decode()
+    assert "意见处理：已处理 0 / 1 条" in early_text
+    assert "（未处理）" in early_text
+
     ack_url = (
         f"/api/v1/product-reviews/{data['id']}/reviewer-notes/{note['id']}/acknowledge"
     )
@@ -637,6 +645,14 @@ async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
     acked = ack.json()["data"]
     assert acked["acknowledged_at"]
     assert acked["acknowledged_by"] == "reviewer@idca.local"
+
+    # 标记后报告展示处理人与时间
+    late_report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    late_text = late_report.content.decode()
+    assert "意见处理：已处理 1 / 1 条" in late_text
+    assert "已处理 · reviewer@idca.local" in late_text
 
     def _as_dt(value: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
