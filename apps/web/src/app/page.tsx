@@ -58,6 +58,25 @@ function readReviewListState(): {
   };
 }
 
+/** 从地址栏读取「最近文档」的页大小、页码（1 起）与搜索词；非法值回落默认。 */
+function readDocListState(): { offset: number; query: string; size: number } {
+  if (typeof window === "undefined") {
+    return { offset: 0, query: "", size: DEFAULT_DOC_PAGE_SIZE };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawSize = Number.parseInt(params.get("dsize") ?? "", 10);
+  const size = (PAGE_SIZE_OPTIONS as readonly number[]).includes(rawSize)
+    ? rawSize
+    : DEFAULT_DOC_PAGE_SIZE;
+  const rawPage = Number.parseInt(params.get("dpage") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  return {
+    offset: page * size,
+    query: (params.get("dq") ?? "").trim().slice(0, 100),
+    size,
+  };
+}
+
 const SCOPES = [
   { value: "auto", label: "自动识别" },
   { value: "full", label: "完整政策" },
@@ -146,6 +165,10 @@ export default function WorkbenchPage() {
         ]);
         setDocuments(documentList.slice(0, docPageSize));
         setDocHasMore(documentList.length > docPageSize);
+        if (docIndex > 0 && documentList.length === 0) {
+          // 手改链接等造成的越界页：安全地回落到第 1 页
+          setDocOffset(0);
+        }
         setReviews(reviewPage.items);
         setReviewTotal(reviewPage.total);
         setStats(reviewStats);
@@ -175,6 +198,11 @@ export default function WorkbenchPage() {
     setReviewKeywordInput(state.keyword);
     setReviewQuery(state.keyword);
     setReviewPageSize(state.size);
+    const docState = readDocListState();
+    setDocOffset(docState.offset);
+    setDocQuery(docState.query);
+    setDocKeyword(docState.query);
+    setDocPageSize(docState.size);
     setListRestored(true);
   }, []);
 
@@ -187,13 +215,29 @@ export default function WorkbenchPage() {
       params.set("size", String(reviewPageSize));
     }
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    if (docQuery) params.set("dq", docQuery);
+    if (docPageSize !== DEFAULT_DOC_PAGE_SIZE) {
+      params.set("dsize", String(docPageSize));
+    }
+    if (docOffset > 0) {
+      params.set("dpage", String(Math.floor(docOffset / docPageSize) + 1));
+    }
     const query = params.toString();
     window.history.replaceState(
       null,
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, statusFilter, reviewQuery, reviewPageSize, pageIndex]);
+  }, [
+    listRestored,
+    statusFilter,
+    reviewQuery,
+    reviewPageSize,
+    pageIndex,
+    docQuery,
+    docPageSize,
+    docOffset,
+  ]);
 
   useEffect(() => {
     if (!listRestored) return;
