@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-09 · 对应版本 `v0.149.0` · 对应 CR [CR-20261209-189](2026/CR-20261209-189-review-list-status-url.md)
+> 最后更新：2026-12-09 · 对应版本 `v0.150.0` · 对应 CR [CR-20261209-190](2026/CR-20261209-190-product-fetch-observations.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.149.0` |
+| 当前版本 | `v0.150.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -155,6 +155,7 @@
 | 审查详情页视图持久化 | 审查详情页类别/严重度/状态筛选写入 URL（`category` / `severity` / `status`，仅写非默认值、`replaceState` 不产生历史栈，非法值回落「全部」，类别在结论加载后校验、不存在即回落），分享链接与刷新保留；勾选按审查存 sessionStorage（`idca.review-selection.<reviewId>`，同标签页刷新恢复、清空即删键、存储不可用时静默放弃，重跑重建风险项后自动剔除失效 id）；`viewRestored` 状态闸门保证先恢复再回写；无后端变化、无迁移（CR-187） |
 | 审查详情页工作现场持久化 | 复核记录页码按审查存 sessionStorage（`idca.review-history-page.<reviewId>`，0 不落键、越界钳制到最后一页、非法值回落第 1 页；初始值直接读存储，避免挂载回写先于装载清键）；导出模板存 localStorage（`idca.report-template`，枚举校验、非法值视为未保存、仅手动切换时写入，租户默认回填以最新存储为准）；未提交意见草稿按审查存 sessionStorage（`idca.review-note-drafts.<reviewId>`：finding id → 文本、`@batch` 为批量意见，输入即写、清空删键、提交成功与恢复历史结论时清除、重跑后剔除失效 id）；存储不可用时静默放弃（CR-188） |
 | 审查记录状态筛选与分页入 URL | `GET /api/v1/reviews` 新增可选 `status` 查询参数（`pending|running|completed|failed` 正则枚举，非法 422，服务端过滤且 total 与分页一致）；工作台审查记录区新增状态下拉，状态与页码写入地址栏（`status` 非默认才写、`page` 1 起且 >1 才写、`replaceState` 不产生历史栈、非法值回落「全部 / 第 1 页」、越界页码钳制到最后一页并回写、切换状态重置页码、列表请求在恢复之后发出）；无迁移（CR-189） |
+| 产品审查抓取与观测基建 | 平台抓取器 `platform/webfetch.py`（SSRF 加固：仅 http/https 与 80/443、拒绝 userinfo、公网 IP 解析校验（可注入 resolver）、逐跳重定向复验、2 MB 解码后上限、Content-Type 白名单、固定 UA 无 Cookie；快照 gzip + SHA-256 + final_url + 重定向链）；静态抽取 `knowledge/html_facts.py`（stdlib HTMLParser：可见文本/链接/脚本域名/表单字段/隐私政策候选，base href 与浏览器同语义）；`domains/compliance/product_observations.py`（7 观测项均内置启发式与误报提示；无政策入口→high；粘贴模式 DOM 观测一律 unknown；`derive_verdict` 三档结论）；配置 `IDCA_PRODUCT_FETCH_*` 与 `IDCA_PRODUCT_PASTED_MAX_CHARS`；无迁移、无路由（CR-190） |
 
 ## 3. 接口清单
 
@@ -403,6 +404,8 @@ docker compose up -d --build
 - 邮件通道已接整改提醒/升级、法规来源失败/恢复与自动建单失败；同步告警仍只有 Webhook；整改提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户可按事件覆盖、占位符按事件白名单校验、主题保持 `[IDCA] <事件>：<标题>`），其它事件（法规来源告警等）仍为载荷 JSON 正文；无 HTML 模板、发送预览与测试发送，占位符不做转义（纯文本邮件）；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
 - 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff；修订条号另附款/项结构化对齐，见 CR-178：按「（一）」项标记断行，款边界不可恢复（项前导整段算第 1 款），单条号 ≤20 条/总 8000 字符、超限截断，仅覆盖修订条号、历史记录不回溯）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条、无页码跳转；批量确认只覆盖当前页已勾选），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
 - 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；按 Key 限流已实现（CR-179：进程内 1 秒滑动窗口 QPS——多副本按副本数放大；库内每日配额 `api_key_usage`——UTC 日界、检查与自增非同事务、边界可轻微超出；默认 5 QPS / 每日 10000 次、0 关闭；Key 级覆盖可在签发或 `POST /api/v1/api-keys/{id}/limits` 设置），请求级审计已实现（CR-180：逐请求落库、401 也记录但无 Key/租户归属、同步旁路写且失败不影响响应；页面由 CR-183 补上（`/open-api` 请求流水区），高 QPS 下每请求一次库写有写放大，未鉴权请求同样落库、恶意刷 401 会放大写入；留存默认 30 天由脚本 + cron 清理、全局配置不按租户区分）；版本化与弃用已支持（CR-182：`X-API-Version` 恒带、`IDCA_OPEN_API_DEPRECATED` 开关输出 `Deprecation`/`Sunset`，公开 `/meta` 与集成方 `/openapi.json` 子集；弃用只做信号、不做自动停服，不支持多版本并存）；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口已有前端页面（CR-183：`/open-api` 页含 Key 管理与请求流水，Key 区仅平台/租户管理员、审计员只读流水；流水已支持按筛选导出 CSV（上限 5000 条、带 BOM、导出写审计 `open_api_request_logs_exported`）与 15 秒自动刷新（静默刷新不置加载态）（CR-185）），Key 列表已展示当日用量与生效每日配额（CR-184：`usage_today` / `daily_limit`，用尽标红），`api_key_usage` 留存清理由 `scripts/purge_api_key_usage.py` 按 `IDCA_OPEN_API_USAGE_RETENTION_DAYS`（默认 90、0 长期保留）执行，需部署侧 cron 调度；Key 列表另可按 Key 查看按日用量趋势（CR-186：`GET /api/v1/api-keys/{id}/usage-history`，`days` 1–90 默认 30、缺日补 0、日期升序，行内迷你柱状图与 7/30/90 窗口切换，无租户级聚合与多 Key 对比）。
+
+- 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。
 
 ## 8. 下一步（按优先级）
 

@@ -221,6 +221,12 @@ class Settings(BaseSettings):
     semantic_batch_size: int = 4
     semantic_doc_chars: int = 8000
 
+    # 产品审查：服务端静态抓取（不执行 JS）与粘贴正文的边界
+    product_fetch_timeout_seconds: float = 10.0
+    product_fetch_max_bytes: int = 2 * 1024 * 1024
+    product_fetch_max_redirects: int = 5
+    product_pasted_max_chars: int = 200_000
+
 
 @lru_cache
 def get_settings() -> Settings:

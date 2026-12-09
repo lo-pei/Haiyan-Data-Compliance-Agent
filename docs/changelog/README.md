@@ -332,6 +332,7 @@ docs/changelog/
 | [CR-20261206-187](2026/CR-20261206-187-review-view-persistence.md) | 2026-12-06 | v0.146.0 → v0.147.0 | feat | 审查详情页视图持久化：类别/严重度/状态筛选写入 URL（`category` / `severity` / `status`，`replaceState` 不产生历史栈，非法值回落「全部」，类别在结论加载后校验）；勾选按审查存 sessionStorage（同标签页刷新恢复、清空删键、重跑后剔除失效 id）；`viewRestored` 闸门恢复先于回写；无迁移、无后端变化 | apps/web、docs | A | 生效 |
 | [CR-20261209-188](2026/CR-20261209-188-review-history-draft-persistence.md) | 2026-12-09 | v0.147.0 → v0.148.0 | feat | 审查详情页复核记录页码、报告模板与意见草稿持久化：页码按审查存 sessionStorage（0 不落键、越界钳制最后一页、非法值回落第 1 页，初值直接读存储修复回写先于装载的竞态）；导出模板存 localStorage（枚举校验、仅手动切换写入，租户默认回填以最新存储为准）；未提交单条/批量意见草稿存 sessionStorage（输入即写、提交成功与恢复历史结论时清除、重跑剔除失效 id）；无迁移、无后端变化 | apps/web、docs | A | 生效 |
 | [CR-20261209-189](2026/CR-20261209-189-review-list-status-url.md) | 2026-12-09 | v0.148.0 → v0.149.0 | feat | 工作台审查记录状态筛选与分页入 URL：`GET /api/v1/reviews` 新增可选 `status`（pending/running/completed/failed 正则枚举、非法 422、服务端过滤且 total 与分页一致）；前端状态下拉 + `?status=&page=` 写入地址栏（非默认才写、`replaceState`、非法值回落、越界页码钳制、切换筛选重置页码、先恢复后请求、默认视图不传 status 避免 422）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261209-190](2026/CR-20261209-190-product-fetch-observations.md) | 2026-12-09 | v0.149.0 → v0.150.0 | feat | 产品审查抓取与观测基建：`platform/webfetch.py`（SSRF 加固：仅 http/https 与 80/443、公网 IP 解析校验、逐跳重定向复验、2 MB 上限、Content-Type 白名单、固定 UA 无 Cookie；快照 gzip + SHA-256）；`knowledge/html_facts.py` 静态抽取（文本/链接/脚本域名/表单/政策候选）；`product_observations.py` 7 观测项 + 三档结论（无政策入口→high，观测带误报提示，粘贴模式 DOM 观测 unknown）；新配置 4 项；无迁移、无路由 | src/idca、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
