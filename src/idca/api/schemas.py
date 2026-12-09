@@ -1824,6 +1824,67 @@ class ProductReviewerRunRead(BaseModel):
     notes: list[ProductReviewerNoteRead] = []
 
 
+class CrossBorderQuestionOption(BaseModel):
+    key: str
+    label: str
+
+
+class CrossBorderQuestion(BaseModel):
+    id: str
+    text: str
+    required: bool = True
+    type: str
+    options: list[CrossBorderQuestionOption] = []
+    advice: str = ""
+    max_length: int | None = None
+
+
+class CrossBorderExemptionRead(BaseModel):
+    key: str
+    text: str
+    citation: str
+
+
+class CrossBorderTemplateRead(BaseModel):
+    questionnaire_version: str
+    rule_version: str
+    questions: list[CrossBorderQuestion]
+    exemptions: list[CrossBorderExemptionRead]
+
+
+class CrossBorderCreate(BaseModel):
+    title: str
+    answers: dict[str, str | list[str]] = {}
+
+
+class CrossBorderRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    questionnaire_version: str
+    rule_version: str
+    answers: dict
+    route: str
+    route_label: str
+    obligations: list
+    missing: list
+    citations: list
+    boundary_notes: list
+    conclusion: str
+    status: str
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CrossBorderPage(BaseModel):
+    items: list[CrossBorderRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class ProductReviewRead(BaseModel):
     id: str
     title: str

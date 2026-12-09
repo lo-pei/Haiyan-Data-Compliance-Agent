@@ -1332,3 +1332,37 @@ class ProductReviewerNote(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class CrossBorderAssessment(Base):
+    """企业数据出境评估：问卷答案、路径判定与义务清单快照。"""
+
+    __tablename__ = "cross_border_assessments"
+    __table_args__ = (
+        Index("ix_cross_border_assessments_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    # 问卷与规则版本快照：模板或口径调整不影响历史评估
+    questionnaire_version: Mapped[str] = mapped_column(String(40), default="")
+    rule_version: Mapped[str] = mapped_column(String(40), default="")
+    # {question_id: option_key} 或 {question_id: [option_key...]}
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)
+    # security_assessment / standard_contract_or_certification / exempt / boundary / ""
+    route: Mapped[str] = mapped_column(String(30), default="")
+    route_label: Mapped[str] = mapped_column(String(60), default="")
+    obligations: Mapped[list] = mapped_column(JSON, default=list)
+    missing: Mapped[list] = mapped_column(JSON, default=list)
+    citations: Mapped[list] = mapped_column(JSON, default=list)
+    boundary_notes: Mapped[list] = mapped_column(JSON, default=list)
+    conclusion: Mapped[str] = mapped_column(Text, default="")
+    # completed / draft（必答项未填完）
+    status: Mapped[str] = mapped_column(String(20), default="completed")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

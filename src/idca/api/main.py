@@ -13,6 +13,7 @@ from idca.api.routers import (
     assets,
     audit,
     auth,
+    cross_border,
     documents,
     dpia,
     findings,
@@ -142,6 +143,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(reviews.router, prefix="/api/v1")
     app.include_router(product_reviews.router, prefix="/api/v1")
+    app.include_router(cross_border.router, prefix="/api/v1")
     app.include_router(findings.router, prefix="/api/v1")
     app.include_router(rules.router, prefix="/api/v1")
     app.include_router(law.router, prefix="/api/v1")
