@@ -233,6 +233,22 @@ async def get_review(
     request: Request, session: SessionDep, user: ReviewReadUser, review_id: str
 ) -> ApiResponse[ReviewRead]:
     review = await ReviewService(session).get(user.tenant_id, review_id)
+    # 结论就绪后的详情读取留痕；运行中的轮询不写，避免审计流水被淹没
+    if review.status in {"completed", "failed"}:
+        await record_audit(
+            session,
+            event="review_viewed",
+            context=audit_context(request),
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={
+                "review_id": review.id,
+                "status": review.status,
+                "findings_count": review.findings_count,
+                "document_id": review.document_id,
+            },
+        )
     return ApiResponse(data=_review_read(review), trace_id=_trace(request))
 
 

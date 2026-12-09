@@ -85,6 +85,16 @@ async def list_segments(
     request: Request, session: SessionDep, user: DocumentReadUser, document_id: str
 ) -> ApiResponse[list[SegmentRead]]:
     segments = await DocumentService(session).segments(user.tenant_id, document_id)
+    # 正文（段落）属于敏感内容：读取留痕，便于事后审计「谁看过哪份文档」
+    await record_audit(
+        session,
+        event="document_content_viewed",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"document_id": document_id, "segments": len(segments)},
+    )
     return ApiResponse(
         data=[SegmentRead.model_validate(segment) for segment in segments],
         trace_id=_trace(request),

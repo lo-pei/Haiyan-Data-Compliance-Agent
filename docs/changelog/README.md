@@ -341,6 +341,7 @@ docs/changelog/
 | [CR-20261210-196](2026/CR-20261210-196-documents-search-pagination.md) | 2026-12-10 | v0.155.0 → v0.156.0 | feat | 工作台「最近文档」搜索与分页：`GET /api/v1/documents` 新增可选 `keyword`（文件名 ilike、≤100 字符），响应形状不变（兼容）；前端多取一条探测 hasMore、文件名搜索框（按钮/Enter）与清空、每页 20 的上一页/下一页、筛选态摘要与空态；勾选跨页保留、全选仅当前页；新增分页/关键词测试；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-197](2026/CR-20261210-197-review-keyword-filter.md) | 2026-12-10 | v0.156.0 → v0.157.0 | feat | 工作台审查记录按文档文件名搜索：`GET /api/v1/reviews` 新增可选 `keyword`（≤100 字符，`document_filename` ilike，与 status/document_id 并列、total 同步收紧）；前端搜索框（按钮/Enter）+ 清空、关键词写入 URL `q`（与 status/page 一并恢复与回填、搜索重置页码）、空态区分；测试覆盖精确/公共/组合/无命中；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-198](2026/CR-20261210-198-product-review-retention.md) | 2026-12-10 | v0.157.0 → v0.158.0 | feat | 产品审查留存清理：`purge_products`（按 created_at 过期整行删除，连带观测与复核意见，dry-run 计数，不动关联文档与审查）+ `scripts/purge_product_reviews.py`（`--days`/`--dry-run`，审计 `product_reviews_purged`）；配置 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）；3 项测试；无迁移 | src/idca、scripts、tests、docs | A | 生效 |
+| [CR-20261210-199](2026/CR-20261210-199-content-view-audit.md) | 2026-12-10 | v0.158.0 → v0.159.0 | feat | 敏感读取留痕：`GET /documents/{id}/segments` 写 `document_content_viewed`（document_id、段落数）；`GET /reviews/{id}` 仅在 completed/failed 时写 `review_viewed`（状态、结论数、document_id），运行中轮询不写；审计页事件筛选新增两项；测试覆盖两类事件；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

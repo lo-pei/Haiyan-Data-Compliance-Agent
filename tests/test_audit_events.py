@@ -57,6 +57,40 @@ async def test_review_creation_writes_audit(client, tokens):
     await wait_review(client, tokens["reviewer"], review_id)
 
 
+async def test_document_content_and_review_view_write_audit(client, tokens):
+    document = await _upload(client, tokens["reviewer"])
+    headers = auth_header(tokens["reviewer"])
+
+    segments = await client.get(
+        f"/api/v1/documents/{document['id']}/segments", headers=headers
+    )
+    assert segments.status_code == 200
+    content_items = await _audit_items(
+        client, tokens["admin"], "document_content_viewed"
+    )
+    matched = [
+        item for item in content_items if item["detail"].get("document_id") == document["id"]
+    ]
+    assert matched, "正文读取未写入审计流水"
+    assert matched[0]["detail"]["segments"] == len(segments.json()["data"])
+
+    created = await client.post(
+        "/api/v1/reviews",
+        json={"document_id": document["id"]},
+        headers=headers,
+    )
+    review = await wait_review(client, tokens["reviewer"], created.json()["data"]["id"])
+    detail = await client.get(f"/api/v1/reviews/{review['id']}", headers=headers)
+    assert detail.status_code == 200
+
+    view_items = await _audit_items(client, tokens["admin"], "review_viewed")
+    matched = [
+        item for item in view_items if item["detail"].get("review_id") == review["id"]
+    ]
+    assert matched, "审查详情读取未写入审计流水"
+    assert matched[0]["detail"]["status"] == "completed"
+
+
 async def test_finding_decision_writes_audit(client, tokens):
     document = await _upload(client, tokens["reviewer"])
     created = await client.post(
