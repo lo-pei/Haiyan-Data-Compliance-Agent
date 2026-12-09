@@ -39,6 +39,7 @@ from idca.llm.product_reviewer import ProductReviewerChannel
 from idca.platform.config import get_settings
 from idca.platform.errors import InvalidPayloadError, ModelUnavailableError, NotFoundError
 from idca.platform.models import (
+    Document,
     ProductObservation,
     ProductReview,
     ProductReviewerNote,
@@ -92,6 +93,22 @@ class ReviewerRun:
     model: str
     prompt_version: str
     notes: list[ProductReviewerNote]
+
+
+@dataclass
+class _Evidence:
+    """一次取证的结果：抓取、政策发现与页面观测（创建与重试共用）。"""
+
+    page: FetchedPage | None
+    fetch_status: str
+    fetch_error: str
+    policy_url: str
+    policy_status: str
+    policy_text: str
+    policy_sha: str
+    policy_at: datetime | None
+    observations: list[dict]
+    content_warning: str
 
 
 def _now() -> str:
@@ -252,6 +269,37 @@ class ProductService:
         if url and not url.startswith(("http://", "https://")):
             raise InvalidPayloadError("网址需以 http:// 或 https:// 开头")
 
+        ev = await self._collect_evidence(url=url, pasted=pasted)
+        product = ProductReview(
+            tenant_id=tenant_id,
+            title=title,
+            input_url=url[:1024],
+            status="pending",
+            verdict="",
+            verdict_basis={},
+            reviewer_status="none",
+            created_by=created_by[:120],
+        )
+        self.session.add(product)
+        await self.session.flush()
+        self._assign_evidence(product, ev, url=url)
+        await self._sync_observations(product, tenant_id, ev.observations)
+        self.session.add(product)
+        await self._ingest_and_enqueue(
+            product,
+            tenant_id,
+            title=title,
+            review_text=ev.policy_text or pasted,
+            is_policy=bool(ev.policy_text),
+            observations=ev.observations,
+            created_by=created_by,
+            created_by_id=created_by_id,
+        )
+        await self.session.commit()
+        return product.id
+
+    async def _collect_evidence(self, *, url: str, pasted: str) -> _Evidence:
+        """抓取 + 政策发现 + 观测：创建与重试共用同一条取证管线。"""
         page: FetchedPage | None = None
         fetch_status = "skipped"
         fetch_error = ""
@@ -303,53 +351,62 @@ class ProductService:
             policy_url=policy_url,
             pasted=page is None,
         )
-        observations = observe(evidence)
-
-        review_text = policy_text or pasted
         content_warning = ""
         if page is not None and len(page.text.strip()) < 200:
             content_warning = "页面正文过短，可能为 SPA 或需登录，建议粘贴页面正文后重试"
-
-        product = ProductReview(
-            tenant_id=tenant_id,
-            title=title,
-            input_url=url[:1024],
-            final_url=(page.final_url if page else "")[:1024],
-            source_kind="url" if page else "pasted",
+        return _Evidence(
+            page=page,
             fetch_status=fetch_status,
             fetch_error=fetch_error,
-            http_status=page.http_status if page else 0,
-            fetched_at=page.fetched_at if page else None,
-            html_sha256=page.sha256 if page else "",
-            snapshot_gzip=page.gzip_bytes if page else None,
-            snapshot_bytes=len(page.body) if page else 0,
-            fetch_meta=(
-                {
-                    "redirects": page.redirects,
-                    "content_type": page.content_type,
-                    "charset": page.charset,
-                    "elapsed_ms": page.elapsed_ms,
-                }
-                if page
-                else {}
-            ),
-            page_title=(page.facts.title if page else "")[:255],
-            page_text_chars=len(page.text) if page else 0,
-            policy_found=bool(policy_url),
             policy_url=policy_url,
             policy_status=policy_status if page else "unknown",
-            policy_sha256=policy_sha,
-            policy_fetched_at=policy_at,
-            status="pending",
-            verdict="",
-            verdict_basis={},
+            policy_text=policy_text,
+            policy_sha=policy_sha,
+            policy_at=policy_at,
+            observations=observe(evidence),
             content_warning=content_warning,
-            reviewer_status="none",
-            created_by=created_by[:120],
         )
-        self.session.add(product)
-        await self.session.flush()
 
+    def _assign_evidence(self, product: ProductReview, ev: _Evidence, *, url: str) -> None:
+        page = ev.page
+        product.input_url = url[:1024]
+        product.final_url = (page.final_url if page else "")[:1024]
+        product.source_kind = "url" if page else "pasted"
+        product.fetch_status = ev.fetch_status
+        product.fetch_error = ev.fetch_error
+        product.http_status = page.http_status if page else 0
+        product.fetched_at = page.fetched_at if page else None
+        product.html_sha256 = page.sha256 if page else ""
+        product.snapshot_gzip = page.gzip_bytes if page else None
+        product.snapshot_bytes = len(page.body) if page else 0
+        product.fetch_meta = (
+            {
+                "redirects": page.redirects,
+                "content_type": page.content_type,
+                "charset": page.charset,
+                "elapsed_ms": page.elapsed_ms,
+            }
+            if page
+            else {}
+        )
+        product.page_title = (page.facts.title if page else "")[:255]
+        product.page_text_chars = len(page.text) if page else 0
+        product.policy_found = bool(ev.policy_url)
+        product.policy_url = ev.policy_url
+        product.policy_status = ev.policy_status
+        product.policy_sha256 = ev.policy_sha
+        product.policy_fetched_at = ev.policy_at
+        product.content_warning = ev.content_warning
+
+    async def _sync_observations(
+        self, product: ProductReview, tenant_id: str, observations: list[dict]
+    ) -> None:
+        """重试时替换旧观测：先删后插，保证观测集合与本次取证一致。"""
+        await self.session.execute(
+            delete(ProductObservation).where(
+                ProductObservation.product_review_id == product.id
+            )
+        )
         for item in observations:
             self.session.add(
                 ProductObservation(
@@ -366,13 +423,27 @@ class ProductService:
                 )
             )
 
+    async def _ingest_and_enqueue(
+        self,
+        product: ProductReview,
+        tenant_id: str,
+        *,
+        title: str,
+        review_text: str,
+        is_policy: bool,
+        observations: list[dict],
+        created_by: str,
+        created_by_id: str,
+    ) -> None:
+        product.verdict = ""
+        product.verdict_basis = {}
         if review_text.strip():
-            filename = f"{_safe_filename(title)}-{'隐私政策' if policy_text else '页面正文'}.md"
+            filename = f"{_safe_filename(title)}-{'隐私政策' if is_policy else '页面正文'}.md"
             document = await DocumentService(self.session).create_from_text(
                 tenant_id,
                 filename,
                 review_text,
-                "full" if policy_text else "fragment",
+                "full" if is_policy else "fragment",
             )
             if document.status != "parsed":
                 product.status = "failed"
@@ -398,8 +469,61 @@ class ProductService:
             }
             product.status = "completed"
 
-        await self.session.commit()
-        return product.id
+    async def retry(
+        self,
+        tenant_id: str,
+        product_id: str,
+        *,
+        created_by: str,
+        created_by_id: str = "",
+    ) -> str:
+        """重试失败的产品审查：优先复用已解析文档重建审查，否则重新取证。"""
+        product = await self._row(tenant_id, product_id)
+        if product.status != "failed":
+            raise InvalidPayloadError("仅失败的产品审查可重试")
+        # 分支一：内容审查失败且原文档仍可用 → 只重建审查
+        if product.review_id and product.document_id:
+            review = await self.session.get(Review, product.review_id)
+            document = await self.session.get(Document, product.document_id)
+            if (
+                (review is None or review.status == "failed")
+                and document is not None
+                and document.status == "parsed"
+                and document.segments
+            ):
+                new_review = await ReviewService(self.session).create(
+                    tenant_id,
+                    document.id,
+                    created_by=created_by_id or created_by[:36],
+                    enqueue=True,
+                )
+                product.review_id = new_review.id
+                product.status = "running"
+                product.fetch_error = ""
+                product.verdict = ""
+                product.verdict_basis = {}
+                await self.session.commit()
+                return product.id
+        # 分支二：有网址 → 重新抓取取证（粘贴正文不落库，无法复用）
+        if product.input_url:
+            product.status = "pending"
+            product.fetch_error = ""
+            ev = await self._collect_evidence(url=product.input_url, pasted="")
+            self._assign_evidence(product, ev, url=product.input_url)
+            await self._sync_observations(product, tenant_id, ev.observations)
+            await self._ingest_and_enqueue(
+                product,
+                tenant_id,
+                title=product.title,
+                review_text=ev.policy_text,
+                is_policy=bool(ev.policy_text),
+                observations=ev.observations,
+                created_by=created_by,
+                created_by_id=created_by_id,
+            )
+            await self.session.commit()
+            return product.id
+        raise InvalidPayloadError("该产品审查没有可重试的网址或可复用正文，请重新发起")
 
     # ---------- 查询与惰性定稿 ----------
 

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.161.0` · 对应 CR [CR-20261210-201](2026/CR-20261210-201-delivery-stats.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.162.0` · 对应 CR [CR-20261210-202](2026/CR-20261210-202-product-review-retry.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.161.0` |
+| 当前版本 | `v0.162.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -167,6 +167,7 @@
 | 敏感读取留痕 | `GET /documents/{id}/segments` 写 `document_content_viewed`（document_id、段落数）；`GET /reviews/{id}` 仅在 completed/failed 写 `review_viewed`（状态、结论数、document_id），运行中轮询不写避免审计洪泛；审计页事件筛选新增两项；审计写入失败不影响读取（既有旁路语义）；测试覆盖两类事件（CR-199） |
 | 复核意见 run 折叠与已处理标记 | `product_reviewer_notes` 新增 `acknowledged_at` / `acknowledged_by`（迁移 0064，存量未标记）；`ProductService.acknowledge_note` 租户+产品双校验、幂等不覆盖原操作者与时间；`POST /product-reviews/{id}/reviewer-notes/{note_id}/acknowledge`（`review:write`，审计 `product_reviewer_note_acknowledged` 记 product/note/run）；前端复核区按 run 分组（最近展开、历史折叠，含模型/Prompt/时间/条数），未处理显示「标记已处理」、处理后显示操作者与时间；测试覆盖幂等（UTC 归一比较）/跨租户/权限/审计（CR-200） |
 | 通知投递成功率统计 | `delivery_stats`（`platform/alert_delivery.py`）：租户内按 `created_at` 窗口计数 total/sent/failed，`success_rate`（无数据为 None）、`by_event` 前 5（sent/failed/total，按总量降序）；`GET /api/v1/alert-deliveries/stats?days=1..30`（`workflow:read`，越界 422）；`/deliveries` 页概览条（近 7 天总/送达/失败/成功率/失败最多事件，失败标红），随列表与重投刷新；2 项统计测试（CR-201） |
+| 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 
 ## 3. 接口清单
 
@@ -418,7 +419,7 @@ docker compose up -d --build
 
 - 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。
 
-- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；抓取失败后可重新发起但无「原单重试」端点；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
+- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；失败原单重试已支持（文档可复用则重建审查、否则按存储 URL 重新取证；粘贴正文不落库，粘贴型失败仍需重新发起；重试新建文档/审查行、旧行由审查留存处理，CR-202）；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
 
 - 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见已按 run 折叠展示（最近展开、历史折叠）并支持单条「已处理」标记（acknowledged_at/by、幂等、审计 note_acknowledged，CR-200），仍无「忽略」与批量标记、run 间对比，折叠展开状态不持久化、报告不含已处理状态；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 

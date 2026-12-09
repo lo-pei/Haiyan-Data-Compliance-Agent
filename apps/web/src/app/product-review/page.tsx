@@ -11,6 +11,7 @@ import {
   downloadProductReviewReport,
   getProductReview,
   listProductReviews,
+  retryProductReview,
   triggerProductReviewer,
 } from "@/lib/api";
 import type {
@@ -137,6 +138,7 @@ export default function ProductReviewPage() {
   const [busy, setBusy] = useState(false);
   const [reviewerBusy, setReviewerBusy] = useState(false);
   const [ackBusy, setAckBusy] = useState("");
+  const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -242,6 +244,23 @@ export default function ProductReviewPage() {
       if (detail) setSelected(detail);
     } finally {
       setReviewerBusy(false);
+    }
+  }
+
+  async function retryReview() {
+    if (!selected) return;
+    setRetryBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await retryProductReview(selected.id);
+      setSelected(await getProductReview(selected.id));
+      await loadList();
+      setNotice("已重新取证或重建审查，完成后会自动更新。");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "重试失败");
+    } finally {
+      setRetryBusy(false);
     }
   }
 
@@ -477,6 +496,16 @@ export default function ProductReviewPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {selected.status === "failed" ? (
+                <button
+                  type="button"
+                  onClick={() => void retryReview()}
+                  disabled={retryBusy}
+                  className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  {retryBusy ? "重试中…" : "重试审查"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => void exportReport("md")}

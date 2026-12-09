@@ -240,6 +240,36 @@ async def acknowledge_product_reviewer_note(
     )
 
 
+@router.post("/{product_id}/retry", response_model=ApiResponse[ProductReviewRead])
+async def retry_product_review(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    product_id: str,
+) -> ApiResponse[ProductReviewRead]:
+    """重试失败的产品审查：原文档可复用则重建审查，否则重新抓取取证。"""
+    svc = service.ProductService(session)
+    await svc.retry(
+        user.tenant_id, product_id, created_by=user.email, created_by_id=user.id
+    )
+    detail = await svc.get(user.tenant_id, product_id)
+    product = detail.product
+    await record_audit(
+        session,
+        event="product_review_retried",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "product_review_id": product.id,
+            "status": product.status,
+            "review_id": product.review_id,
+        },
+    )
+    return ApiResponse(data=_detail_read(detail), trace_id=_trace(request))
+
+
 @router.get("/{product_id}/report")
 async def export_product_report(
     request: Request,

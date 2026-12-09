@@ -460,6 +460,143 @@ async def test_product_reviewer_unavailable_and_requires_completed(
     assert "boom" in detail.json()["data"]["reviewer_error"]
 
 
+async def test_product_retry_refetch_branch(client, session, tokens, monkeypatch):
+    from conftest import TENANT_A
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog, ProductReview
+
+    product = ProductReview(
+        tenant_id=TENANT_A,
+        title="重试取证演示",
+        status="failed",
+        verdict="",
+        verdict_basis={},
+        input_url=PRODUCT_URL,
+        fetch_error="旧失败",
+    )
+    session.add(product)
+    await session.commit()
+
+    _patch_fetch(
+        monkeypatch,
+        {
+            PRODUCT_URL: _page(PRODUCT_URL, PRODUCT_HTML),
+            POLICY_URL: _page(POLICY_URL, POLICY_HTML),
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    response = await client.post(
+        f"/api/v1/product-reviews/{product.id}/retry", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["status"] == "running"
+    assert data["review_id"]
+    assert data["fetch_error"] == ""
+    assert len(data["observations"]) == 7
+
+    await wait_review(client, tokens["reviewer"], data["review_id"])
+    detail = await client.get(f"/api/v1/product-reviews/{product.id}", headers=headers)
+    body = detail.json()["data"]
+    assert body["status"] == "completed"
+    # 重试替换观测而不是追加
+    assert len(body["observations"]) == 7
+
+    events = list(
+        await session.scalars(
+            select(AuditLog).where(AuditLog.event == "product_review_retried")
+        )
+    )
+    assert events
+
+
+async def test_product_retry_review_branch(client, session, tokens, monkeypatch):
+    from idca.platform.models import ProductReview, Review
+
+    _patch_fetch(
+        monkeypatch,
+        {
+            PRODUCT_URL: _page(PRODUCT_URL, PRODUCT_HTML),
+            POLICY_URL: _page(POLICY_URL, POLICY_HTML),
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "重试审查演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    await wait_review(client, tokens["reviewer"], data["review_id"])
+    await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+
+    product = await session.get(ProductReview, data["id"])
+    review = await session.get(Review, data["review_id"])
+    old_review_id = review.id
+    review.status = "failed"
+    review.error = "模拟内容审查失败"
+    product.status = "failed"
+    product.fetch_error = "内容审查失败：模拟"
+    await session.commit()
+
+    retried = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/retry", headers=headers
+    )
+    assert retried.status_code == 200, retried.text
+    body = retried.json()["data"]
+    assert body["status"] == "running"
+    assert body["review_id"] != old_review_id
+    assert len(body["observations"]) == 7
+    await wait_review(client, tokens["reviewer"], body["review_id"])
+
+
+async def test_product_retry_guards(client, session, tokens, monkeypatch):
+    from conftest import TENANT_A
+
+    from idca.platform.models import ProductReview
+
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "不可重试演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    assert data["status"] == "completed"
+    not_failed = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/retry", headers=headers
+    )
+    assert not_failed.status_code == 422
+
+    failed = ProductReview(
+        tenant_id=TENANT_A,
+        title="无来源失败",
+        status="failed",
+        verdict="",
+        verdict_basis={},
+    )
+    session.add(failed)
+    await session.commit()
+    no_source = await client.post(
+        f"/api/v1/product-reviews/{failed.id}/retry", headers=headers
+    )
+    assert no_source.status_code == 422
+    assert "重新发起" in no_source.json()["message"]
+
+    outsider = await client.post(
+        f"/api/v1/product-reviews/{failed.id}/retry",
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert outsider.status_code == 404
+    auditor = await client.post(
+        f"/api/v1/product-reviews/{failed.id}/retry",
+        headers=auth_header(tokens["auditor"]),
+    )
+    assert auditor.status_code == 403
+
+
 async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
     from sqlalchemy import select
 

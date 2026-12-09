@@ -1187,6 +1187,12 @@ export function triggerProductReviewer(productId: string): Promise<ProductReview
   );
 }
 
+export function retryProductReview(productId: string): Promise<ProductReviewDetail> {
+  return request<ProductReviewDetail>(`/api/v1/product-reviews/${productId}/retry`, {
+    method: "POST",
+  });
+}
+
 export function acknowledgeProductReviewerNote(
   productId: string,
   noteId: string,
