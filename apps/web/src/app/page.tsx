@@ -17,9 +17,10 @@ import {
 } from "@/lib/api";
 import type { DocumentItem, ReviewStats, ReviewSummary } from "@/lib/types";
 
-const PAGE_SIZE = 10;
-// 「最近文档」每页条数；请求时多取一条用来判断是否还有下一页
-const DOC_PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
+const DEFAULT_REVIEW_PAGE_SIZE = 10;
+// 「最近文档」默认每页条数；请求时多取一条用来判断是否还有下一页
+const DEFAULT_DOC_PAGE_SIZE = 20;
 
 const REVIEW_STATUS_VALUES = ["pending", "running", "completed", "failed"];
 
@@ -32,16 +33,28 @@ const REVIEW_STATUS_FILTERS = [
 ] as const;
 
 /** 从地址栏读取审查列表的页码（1 起，转 0 起）与状态筛选；非法值回落默认。 */
-function readReviewListState(): { page: number; status: string; keyword: string } {
-  if (typeof window === "undefined") return { page: 0, status: "all", keyword: "" };
+function readReviewListState(): {
+  page: number;
+  status: string;
+  keyword: string;
+  size: number;
+} {
+  if (typeof window === "undefined") {
+    return { page: 0, status: "all", keyword: "", size: DEFAULT_REVIEW_PAGE_SIZE };
+  }
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
   const status = params.get("status") ?? "all";
+  const rawSize = Number.parseInt(params.get("size") ?? "", 10);
+  const size = (PAGE_SIZE_OPTIONS as readonly number[]).includes(rawSize)
+    ? rawSize
+    : DEFAULT_REVIEW_PAGE_SIZE;
   return {
     page,
     status: REVIEW_STATUS_VALUES.includes(status) ? status : "all",
     keyword: (params.get("q") ?? "").trim().slice(0, 100),
+    size,
   };
 }
 
@@ -99,6 +112,8 @@ export default function WorkbenchPage() {
   const [docQuery, setDocQuery] = useState("");
   const [docKeyword, setDocKeyword] = useState("");
   const [docHasMore, setDocHasMore] = useState(false);
+  const [reviewPageSize, setReviewPageSize] = useState(DEFAULT_REVIEW_PAGE_SIZE);
+  const [docPageSize, setDocPageSize] = useState(DEFAULT_DOC_PAGE_SIZE);
   // 审查记录按文件名搜索（写入 URL 的 q 参数，与状态下拉一致）
   const [reviewKeywordInput, setReviewKeywordInput] = useState("");
   const [reviewQuery, setReviewQuery] = useState("");
@@ -119,23 +134,26 @@ export default function WorkbenchPage() {
     ) => {
       try {
         const [documentList, reviewPage, reviewStats] = await Promise.all([
-          listDocuments(DOC_PAGE_SIZE + 1, docIndex, keyword),
+          listDocuments(docPageSize + 1, docIndex, keyword),
           // 默认视图不携带状态参数，避免后端把 "all" 当作非法枚举
           listReviews(
-            PAGE_SIZE,
-            index * PAGE_SIZE,
+            reviewPageSize,
+            index * reviewPageSize,
             status === "all" ? "" : status,
             reviewQuery,
           ),
           getReviewStats(),
         ]);
-        setDocuments(documentList.slice(0, DOC_PAGE_SIZE));
-        setDocHasMore(documentList.length > DOC_PAGE_SIZE);
+        setDocuments(documentList.slice(0, docPageSize));
+        setDocHasMore(documentList.length > docPageSize);
         setReviews(reviewPage.items);
         setReviewTotal(reviewPage.total);
         setStats(reviewStats);
         setError("");
-        const lastPage = Math.max(0, Math.ceil(reviewPage.total / PAGE_SIZE) - 1);
+        const lastPage = Math.max(
+          0,
+          Math.ceil(reviewPage.total / reviewPageSize) - 1,
+        );
         if (index > lastPage) {
           // 筛选或记录数变化后页码越界：回落到最后一页
           setPageIndex(lastPage);
@@ -146,7 +164,7 @@ export default function WorkbenchPage() {
         setLoading(false);
       }
     },
-    [pageIndex, statusFilter, docOffset, docQuery, reviewQuery],
+    [pageIndex, statusFilter, docOffset, docQuery, reviewQuery, reviewPageSize, docPageSize],
   );
 
   // 先恢复地址栏里的筛选与页码，再发第一次列表请求（避免先请求默认视图再纠正）
@@ -156,6 +174,7 @@ export default function WorkbenchPage() {
     setPageIndex(state.page);
     setReviewKeywordInput(state.keyword);
     setReviewQuery(state.keyword);
+    setReviewPageSize(state.size);
     setListRestored(true);
   }, []);
 
@@ -164,6 +183,9 @@ export default function WorkbenchPage() {
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (reviewQuery) params.set("q", reviewQuery);
+    if (reviewPageSize !== DEFAULT_REVIEW_PAGE_SIZE) {
+      params.set("size", String(reviewPageSize));
+    }
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -171,7 +193,7 @@ export default function WorkbenchPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, statusFilter, reviewQuery, pageIndex]);
+  }, [listRestored, statusFilter, reviewQuery, reviewPageSize, pageIndex]);
 
   useEffect(() => {
     if (!listRestored) return;
@@ -487,6 +509,24 @@ export default function WorkbenchPage() {
                 清空
               </button>
             ) : null}
+            <label htmlFor="review-page-size" className="text-xs text-ink-muted">
+              每页
+            </label>
+            <select
+              id="review-page-size"
+              value={reviewPageSize}
+              onChange={(event) => {
+                setReviewPageSize(Number(event.target.value));
+                setPageIndex(0);
+              }}
+              className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              {PAGE_SIZE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option} 条
+                </option>
+              ))}
+            </select>
             <span className="text-xs text-ink-muted">按审查时间倒序</span>
           </div>
         </div>
@@ -600,7 +640,7 @@ export default function WorkbenchPage() {
         {reviews.length > 0 ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
             <span className="font-mono">
-              共 {reviewTotal} 条 · 每页 {PAGE_SIZE} 条
+              共 {reviewTotal} 条 · 每页 {reviewPageSize} 条
             </span>
             <div className="flex items-center gap-4">
               <button
@@ -612,12 +652,13 @@ export default function WorkbenchPage() {
                 上一页
               </button>
               <span className="font-mono">
-                第 {pageIndex + 1} / {Math.max(1, Math.ceil(reviewTotal / PAGE_SIZE))} 页
+                第 {pageIndex + 1} /{" "}
+                {Math.max(1, Math.ceil(reviewTotal / reviewPageSize))} 页
               </span>
               <button
                 type="button"
                 onClick={() => setPageIndex((index) => index + 1)}
-                disabled={(pageIndex + 1) * PAGE_SIZE >= reviewTotal}
+                disabled={(pageIndex + 1) * reviewPageSize >= reviewTotal}
                 className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
               >
                 下一页
@@ -661,6 +702,24 @@ export default function WorkbenchPage() {
                 清空
               </button>
             ) : null}
+            <label htmlFor="doc-page-size" className="text-xs text-ink-muted">
+              每页
+            </label>
+            <select
+              id="doc-page-size"
+              value={docPageSize}
+              onChange={(event) => {
+                setDocPageSize(Number(event.target.value));
+                setDocOffset(0);
+              }}
+              className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              {PAGE_SIZE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option} 份
+                </option>
+              ))}
+            </select>
             <span className="text-xs text-ink-muted">按上传时间倒序</span>
             {selectedDocIds.length > 0 ? (
               <button
@@ -763,13 +822,13 @@ export default function WorkbenchPage() {
         {documents.length > 0 || docOffset > 0 ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
             <span className="font-mono">
-              每页 {DOC_PAGE_SIZE} 份 · 第 {Math.floor(docOffset / DOC_PAGE_SIZE) + 1} 页
+              每页 {docPageSize} 份 · 第 {Math.floor(docOffset / docPageSize) + 1} 页
               {docQuery ? ` · 搜索「${docQuery}」` : ""}
             </span>
             <div className="flex items-center gap-4">
               <button
                 type="button"
-                onClick={() => setDocOffset(Math.max(0, docOffset - DOC_PAGE_SIZE))}
+                onClick={() => setDocOffset(Math.max(0, docOffset - docPageSize))}
                 disabled={docOffset === 0}
                 className="h-9 border border-line px-3 disabled:opacity-40"
               >
@@ -777,7 +836,7 @@ export default function WorkbenchPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setDocOffset(docOffset + DOC_PAGE_SIZE)}
+                onClick={() => setDocOffset(docOffset + docPageSize)}
                 disabled={!docHasMore}
                 className="h-9 border border-line px-3 disabled:opacity-40"
               >
