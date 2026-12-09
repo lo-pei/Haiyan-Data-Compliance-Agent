@@ -226,6 +226,8 @@ class Settings(BaseSettings):
     product_fetch_max_bytes: int = 2 * 1024 * 1024
     product_fetch_max_redirects: int = 5
     product_pasted_max_chars: int = 200_000
+    # 产品审查留存：按创建时间清理快照/观测/复核意见（0 表示长期保留）
+    product_review_retention_days: int = 0
 
     # 独立复核 agent（只出意见、不改主结论）。默认关闭；模型与端点可独立配置，留空回落 LLM 配置
     reviewer_enabled: bool = False

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.157.0` · 对应 CR [CR-20261210-197](2026/CR-20261210-197-review-keyword-filter.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.158.0` · 对应 CR [CR-20261210-198](2026/CR-20261210-198-product-review-retention.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.157.0` |
+| 当前版本 | `v0.158.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -163,6 +163,7 @@
 | 审查记录语义快照 | `reviews` 新增 `semantic_model` / `semantic_prompt_version`（迁移 0063，存量空串）：`SemanticChannel` 自带 model 与 Prompt 版本，`ReviewService.execute` 在调用模型前写入快照——失败也保留「尝试了什么」；无通道时为空。`ReviewRead` 与审查详情页头部展示（空串隐藏）；列表摘要不含；测试覆盖成功/失败两条快照断言（CR-195） |
 | 最近文档搜索与分页 | `GET /api/v1/documents` 新增可选 `keyword`（≤100 字符，按文件名 ilike）并与既有 limit/offset 组合；响应仍为列表（向后兼容）；工作台「最近文档」加文件名搜索框（按钮/Enter 提交）与清空、每页 20 的上一页/下一页（请求 21 条探测 hasMore）、筛选态摘要「本页 N 份（已筛选）」与分区分空态；勾选跨页保留、「全选当前」仅当前页；测试覆盖分页边界与关键词精确/无命中（CR-196） |
 | 审查记录文件名搜索 | `GET /api/v1/reviews` 新增可选 `keyword`（≤100 字符，按 `document_filename` ilike，与 status/document_id 条件并列、total 同步收紧）；工作台审查记录区新增文件名搜索框（按钮/Enter）与清空，关键词写入 URL `q`（非空才写、`replaceState`、与 status/page 一并恢复并回填输入框，搜索重置页码）；空态区分「没有匹配关键词」；测试覆盖精确/公共/状态组合/无命中（CR-197） |
+| 产品审查留存清理 | `purge_products`（`domains/compliance/product.py`）：按 `created_at` 早于保留期整行删除产品审查，显式按依赖顺序清理复核意见→观测→主表（不依赖 SQLite FK 级联），dry-run 只计数，`days<=0` 报错；**不动关联文档与审查**（各有留存策略）。`scripts/purge_product_reviews.py`（`--days` 默认取配置、`--dry-run`，删除后审计 `product_reviews_purged` 仅记条数与保留期）；配置 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 长期保留）；3 项测试（级联删除/dry-run/参数校验）（CR-198） |
 
 ## 3. 接口清单
 
@@ -414,7 +415,7 @@ docker compose up -d --build
 
 - 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。
 
-- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；抓取失败后可重新发起但无「原单重试」端点；快照 gzip 存库（单页 ≤2 MB）无留存清理；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
+- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；抓取失败后可重新发起但无「原单重试」端点；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
 
 - 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见按「最新在前」混排展示，未按 `run_id` 折叠或对比，也无「意见已处理/忽略」标记；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 

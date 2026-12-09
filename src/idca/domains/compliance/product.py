@@ -13,9 +13,9 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance.product_observations import (
@@ -96,6 +96,36 @@ class ReviewerRun:
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+# ---------- 留存清理 ----------
+
+
+async def purge_products(session: AsyncSession, *, days: int, dry_run: bool = False) -> int:
+    """清理创建时间早于保留期的产品审查（连带观测与复核意见）。
+
+    关联的文档与审查记录**不动**：它们由审查留存策略单独管理，避免一次清理
+    误删仍在使用的审查证据。
+    """
+    if days <= 0:
+        raise ValueError("保留天数必须大于 0")
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    ids = list(
+        await session.scalars(
+            select(ProductReview.id).where(ProductReview.created_at < cutoff)
+        )
+    )
+    if not ids or dry_run:
+        return len(ids)
+    await session.execute(
+        delete(ProductReviewerNote).where(ProductReviewerNote.product_review_id.in_(ids))
+    )
+    await session.execute(
+        delete(ProductObservation).where(ProductObservation.product_review_id.in_(ids))
+    )
+    await session.execute(delete(ProductReview).where(ProductReview.id.in_(ids)))
+    await session.commit()
+    return len(ids)
 
 
 def _safe_filename(value: str, limit: int = 60) -> str:
