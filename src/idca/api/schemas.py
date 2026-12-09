@@ -195,6 +195,8 @@ class ReviewRead(BaseModel):
     status: str
     rule_set_version: str
     semantic_status: str
+    semantic_model: str = ""
+    semantic_prompt_version: str = ""
     document_profile: dict
     findings_count: int
     gap_count: int = 0

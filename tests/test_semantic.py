@@ -13,6 +13,8 @@ POLICY = """一、我们收集的信息
 
 
 class FakeClient:
+    model = "fake-model"
+
     def __init__(self, responses: list[dict]) -> None:
         self.responses = list(responses)
         self.calls = 0
@@ -139,6 +141,9 @@ async def test_semantic_both_channels_agree(client, session, tokens):
 
     finding = next(item for item in review.findings if item.rule_id == "CN-PIPL-17-001")
     assert review.semantic_status == "ok"
+    # 语义通道快照：实际使用的模型与 Prompt 版本随审查记录持久化
+    assert review.semantic_model == "fake-model"
+    assert review.semantic_prompt_version == "semantic-v4"
     assert finding.source == "both"
     assert finding.conflict is False
     assert finding.confidence >= 0.88
@@ -187,5 +192,7 @@ async def test_semantic_failure_degrades(client, session, tokens):
     review = await service.execute(TENANT_A, review.id)
 
     assert review.semantic_status == "failed"
+    # 调用失败也保留「尝试了什么」：Prompt 版本仍写入快照
+    assert review.semantic_prompt_version == "semantic-v4"
     assert review.findings
     assert all(item.source == "rule" for item in review.findings)

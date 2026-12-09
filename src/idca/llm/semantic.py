@@ -31,6 +31,9 @@ class SemanticChannel:
         self.max_rules = max_rules
         self.batch_size = max(1, batch_size)
         self.doc_chars = doc_chars
+        # 审查执行时把这组快照写进审查记录，保证「哪版 Prompt、哪个模型」可追溯
+        self.model = getattr(client, "model", "") or ""
+        self.prompt_version = PROMPT_VERSION
 
     async def evaluate(self, rules: list[Rule], text: str) -> list[SemanticVerdict]:
         candidates = [rule for rule in rules if rule.semantic][: self.max_rules]

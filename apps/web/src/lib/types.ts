@@ -77,6 +77,8 @@ export type Review = {
   status: string;
   rule_set_version: string;
   semantic_status: string;
+  semantic_model?: string;
+  semantic_prompt_version?: string;
   document_profile: {
     traits: string[];
     labels: string[];

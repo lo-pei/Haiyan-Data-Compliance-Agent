@@ -271,6 +271,9 @@ class ReviewService:
         verdicts: list[SemanticVerdict] = []
         if self.semantic is not None:
             review.semantic_status = "ok"
+            # 先落模型与 Prompt 快照：调用失败时也能追溯「尝试了什么」
+            review.semantic_model = self.semantic.model
+            review.semantic_prompt_version = self.semantic.prompt_version
             try:
                 verdicts = await self.semantic.evaluate(rules, full_text)
             except Exception:  # 模型不可用不影响规则结论，降级并记录

@@ -264,6 +264,9 @@ class Review(Base):
     rule_set_version: Mapped[str] = mapped_column(String(50), default="")
     # disabled / ok / failed
     semantic_status: Mapped[str] = mapped_column(String(20), default="disabled")
+    # 语义通道快照：执行时写入实际使用的模型与 Prompt 版本，保证结论可追溯
+    semantic_model: Mapped[str] = mapped_column(String(120), default="")
+    semantic_prompt_version: Mapped[str] = mapped_column(String(40), default="")
     # 文档画像：涉及的业务场景，用于收敛规则适用范围
     document_profile: Mapped[dict] = mapped_column(JSON, default=dict)
     findings_count: Mapped[int] = mapped_column(Integer, default=0)

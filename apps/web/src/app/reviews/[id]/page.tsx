@@ -625,8 +625,13 @@ export default function ReviewPage() {
           </h1>
           <p className="mt-1 font-mono text-xs text-ink-muted">
             规则集 {review?.rule_set_version ?? "—"} · 语义{" "}
-            {SEMANTIC_LABEL[review?.semantic_status ?? "disabled"] ?? review?.semantic_status} ·
-            文本 {document?.char_count ?? 0} 字 · 条款 {segments.length} 条
+            {SEMANTIC_LABEL[review?.semantic_status ?? "disabled"] ?? review?.semantic_status}
+            {review?.semantic_prompt_version
+              ? `（${review.semantic_prompt_version}${
+                  review.semantic_model ? ` · ${review.semantic_model}` : ""
+                }）`
+              : ""}{" "}
+            · 文本 {document?.char_count ?? 0} 字 · 条款 {segments.length} 条
           </p>
           <p className="mt-1 text-xs text-ink-muted">
             文档画像：
