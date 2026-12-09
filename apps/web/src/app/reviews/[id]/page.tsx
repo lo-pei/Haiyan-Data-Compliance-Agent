@@ -49,6 +49,11 @@ function formatHistoryTime(value: string): string {
 const SEVERITY_VALUES = ["high", "medium", "low"];
 const STATUS_VALUES = ["pending", "accepted", "rejected"];
 const SELECTION_STORAGE_PREFIX = "idca.review-selection.";
+const HISTORY_PAGE_STORAGE_PREFIX = "idca.review-history-page.";
+const TEMPLATE_STORAGE_KEY = "idca.report-template";
+const TEMPLATE_VALUES = ["standard", "executive", "audit"];
+const NOTE_DRAFT_STORAGE_PREFIX = "idca.review-note-drafts.";
+const BATCH_NOTE_KEY = "@batch";
 
 /** 从地址栏读取筛选条件；非法值一律回落「全部」，类别由数据加载后再校验。 */
 function readUrlFilters(): { category: string; severity: string; status: string } {
@@ -79,6 +84,85 @@ function readSelection(reviewId: string): string[] {
   }
 }
 
+/** 读取本标签页内该审查上次停留的复核记录页码；越界由加载后按总数钳制。 */
+function readHistoryPage(reviewId: string): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.sessionStorage.getItem(`${HISTORY_PAGE_STORAGE_PREFIX}${reviewId}`);
+    if (!raw) return 0;
+    const page = Number.parseInt(raw, 10);
+    return Number.isInteger(page) && page >= 0 ? page : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 导出模板是跨审查的个人偏好，存 localStorage；非法值视为未保存。 */
+function readTemplate(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = window.localStorage.getItem(TEMPLATE_STORAGE_KEY);
+    return raw && TEMPLATE_VALUES.includes(raw) ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+function writeTemplate(value: string): void {
+  try {
+    window.localStorage.setItem(TEMPLATE_STORAGE_KEY, value);
+  } catch {
+    // 隐私模式或配额耗尽时放弃持久化，不影响导出
+  }
+}
+
+/** 读取该审查的意见草稿表（风险项 id → 未提交的复核意见；@batch 为批量意见）。 */
+function readDrafts(reviewId: string): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage.getItem(`${NOTE_DRAFT_STORAGE_PREFIX}${reviewId}`);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const drafts: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "string") drafts[key] = value;
+    }
+    return drafts;
+  } catch {
+    return {};
+  }
+}
+
+function readDraft(reviewId: string, key: string): string | null {
+  const drafts = readDrafts(reviewId);
+  return Object.prototype.hasOwnProperty.call(drafts, key) ? drafts[key] : null;
+}
+
+/** 意见草稿按「审查 + 风险项」存 sessionStorage；空文本即删除键。 */
+function writeDraft(reviewId: string, key: string, text: string): void {
+  try {
+    const storageKey = `${NOTE_DRAFT_STORAGE_PREFIX}${reviewId}`;
+    const drafts = readDrafts(reviewId);
+    if (text.trim() === "") {
+      delete drafts[key];
+    } else {
+      drafts[key] = text;
+    }
+    if (Object.keys(drafts).length === 0) {
+      window.sessionStorage.removeItem(storageKey);
+    } else {
+      window.sessionStorage.setItem(storageKey, JSON.stringify(drafts));
+    }
+  } catch {
+    // 隐私模式或配额耗尽时放弃持久化，不影响复核
+  }
+}
+
+function clearDraft(reviewId: string, key: string): void {
+  writeDraft(reviewId, key, "");
+}
+
 const STATUS = {
   pending: { label: "待复核", color: "var(--ink-muted)" },
   accepted: { label: "已采纳", color: "var(--ok)" },
@@ -106,7 +190,8 @@ export default function ReviewPage() {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [decisions, setDecisions] = useState<FindingDecision[]>([]);
   const [decisionTotal, setDecisionTotal] = useState(0);
-  const [decisionPage, setDecisionPage] = useState(0);
+  // 初始页码直接取存储：回写 effect 在挂载后立即执行，若先用 0 会把已存页码冲掉
+  const [decisionPage, setDecisionPage] = useState(() => readHistoryPage(reviewId));
   const [decisionError, setDecisionError] = useState("");
   const [restoringId, setRestoringId] = useState("");
   const [selectedId, setSelectedId] = useState("");
@@ -130,6 +215,11 @@ export default function ReviewPage() {
       setDecisionTotal(data.total);
       setDecisionPage(page);
       setDecisionError("");
+      if (page > 0 && data.items.length === 0) {
+        // 记录变少后页码越界：钳制到最后一页
+        const lastPage = Math.max(0, Math.ceil(data.total / HISTORY_PAGE_SIZE) - 1);
+        if (lastPage !== page) void loadHistory(lastPage);
+      }
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
     }
@@ -143,6 +233,8 @@ export default function ReviewPage() {
       setReview(updated);
       setSelectedId(decision.finding_id);
       setNote(decision.note);
+      // 恢复出的历史意见成为当前结论，清掉该风险项残留的未提交草稿
+      clearDraft(reviewId, decision.finding_id);
       await loadHistory(decisionPage);
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "恢复历史结论失败");
@@ -152,9 +244,14 @@ export default function ReviewPage() {
   }
 
   useEffect(() => {
-    // 导出默认模板取租户配置；读取失败不阻塞页面，回落到标准模板
+    // 导出模板：优先恢复用户上次的选择；否则取租户默认配置，读取失败回落标准模板
+    const savedTemplate = readTemplate();
+    if (savedTemplate) setTemplate(savedTemplate);
     void getReportSettings()
-      .then((data) => setTemplate(data.default_template))
+      .then((data) => {
+        // 请求返回前用户可能已手动选择，以最新存储为准
+        if (!readTemplate()) setTemplate(data.default_template);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -171,11 +268,15 @@ export default function ReviewPage() {
         if (cancelled) return;
         setReview(current);
         setDocument(doc);
-        setSegments(segs);        const preferred =
+        setSegments(segs);
+        const preferred =
           current.findings.find((item) => !item.is_gap) ?? current.findings[0];
         setSelectedId(preferred?.id ?? "");
-        setNote(preferred?.decision_note ?? "");
-        void loadHistory();
+        setNote(
+          (preferred ? readDraft(reviewId, preferred.id) : null) ?? preferred?.decision_note ?? "",
+        );
+        setBatchNote(readDraft(reviewId, BATCH_NOTE_KEY) ?? "");
+        void loadHistory(readHistoryPage(reviewId));
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiError ? err.message : "加载审查结果失败");
@@ -207,7 +308,11 @@ export default function ReviewPage() {
             const preferred =
               next.findings.find((item) => !item.is_gap) ?? next.findings[0];
             setSelectedId(preferred?.id ?? "");
-            setNote(preferred?.decision_note ?? "");
+            setNote(
+              (preferred ? readDraft(reviewId, preferred.id) : null) ??
+                preferred?.decision_note ??
+                "",
+            );
           }
         } catch (err) {
           if (!cancelled) {
@@ -293,6 +398,47 @@ export default function ReviewPage() {
     });
   }, [viewRestored, review]);
 
+  // 复核记录页码按审查持久化（0 为默认页，不落键）
+  useEffect(() => {
+    if (!viewRestored) return;
+    const key = `${HISTORY_PAGE_STORAGE_PREFIX}${reviewId}`;
+    try {
+      if (decisionPage === 0) {
+        window.sessionStorage.removeItem(key);
+      } else {
+        window.sessionStorage.setItem(key, String(decisionPage));
+      }
+    } catch {
+      // 隐私模式或配额耗尽时放弃持久化
+    }
+  }, [viewRestored, reviewId, decisionPage]);
+
+  // 草稿表里可能残留已被重跑替换的旧风险项，剔除已不存在的 id（批量意见保留）
+  useEffect(() => {
+    if (!viewRestored || review?.status !== "completed") return;
+    const valid = new Set(review.findings.map((finding) => finding.id));
+    try {
+      const drafts = readDrafts(reviewId);
+      let changed = false;
+      for (const key of Object.keys(drafts)) {
+        if (key !== BATCH_NOTE_KEY && !valid.has(key)) {
+          delete drafts[key];
+          changed = true;
+        }
+      }
+      if (changed) {
+        const storageKey = `${NOTE_DRAFT_STORAGE_PREFIX}${reviewId}`;
+        if (Object.keys(drafts).length === 0) {
+          window.sessionStorage.removeItem(storageKey);
+        } else {
+          window.sessionStorage.setItem(storageKey, JSON.stringify(drafts));
+        }
+      }
+    } catch {
+      // 存储不可用时放弃修剪
+    }
+  }, [viewRestored, review, reviewId]);
+
   const visibleFindings = useMemo(
     () =>
       findings.filter(
@@ -331,7 +477,7 @@ export default function ReviewPage() {
 
   function jumpTo(finding: Finding) {
     setSelectedId(finding.id);
-    setNote(finding.decision_note);
+    setNote(readDraft(reviewId, finding.id) ?? finding.decision_note);
     if (finding.is_gap || finding.segment_index === null) return;
     const anchor = window.document.getElementById(`segment-${finding.segment_index}`);
     anchor?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -343,6 +489,7 @@ export default function ReviewPage() {
     setError("");
     try {
       await decideFinding(selected.id, decision, note);
+      clearDraft(reviewId, selected.id);
       const refreshed = await getReview(reviewId);
       setReview(refreshed);
       setNote(
@@ -382,6 +529,7 @@ export default function ReviewPage() {
       setReview(updated);
       setCheckedIds([]);
       setBatchNote("");
+      clearDraft(reviewId, BATCH_NOTE_KEY);
       void loadHistory(0);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "批量复核失败");
@@ -511,7 +659,10 @@ export default function ReviewPage() {
             <select
               aria-label="报告模板"
               value={template}
-              onChange={(event) => setTemplate(event.target.value)}
+              onChange={(event) => {
+                setTemplate(event.target.value);
+                writeTemplate(event.target.value);
+              }}
               className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="standard">标准报告</option>
@@ -714,7 +865,10 @@ export default function ReviewPage() {
                   aria-label="批量复核意见"
                   placeholder="批量意见（可选）"
                   value={batchNote}
-                  onChange={(event) => setBatchNote(event.target.value)}
+                  onChange={(event) => {
+                    setBatchNote(event.target.value);
+                    writeDraft(reviewId, BATCH_NOTE_KEY, event.target.value);
+                  }}
                   className="h-8 min-w-0 flex-1 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 />
                 <button
@@ -881,7 +1035,10 @@ export default function ReviewPage() {
                     id="decision-note"
                     rows={3}
                     value={note}
-                    onChange={(event) => setNote(event.target.value)}
+                    onChange={(event) => {
+                      setNote(event.target.value);
+                      writeDraft(reviewId, selected.id, event.target.value);
+                    }}
                     placeholder="可选，记录采纳或驳回的理由"
                     className="mt-1 w-full border border-line bg-surface p-2 text-[13px] text-ink outline-none focus:border-ink"
                   />

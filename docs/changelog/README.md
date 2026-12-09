@@ -330,6 +330,7 @@ docs/changelog/
 | [CR-20261206-185](2026/CR-20261206-185-open-api-request-log-export.md) | 2026-12-06 | v0.144.0 → v0.145.0 | feat | 开放接口请求流水 CSV 导出与页面自动刷新：`GET /api/v1/open-api-request-logs/export`（`audit:read`，沿用列表四项筛选与排序、上限 5000 条、带 BOM CSV、`filename*=UTF-8''` 中文文件名，导出写审计 `open_api_request_logs_exported`）；`/open-api` 请求流水区新增「导出 CSV」按钮与「自动刷新（15 秒）」开关（静默刷新不闪加载态）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261206-186](2026/CR-20261206-186-api-key-usage-history.md) | 2026-12-06 | v0.145.0 → v0.146.0 | feat | API Key 按日用量趋势：`GET /api/v1/api-keys/{key_id}/usage-history`（`apikey:manage`，`days` 默认 30 / 1–90，缺日补 0、日期升序，租户级 404；读用量不写审计）；`ratelimit.usage_history` 复用 `api_key_usage`；`/open-api` Key 行内「趋势」展开 30 天迷你柱状图（7/30/90 三档窗口切换、合计与单日峰值摘要、零值柱 `bg-line`），`useRef` 序号守竞态；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261206-187](2026/CR-20261206-187-review-view-persistence.md) | 2026-12-06 | v0.146.0 → v0.147.0 | feat | 审查详情页视图持久化：类别/严重度/状态筛选写入 URL（`category` / `severity` / `status`，`replaceState` 不产生历史栈，非法值回落「全部」，类别在结论加载后校验）；勾选按审查存 sessionStorage（同标签页刷新恢复、清空删键、重跑后剔除失效 id）；`viewRestored` 闸门恢复先于回写；无迁移、无后端变化 | apps/web、docs | A | 生效 |
+| [CR-20261209-188](2026/CR-20261209-188-review-history-draft-persistence.md) | 2026-12-09 | v0.147.0 → v0.148.0 | feat | 审查详情页复核记录页码、报告模板与意见草稿持久化：页码按审查存 sessionStorage（0 不落键、越界钳制最后一页、非法值回落第 1 页，初值直接读存储修复回写先于装载的竞态）；导出模板存 localStorage（枚举校验、仅手动切换写入，租户默认回填以最新存储为准）；未提交单条/批量意见草稿存 sessionStorage（输入即写、提交成功与恢复历史结论时清除、重跑剔除失效 id）；无迁移、无后端变化 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
