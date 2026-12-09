@@ -227,6 +227,14 @@ class Settings(BaseSettings):
     product_fetch_max_redirects: int = 5
     product_pasted_max_chars: int = 200_000
 
+    # 独立复核 agent（只出意见、不改主结论）。默认关闭；模型与端点可独立配置，留空回落 LLM 配置
+    reviewer_enabled: bool = False
+    reviewer_model: str = ""
+    reviewer_base_url: str = ""
+    reviewer_api_key: str = ""
+    reviewer_timeout_seconds: float = 60.0
+    reviewer_max_notes: int = 30
+
 
 @lru_cache
 def get_settings() -> Settings:

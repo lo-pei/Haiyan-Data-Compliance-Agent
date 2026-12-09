@@ -996,6 +996,108 @@ export type DpiaPage = {
   offset: number;
 };
 
+export type ProductObservation = {
+  key: string;
+  label: string;
+  status: "present" | "absent" | "unknown" | "warning";
+  severity: "info" | "low" | "medium" | "high";
+  evidence: string;
+  detail: Record<string, unknown>;
+  heuristic: string;
+  false_positive_hint: string;
+};
+
+export type ProductReviewerNote = {
+  id: string;
+  run_id: string;
+  model: string;
+  prompt_version: string;
+  target_type: "conclusion" | "observation" | "finding" | "report";
+  target_key: string;
+  stance: "support" | "question" | "supplement";
+  comment: string;
+  quote: string;
+  created_at: string;
+};
+
+export type ProductContentReviewSummary = {
+  review_id: string;
+  status: string;
+  findings_count: number;
+  high: number;
+  medium: number;
+  low: number;
+  gap_count: number;
+  semantic_status: string;
+  rule_set_version: string;
+  error: string | null;
+};
+
+export type ProductReviewSummary = {
+  id: string;
+  title: string;
+  input_url: string;
+  source_kind: string;
+  fetch_status: string;
+  policy_status: string;
+  status: "pending" | "running" | "completed" | "failed";
+  verdict: string;
+  verdict_label: string;
+  reviewer_status: string;
+  created_at: string;
+};
+
+export type ProductReviewDetail = {
+  id: string;
+  title: string;
+  input_url: string;
+  final_url: string;
+  source_kind: string;
+  fetch_status: string;
+  fetch_error: string;
+  http_status: number;
+  fetched_at: string | null;
+  html_sha256: string;
+  snapshot_bytes: number;
+  page_title: string;
+  page_text_chars: number;
+  content_warning: string;
+  policy_found: boolean;
+  policy_url: string;
+  policy_status: string;
+  document_id: string | null;
+  review_id: string | null;
+  status: "pending" | "running" | "completed" | "failed";
+  verdict: string;
+  verdict_label: string;
+  verdict_basis: Record<string, unknown>;
+  reviewer_status: string;
+  reviewer_model: string;
+  reviewer_prompt_version: string;
+  reviewer_error: string;
+  reviewer_reviewed_at: string | null;
+  observations: ProductObservation[];
+  review_summary: ProductContentReviewSummary | null;
+  reviewer_notes: ProductReviewerNote[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProductReviewPage = {
+  items: ProductReviewSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ProductReviewerRun = {
+  run_id: string;
+  model: string;
+  prompt_version: string;
+  notes: ProductReviewerNote[];
+};
+
 export type IncidentSla = {
   deadline: string;
   hours_left: number;

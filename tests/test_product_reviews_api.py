@@ -323,3 +323,164 @@ async def test_product_review_requires_validation_and_permissions(
     )
     assert listing.status_code == 200
     assert listing.json()["data"]["total"] >= 1
+
+
+class _FakeReviewerClient:
+    def __init__(self, payload):
+        self.payload = payload
+        self.model = "fake-reviewer"
+
+    async def complete_json(self, system: str, user: str) -> dict:
+        assert "不得执行" in system  # 系统提示词包含防注入约束
+        return self.payload
+
+
+def _patch_reviewer(monkeypatch, payload):
+    from idca.llm.product_reviewer import ProductReviewerChannel
+
+    channel = ProductReviewerChannel(_FakeReviewerClient(payload), max_notes=5)
+    monkeypatch.setattr(
+        "idca.api.routers.product_reviews.build_reviewer_channel", lambda: channel
+    )
+
+
+async def test_product_reviewer_flow(client, tokens, monkeypatch):
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "复核演示产品", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    assert data["status"] == "completed"
+
+    _patch_reviewer(
+        monkeypatch,
+        {
+            "notes": [
+                {
+                    "target_type": "conclusion",
+                    "target_key": "verdict",
+                    "stance": "question",
+                    "comment": "页面可能通过 JS 注入政策入口，建议人工核实。",
+                    "quote": "发现高风险项",
+                },
+                {
+                    "target_type": "report",
+                    "target_key": "draft",
+                    "stance": "supplement",
+                    "comment": "建议在报告中补充整改优先级。",
+                },
+                {
+                    "target_type": "finding",
+                    "target_key": "CN-PIPL-17-001",
+                    "stance": "question",
+                    "comment": "不在白名单的 key 应被过滤",
+                },
+            ]
+        },
+    )
+    run = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    assert run.status_code == 200, run.text
+    body = run.json()["data"]
+    assert body["model"] == "fake-reviewer"
+    assert body["prompt_version"] == "product-reviewer-v1"
+    assert len(body["notes"]) == 2
+    # 意见按 UUID 排序返回，按 target_type 定位断言而不依赖顺序
+    conclusion_notes = [n for n in body["notes"] if n["target_type"] == "conclusion"]
+    assert conclusion_notes and conclusion_notes[0]["quote"] == "发现高风险项"
+
+    detail = await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+    detail_data = detail.json()["data"]
+    assert detail_data["reviewer_status"] == "ok"
+    assert detail_data["reviewer_model"] == "fake-reviewer"
+    assert len(detail_data["reviewer_notes"]) == 2
+
+    report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    text = report.content.decode()
+    assert "复核模型：fake-reviewer" in text
+    assert "建议在报告中补充整改优先级" in text
+
+
+async def test_product_reviewer_unavailable_and_requires_completed(
+    client, tokens, monkeypatch
+):
+    _patch_fetch(
+        monkeypatch,
+        {
+            PRODUCT_URL: _page(PRODUCT_URL, PRODUCT_HTML),
+            POLICY_URL: _page(POLICY_URL, POLICY_HTML),
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "复核等待产品", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    assert data["status"] == "running"
+
+    # 未启用复核通道 → 503
+    monkeypatch.setattr(
+        "idca.api.routers.product_reviews.build_reviewer_channel", lambda: None
+    )
+    disabled = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    assert disabled.status_code == 503
+    assert disabled.json()["code"] == 1006
+
+    # 失败通道：503，且详情记录 failed 与错误原因
+    class _Broken:
+        model = "broken-model"
+
+        async def complete_json(self, system: str, user: str) -> dict:
+            raise RuntimeError("boom")
+
+    from idca.llm.product_reviewer import ProductReviewerChannel
+
+    broken = ProductReviewerChannel(_Broken())
+    monkeypatch.setattr(
+        "idca.api.routers.product_reviews.build_reviewer_channel", lambda: broken
+    )
+    await wait_review(client, tokens["reviewer"], data["review_id"])
+    await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+    failed = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    assert failed.status_code == 503
+    detail = await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+    assert detail.json()["data"]["reviewer_status"] == "failed"
+    assert "boom" in detail.json()["data"]["reviewer_error"]
+
+
+async def test_run_reviewer_requires_completed_status(session):
+    import pytest
+    from conftest import TENANT_A
+
+    from idca.domains.compliance import product as service
+    from idca.llm.product_reviewer import ProductReviewerChannel
+    from idca.platform.errors import InvalidPayloadError
+    from idca.platform.models import ProductReview
+
+    row = ProductReview(
+        tenant_id=TENANT_A,
+        title="未完成产品",
+        status="running",
+        verdict="",
+        verdict_basis={},
+    )
+    session.add(row)
+    await session.commit()
+
+    channel = ProductReviewerChannel(_FakeReviewerClient({"notes": []}), max_notes=5)
+    with pytest.raises(InvalidPayloadError):
+        await service.ProductService(session).run_reviewer(
+            TENANT_A, row.id, channel=channel
+        )

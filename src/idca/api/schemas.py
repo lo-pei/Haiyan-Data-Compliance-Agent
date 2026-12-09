@@ -1817,6 +1817,13 @@ class ProductReviewerNoteRead(BaseModel):
     created_at: datetime
 
 
+class ProductReviewerRunRead(BaseModel):
+    run_id: str
+    model: str = ""
+    prompt_version: str = ""
+    notes: list[ProductReviewerNoteRead] = []
+
+
 class ProductReviewRead(BaseModel):
     id: str
     title: str

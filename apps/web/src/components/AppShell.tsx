@@ -11,6 +11,7 @@ const NAV = [
   { key: "workbench", label: "工作台", href: "/" },
   { key: "law", label: "法规检索", href: "/law" },
   { key: "dpia", label: "影响评估", href: "/dpia" },
+  { key: "product-review", label: "产品审查", href: "/product-review" },
   { key: "incidents", label: "安全事件", href: "/incidents" },
   { key: "remediation", label: "整改闭环", href: "/remediation" },
   { key: "deliveries", label: "通知投递", href: "/deliveries" },
@@ -69,6 +70,7 @@ export default function AppShell({
     if (item.key === "law") return canAskLaw;
     if (
       item.key === "dpia" ||
+      item.key === "product-review" ||
       item.key === "incidents" ||
       item.key === "remediation" ||
       item.key === "deliveries"

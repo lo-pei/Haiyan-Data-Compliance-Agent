@@ -10,14 +10,16 @@ from idca.api.schemas import (
     ProductObservationRead,
     ProductReviewCreate,
     ProductReviewerNoteRead,
+    ProductReviewerRunRead,
     ProductReviewPage,
     ProductReviewRead,
     ProductReviewSummaryRead,
 )
 from idca.domains.compliance import product as service
 from idca.domains.settings.service import SettingsService
+from idca.llm import build_reviewer_channel
 from idca.platform.audit import record_audit
-from idca.platform.errors import InvalidPayloadError
+from idca.platform.errors import InvalidPayloadError, ModelUnavailableError
 
 router = APIRouter(prefix="/product-reviews", tags=["product-reviews"])
 
@@ -154,6 +156,55 @@ async def get_product_review(
 ) -> ApiResponse[ProductReviewRead]:
     detail = await service.ProductService(session).get(user.tenant_id, product_id)
     return ApiResponse(data=_detail_read(detail), trace_id=_trace(request))
+
+
+@router.post(
+    "/{product_id}/reviewer-notes", response_model=ApiResponse[ProductReviewerRunRead]
+)
+async def trigger_product_reviewer(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    product_id: str,
+) -> ApiResponse[ProductReviewerRunRead]:
+    """独立复核：对结论/观测/finding/报告草稿逐条给出意见（只出意见，不改主结论）。"""
+    channel = build_reviewer_channel()
+    if channel is None:
+        raise ModelUnavailableError(
+            "独立复核未启用或未配置模型（设置 IDCA_REVIEWER_ENABLED 后重试）"
+        )
+    svc = service.ProductService(session)
+    run = await svc.run_reviewer(user.tenant_id, product_id, channel=channel)
+    counts = {"support": 0, "question": 0, "supplement": 0}
+    for note in run.notes:
+        counts[note.stance] = counts.get(note.stance, 0) + 1
+    await record_audit(
+        session,
+        event="product_reviewer_triggered",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "product_review_id": product_id,
+            "run_id": run.run_id,
+            "model": run.model,
+            "prompt_version": run.prompt_version,
+            "notes_count": len(run.notes),
+            **counts,
+        },
+    )
+    return ApiResponse(
+        data=ProductReviewerRunRead(
+            run_id=run.run_id,
+            model=run.model,
+            prompt_version=run.prompt_version,
+            notes=[
+                ProductReviewerNoteRead.model_validate(note) for note in run.notes
+            ],
+        ),
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/{product_id}/report")

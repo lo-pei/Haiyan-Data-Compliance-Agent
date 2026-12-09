@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-09 · 对应版本 `v0.151.0` · 对应 CR [CR-20261209-191](2026/CR-20261209-191-product-review-backend.md)
+> 最后更新：2026-12-09 · 对应版本 `v0.152.0` · 对应 CR [CR-20261209-192](2026/CR-20261209-192-product-reviewer-frontend.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.151.0` |
+| 当前版本 | `v0.152.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -157,6 +157,7 @@
 | 审查记录状态筛选与分页入 URL | `GET /api/v1/reviews` 新增可选 `status` 查询参数（`pending|running|completed|failed` 正则枚举，非法 422，服务端过滤且 total 与分页一致）；工作台审查记录区新增状态下拉，状态与页码写入地址栏（`status` 非默认才写、`page` 1 起且 >1 才写、`replaceState` 不产生历史栈、非法值回落「全部 / 第 1 页」、越界页码钳制到最后一页并回写、切换状态重置页码、列表请求在恢复之后发出）；无迁移（CR-189） |
 | 产品审查抓取与观测基建 | 平台抓取器 `platform/webfetch.py`（SSRF 加固：仅 http/https 与 80/443、拒绝 userinfo、公网 IP 解析校验（可注入 resolver）、逐跳重定向复验、2 MB 解码后上限、Content-Type 白名单、固定 UA 无 Cookie；快照 gzip + SHA-256 + final_url + 重定向链）；静态抽取 `knowledge/html_facts.py`（stdlib HTMLParser：可见文本/链接/脚本域名/表单字段/隐私政策候选，base href 与浏览器同语义）；`domains/compliance/product_observations.py`（7 观测项均内置启发式与误报提示；无政策入口→high；粘贴模式 DOM 观测一律 unknown；`derive_verdict` 三档结论）；配置 `IDCA_PRODUCT_FETCH_*` 与 `IDCA_PRODUCT_PASTED_MAX_CHARS`；无迁移、无路由（CR-190） |
 | 产品审查主链路 | `/api/v1/product-reviews`（POST 创建 / GET 列表 / GET 详情 / GET 报告，权限复用 `review:read/write`）：抓取首页（CR-190 加固抓取器）→ 隐私政策发现与二次抓取（可见正文 ≥500 字算可达）→ 7 项观测 → 政策/粘贴正文经 `DocumentService.create_from_text` 进入既有审查流水线（33 规则 + 语义通道）→ 读取时惰性定稿三档结论（`WHERE status='running' AND verdict=''` 条件更新，幂等）；三张新表（迁移 0061：`product_reviews` / `product_observations` / `product_reviewer_notes`），快照 gzip + SHA-256 + final_url；Markdown/Word/PDF 报告为独立函数，复用租户抬头与版式；审计 `product_review_created` / `product_review_exported`；独立复核端点与前端页见 CR-192（CR-191） |
+| 产品审查独立复核 | `llm/product_reviewer.py`（Prompt `product-reviewer-v1`：防提示注入、target/stance 白名单、quote 逐字校验、去重与 30 条上限、整份结构非法即失败）+ `build_reviewer_channel()`（`IDCA_REVIEWER_ENABLED/MODEL/BASE_URL/API_KEY/TIMEOUT_SECONDS/MAX_NOTES`，默认关闭、模型与端点可回落主 LLM）；`ProductService.run_reviewer`（要求 completed；失败记 `reviewer_status=failed` 并 503；成功按 `run_id` 追加意见并更新模型/Prompt 版本/时间）；`POST /product-reviews/{id}/reviewer-notes`（`review:write`，审计 `product_reviewer_triggered` 仅计数与版本）；报告「六、独立复核意见」章节生效；前端 `/product-review` 页面与导航（录入/列表/观测表/逐条复核跳转/复核区/三格式导出/2s 轮询）；无迁移（CR-192） |
 
 ## 3. 接口清单
 
@@ -409,6 +410,8 @@ docker compose up -d --build
 - 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。
 
 - 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；抓取失败后可重新发起但无「原单重试」端点；快照 gzip 存库（单页 ≤2 MB）无留存清理；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
+
+- 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见按「最新在前」混排展示，未按 `run_id` 折叠或对比，也无「意见已处理/忽略」标记；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 
 ## 8. 下一步（按优先级）
 

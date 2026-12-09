@@ -51,6 +51,9 @@ import type {
   LawSourcePage,
   OpenApiMeta,
   OpenApiRequestLogPage,
+  ProductReviewDetail,
+  ProductReviewPage,
+  ProductReviewerRun,
   Review,
   ReviewPage,
   ReviewStats,
@@ -1124,6 +1127,46 @@ export function downloadDpiaReport(
   return downloadFile(
     `/api/v1/dpia/${assessmentId}/report?format=${format}`,
     `DPIA-${title}.${format}`,
+    "导出报告失败",
+  );
+}
+
+export function listProductReviews(limit = 10, offset = 0): Promise<ProductReviewPage> {
+  return request<ProductReviewPage>(
+    `/api/v1/product-reviews?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function createProductReview(payload: {
+  title: string;
+  url?: string;
+  pasted_text?: string;
+}): Promise<ProductReviewDetail> {
+  return request<ProductReviewDetail>("/api/v1/product-reviews", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getProductReview(productId: string): Promise<ProductReviewDetail> {
+  return request<ProductReviewDetail>(`/api/v1/product-reviews/${productId}`);
+}
+
+export function triggerProductReviewer(productId: string): Promise<ProductReviewerRun> {
+  return request<ProductReviewerRun>(
+    `/api/v1/product-reviews/${productId}/reviewer-notes`,
+    { method: "POST" },
+  );
+}
+
+export function downloadProductReviewReport(
+  productId: string,
+  title: string,
+  format: "md" | "docx" | "pdf" = "md",
+): Promise<void> {
+  return downloadFile(
+    `/api/v1/product-reviews/${productId}/report?format=${format}`,
+    `产品审查-${title}.${format}`,
     "导出报告失败",
   );
 }

@@ -34,13 +34,16 @@ from idca.domains.reviews.report import (
 )
 from idca.domains.reviews.service import ReviewService
 from idca.knowledge.profile import is_coverage_gap
+from idca.llm.product_reviewer import PROMPT_VERSION as REVIEWER_PROMPT_VERSION
+from idca.llm.product_reviewer import ProductReviewerChannel
 from idca.platform.config import get_settings
-from idca.platform.errors import InvalidPayloadError, NotFoundError
+from idca.platform.errors import InvalidPayloadError, ModelUnavailableError, NotFoundError
 from idca.platform.models import (
     ProductObservation,
     ProductReview,
     ProductReviewerNote,
     Review,
+    new_id,
 )
 from idca.platform.pdf import add_pdf_cover, make_pdf
 from idca.platform.webfetch import FetchedPage, FetchError, fetch_page
@@ -81,6 +84,14 @@ class ProductDetail:
     observations: list[ProductObservation]
     review: Review | None
     reviewer_notes: list[ProductReviewerNote]
+
+
+@dataclass
+class ReviewerRun:
+    run_id: str
+    model: str
+    prompt_version: str
+    notes: list[ProductReviewerNote]
 
 
 def _now() -> str:
@@ -125,6 +136,51 @@ def review_summary(detail: ProductDetail) -> dict | None:
         "rule_set_version": review.rule_set_version,
         "error": review.error,
     }
+
+
+def build_reviewer_material(detail: ProductDetail) -> tuple[str, dict[str, set[str]]]:
+    """组装独立复核的输入材料与可引用 key 清单（白名单以文字形式告知模型）。"""
+    product = detail.product
+    findings = _sorted_findings(detail)[:20]
+    finding_keys = sorted({finding.rule_id for finding in findings})
+    observation_keys = [item.key for item in detail.observations[:15]]
+    lines: list[str] = [
+        f"产品/平台：{product.title}",
+        f"产品级结论：{_verdict_label(product)}",
+        "",
+        "可引用 target_key 清单：",
+        "- conclusion: verdict",
+        f"- observation: {'、'.join(observation_keys) or '（无）'}",
+        f"- finding: {'、'.join(finding_keys) or '（无）'}",
+        "- report: draft",
+        "",
+        "一、页面观测（启发式证据，非实际数据处理行为）：",
+    ]
+    for item in detail.observations[:15]:
+        evidence = " ".join((item.evidence or "").split())[:200]
+        lines.append(
+            f"- {item.key}（{item.label}）：{OBS_STATUS_LABELS.get(item.status, item.status)}，"
+            f"严重度 {item.severity}；证据：{evidence or '—'}"
+        )
+    lines += ["", "二、内容审查结论摘要："]
+    if not findings:
+        lines.append("- （无可引用的结论条目）")
+    for finding in findings:
+        quote = finding.evidences[0].quote if finding.evidences else ""
+        quote = " ".join(quote.split())[:200]
+        lines.append(
+            f"- {finding.rule_id}（{finding.rule_name}）：严重度 {finding.severity}，"
+            f"{finding.law}·{finding.article}；依据：{quote or '—'}"
+        )
+    lines += ["", "三、报告草稿（截取前 4000 字）：", "", report_markdown(detail)[:4000]]
+    material = "\n".join(lines)
+    allowed = {
+        "conclusion": {"verdict"},
+        "observation": set(observation_keys),
+        "finding": set(finding_keys),
+        "report": {"draft"},
+    }
+    return material, allowed
 
 
 class ProductService:
@@ -317,11 +373,19 @@ class ProductService:
 
     # ---------- 查询与惰性定稿 ----------
 
+    async def _with_observations(self, product: ProductReview) -> ProductReview:
+        """确保观测关系已加载（identity map 命中时 selectin 不会自动补载）。"""
+        from sqlalchemy import inspect as sa_inspect
+
+        if "observations" in sa_inspect(product).unloaded:
+            await self.session.refresh(product, ["observations"])
+        return product
+
     async def _row(self, tenant_id: str, product_id: str) -> ProductReview:
         product = await self.session.get(ProductReview, product_id)
         if product is None or product.tenant_id != tenant_id:
             raise NotFoundError("产品审查不存在")
-        return product
+        return await self._with_observations(product)
 
     async def list_products(
         self, tenant_id: str, limit: int = 20, offset: int = 0
@@ -372,6 +436,7 @@ class ProductService:
             return
         if product.status != "running" or not product.review_id:
             return
+        product = await self._with_observations(product)
         review = await self.session.get(Review, product.review_id)
         if review is None or review.tenant_id != tenant_id:
             return
@@ -426,6 +491,71 @@ class ProductService:
             "semantic_status": review.semantic_status,
             "rule_set_version": review.rule_set_version,
         }
+
+
+# ---------- 独立复核（只出意见，不改主结论） ----------
+
+    async def run_reviewer(
+        self,
+        tenant_id: str,
+        product_id: str,
+        *,
+        channel: ProductReviewerChannel,
+    ) -> ReviewerRun:
+        detail = await self.get(tenant_id, product_id)
+        product = detail.product
+        if product.status != "completed":
+            raise InvalidPayloadError("内容审查尚未完成，暂不能发起独立复核")
+        material, allowed = build_reviewer_material(detail)
+        try:
+            notes = await channel.review(material=material, allowed_keys=allowed)
+        except Exception as exc:  # LLM 错误或输出结构不合法：记录失败，不落意见
+            product.reviewer_status = "failed"
+            product.reviewer_error = str(exc)[:500]
+            product.reviewer_model = (channel.model or "")[:120]
+            product.reviewer_prompt_version = REVIEWER_PROMPT_VERSION
+            await self.session.commit()
+            raise ModelUnavailableError("独立复核调用失败，请稍后重试") from exc
+
+        run_id = new_id()
+        now = datetime.now(UTC)
+        for note in notes:
+            self.session.add(
+                ProductReviewerNote(
+                    tenant_id=tenant_id,
+                    product_review_id=product.id,
+                    run_id=run_id,
+                    model=(channel.model or "")[:120],
+                    prompt_version=REVIEWER_PROMPT_VERSION,
+                    target_type=note.target_type,
+                    target_key=note.target_key,
+                    stance=note.stance,
+                    comment=note.comment,
+                    quote=note.quote,
+                )
+            )
+        product.reviewer_status = "ok"
+        product.reviewer_error = ""
+        product.reviewer_model = (channel.model or "")[:120]
+        product.reviewer_prompt_version = REVIEWER_PROMPT_VERSION
+        product.reviewer_reviewed_at = now
+        await self.session.commit()
+        rows = list(
+            await self.session.scalars(
+                select(ProductReviewerNote)
+                .where(
+                    ProductReviewerNote.product_review_id == product.id,
+                    ProductReviewerNote.run_id == run_id,
+                )
+                .order_by(ProductReviewerNote.id)
+            )
+        )
+        return ReviewerRun(
+            run_id=run_id,
+            model=channel.model or "",
+            prompt_version=REVIEWER_PROMPT_VERSION,
+            notes=rows,
+        )
 
 
 # ---------- 报告生成 ----------

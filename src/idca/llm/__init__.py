@@ -4,6 +4,8 @@ from idca.llm.base import LLMClient
 from idca.llm.law_qa import PROMPT_VERSION as LAW_QA_PROMPT_VERSION
 from idca.llm.law_qa import LawAnswer, LawCitation, LawQaChannel
 from idca.llm.openai_compat import LLMError, OpenAICompatClient
+from idca.llm.product_reviewer import PROMPT_VERSION as PRODUCT_REVIEWER_PROMPT_VERSION
+from idca.llm.product_reviewer import ProductReviewerChannel, ReviewerNote
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 
 
@@ -37,17 +39,40 @@ def build_semantic_channel() -> SemanticChannel | None:
     )
 
 
+def build_reviewer_channel() -> ProductReviewerChannel | None:
+    """独立复核通道：默认关闭；模型/端点留空时回落主 LLM 配置。"""
+    from idca.platform.config import get_settings
+
+    settings = get_settings()
+    if not settings.reviewer_enabled:
+        return None
+    api_key = settings.reviewer_api_key or settings.llm_api_key
+    if not api_key:
+        return None
+    client = OpenAICompatClient(
+        base_url=settings.reviewer_base_url or settings.llm_base_url,
+        api_key=api_key,
+        model=settings.reviewer_model or settings.llm_model,
+        timeout=settings.reviewer_timeout_seconds,
+    )
+    return ProductReviewerChannel(client, max_notes=settings.reviewer_max_notes)
+
+
 __all__ = [
     "LAW_QA_PROMPT_VERSION",
+    "PRODUCT_REVIEWER_PROMPT_VERSION",
     "LawAnswer",
     "LawCitation",
     "LawQaChannel",
     "LLMClient",
     "LLMError",
     "OpenAICompatClient",
+    "ProductReviewerChannel",
+    "ReviewerNote",
     "SemanticChannel",
     "SemanticVerdict",
     "build_llm_client",
+    "build_reviewer_channel",
     "build_semantic_channel",
 ]
 

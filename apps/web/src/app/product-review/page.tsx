@@ -1,0 +1,626 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import {
+  ApiError,
+  createProductReview,
+  downloadProductReviewReport,
+  getProductReview,
+  listProductReviews,
+  triggerProductReviewer,
+} from "@/lib/api";
+import type {
+  ProductObservation,
+  ProductReviewDetail,
+  ProductReviewSummary,
+  ProductReviewerNote,
+} from "@/lib/types";
+
+const PAGE_SIZE = 10;
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: "等待中",
+  running: "审查中",
+  completed: "已完成",
+  failed: "失败",
+};
+
+const STATUS_COLOR: Record<string, string> = {
+  pending: "text-ink-muted",
+  running: "text-warn",
+  completed: "text-ok",
+  failed: "text-danger",
+};
+
+const VERDICT_COLOR: Record<string, string> = {
+  high_risk: "text-danger",
+  attention: "text-warn",
+  no_issue: "text-ok",
+};
+
+const OBS_STATUS_LABEL: Record<string, string> = {
+  present: "已观察到",
+  absent: "未观察到",
+  warning: "异常",
+  unknown: "无法观测",
+};
+
+const SEVERITY_LABEL: Record<string, string> = {
+  high: "高",
+  medium: "中",
+  low: "低",
+  info: "提示",
+};
+
+const SEVERITY_COLOR: Record<string, string> = {
+  high: "text-danger",
+  medium: "text-warn",
+  low: "text-ink-muted",
+  info: "text-ink-muted",
+};
+
+const STANCE_LABEL: Record<string, string> = {
+  support: "支持",
+  question: "质疑",
+  supplement: "补充",
+};
+
+const FETCH_LABEL: Record<string, string> = {
+  ok: "抓取成功",
+  failed: "抓取失败",
+  skipped: "未抓取",
+};
+
+const POLICY_LABEL: Record<string, string> = {
+  fetched: "已抓取政策文本",
+  failed: "政策页抓取失败",
+  absent: "未发现政策入口",
+  unknown: "无法确认",
+};
+
+const REVIEWER_LABEL: Record<string, string> = {
+  none: "尚未复核",
+  ok: "复核完成",
+  failed: "复核失败",
+};
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+export default function ProductReviewPage() {
+  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState("");
+  const [pastedText, setPastedText] = useState("");
+  const [items, setItems] = useState<ProductReviewSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<ProductReviewDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [reviewerBusy, setReviewerBusy] = useState(false);
+  const [exporting, setExporting] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const loadList = useCallback(async (nextOffset = offset) => {
+    try {
+      const page = await listProductReviews(PAGE_SIZE, nextOffset);
+      setItems(page.items);
+      setTotal(page.total);
+      setOffset(nextOffset);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "读取产品审查列表失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [offset]);
+
+  useEffect(() => {
+    void loadList(0);
+  }, [loadList]);
+
+  // 审查进行中时轮询详情与列表，完成后自动停
+  useEffect(() => {
+    if (!selected || selected.status !== "running") return;
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const next = await getProductReview(selected.id);
+          setSelected(next);
+          await loadList();
+        } catch {
+          // 轮询失败静默，下一轮再试
+        }
+      })();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [selected, loadList]);
+
+  async function submit() {
+    const trimmedTitle = title.trim();
+    const trimmedUrl = url.trim();
+    const trimmedPast = pastedText.trim();
+    if (!trimmedTitle) {
+      setError("请填写产品/平台名称");
+      return;
+    }
+    if (!trimmedUrl && !trimmedPast) {
+      setError("请提供产品网址，或粘贴页面正文/产品描述");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const payload: { title: string; url?: string; pasted_text?: string } = {
+        title: trimmedTitle,
+      };
+      if (trimmedUrl) payload.url = trimmedUrl;
+      if (trimmedPast) payload.pasted_text = trimmedPast;
+      const detail = await createProductReview(payload);
+      setSelected(detail);
+      setTitle("");
+      setUrl("");
+      setPastedText("");
+      await loadList(0);
+      setNotice(
+        detail.status === "running"
+          ? "已抓取取证并发起内容审查，完成后会自动出现在详情中。"
+          : "已完成取证与页面观测：未发现可审查的隐私政策文本，结论仅基于观测。",
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "创建产品审查失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openDetail(productId: string) {
+    setError("");
+    setNotice("");
+    try {
+      const detail = await getProductReview(productId);
+      setSelected(detail);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "读取产品审查详情失败");
+    }
+  }
+
+  async function runReviewer() {
+    if (!selected) return;
+    setReviewerBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await triggerProductReviewer(selected.id);
+      const detail = await getProductReview(selected.id);
+      setSelected(detail);
+      setNotice("独立复核完成：意见与主结论并列展示，不改变主结论。");
+      await loadList();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "独立复核失败");
+      const detail = await getProductReview(selected.id).catch(() => null);
+      if (detail) setSelected(detail);
+    } finally {
+      setReviewerBusy(false);
+    }
+  }
+
+  async function exportReport(format: "md" | "docx" | "pdf") {
+    if (!selected) return;
+    setExporting(format);
+    setError("");
+    try {
+      await downloadProductReviewReport(selected.id, selected.title, format);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出报告失败");
+    } finally {
+      setExporting("");
+    }
+  }
+
+  const observationsByKey: ProductObservation[] = selected?.observations ?? [];
+  const notes: ProductReviewerNote[] = selected?.reviewer_notes ?? [];
+
+  return (
+    <AppShell active="product-review">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">产品/平台合规审查</h1>
+          <p className="mt-1 max-w-[70ch] text-xs leading-6 text-ink-muted">
+            输入产品网址（或粘贴页面正文/产品描述），系统抓取取证并审查可发现的隐私政策，同时给出页面可观测事实。
+            结论基于公开可观测信息，不构成法律意见；观测项为启发式，不等于实际数据处理行为。
+          </p>
+        </div>
+        <p className="font-mono text-xs text-ink-muted">共 {total} 条产品审查</p>
+      </div>
+
+      <section className="mt-6 border border-line bg-surface px-6 py-6">
+        <h2 className="text-sm text-ink">发起审查</h2>
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <label htmlFor="product-title" className="text-xs text-ink-muted">
+              产品/平台名称
+            </label>
+            <input
+              id="product-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="例如：示例商城 App"
+              className="mt-1 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+            />
+          </div>
+          <div>
+            <label htmlFor="product-url" className="text-xs text-ink-muted">
+              产品网址（可选，与正文至少填一项）
+            </label>
+            <input
+              id="product-url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://example.com/"
+              className="mt-1 h-11 w-full border border-line bg-surface px-3 font-mono text-sm text-ink outline-none focus:border-ink"
+            />
+          </div>
+        </div>
+        <div className="mt-4">
+          <label htmlFor="product-pasted" className="text-xs text-ink-muted">
+            粘贴页面正文/产品描述（抓取失败或页面由 JS 渲染时使用）
+          </label>
+          <textarea
+            id="product-pasted"
+            rows={4}
+            value={pastedText}
+            onChange={(event) => setPastedText(event.target.value)}
+            placeholder="粘贴产品页可读正文、产品介绍或隐私政策文本；基于粘贴文本时无法观测页面结构。"
+            className="mt-1 w-full border border-line bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[11px] leading-5 text-ink-muted">
+            仅抓取公开页面，不执行 JS、不带登录态；单页上限 2 MB。无隐私政策入口将直接判定为「发现高风险项」。
+          </p>
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={busy}
+            className="h-11 border border-ink px-5 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+          >
+            {busy ? "提交中…" : "发起产品审查"}
+          </button>
+        </div>
+      </section>
+
+      {error ? (
+        <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mt-4 border-l-2 border-ok pl-3 text-xs text-ok">
+          {notice}
+        </p>
+      ) : null}
+
+      <section className="mt-8">
+        <div className="flex items-center justify-between border-b border-line pb-2">
+          <h2 className="text-sm text-ink">审查记录</h2>
+          <span className="text-xs text-ink-muted">按创建时间倒序</span>
+        </div>
+        {loading ? (
+          <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+        ) : items.length === 0 ? (
+          <div className="py-12 text-center">
+            <p className="text-sm text-ink">还没有产品审查记录</p>
+            <p className="mt-2 text-xs text-ink-muted">
+              在上方输入产品网址或粘贴正文后发起审查，页面观测与隐私政策结论会出现在这里。
+            </p>
+          </div>
+        ) : (
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                <th className="py-2 pr-4 font-normal">产品/平台</th>
+                <th className="hidden py-2 pr-4 font-normal sm:table-cell">取证</th>
+                <th className="hidden py-2 pr-4 font-normal md:table-cell">政策</th>
+                <th className="py-2 pr-4 font-normal">结论</th>
+                <th className="hidden py-2 pr-4 font-normal lg:table-cell">复核</th>
+                <th className="hidden py-2 pr-4 font-normal lg:table-cell">创建时间</th>
+                <th className="py-2 text-right font-normal">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id} className="border-b border-line align-middle">
+                  <td className="py-3 pr-4">
+                    <span className="block max-w-[32ch] truncate text-sm text-ink">
+                      {item.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      {item.source_kind === "pasted" ? "粘贴正文" : "在线抓取"} ·{" "}
+                      <span className={STATUS_COLOR[item.status] ?? ""}>
+                        {STATUS_LABEL[item.status] ?? item.status}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted sm:table-cell">
+                    {FETCH_LABEL[item.fetch_status] ?? item.fetch_status}
+                  </td>
+                  <td className="hidden py-3 pr-4 text-xs text-ink-muted md:table-cell">
+                    {POLICY_LABEL[item.policy_status] ?? item.policy_status}
+                  </td>
+                  <td className="py-3 pr-4 text-xs">
+                    <span className={VERDICT_COLOR[item.verdict] ?? "text-ink-muted"}>
+                      {item.verdict_label || "未定稿"}
+                    </span>
+                  </td>
+                  <td className="hidden py-3 pr-4 text-xs text-ink-muted lg:table-cell">
+                    {REVIEWER_LABEL[item.reviewer_status] ?? item.reviewer_status}
+                  </td>
+                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                    {formatTime(item.created_at)}
+                  </td>
+                  <td className="py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void openDetail(item.id)}
+                      className="text-xs text-accent underline underline-offset-4"
+                    >
+                      查看详情
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {items.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+            <span className="font-mono">
+              共 {total} 条 · 每页 {PAGE_SIZE} 条
+            </span>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => void loadList(Math.max(0, offset - PAGE_SIZE))}
+                disabled={offset === 0}
+                className="h-9 border border-line px-3 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <span className="font-mono">
+                第 {Math.floor(offset / PAGE_SIZE) + 1} /{" "}
+                {Math.max(1, Math.ceil(total / PAGE_SIZE))} 页
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadList(offset + PAGE_SIZE)}
+                disabled={offset + PAGE_SIZE >= total}
+                className="h-9 border border-line px-3 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {selected ? (
+        <section className="mt-10 border-t border-line pt-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-serif text-xl text-ink">{selected.title}</h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                <span className={STATUS_COLOR[selected.status] ?? ""}>
+                  {STATUS_LABEL[selected.status] ?? selected.status}
+                </span>
+                {" · "}
+                <span className={VERDICT_COLOR[selected.verdict] ?? "text-ink-muted"}>
+                  {selected.verdict_label || "结论未定稿"}
+                </span>
+                {" · 复核："}
+                {REVIEWER_LABEL[selected.reviewer_status] ?? selected.reviewer_status}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void exportReport("md")}
+                disabled={Boolean(exporting) || selected.status !== "completed"}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                {exporting === "md" ? "导出中…" : "导出 Markdown"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportReport("docx")}
+                disabled={Boolean(exporting) || selected.status !== "completed"}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                {exporting === "docx" ? "导出中…" : "导出 Word"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportReport("pdf")}
+                disabled={Boolean(exporting) || selected.status !== "completed"}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                {exporting === "pdf" ? "导出中…" : "导出 PDF"}
+              </button>
+            </div>
+          </div>
+
+          {selected.fetch_error ? (
+            <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">
+              {selected.fetch_error}
+            </p>
+          ) : null}
+          {selected.content_warning ? (
+            <p className="mt-2 border-l-2 border-warn pl-3 text-xs text-warn">
+              {selected.content_warning}
+            </p>
+          ) : null}
+
+          <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 text-xs text-ink-muted md:grid-cols-4">
+            <div>
+              <dt>输入网址</dt>
+              <dd className="truncate font-mono text-ink" title={selected.input_url}>
+                {selected.input_url || "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>取证来源</dt>
+              <dd className="text-ink">
+                {selected.source_kind === "pasted" ? "粘贴正文" : "在线抓取"}
+                {" · "}
+                {FETCH_LABEL[selected.fetch_status] ?? selected.fetch_status}
+              </dd>
+            </div>
+            <div>
+              <dt>隐私政策</dt>
+              <dd className="text-ink">
+                {POLICY_LABEL[selected.policy_status] ?? selected.policy_status}
+              </dd>
+            </div>
+            <div>
+              <dt>快照 SHA-256</dt>
+              <dd className="truncate font-mono text-ink" title={selected.html_sha256}>
+                {selected.html_sha256 ? `${selected.html_sha256.slice(0, 16)}…` : "—"}
+              </dd>
+            </div>
+          </dl>
+          {selected.policy_url ? (
+            <p className="mt-2 truncate font-mono text-[11px] text-ink-muted">
+              政策地址：{selected.policy_url}
+            </p>
+          ) : null}
+
+          <div className="mt-6">
+            <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+              页面可观测事实
+            </h3>
+            <table className="mt-2 w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-line text-xs text-ink-muted">
+                  <th className="py-2 pr-3 font-normal">观测项</th>
+                  <th className="py-2 pr-3 font-normal">结果</th>
+                  <th className="py-2 pr-3 font-normal">严重度</th>
+                  <th className="py-2 font-normal">证据</th>
+                </tr>
+              </thead>
+              <tbody>
+                {observationsByKey.map((item) => (
+                  <tr key={item.key} className="border-b border-line align-top">
+                    <td className="py-2 pr-3 text-ink">{item.label}</td>
+                    <td className="py-2 pr-3 text-ink-muted">
+                      {OBS_STATUS_LABEL[item.status] ?? item.status}
+                    </td>
+                    <td
+                      className={`py-2 pr-3 ${SEVERITY_COLOR[item.severity] ?? "text-ink-muted"}`}
+                    >
+                      {SEVERITY_LABEL[item.severity] ?? item.severity}
+                    </td>
+                    <td className="py-2 text-ink-muted">{item.evidence || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+              观测为启发式：{observationsByKey[0]?.heuristic ?? ""}
+              {observationsByKey.length > 0 ? " 等。" : ""}报告附录逐项列出方法与误报提示。
+            </p>
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div>
+              <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+                隐私政策内容审查
+              </h3>
+              {selected.review_summary ? (
+                <div className="mt-2 text-[13px] leading-7 text-ink">
+                  <p>
+                    结论 {selected.review_summary.findings_count} 条（高{" "}
+                    {selected.review_summary.high} / 中 {selected.review_summary.medium} / 低{" "}
+                    {selected.review_summary.low}，缺口 {selected.review_summary.gap_count}）；
+                    规则集 {selected.review_summary.rule_set_version || "—"}
+                  </p>
+                  {selected.review_id ? (
+                    <Link
+                      href={`/reviews/${selected.review_id}`}
+                      className="mt-1 inline-block text-xs text-accent underline underline-offset-4"
+                    >
+                      去逐条复核（采纳 / 驳回 / 意见留痕）
+                    </Link>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-2 text-[13px] leading-7 text-ink-muted">
+                  未发现可审查的隐私政策文本，内容审查未执行。建议补充公开可访问的隐私政策后重新发起。
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+                  独立复核意见
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => void runReviewer()}
+                  disabled={
+                    reviewerBusy ||
+                    selected.status !== "completed"
+                  }
+                  className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                >
+                  {reviewerBusy ? "复核中…" : "发起独立复核"}
+                </button>
+              </div>
+              <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+                复核由独立 AI 角色完成：只出意见（支持/质疑/补充），不改变主结论、不否决报告；最终裁决人为合规人员。
+                需在服务端开启 IDCA_REVIEWER_ENABLED。
+              </p>
+              {selected.reviewer_error ? (
+                <p className="mt-2 text-xs text-danger">{selected.reviewer_error}</p>
+              ) : null}
+              {notes.length === 0 ? (
+                <p className="mt-2 text-[13px] text-ink-muted">尚未执行独立复核。</p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {notes.map((note) => (
+                    <li key={note.id} className="border-l-2 border-line pl-3 text-[13px]">
+                      <p className="text-xs text-ink-muted">
+                        <span
+                          className={
+                            note.stance === "question"
+                              ? "text-warn"
+                              : note.stance === "supplement"
+                                ? "text-accent"
+                                : "text-ok"
+                          }
+                        >
+                          {STANCE_LABEL[note.stance] ?? note.stance}
+                        </span>
+                        {" · "}
+                        {note.target_type}:{note.target_key}
+                        {note.quote ? ` · 「${note.quote.slice(0, 40)}」` : ""}
+                      </p>
+                      <p className="mt-1 leading-6 text-ink">{note.comment}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </AppShell>
+  );
+}
