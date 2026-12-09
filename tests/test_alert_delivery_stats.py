@@ -129,6 +129,56 @@ async def test_stats_failure_reasons(client, tokens, session):
     assert sum(reasons.values()) == data["failed"] == 5
 
 
+def _iso(value: datetime) -> str:
+    return value.isoformat().replace("+00:00", "Z")
+
+
+async def test_stats_custom_window(client, tokens, session):
+    await _record(session, event="win-recent", delivered=True, days_ago=3)
+    await _record(session, event="win-mid", delivered=False, days_ago=20)
+    await _record(session, event="win-old", delivered=False, days_ago=60)
+
+    now = datetime.now(UTC)
+    since = now - timedelta(days=7)
+    first = await client.get(
+        f"{PATH}?since={_iso(since)}&until={_iso(now)}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    data = first.json()["data"]
+    assert data["total"] == 1 and data["sent"] == 1
+    assert data["since"] and data["until"]
+    assert len(data["daily"]) == 8
+    assert data["window_days"] == 8
+
+    since2 = now - timedelta(days=25)
+    until2 = now - timedelta(days=15)
+    second = await client.get(
+        f"{PATH}?since={_iso(since2)}&until={_iso(until2)}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    body = second.json()["data"]
+    assert body["total"] == 1 and body["failed"] == 1
+    assert len(body["daily"]) == 11
+
+    only_since = await client.get(
+        f"{PATH}?since={_iso(since)}", headers=auth_header(tokens["reviewer"])
+    )
+    assert only_since.status_code == 422
+
+    reversed_window = await client.get(
+        f"{PATH}?since={_iso(now)}&until={_iso(since)}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert reversed_window.status_code == 422
+
+    too_long = await client.get(
+        f"{PATH}?since={_iso(now - timedelta(days=120))}&until={_iso(now)}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert too_long.status_code == 422
+
+
 async def test_stats_window_parameter_and_isolation(client, tokens, session):
     await _record(session, event="stats-recent", delivered=True, days_ago=2)
     await _record(session, event="stats-window", delivered=False, days_ago=10)

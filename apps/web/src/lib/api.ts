@@ -838,8 +838,16 @@ export function askLaw(payload: {
   });
 }
 
-export function getAlertDeliveryStats(days = 7): Promise<AlertDeliveryStats> {
-  return request<AlertDeliveryStats>(`/api/v1/alert-deliveries/stats?days=${days}`);
+export function getAlertDeliveryStats(
+  params: { days?: number; since?: string; until?: string } = {},
+): Promise<AlertDeliveryStats> {
+  const query = new URLSearchParams();
+  if (params.days) query.set("days", String(params.days));
+  if (params.since) query.set("since", params.since);
+  if (params.until) query.set("until", params.until);
+  return request<AlertDeliveryStats>(
+    `/api/v1/alert-deliveries/stats?${query.toString()}`,
+  );
 }
 
 export function listAlertDeliveries(params: {

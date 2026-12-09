@@ -85,7 +85,12 @@ export default function DeliveriesPage() {
           limit: PAGE_SIZE,
           offset: pageIndex * PAGE_SIZE,
         }),
-        getAlertDeliveryStats(7),
+        getAlertDeliveryStats({
+          days: 7,
+          // 统计接口要求自定义区间两端齐备：只选一端时回落到近 7 天
+          since: since && until ? dayStart(since) : undefined,
+          until: since && until ? dayEnd(until) : undefined,
+        }),
       ]);
       setItems(page.items);
       setTotal(page.total);
@@ -176,6 +181,8 @@ export default function DeliveriesPage() {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const dailyMax = Math.max(1, ...(stats?.daily ?? []).map((point) => point.total));
+  const rangeLabel =
+    since && until ? `${since} ~ ${until}` : `近 ${stats?.window_days ?? 7} 天`;
 
   return (
     <AppShell active="deliveries">
@@ -195,7 +202,7 @@ export default function DeliveriesPage() {
 
         {allowed !== false && stats ? (
           <section className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border border-line bg-surface px-4 py-3 text-xs text-ink-muted">
-            <span className="font-mono">近 {stats.window_days} 天</span>
+            <span className="font-mono">{rangeLabel}</span>
             <span>
               投递 <span className="font-mono text-ink">{stats.total}</span>
             </span>
@@ -248,7 +255,7 @@ export default function DeliveriesPage() {
               </span>
             ) : null}
             <span className="flex items-center gap-2">
-              近 {stats.window_days} 天趋势
+              趋势
               <span className="flex h-5 items-end gap-[2px]" aria-hidden>
                 {stats.daily.map((point) => {
                   const totalHeight =

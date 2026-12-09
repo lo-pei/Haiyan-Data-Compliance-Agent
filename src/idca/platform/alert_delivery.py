@@ -69,13 +69,43 @@ def classify_failure_reason(message: str) -> str:
 
 
 async def delivery_stats(
-    session: AsyncSession, tenant_id: str, *, days: int = STATS_DEFAULT_DAYS
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    days: int = STATS_DEFAULT_DAYS,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> dict:
-    """近 N 天投递成功率与失败最多的来源事件（租户内，按 created_at 窗口）。"""
-    if days <= 0:
-        raise ValueError("统计窗口必须大于 0")
-    cutoff = datetime.now(UTC) - timedelta(days=days)
-    base = [AlertDelivery.tenant_id == tenant_id, AlertDelivery.created_at >= cutoff]
+    """投递成功率与失败事件：默认近 N 天，也支持显式起止（两端都给、最长 90 天）。"""
+    now = datetime.now(UTC)
+    if since is not None or until is not None:
+        if since is None or until is None:
+            raise ValueError("自定义区间需同时提供开始与结束时间")
+        if until <= since:
+            raise ValueError("结束时间必须晚于开始时间")
+        if until - since > timedelta(days=90):
+            raise ValueError("统计区间不能超过 90 天")
+        base = [
+            AlertDelivery.tenant_id == tenant_id,
+            AlertDelivery.created_at >= since,
+            AlertDelivery.created_at <= until,
+        ]
+        day_list = [
+            (since.date() + timedelta(days=offset)).isoformat()
+            for offset in range((until.date() - since.date()).days + 1)
+        ]
+    else:
+        if days <= 0:
+            raise ValueError("统计窗口必须大于 0")
+        cutoff = now - timedelta(days=days)
+        base = [
+            AlertDelivery.tenant_id == tenant_id,
+            AlertDelivery.created_at >= cutoff,
+        ]
+        day_list = [
+            (now.date() - timedelta(days=offset)).isoformat()
+            for offset in range(days - 1, -1, -1)
+        ]
 
     total = await session.scalar(
         select(func.count()).select_from(AlertDelivery).where(*base)
@@ -144,10 +174,8 @@ async def delivery_stats(
             entry["sent"] += int(count)
         elif status == STATUS_FAILED:
             entry["failed"] += int(count)
-    today = datetime.now(UTC).date()
     daily = []
-    for offset in range(days - 1, -1, -1):
-        day = (today - timedelta(days=offset)).isoformat()
+    for day in day_list:
         entry = daily_map.get(day, {"sent": 0, "failed": 0})
         daily.append(
             {
@@ -173,7 +201,9 @@ async def delivery_stats(
     reasons.sort(key=lambda item: (-item["count"], item["reason"]))
 
     return {
-        "window_days": days,
+        "window_days": len(day_list),
+        "since": since.isoformat() if since else None,
+        "until": until.isoformat() if until else None,
         "total": total,
         "sent": sent,
         "failed": failed,

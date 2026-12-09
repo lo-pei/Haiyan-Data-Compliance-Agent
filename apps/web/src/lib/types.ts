@@ -1296,6 +1296,8 @@ export type AlertDeliveryReasonStat = {
 
 export type AlertDeliveryStats = {
   window_days: number;
+  since: string | null;
+  until: string | null;
   total: number;
   sent: number;
   failed: number;

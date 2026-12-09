@@ -1631,6 +1631,8 @@ class AlertDeliveryReasonStat(BaseModel):
 
 class AlertDeliveryStatsRead(BaseModel):
     window_days: int
+    since: str | None = None
+    until: str | None = None
     total: int
     sent: int
     failed: int

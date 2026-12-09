@@ -76,12 +76,25 @@ async def delivery_stats(
     session: SessionDep,
     user: WorkflowReadUser,
     days: Annotated[int, Query(ge=1, le=30)] = service.STATS_DEFAULT_DAYS,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> ApiResponse[AlertDeliveryStatsRead]:
-    """近 N 天投递成功率与失败最多的事件（租户内）。"""
-    data = await service.delivery_stats(session, user.tenant_id, days=days)
+    """投递成功率与失败事件：默认近 N 天，也支持显式起止（最长 90 天）。"""
+    try:
+        data = await service.delivery_stats(
+            session,
+            user.tenant_id,
+            days=days,
+            since=_as_utc(since),
+            until=_as_utc(until),
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
     return ApiResponse(
         data=AlertDeliveryStatsRead(
             window_days=data["window_days"],
+            since=data["since"],
+            until=data["until"],
             total=data["total"],
             sent=data["sent"],
             failed=data["failed"],
