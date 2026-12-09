@@ -12,6 +12,7 @@ const NAV = [
   { key: "law", label: "法规检索", href: "/law" },
   { key: "dpia", label: "影响评估", href: "/dpia" },
   { key: "product-review", label: "产品审查", href: "/product-review" },
+  { key: "cross-border", label: "数据出境", href: "/cross-border" },
   { key: "incidents", label: "安全事件", href: "/incidents" },
   { key: "remediation", label: "整改闭环", href: "/remediation" },
   { key: "deliveries", label: "通知投递", href: "/deliveries" },
@@ -71,6 +72,7 @@ export default function AppShell({
     if (
       item.key === "dpia" ||
       item.key === "product-review" ||
+      item.key === "cross-border" ||
       item.key === "incidents" ||
       item.key === "remediation" ||
       item.key === "deliveries"

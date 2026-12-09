@@ -20,6 +20,9 @@ import type {
   ClassificationRuleTestResult,
   ClassificationRuleVersionPage,
   ClassificationSettings,
+  CrossBorderAssessment,
+  CrossBorderPage,
+  CrossBorderTemplate,
   DataMap,
   DataSourceDetail,
   DataSourceItem,
@@ -1167,6 +1170,42 @@ export function downloadProductReviewReport(
   return downloadFile(
     `/api/v1/product-reviews/${productId}/report?format=${format}`,
     `产品审查-${title}.${format}`,
+    "导出报告失败",
+  );
+}
+
+export function getCrossBorderTemplate(): Promise<CrossBorderTemplate> {
+  return request<CrossBorderTemplate>("/api/v1/cross-border/template");
+}
+
+export function createCrossBorder(payload: {
+  title: string;
+  answers: Record<string, string | string[]>;
+}): Promise<CrossBorderAssessment> {
+  return request<CrossBorderAssessment>("/api/v1/cross-border", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listCrossBorder(limit = 10, offset = 0): Promise<CrossBorderPage> {
+  return request<CrossBorderPage>(
+    `/api/v1/cross-border?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function getCrossBorder(assessmentId: string): Promise<CrossBorderAssessment> {
+  return request<CrossBorderAssessment>(`/api/v1/cross-border/${assessmentId}`);
+}
+
+export function downloadCrossBorderReport(
+  assessmentId: string,
+  title: string,
+  format: "md" | "docx" | "pdf" = "md",
+): Promise<void> {
+  return downloadFile(
+    `/api/v1/cross-border/${assessmentId}/report?format=${format}`,
+    `数据出境评估-${title}.${format}`,
     "导出报告失败",
   );
 }

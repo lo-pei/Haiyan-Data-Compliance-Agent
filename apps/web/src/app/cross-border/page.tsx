@@ -1,0 +1,554 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import {
+  ApiError,
+  createCrossBorder,
+  downloadCrossBorderReport,
+  getCrossBorder,
+  getCrossBorderTemplate,
+  listCrossBorder,
+} from "@/lib/api";
+import type {
+  CrossBorderAssessment,
+  CrossBorderObligation,
+  CrossBorderQuestion,
+  CrossBorderTemplate,
+} from "@/lib/types";
+
+const PAGE_SIZE = 10;
+
+const STATUS_LABEL: Record<string, string> = {
+  done: "已完成",
+  partial: "部分完成",
+  missing: "缺失",
+  todo: "待核对",
+  na: "不适用",
+};
+
+const STATUS_COLOR: Record<string, string> = {
+  done: "text-ok",
+  partial: "text-warn",
+  missing: "text-danger",
+  todo: "text-ink-muted",
+  na: "text-ink-muted",
+};
+
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function obligationStatusLabel(item: CrossBorderObligation): string {
+  if (!item.applicable) return "不适用";
+  return STATUS_LABEL[item.status] ?? item.status;
+}
+
+export default function CrossBorderPage() {
+  const [template, setTemplate] = useState<CrossBorderTemplate | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [title, setTitle] = useState("");
+  const [items, setItems] = useState<CrossBorderAssessment[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<CrossBorderAssessment | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const loadList = useCallback(async (nextOffset = offset) => {
+    try {
+      const page = await listCrossBorder(PAGE_SIZE, nextOffset);
+      setItems(page.items);
+      setTotal(page.total);
+      setOffset(nextOffset);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "读取出境评估列表失败");
+    }
+  }, [offset]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [tpl, page] = await Promise.all([
+          getCrossBorderTemplate(),
+          listCrossBorder(PAGE_SIZE, 0),
+        ]);
+        setTemplate(tpl);
+        const initial: Record<string, string | string[]> = {};
+        for (const question of tpl.questions) {
+          initial[question.id] = question.type === "multi" ? [] : "";
+        }
+        setAnswers(initial);
+        setItems(page.items);
+        setTotal(page.total);
+        setOffset(0);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "加载问卷失败");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  function setSingle(questionId: string, value: string) {
+    setAnswers((current) => ({ ...current, [questionId]: value }));
+  }
+
+  function toggleMulti(questionId: string, key: string) {
+    setAnswers((current) => {
+      const values = Array.isArray(current[questionId])
+        ? (current[questionId] as string[])
+        : [];
+      const next = values.includes(key)
+        ? values.filter((item) => item !== key)
+        : [...values, key];
+      return { ...current, [questionId]: next };
+    });
+  }
+
+  async function submit() {
+    if (!template) return;
+    if (!title.trim()) {
+      setError("请填写评估标题（例如「客户数据出境评估 2026Q4」）");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const payloadAnswers: Record<string, string | string[]> = {};
+      for (const question of template.questions) {
+        const value = answers[question.id];
+        if (Array.isArray(value)) {
+          if (value.length > 0) payloadAnswers[question.id] = value;
+        } else if (value && value.trim()) {
+          payloadAnswers[question.id] = value.trim();
+        }
+      }
+      const result = await createCrossBorder({
+        title: title.trim(),
+        answers: payloadAnswers,
+      });
+      setSelected(result);
+      await loadList(0);
+      setNotice(
+        result.status === "completed"
+          ? `判定完成：${result.route_label}`
+          : "必答项未填完，已保存为草稿；补齐后可重新提交。",
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "提交评估失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openDetail(assessmentId: string) {
+    setError("");
+    setNotice("");
+    try {
+      setSelected(await getCrossBorder(assessmentId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "读取评估失败");
+    }
+  }
+
+  async function exportReport(format: "md" | "docx" | "pdf") {
+    if (!selected) return;
+    setExporting(format);
+    setError("");
+    try {
+      await downloadCrossBorderReport(selected.id, selected.title, format);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出报告失败");
+    } finally {
+      setExporting("");
+    }
+  }
+
+  function renderQuestion(question: CrossBorderQuestion) {
+    const value = answers[question.id];
+    if (question.type === "multi") {
+      const checked = Array.isArray(value) ? value : [];
+      return (
+        <fieldset key={question.id} className="lg:col-span-2">
+          <legend className="text-xs text-ink-muted">
+            {question.text}
+            {question.advice ? (
+              <span className="ml-2 text-[11px] text-ink-muted/70">{question.advice}</span>
+            ) : null}
+          </legend>
+          <div className="mt-2 space-y-1">
+            {question.options.map((option) => (
+              <label key={option.key} className="flex items-start gap-2 text-[13px] text-ink">
+                <input
+                  id={`cb-ex-${option.key}`}
+                  type="checkbox"
+                  checked={checked.includes(option.key)}
+                  onChange={() => toggleMulti(question.id, option.key)}
+                  className="mt-1 h-4 w-4 cursor-pointer accent-[var(--ink)]"
+                />
+                <span className="leading-6">{option.label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      );
+    }
+    if (question.type === "text") {
+      const textValue = typeof value === "string" ? value : "";
+      const long = (question.max_length ?? 0) > 120;
+      return (
+        <div key={question.id} className={long ? "lg:col-span-2" : ""}>
+          <label htmlFor={`cb-${question.id}`} className="text-xs text-ink-muted">
+            {question.text}
+            {question.required ? <span className="text-danger"> *</span> : null}
+          </label>
+          {long ? (
+            <textarea
+              id={`cb-${question.id}`}
+              rows={2}
+              value={textValue}
+              maxLength={question.max_length ?? 500}
+              onChange={(event) => setSingle(question.id, event.target.value)}
+              className="mt-1 w-full border border-line bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
+            />
+          ) : (
+            <input
+              id={`cb-${question.id}`}
+              value={textValue}
+              maxLength={question.max_length ?? 200}
+              onChange={(event) => setSingle(question.id, event.target.value)}
+              className="mt-1 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+            />
+          )}
+        </div>
+      );
+    }
+    const singleValue = typeof value === "string" ? value : "";
+    return (
+      <div key={question.id}>
+        <label htmlFor={`cb-${question.id}`} className="text-xs text-ink-muted">
+          {question.text}
+          {question.required ? <span className="text-danger"> *</span> : null}
+        </label>
+        <select
+          id={`cb-${question.id}`}
+          value={singleValue}
+          onChange={(event) => setSingle(question.id, event.target.value)}
+          className="mt-1 h-11 w-full border border-line bg-surface px-2 text-sm text-ink outline-none focus:border-ink"
+        >
+          <option value="">请选择</option>
+          {question.options.map((option) => (
+            <option key={option.key} value={option.key}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {question.advice ? (
+          <p className="mt-1 text-[11px] leading-5 text-ink-muted/80">{question.advice}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <AppShell active="cross-border">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">企业数据出境合规评估</h1>
+          <p className="mt-1 max-w-[72ch] text-xs leading-6 text-ink-muted">
+            按场景问卷判定应走「安全评估 / 标准合同备案或认证 / 豁免」的路径，并列出义务清单与缺项。
+            结论基于自述场景与内置法规阈值，不构成法律意见；对外使用前需法务复核。
+          </p>
+        </div>
+        <p className="font-mono text-xs text-ink-muted">
+          {template
+            ? `问卷 ${template.questionnaire_version} · 规则 ${template.rule_version} · 共 ${total} 条评估`
+            : `共 ${total} 条评估`}
+        </p>
+      </div>
+
+      <section className="mt-6 border border-line bg-surface px-6 py-6">
+        <h2 className="text-sm text-ink">场景问卷</h2>
+        {loading || !template ? (
+          <p className="py-8 text-xs text-ink-muted">正在加载问卷…</p>
+        ) : (
+          <>
+            <div className="mt-4">
+              <label htmlFor="cb-title" className="text-xs text-ink-muted">
+                评估标题<span className="text-danger"> *</span>
+              </label>
+              <input
+                id="cb-title"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="例如：客户数据出境评估 2026Q4"
+                className="mt-1 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink lg:w-2/3"
+              />
+            </div>
+            <div className="mt-5 grid gap-4 lg:grid-cols-2">
+              {template.questions.map((question) => renderQuestion(question))}
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[11px] leading-5 text-ink-muted">
+                必答项未填完将保存为草稿（不给出确定路径）。豁免只免于三类申报程序，不免除告知、单独同意与影响评估义务。
+              </p>
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={busy}
+                className="h-11 border border-ink px-5 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+              >
+                {busy ? "判定中…" : "提交评估"}
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+
+      {error ? (
+        <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mt-4 border-l-2 border-ok pl-3 text-xs text-ok">
+          {notice}
+        </p>
+      ) : null}
+
+      <section className="mt-8">
+        <div className="flex items-center justify-between border-b border-line pb-2">
+          <h2 className="text-sm text-ink">评估记录</h2>
+          <span className="text-xs text-ink-muted">按创建时间倒序</span>
+        </div>
+        {loading ? (
+          <p className="py-10 text-xs text-ink-muted">正在加载…</p>
+        ) : items.length === 0 ? (
+          <div className="py-12 text-center">
+            <p className="text-sm text-ink">还没有出境评估记录</p>
+            <p className="mt-2 text-xs text-ink-muted">
+              填写上方问卷并提交后，判定路径、义务清单与报告会出现在这里。
+            </p>
+          </div>
+        ) : (
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                <th className="py-2 pr-4 font-normal">标题</th>
+                <th className="hidden py-2 pr-4 font-normal sm:table-cell">判定路径</th>
+                <th className="py-2 pr-4 font-normal">状态</th>
+                <th className="hidden py-2 pr-4 font-normal lg:table-cell">创建时间</th>
+                <th className="py-2 text-right font-normal">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id} className="border-b border-line align-middle">
+                  <td className="py-3 pr-4">
+                    <span className="block max-w-[36ch] truncate text-sm text-ink">
+                      {item.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      规则 {item.rule_version}
+                    </span>
+                  </td>
+                  <td className="hidden py-3 pr-4 text-xs text-ink sm:table-cell">
+                    {item.route_label || "—"}
+                  </td>
+                  <td className="py-3 pr-4 text-xs">
+                    <span
+                      className={
+                        item.status === "completed" ? "text-ok" : "text-warn"
+                      }
+                    >
+                      {item.status === "completed" ? "已完成" : "草稿"}
+                    </span>
+                  </td>
+                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                    {formatTime(item.created_at)}
+                  </td>
+                  <td className="py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void openDetail(item.id)}
+                      className="text-xs text-accent underline underline-offset-4"
+                    >
+                      查看详情
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {items.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+            <span className="font-mono">
+              共 {total} 条 · 每页 {PAGE_SIZE} 条
+            </span>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => void loadList(Math.max(0, offset - PAGE_SIZE))}
+                disabled={offset === 0}
+                className="h-9 border border-line px-3 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <span className="font-mono">
+                第 {Math.floor(offset / PAGE_SIZE) + 1} /{" "}
+                {Math.max(1, Math.ceil(total / PAGE_SIZE))} 页
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadList(offset + PAGE_SIZE)}
+                disabled={offset + PAGE_SIZE >= total}
+                className="h-9 border border-line px-3 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {selected ? (
+        <section className="mt-10 border-t border-line pt-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-serif text-xl text-ink">{selected.title}</h2>
+              <p className="mt-1 text-sm text-ink">{selected.route_label || "待补充必答项"}</p>
+              <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                问卷 {selected.questionnaire_version} · 规则 {selected.rule_version} ·{" "}
+                {selected.status === "completed" ? "已完成" : "草稿"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void exportReport("md")}
+                disabled={Boolean(exporting)}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                {exporting === "md" ? "导出中…" : "导出 Markdown"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportReport("docx")}
+                disabled={Boolean(exporting)}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                {exporting === "docx" ? "导出中…" : "导出 Word"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportReport("pdf")}
+                disabled={Boolean(exporting)}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                {exporting === "pdf" ? "导出中…" : "导出 PDF"}
+              </button>
+            </div>
+          </div>
+
+          {selected.missing.length > 0 ? (
+            <div className="mt-4 border-l-2 border-warn pl-3">
+              <p className="text-xs text-warn">待补充必答项（草稿不给出确定路径）</p>
+              <ul className="mt-1 list-inside list-disc text-[13px] text-ink">
+                {selected.missing.map((entry) => (
+                  <li key={entry.id}>{entry.text}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {selected.boundary_notes.length > 0 ? (
+            <div className="mt-4 border-l-2 border-warn pl-3">
+              <p className="text-xs text-warn">边界与提示</p>
+              <ul className="mt-1 space-y-1 text-[13px] leading-6 text-ink">
+                {selected.boundary_notes.map((note) => (
+                  <li key={note}>· {note}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="mt-6">
+            <h3 className="text-xs uppercase tracking-wider text-ink-muted">义务清单</h3>
+            <table className="mt-2 w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-line text-xs text-ink-muted">
+                  <th className="py-2 pr-3 font-normal">义务</th>
+                  <th className="hidden py-2 pr-3 font-normal sm:table-cell">性质</th>
+                  <th className="py-2 pr-3 font-normal">状态</th>
+                  <th className="py-2 font-normal">依据</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selected.obligations.map((item) => (
+                  <tr key={`${item.id}-${item.title}`} className="border-b border-line align-top">
+                    <td className="py-2 pr-3 text-ink">
+                      {item.title}
+                      {item.advice ? (
+                        <span className="mt-1 block text-[11px] leading-5 text-ink-muted">
+                          {item.advice}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="hidden py-2 pr-3 text-xs text-ink-muted sm:table-cell">
+                      {item.kind === "recommended" ? "建议" : "法定义务"}
+                    </td>
+                    <td
+                      className={`py-2 pr-3 ${
+                        item.applicable
+                          ? STATUS_COLOR[item.status] ?? "text-ink-muted"
+                          : "text-ink-muted"
+                      }`}
+                    >
+                      {obligationStatusLabel(item)}
+                    </td>
+                    <td className="py-2 text-xs text-ink-muted">
+                      {item.citation?.law}
+                      {item.citation?.article}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div>
+              <h3 className="text-xs uppercase tracking-wider text-ink-muted">判定依据</h3>
+              <ul className="mt-2 space-y-1 text-[13px] leading-6 text-ink">
+                {selected.citations.map((citation) => (
+                  <li key={citation.code}>
+                    <span className="text-ink">
+                      {citation.law}
+                      {citation.article}
+                    </span>
+                    <span className="text-ink-muted">：{citation.note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-xs uppercase tracking-wider text-ink-muted">结论</h3>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-[13px] leading-6 text-ink">
+                {selected.conclusion}
+              </pre>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </AppShell>
+  );
+}

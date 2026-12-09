@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-09 · 对应版本 `v0.153.0` · 对应 CR [CR-20261209-193](2026/CR-20261209-193-cross-border-backend.md)
+> 最后更新：2026-12-09 · 对应版本 `v0.154.0` · 对应 CR [CR-20261209-194](2026/CR-20261209-194-cross-border-frontend.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.153.0` |
+| 当前版本 | `v0.154.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -159,6 +159,7 @@
 | 产品审查主链路 | `/api/v1/product-reviews`（POST 创建 / GET 列表 / GET 详情 / GET 报告，权限复用 `review:read/write`）：抓取首页（CR-190 加固抓取器）→ 隐私政策发现与二次抓取（可见正文 ≥500 字算可达）→ 7 项观测 → 政策/粘贴正文经 `DocumentService.create_from_text` 进入既有审查流水线（33 规则 + 语义通道）→ 读取时惰性定稿三档结论（`WHERE status='running' AND verdict=''` 条件更新，幂等）；三张新表（迁移 0061：`product_reviews` / `product_observations` / `product_reviewer_notes`），快照 gzip + SHA-256 + final_url；Markdown/Word/PDF 报告为独立函数，复用租户抬头与版式；审计 `product_review_created` / `product_review_exported`；独立复核端点与前端页见 CR-192（CR-191） |
 | 产品审查独立复核 | `llm/product_reviewer.py`（Prompt `product-reviewer-v1`：防提示注入、target/stance 白名单、quote 逐字校验、去重与 30 条上限、整份结构非法即失败）+ `build_reviewer_channel()`（`IDCA_REVIEWER_ENABLED/MODEL/BASE_URL/API_KEY/TIMEOUT_SECONDS/MAX_NOTES`，默认关闭、模型与端点可回落主 LLM）；`ProductService.run_reviewer`（要求 completed；失败记 `reviewer_status=failed` 并 503；成功按 `run_id` 追加意见并更新模型/Prompt 版本/时间）；`POST /product-reviews/{id}/reviewer-notes`（`review:write`，审计 `product_reviewer_triggered` 仅计数与版本）；报告「六、独立复核意见」章节生效；前端 `/product-review` 页面与导航（录入/列表/观测表/逐条复核跳转/复核区/三格式导出/2s 轮询）；无迁移（CR-192） |
 | 数据出境评估 | `/api/v1/cross-border`（GET 模板 / POST 创建 / GET 列表与详情 / GET 报告，权限 `workflow:read/write`）：14 题场景问卷 + 六项豁免；`knowledge/cross_border.py` 规则表（问卷/引用/版本）→ `evaluate()` 确定性判定 R0–R7（CIIO/重要数据→安全评估；豁免→免三类程序；敏感 ≥1 万或非敏感 ≥100 万→安全评估；10 万–100 万→标准合同或认证；敏感 <1 万且总数 <10 万→边界建议法务确认；其余豁免）；义务清单（O1 告知与单独同意 / O2 影响评估 / O3 按路径 / O4 出境记录建议）与缺口推导，draft 不给确定路径；新表 `cross_border_assessments`（迁移 0062，答案/义务/引用全量快照）；Markdown/Word/PDF 九章报告；审计 `cross_border_created` / `cross_border_report_exported`；前端页见 CR-194（CR-193） |
+| 数据出境评估前端页 | `/cross-border` 页面：模板动态渲染 14 题问卷（单选下拉/六项豁免复选/文本）、提交后就地展示路径标签+状态+边界提示+待补充项+义务清单（状态着色）+判定依据+结论原文、Markdown/Word/PDF 导出、记录列表分页与详情回看；导航「数据出境」（workflow 角色）；演示记录「演示：客户数据出境评估 2026Q4」（CR-194） |
 
 ## 3. 接口清单
 
@@ -414,7 +415,9 @@ docker compose up -d --build
 
 - 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见按「最新在前」混排展示，未按 `run_id` 折叠或对比，也无「意见已处理/忽略」标记；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 
-- 数据出境评估（CR-193）：问卷与规则静态内置，法规修订需改规则表并升 `RULE_VERSION`，条号与阈值对外使用前需法务复核；「重要数据不确定」与「含敏感 <1 万且总数 <10 万」只给边界提示；目的地等自由文本明文入库无脱敏；判定不按目的地改变路径；未与 DPIA 自动关联；列表无筛选与页码跳转；无修改/重评（重新提交生成新评估）；权限复用 `workflow:*` 未细分 `crossborder:*`；前端页面尚未提供（CR-194）。
+- 数据出境评估（CR-193）：问卷与规则静态内置，法规修订需改规则表并升 `RULE_VERSION`，条号与阈值对外使用前需法务复核；「重要数据不确定」与「含敏感 <1 万且总数 <10 万」只给边界提示；目的地等自由文本明文入库无脱敏；判定不按目的地改变路径；未与 DPIA 自动关联；列表无筛选与页码跳转；无修改/重评（重新提交生成新评估）；权限复用 `workflow:*` 未细分 `crossborder:*`。
+
+- 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页无「复制结论/重新评估」快捷入口（重新提交即新记录）；列表无状态/路径筛选与页码跳转；导出为整份报告、无单章导出。
 
 ## 8. 下一步（按优先级）
 

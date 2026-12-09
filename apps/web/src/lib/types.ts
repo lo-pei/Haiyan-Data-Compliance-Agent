@@ -1098,6 +1098,78 @@ export type ProductReviewerRun = {
   notes: ProductReviewerNote[];
 };
 
+export type CrossBorderQuestionOption = {
+  key: string;
+  label: string;
+};
+
+export type CrossBorderQuestion = {
+  id: string;
+  text: string;
+  required: boolean;
+  type: "single" | "multi" | "text";
+  options: CrossBorderQuestionOption[];
+  advice: string;
+  max_length?: number | null;
+};
+
+export type CrossBorderExemption = {
+  key: string;
+  text: string;
+  citation: string;
+};
+
+export type CrossBorderTemplate = {
+  questionnaire_version: string;
+  rule_version: string;
+  questions: CrossBorderQuestion[];
+  exemptions: CrossBorderExemption[];
+};
+
+export type CrossBorderObligation = {
+  id: string;
+  title: string;
+  requirement: string;
+  citation: { code: string; law: string; article: string; note: string };
+  applicable: boolean;
+  kind: "mandatory" | "recommended";
+  status: "done" | "partial" | "missing" | "todo" | "na";
+  advice: string;
+};
+
+export type CrossBorderCitation = {
+  code: string;
+  law: string;
+  article: string;
+  note: string;
+};
+
+export type CrossBorderAssessment = {
+  id: string;
+  title: string;
+  questionnaire_version: string;
+  rule_version: string;
+  answers: Record<string, string | string[]>;
+  route: string;
+  route_label: string;
+  obligations: CrossBorderObligation[];
+  missing: { id: string; text: string }[];
+  citations: CrossBorderCitation[];
+  boundary_notes: string[];
+  conclusion: string;
+  status: "completed" | "draft";
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CrossBorderPage = {
+  items: CrossBorderAssessment[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type IncidentSla = {
   deadline: string;
   hours_left: number;
