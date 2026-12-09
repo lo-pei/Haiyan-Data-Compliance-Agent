@@ -338,6 +338,7 @@ docs/changelog/
 | [CR-20261209-193](2026/CR-20261209-193-cross-border-backend.md) | 2026-12-09 | v0.152.0 → v0.153.0 | feat | 数据出境评估后端：`knowledge/cross_border.py`（14 题问卷 + 六项豁免 + 八条法规引用 + 版本）+ `evaluate()` 确定性判定 R0–R7（CIIO/重要数据→评估；豁免→免三类程序；敏感≥1万或非敏感≥100万→评估；10万–100万→标准合同或认证；敏感<1万且<10万→边界）+ 义务清单与缺口（draft 不给路径）；新表 `cross_border_assessments`（迁移 0062，全量快照）；`/api/v1/cross-border` 四端点（`workflow:read/write`，审计 created/exported）；Markdown/Word/PDF 九章报告 | src/idca、alembic、tests、docs | A | 生效 |
 | [CR-20261209-194](2026/CR-20261209-194-cross-border-frontend.md) | 2026-12-09 | v0.153.0 → v0.154.0 | feat | 数据出境评估前端页：`/cross-border` 模板动态渲染 14 题问卷（单选/多选豁免/文本）、路径标签+义务清单（状态着色）+判定依据+结论、Markdown/Word/PDF 导出、记录列表与详情；导航「数据出境」（workflow 角色）；浏览器实测五条判定路径。五 CR 计划（产品审查 190–192 + 数据出境 193–194）收官 | apps/web、docs | A | 生效 |
 | [CR-20261210-195](2026/CR-20261210-195-review-semantic-snapshot.md) | 2026-12-10 | v0.154.0 → v0.155.0 | feat | 审查记录写入语义通道快照：`SemanticChannel` 暴露 `model/prompt_version`，`execute` 在调用前写入（失败也保留「尝试了什么」）；`reviews` 新增 `semantic_model` / `semantic_prompt_version` 两列（迁移 0063）；ReviewRead 与审查详情页展示（空串隐藏）；测试覆盖成功/失败两条快照断言 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-196](2026/CR-20261210-196-documents-search-pagination.md) | 2026-12-10 | v0.155.0 → v0.156.0 | feat | 工作台「最近文档」搜索与分页：`GET /api/v1/documents` 新增可选 `keyword`（文件名 ilike、≤100 字符），响应形状不变（兼容）；前端多取一条探测 hasMore、文件名搜索框（按钮/Enter）与清空、每页 20 的上一页/下一页、筛选态摘要与空态；勾选跨页保留、全选仅当前页；新增分页/关键词测试；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

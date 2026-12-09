@@ -58,6 +58,45 @@ async def test_create_from_text_document(session):
         )
 
 
+async def test_list_documents_pagination_and_keyword(client, tokens):
+    headers = auth_header(tokens["reviewer"])
+    for name in ("pgtest-alpha.txt", "pgtest-beta.txt", "pgtest-gamma.txt"):
+        uploaded = await client.post(
+            "/api/v1/documents",
+            files={"file": (name, POLICY, "text/plain")},
+            headers=headers,
+        )
+        assert uploaded.status_code == 201
+
+    first = await client.get(
+        "/api/v1/documents",
+        params={"keyword": "pgtest", "limit": 2, "offset": 0},
+        headers=headers,
+    )
+    assert first.status_code == 200
+    assert len(first.json()["data"]) == 2
+    second = await client.get(
+        "/api/v1/documents",
+        params={"keyword": "pgtest", "limit": 2, "offset": 2},
+        headers=headers,
+    )
+    assert len(second.json()["data"]) == 1
+    names = {item["filename"] for item in first.json()["data"]} | {
+        second.json()["data"][0]["filename"]
+    }
+    assert names == {"pgtest-alpha.txt", "pgtest-beta.txt", "pgtest-gamma.txt"}
+
+    filtered = await client.get(
+        "/api/v1/documents", params={"keyword": "pgtest-beta"}, headers=headers
+    )
+    assert [item["filename"] for item in filtered.json()["data"]] == ["pgtest-beta.txt"]
+
+    empty = await client.get(
+        "/api/v1/documents", params={"keyword": "不存在的关键字"}, headers=headers
+    )
+    assert empty.json()["data"] == []
+
+
 async def test_upload_requires_auth(client):
     response = await client.post(
         "/api/v1/documents",

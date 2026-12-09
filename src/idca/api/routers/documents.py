@@ -61,9 +61,10 @@ async def list_documents(
     user: DocumentReadUser,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    keyword: Annotated[str | None, Query(max_length=100)] = None,
 ) -> ApiResponse[list[DocumentRead]]:
     documents = await DocumentService(session).list_documents(
-        user.tenant_id, limit=limit, offset=offset
+        user.tenant_id, limit=limit, offset=offset, keyword=keyword
     )
     return ApiResponse(
         data=[DocumentRead.model_validate(document) for document in documents],

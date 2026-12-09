@@ -18,6 +18,8 @@ import {
 import type { DocumentItem, ReviewStats, ReviewSummary } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+// 「最近文档」每页条数；请求时多取一条用来判断是否还有下一页
+const DOC_PAGE_SIZE = 20;
 
 const REVIEW_STATUS_VALUES = ["pending", "running", "completed", "failed"];
 
@@ -91,6 +93,11 @@ export default function WorkbenchPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [statusFilter, setStatusFilter] = useState("all");
   const [listRestored, setListRestored] = useState(false);
+  // 「最近文档」按文件名搜索与分页（多取一条判断是否还有下一页）
+  const [docOffset, setDocOffset] = useState(0);
+  const [docQuery, setDocQuery] = useState("");
+  const [docKeyword, setDocKeyword] = useState("");
+  const [docHasMore, setDocHasMore] = useState(false);
   const [scope, setScope] = useState<ScopeValue>("auto");
   const [ruleVersion, setRuleVersion] = useState("");
   const [loading, setLoading] = useState(true);
@@ -100,15 +107,21 @@ export default function WorkbenchPage() {
   const [dragging, setDragging] = useState(false);
 
   const refresh = useCallback(
-    async (index = pageIndex, status = statusFilter) => {
+    async (
+      index = pageIndex,
+      status = statusFilter,
+      docIndex = docOffset,
+      keyword = docQuery,
+    ) => {
       try {
         const [documentList, reviewPage, reviewStats] = await Promise.all([
-          listDocuments(),
+          listDocuments(DOC_PAGE_SIZE + 1, docIndex, keyword),
           // 默认视图不携带状态参数，避免后端把 "all" 当作非法枚举
-        listReviews(PAGE_SIZE, index * PAGE_SIZE, status === "all" ? "" : status),
+          listReviews(PAGE_SIZE, index * PAGE_SIZE, status === "all" ? "" : status),
           getReviewStats(),
         ]);
-        setDocuments(documentList);
+        setDocuments(documentList.slice(0, DOC_PAGE_SIZE));
+        setDocHasMore(documentList.length > DOC_PAGE_SIZE);
         setReviews(reviewPage.items);
         setReviewTotal(reviewPage.total);
         setStats(reviewStats);
@@ -124,7 +137,7 @@ export default function WorkbenchPage() {
         setLoading(false);
       }
     },
-    [pageIndex, statusFilter],
+    [pageIndex, statusFilter, docOffset, docQuery],
   );
 
   // 先恢复地址栏里的筛选与页码，再发第一次列表请求（避免先请求默认视图再纠正）
@@ -178,6 +191,12 @@ export default function WorkbenchPage() {
 
   function toggleAllDocs() {
     setSelectedDocIds(allParsedSelected ? [] : parsedDocIds);
+  }
+
+  function applyDocSearch() {
+    const keyword = docKeyword.trim();
+    setDocOffset(0);
+    setDocQuery(keyword);
   }
 
   async function runBatchReviews() {
@@ -273,7 +292,7 @@ export default function WorkbenchPage() {
           </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">
-          {documents.length} 份文档 · {reviewTotal} 次审查
+          本页 {documents.length} 份文档{docQuery ? "（已筛选）" : ""} · {reviewTotal} 次审查
           {ruleVersion ? ` · 规则集 ${ruleVersion}` : ""}
         </div>
       </div>
@@ -555,7 +574,37 @@ export default function WorkbenchPage() {
       <section className="mt-8">
         <div className="flex items-center justify-between border-b border-line pb-2">
           <h2 className="text-sm text-ink">最近文档</h2>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              id="doc-keyword"
+              value={docKeyword}
+              onChange={(event) => setDocKeyword(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") applyDocSearch();
+              }}
+              placeholder="按文件名搜索"
+              className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            />
+            <button
+              type="button"
+              onClick={applyDocSearch}
+              className="h-8 border border-line px-3 text-xs text-ink-muted hover:border-ink hover:text-ink"
+            >
+              搜索
+            </button>
+            {docQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDocKeyword("");
+                  setDocOffset(0);
+                  setDocQuery("");
+                }}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                清空
+              </button>
+            ) : null}
             <span className="text-xs text-ink-muted">按上传时间倒序</span>
             {selectedDocIds.length > 0 ? (
               <button
@@ -574,9 +623,13 @@ export default function WorkbenchPage() {
           <p className="py-10 text-xs text-ink-muted">正在加载…</p>
         ) : documents.length === 0 ? (
           <div className="py-14 text-center">
-            <p className="text-sm text-ink">还没有文档</p>
+            <p className="text-sm text-ink">
+              {docQuery ? `没有匹配「${docQuery}」的文档` : "还没有文档"}
+            </p>
             <p className="mt-2 text-xs text-ink-muted">
-              上传第一份隐私政策后，系统会自动切分条款并生成风险清单。
+              {docQuery
+                ? "可换关键词或点「清空」恢复完整列表。"
+                : "上传第一份隐私政策后，系统会自动切分条款并生成风险清单。"}
             </p>
           </div>
         ) : (
@@ -651,6 +704,32 @@ export default function WorkbenchPage() {
             </tbody>
           </table>
         )}
+        {documents.length > 0 || docOffset > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+            <span className="font-mono">
+              每页 {DOC_PAGE_SIZE} 份 · 第 {Math.floor(docOffset / DOC_PAGE_SIZE) + 1} 页
+              {docQuery ? ` · 搜索「${docQuery}」` : ""}
+            </span>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setDocOffset(Math.max(0, docOffset - DOC_PAGE_SIZE))}
+                disabled={docOffset === 0}
+                className="h-9 border border-line px-3 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                onClick={() => setDocOffset(docOffset + DOC_PAGE_SIZE)}
+                disabled={!docHasMore}
+                className="h-9 border border-line px-3 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
     </AppShell>
   );

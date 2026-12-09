@@ -95,14 +95,19 @@ class DocumentService:
         return document
 
     async def list_documents(
-        self, tenant_id: str, limit: int = 20, offset: int = 0
+        self,
+        tenant_id: str,
+        limit: int = 20,
+        offset: int = 0,
+        keyword: str | None = None,
     ) -> list[Document]:
+        """最近文档列表；keyword 按文件名模糊匹配（大小写不敏感）。"""
+        statement = select(Document).where(Document.tenant_id == tenant_id)
+        cleaned = (keyword or "").strip()
+        if cleaned:
+            statement = statement.where(Document.filename.ilike(f"%{cleaned}%"))
         documents = await self.session.scalars(
-            select(Document)
-            .where(Document.tenant_id == tenant_id)
-            .order_by(Document.created_at.desc())
-            .limit(limit)
-            .offset(offset)
+            statement.order_by(Document.created_at.desc()).limit(limit).offset(offset)
         )
         return list(documents)
 

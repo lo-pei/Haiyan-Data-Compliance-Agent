@@ -196,8 +196,17 @@ export function fetchMe(): Promise<User> {
   return request<User>("/api/v1/auth/me");
 }
 
-export function listDocuments(): Promise<DocumentItem[]> {
-  return request<DocumentItem[]>("/api/v1/documents");
+export function listDocuments(
+  limit = 20,
+  offset = 0,
+  keyword = "",
+): Promise<DocumentItem[]> {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (keyword) query.set("keyword", keyword);
+  return request<DocumentItem[]>(`/api/v1/documents?${query.toString()}`);
 }
 
 export function listReviews(limit = 10, offset = 0, status = ""): Promise<ReviewPage> {
