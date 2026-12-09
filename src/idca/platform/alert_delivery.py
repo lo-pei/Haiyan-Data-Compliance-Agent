@@ -37,6 +37,37 @@ PURGE_DEFAULT_DAYS = 90
 STATS_DEFAULT_DAYS = 7
 
 
+def classify_failure_reason(message: str) -> str:
+    """把投递失败原因归类到固定桶（只用于统计展示，不改变原始错误文本）。"""
+    text = (message or "").strip()
+    if not text:
+        return "无错误信息"
+    lowered = text.lower()
+    if "timeout" in lowered or "timed out" in lowered:
+        return "超时"
+    if (
+        "dns" in lowered
+        or "getaddrinfo" in lowered
+        or "name or service not known" in lowered
+        or "nodename nor servname" in lowered
+    ):
+        return "域名解析"
+    if "certificate" in lowered or "ssl" in lowered or "tls" in lowered:
+        return "证书/TLS"
+    if "http 4" in lowered:
+        return "HTTP 4xx"
+    if "http 5" in lowered:
+        return "HTTP 5xx"
+    if (
+        "connection refused" in lowered
+        or "connection reset" in lowered
+        or "connect" in lowered
+        or "unreachable" in lowered
+    ):
+        return "连接失败"
+    return "其他"
+
+
 async def delivery_stats(
     session: AsyncSession, tenant_id: str, *, days: int = STATS_DEFAULT_DAYS
 ) -> dict:
@@ -127,6 +158,20 @@ async def delivery_stats(
             }
         )
 
+    reason_rows = await session.execute(
+        select(AlertDelivery.last_error).where(
+            *base, AlertDelivery.status == STATUS_FAILED
+        )
+    )
+    reason_counts: dict[str, int] = {}
+    for (last_error,) in reason_rows:
+        reason = classify_failure_reason(last_error or "")
+        reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    reasons = [
+        {"reason": reason, "count": count} for reason, count in reason_counts.items()
+    ]
+    reasons.sort(key=lambda item: (-item["count"], item["reason"]))
+
     return {
         "window_days": days,
         "total": total,
@@ -136,6 +181,7 @@ async def delivery_stats(
         "by_event": events[:5],
         "by_channel": channels,
         "daily": daily,
+        "by_reason": reasons[:5],
     }
 
 Sender = Callable[[str, dict], Awaitable[tuple[bool, str]]]

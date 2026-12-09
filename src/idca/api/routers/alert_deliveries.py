@@ -13,6 +13,7 @@ from idca.api.schemas import (
     AlertDeliveryEventStat,
     AlertDeliveryPage,
     AlertDeliveryRead,
+    AlertDeliveryReasonStat,
     AlertDeliveryRetryBatchRead,
     AlertDeliveryRetryBatchRequest,
     AlertDeliveryStatsRead,
@@ -90,6 +91,7 @@ async def delivery_stats(
                 AlertDeliveryChannelStat(**item) for item in data["by_channel"]
             ],
             daily=[AlertDeliveryDailyPoint(**item) for item in data["daily"]],
+            by_reason=[AlertDeliveryReasonStat(**item) for item in data["by_reason"]],
         ),
         trace_id=getattr(request.state, "trace_id", ""),
     )

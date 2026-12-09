@@ -1624,6 +1624,11 @@ class AlertDeliveryDailyPoint(BaseModel):
     total: int = 0
 
 
+class AlertDeliveryReasonStat(BaseModel):
+    reason: str
+    count: int = 0
+
+
 class AlertDeliveryStatsRead(BaseModel):
     window_days: int
     total: int
@@ -1633,6 +1638,7 @@ class AlertDeliveryStatsRead(BaseModel):
     by_event: list[AlertDeliveryEventStat] = []
     by_channel: list[AlertDeliveryChannelStat] = []
     daily: list[AlertDeliveryDailyPoint] = []
+    by_reason: list[AlertDeliveryReasonStat] = []
 
 
 class AlertDeliveryPage(BaseModel):

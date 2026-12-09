@@ -228,6 +228,14 @@ export default function DeliveriesPage() {
                   .join("、")}
               </span>
             ) : null}
+            {stats.by_reason.length > 0 ? (
+              <span>
+                失败原因：
+                {stats.by_reason
+                  .map((entry) => `${entry.reason}（${entry.count}）`)
+                  .join("、")}
+              </span>
+            ) : null}
             {stats.by_channel.length > 0 ? (
               <span>
                 通道：

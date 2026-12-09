@@ -29,6 +29,7 @@ async def _record(
     days_ago: int = 1,
     tenant: str = TENANT_A,
     channel: str = "webhook",
+    error: str = "",
 ):
     return await record_delivery(
         session,
@@ -38,6 +39,7 @@ async def _record(
         payload={"event": event},
         delivered=delivered,
         channel=channel,
+        error=error,
         now=datetime.now(UTC) - timedelta(days=days_ago),
     )
 
@@ -88,6 +90,43 @@ async def test_stats_channel_and_daily(client, tokens, session):
     assert sum(point["failed"] for point in data["daily"]) == data["failed"] == 1
     dates = [point["date"] for point in data["daily"]]
     assert dates == sorted(dates)
+
+
+async def test_stats_failure_reasons(client, tokens, session):
+    await _record(session, event="r1", delivered=False, error="request timeout after 5s")
+    await _record(session, event="r2", delivered=False, error="getaddrinfo failed")
+    await _record(session, event="r3", delivered=False, error="HTTP 502 bad gateway")
+    await _record(session, event="r4", delivered=False, error="boom")
+    # record_delivery 会把空 error 归一为「推送失败」，这里直接落一行空错误覆盖「无错误信息」桶
+    session.add(
+        AlertDelivery(
+            tenant_id=TENANT_A,
+            channel="webhook",
+            event="r5",
+            target="https://hook.example.com/stats",
+            payload="{}",
+            payload_digest="",
+            status="failed",
+            attempts=1,
+            last_error="",
+        )
+    )
+    await session.commit()
+    await _record(session, event="ok", delivered=True)
+
+    response = await client.get(
+        f"{PATH}?days=7", headers=auth_header(tokens["reviewer"])
+    )
+    data = response.json()["data"]
+    reasons = {item["reason"]: item["count"] for item in data["by_reason"]}
+    assert reasons == {
+        "超时": 1,
+        "域名解析": 1,
+        "HTTP 5xx": 1,
+        "其他": 1,
+        "无错误信息": 1,
+    }
+    assert sum(reasons.values()) == data["failed"] == 5
 
 
 async def test_stats_window_parameter_and_isolation(client, tokens, session):

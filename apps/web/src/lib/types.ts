@@ -1289,6 +1289,11 @@ export type AlertDeliveryDailyPoint = {
   total: number;
 };
 
+export type AlertDeliveryReasonStat = {
+  reason: string;
+  count: number;
+};
+
 export type AlertDeliveryStats = {
   window_days: number;
   total: number;
@@ -1298,6 +1303,7 @@ export type AlertDeliveryStats = {
   by_event: AlertDeliveryEventStat[];
   by_channel: AlertDeliveryChannelStat[];
   daily: AlertDeliveryDailyPoint[];
+  by_reason: AlertDeliveryReasonStat[];
 };
 
 export type RemediationAttachment = {
