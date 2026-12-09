@@ -1332,6 +1332,11 @@ class ProductReviewerNote(Base):
     stance: Mapped[str] = mapped_column(String(16), default="support")
     comment: Mapped[str] = mapped_column(Text, default="")
     quote: Mapped[str] = mapped_column(Text, default="")
+    # 人工「已处理」标记：复核意见不改变结论，但可被责任人认领并留痕
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    acknowledged_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

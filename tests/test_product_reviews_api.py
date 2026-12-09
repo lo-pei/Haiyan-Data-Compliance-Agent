@@ -460,6 +460,76 @@ async def test_product_reviewer_unavailable_and_requires_completed(
     assert "boom" in detail.json()["data"]["reviewer_error"]
 
 
+async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog
+
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "复核标记演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    _patch_reviewer(
+        monkeypatch,
+        {
+            "notes": [
+                {
+                    "target_type": "conclusion",
+                    "target_key": "verdict",
+                    "stance": "question",
+                    "comment": "建议人工核实政策入口是否由 JS 注入。",
+                }
+            ]
+        },
+    )
+    run = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    note = run.json()["data"]["notes"][0]
+    assert note["acknowledged_at"] is None
+
+    ack_url = (
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes/{note['id']}/acknowledge"
+    )
+    ack = await client.post(ack_url, headers=headers)
+    assert ack.status_code == 200, ack.text
+    acked = ack.json()["data"]
+    assert acked["acknowledged_at"]
+    assert acked["acknowledged_by"] == "reviewer@idca.local"
+
+    def _as_dt(value: str) -> datetime:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        # SQLite 读出的时间不带时区，统一按 UTC 归一后再比较
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+    again = await client.post(ack_url, headers=headers)
+    assert again.status_code == 200
+    # 首次响应序列化内存中的带时区时间，重读来自 SQLite 的裸时间——按时间值比较
+    assert _as_dt(again.json()["data"]["acknowledged_at"]) == _as_dt(
+        acked["acknowledged_at"]
+    )
+
+    detail = await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
+    persisted = detail.json()["data"]["reviewer_notes"][0]
+    assert _as_dt(persisted["acknowledged_at"]) == _as_dt(acked["acknowledged_at"])
+
+    outsider = await client.post(ack_url, headers=auth_header(tokens["outsider"]))
+    assert outsider.status_code == 404
+    auditor = await client.post(ack_url, headers=auth_header(tokens["auditor"]))
+    assert auditor.status_code == 403
+
+    events = list(
+        await session.scalars(
+            select(AuditLog).where(AuditLog.event == "product_reviewer_note_acknowledged")
+        )
+    )
+    assert events
+
+
 async def test_run_reviewer_requires_completed_status(session):
     import pytest
     from conftest import TENANT_A

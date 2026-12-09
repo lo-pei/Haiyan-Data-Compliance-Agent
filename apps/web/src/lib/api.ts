@@ -56,6 +56,7 @@ import type {
   OpenApiRequestLogPage,
   ProductReviewDetail,
   ProductReviewPage,
+  ProductReviewerNote,
   ProductReviewerRun,
   Review,
   ReviewPage,
@@ -1177,6 +1178,16 @@ export function getProductReview(productId: string): Promise<ProductReviewDetail
 export function triggerProductReviewer(productId: string): Promise<ProductReviewerRun> {
   return request<ProductReviewerRun>(
     `/api/v1/product-reviews/${productId}/reviewer-notes`,
+    { method: "POST" },
+  );
+}
+
+export function acknowledgeProductReviewerNote(
+  productId: string,
+  noteId: string,
+): Promise<ProductReviewerNote> {
+  return request<ProductReviewerNote>(
+    `/api/v1/product-reviews/${productId}/reviewer-notes/${noteId}/acknowledge`,
     { method: "POST" },
   );
 }

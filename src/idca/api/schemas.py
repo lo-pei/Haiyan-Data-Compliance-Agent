@@ -1816,6 +1816,8 @@ class ProductReviewerNoteRead(BaseModel):
     stance: str
     comment: str
     quote: str = ""
+    acknowledged_at: datetime | None = None
+    acknowledged_by: str = ""
     created_at: datetime
 
 

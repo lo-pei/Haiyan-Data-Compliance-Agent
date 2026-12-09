@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
+  acknowledgeProductReviewerNote,
   ApiError,
   createProductReview,
   downloadProductReviewReport,
@@ -93,6 +94,37 @@ function formatTime(value: string): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+type ReviewerRunGroup = {
+  runId: string;
+  model: string;
+  promptVersion: string;
+  createdAt: string;
+  notes: ProductReviewerNote[];
+};
+
+/** 按 run 归组复核意见：接口按时间倒序返回，这里保留首次出现顺序。 */
+function groupNotesByRun(notes: ProductReviewerNote[]): ReviewerRunGroup[] {
+  const groups: ReviewerRunGroup[] = [];
+  const index = new Map<string, ReviewerRunGroup>();
+  for (const note of notes) {
+    let group = index.get(note.run_id);
+    if (!group) {
+      group = {
+        runId: note.run_id,
+        model: note.model,
+        promptVersion: note.prompt_version,
+        createdAt: note.created_at,
+        notes: [],
+      };
+      index.set(note.run_id, group);
+      groups.push(group);
+    }
+    group.notes.push(note);
+    if (note.created_at > group.createdAt) group.createdAt = note.created_at;
+  }
+  return groups;
+}
+
 export default function ProductReviewPage() {
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
@@ -104,6 +136,7 @@ export default function ProductReviewPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [reviewerBusy, setReviewerBusy] = useState(false);
+  const [ackBusy, setAckBusy] = useState("");
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -212,6 +245,20 @@ export default function ProductReviewPage() {
     }
   }
 
+  async function acknowledgeNote(noteId: string) {
+    if (!selected) return;
+    setAckBusy(noteId);
+    setError("");
+    try {
+      await acknowledgeProductReviewerNote(selected.id, noteId);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "标记复核意见失败");
+    } finally {
+      setAckBusy("");
+    }
+  }
+
   async function exportReport(format: "md" | "docx" | "pdf") {
     if (!selected) return;
     setExporting(format);
@@ -227,6 +274,7 @@ export default function ProductReviewPage() {
 
   const observationsByKey: ProductObservation[] = selected?.observations ?? [];
   const notes: ProductReviewerNote[] = selected?.reviewer_notes ?? [];
+  const noteGroups = groupNotesByRun(notes);
 
   return (
     <AppShell active="product-review">
@@ -590,32 +638,59 @@ export default function ProductReviewPage() {
               {selected.reviewer_error ? (
                 <p className="mt-2 text-xs text-danger">{selected.reviewer_error}</p>
               ) : null}
-              {notes.length === 0 ? (
+              {noteGroups.length === 0 ? (
                 <p className="mt-2 text-[13px] text-ink-muted">尚未执行独立复核。</p>
               ) : (
-                <ul className="mt-2 space-y-2">
-                  {notes.map((note) => (
-                    <li key={note.id} className="border-l-2 border-line pl-3 text-[13px]">
-                      <p className="text-xs text-ink-muted">
-                        <span
-                          className={
-                            note.stance === "question"
-                              ? "text-warn"
-                              : note.stance === "supplement"
-                                ? "text-accent"
-                                : "text-ok"
-                          }
-                        >
-                          {STANCE_LABEL[note.stance] ?? note.stance}
-                        </span>
-                        {" · "}
-                        {note.target_type}:{note.target_key}
-                        {note.quote ? ` · 「${note.quote.slice(0, 40)}」` : ""}
-                      </p>
-                      <p className="mt-1 leading-6 text-ink">{note.comment}</p>
-                    </li>
-                  ))}
-                </ul>
+                noteGroups.map((group, groupIndex) => (
+                  <details
+                    key={group.runId}
+                    open={groupIndex === 0}
+                    className="mt-2 border border-line px-3 py-2"
+                  >
+                    <summary className="cursor-pointer text-xs text-ink-muted">
+                      {groupIndex === 0 ? "最近一次复核" : "历史复核"} ·{" "}
+                      {group.model || "—"} · Prompt {group.promptVersion || "—"} ·{" "}
+                      {formatTime(group.createdAt)} · {group.notes.length} 条
+                    </summary>
+                    <ul className="mt-2 space-y-2">
+                      {group.notes.map((note) => (
+                        <li key={note.id} className="border-l-2 border-line pl-3 text-[13px]">
+                          <p className="text-xs text-ink-muted">
+                            <span
+                              className={
+                                note.stance === "question"
+                                  ? "text-warn"
+                                  : note.stance === "supplement"
+                                    ? "text-accent"
+                                    : "text-ok"
+                              }
+                            >
+                              {STANCE_LABEL[note.stance] ?? note.stance}
+                            </span>
+                            {" · "}
+                            {note.target_type}:{note.target_key}
+                            {note.quote ? ` · 「${note.quote.slice(0, 40)}」` : ""}
+                          </p>
+                          <p className="mt-1 leading-6 text-ink">{note.comment}</p>
+                          <p className="mt-1 text-[11px] text-ink-muted">
+                            {note.acknowledged_at ? (
+                              `已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}`
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void acknowledgeNote(note.id)}
+                                disabled={ackBusy === note.id}
+                                className="text-accent underline underline-offset-4 disabled:opacity-40"
+                              >
+                                {ackBusy === note.id ? "处理中…" : "标记已处理"}
+                              </button>
+                            )}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ))
               )}
             </div>
           </div>

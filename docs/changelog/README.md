@@ -342,6 +342,7 @@ docs/changelog/
 | [CR-20261210-197](2026/CR-20261210-197-review-keyword-filter.md) | 2026-12-10 | v0.156.0 → v0.157.0 | feat | 工作台审查记录按文档文件名搜索：`GET /api/v1/reviews` 新增可选 `keyword`（≤100 字符，`document_filename` ilike，与 status/document_id 并列、total 同步收紧）；前端搜索框（按钮/Enter）+ 清空、关键词写入 URL `q`（与 status/page 一并恢复与回填、搜索重置页码）、空态区分；测试覆盖精确/公共/组合/无命中；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-198](2026/CR-20261210-198-product-review-retention.md) | 2026-12-10 | v0.157.0 → v0.158.0 | feat | 产品审查留存清理：`purge_products`（按 created_at 过期整行删除，连带观测与复核意见，dry-run 计数，不动关联文档与审查）+ `scripts/purge_product_reviews.py`（`--days`/`--dry-run`，审计 `product_reviews_purged`）；配置 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）；3 项测试；无迁移 | src/idca、scripts、tests、docs | A | 生效 |
 | [CR-20261210-199](2026/CR-20261210-199-content-view-audit.md) | 2026-12-10 | v0.158.0 → v0.159.0 | feat | 敏感读取留痕：`GET /documents/{id}/segments` 写 `document_content_viewed`（document_id、段落数）；`GET /reviews/{id}` 仅在 completed/failed 时写 `review_viewed`（状态、结论数、document_id），运行中轮询不写；审计页事件筛选新增两项；测试覆盖两类事件；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-200](2026/CR-20261210-200-reviewer-note-acknowledge.md) | 2026-12-10 | v0.159.0 → v0.160.0 | feat | 复核意见按 run 折叠与「已处理」标记：`product_reviewer_notes` 新增 `acknowledged_at`/`acknowledged_by`（迁移 0064）；`POST /product-reviews/{id}/reviewer-notes/{note}/acknowledge`（`review:write`，租户+产品双校验、幂等不覆盖、审计 `product_reviewer_note_acknowledged`）；前端复核区按 run 分组（最近展开/历史折叠）与标记按钮；测试覆盖幂等/跨租户/权限/审计 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -207,6 +207,39 @@ async def trigger_product_reviewer(
     )
 
 
+@router.post(
+    "/{product_id}/reviewer-notes/{note_id}/acknowledge",
+    response_model=ApiResponse[ProductReviewerNoteRead],
+)
+async def acknowledge_product_reviewer_note(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    product_id: str,
+    note_id: str,
+) -> ApiResponse[ProductReviewerNoteRead]:
+    """把一条复核意见标记为「已处理」：只留痕，不改变主结论。"""
+    note = await service.ProductService(session).acknowledge_note(
+        user.tenant_id, product_id, note_id, actor_email=user.email
+    )
+    await record_audit(
+        session,
+        event="product_reviewer_note_acknowledged",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "product_review_id": product_id,
+            "note_id": note.id,
+            "run_id": note.run_id,
+        },
+    )
+    return ApiResponse(
+        data=ProductReviewerNoteRead.model_validate(note), trace_id=_trace(request)
+    )
+
+
 @router.get("/{product_id}/report")
 async def export_product_report(
     request: Request,

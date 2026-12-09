@@ -1019,6 +1019,8 @@ export type ProductReviewerNote = {
   stance: "support" | "question" | "supplement";
   comment: string;
   quote: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string;
   created_at: string;
 };
 

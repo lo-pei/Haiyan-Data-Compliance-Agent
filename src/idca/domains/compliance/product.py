@@ -588,6 +588,29 @@ class ProductService:
         )
 
 
+    async def acknowledge_note(
+        self,
+        tenant_id: str,
+        product_id: str,
+        note_id: str,
+        *,
+        actor_email: str,
+    ) -> ProductReviewerNote:
+        """把一条复核意见标记为「已处理」（幂等；只留痕，不改结论）。"""
+        note = await self.session.get(ProductReviewerNote, note_id)
+        if (
+            note is None
+            or note.tenant_id != tenant_id
+            or note.product_review_id != product_id
+        ):
+            raise NotFoundError("复核意见不存在")
+        if note.acknowledged_at is None:
+            note.acknowledged_at = datetime.now(UTC)
+            note.acknowledged_by = (actor_email or "")[:120]
+            await self.session.commit()
+        return note
+
+
 # ---------- 报告生成 ----------
 
 

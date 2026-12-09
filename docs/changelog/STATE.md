@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.159.0` · 对应 CR [CR-20261210-199](2026/CR-20261210-199-content-view-audit.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.160.0` · 对应 CR [CR-20261210-200](2026/CR-20261210-200-reviewer-note-acknowledge.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.159.0` |
+| 当前版本 | `v0.160.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -165,6 +165,7 @@
 | 审查记录文件名搜索 | `GET /api/v1/reviews` 新增可选 `keyword`（≤100 字符，按 `document_filename` ilike，与 status/document_id 条件并列、total 同步收紧）；工作台审查记录区新增文件名搜索框（按钮/Enter）与清空，关键词写入 URL `q`（非空才写、`replaceState`、与 status/page 一并恢复并回填输入框，搜索重置页码）；空态区分「没有匹配关键词」；测试覆盖精确/公共/状态组合/无命中（CR-197） |
 | 产品审查留存清理 | `purge_products`（`domains/compliance/product.py`）：按 `created_at` 早于保留期整行删除产品审查，显式按依赖顺序清理复核意见→观测→主表（不依赖 SQLite FK 级联），dry-run 只计数，`days<=0` 报错；**不动关联文档与审查**（各有留存策略）。`scripts/purge_product_reviews.py`（`--days` 默认取配置、`--dry-run`，删除后审计 `product_reviews_purged` 仅记条数与保留期）；配置 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 长期保留）；3 项测试（级联删除/dry-run/参数校验）（CR-198） |
 | 敏感读取留痕 | `GET /documents/{id}/segments` 写 `document_content_viewed`（document_id、段落数）；`GET /reviews/{id}` 仅在 completed/failed 写 `review_viewed`（状态、结论数、document_id），运行中轮询不写避免审计洪泛；审计页事件筛选新增两项；审计写入失败不影响读取（既有旁路语义）；测试覆盖两类事件（CR-199） |
+| 复核意见 run 折叠与已处理标记 | `product_reviewer_notes` 新增 `acknowledged_at` / `acknowledged_by`（迁移 0064，存量未标记）；`ProductService.acknowledge_note` 租户+产品双校验、幂等不覆盖原操作者与时间；`POST /product-reviews/{id}/reviewer-notes/{note_id}/acknowledge`（`review:write`，审计 `product_reviewer_note_acknowledged` 记 product/note/run）；前端复核区按 run 分组（最近展开、历史折叠，含模型/Prompt/时间/条数），未处理显示「标记已处理」、处理后显示操作者与时间；测试覆盖幂等（UTC 归一比较）/跨租户/权限/审计（CR-200） |
 
 ## 3. 接口清单
 
@@ -418,7 +419,7 @@ docker compose up -d --build
 
 - 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；抓取失败后可重新发起但无「原单重试」端点；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
 
-- 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见按「最新在前」混排展示，未按 `run_id` 折叠或对比，也无「意见已处理/忽略」标记；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
+- 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见已按 run 折叠展示（最近展开、历史折叠）并支持单条「已处理」标记（acknowledged_at/by、幂等、审计 note_acknowledged，CR-200），仍无「忽略」与批量标记、run 间对比，折叠展开状态不持久化、报告不含已处理状态；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 
 - 数据出境评估（CR-193）：问卷与规则静态内置，法规修订需改规则表并升 `RULE_VERSION`，条号与阈值对外使用前需法务复核；「重要数据不确定」与「含敏感 <1 万且总数 <10 万」只给边界提示；目的地等自由文本明文入库无脱敏；判定不按目的地改变路径；未与 DPIA 自动关联；列表无筛选与页码跳转；无修改/重评（重新提交生成新评估）；权限复用 `workflow:*` 未细分 `crossborder:*`。
 
