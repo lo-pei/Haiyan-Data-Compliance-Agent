@@ -1267,6 +1267,22 @@ export type AlertDeliveryPage = {
   offset: number;
 };
 
+export type AlertDeliveryEventStat = {
+  event: string;
+  sent: number;
+  failed: number;
+  total: number;
+};
+
+export type AlertDeliveryStats = {
+  window_days: number;
+  total: number;
+  sent: number;
+  failed: number;
+  success_rate: number | null;
+  by_event: AlertDeliveryEventStat[];
+};
+
 export type RemediationAttachment = {
   id: string;
   filename: string;

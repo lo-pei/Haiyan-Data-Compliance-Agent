@@ -34,6 +34,60 @@ RETRY_BASE_SECONDS = 300
 RETRY_MAX_SECONDS = 86400
 SEND_TIMEOUT_SECONDS = 5.0
 PURGE_DEFAULT_DAYS = 90
+STATS_DEFAULT_DAYS = 7
+
+
+async def delivery_stats(
+    session: AsyncSession, tenant_id: str, *, days: int = STATS_DEFAULT_DAYS
+) -> dict:
+    """近 N 天投递成功率与失败最多的来源事件（租户内，按 created_at 窗口）。"""
+    if days <= 0:
+        raise ValueError("统计窗口必须大于 0")
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    base = [AlertDelivery.tenant_id == tenant_id, AlertDelivery.created_at >= cutoff]
+
+    total = await session.scalar(
+        select(func.count()).select_from(AlertDelivery).where(*base)
+    )
+    sent = await session.scalar(
+        select(func.count())
+        .select_from(AlertDelivery)
+        .where(*base, AlertDelivery.status == STATUS_SENT)
+    )
+    failed = await session.scalar(
+        select(func.count())
+        .select_from(AlertDelivery)
+        .where(*base, AlertDelivery.status == STATUS_FAILED)
+    )
+    total, sent, failed = int(total or 0), int(sent or 0), int(failed or 0)
+
+    rows = await session.execute(
+        select(AlertDelivery.event, AlertDelivery.status, func.count())
+        .where(*base)
+        .group_by(AlertDelivery.event, AlertDelivery.status)
+    )
+    by_event: dict[str, dict] = {}
+    for event, status, count in rows:
+        key = event or "—"
+        entry = by_event.setdefault(key, {"event": key, "sent": 0, "failed": 0})
+        if status == STATUS_SENT:
+            entry["sent"] += int(count)
+        elif status == STATUS_FAILED:
+            entry["failed"] += int(count)
+    events = []
+    for entry in by_event.values():
+        entry["total"] = entry["sent"] + entry["failed"]
+        events.append(entry)
+    events.sort(key=lambda item: (-item["total"], item["event"]))
+
+    return {
+        "window_days": days,
+        "total": total,
+        "sent": sent,
+        "failed": failed,
+        "success_rate": (sent / total) if total else None,
+        "by_event": events[:5],
+    }
 
 Sender = Callable[[str, dict], Awaitable[tuple[bool, str]]]
 

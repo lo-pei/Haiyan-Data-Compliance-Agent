@@ -3,6 +3,7 @@ import type {
   AlertDeliveryDetail,
   AlertDeliveryPage,
   AlertDeliveryRetryBatch,
+  AlertDeliveryStats,
   ApiKeyCreated,
   ApiKeyItem,
   ApiKeyListItem,
@@ -835,6 +836,10 @@ export function askLaw(payload: {
       top_k: payload.topK,
     }),
   });
+}
+
+export function getAlertDeliveryStats(days = 7): Promise<AlertDeliveryStats> {
+  return request<AlertDeliveryStats>(`/api/v1/alert-deliveries/stats?days=${days}`);
 }
 
 export function listAlertDeliveries(params: {

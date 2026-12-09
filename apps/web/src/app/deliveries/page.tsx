@@ -6,12 +6,13 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   getAlertDelivery,
+  getAlertDeliveryStats,
   getUser,
   listAlertDeliveries,
   retryAlertDelivery,
   retryAlertDeliveries,
 } from "@/lib/api";
-import type { AlertDelivery, AlertDeliveryDetail } from "@/lib/types";
+import type { AlertDelivery, AlertDeliveryDetail, AlertDeliveryStats } from "@/lib/types";
 
 const PAGE_SIZE = 15;
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
@@ -59,6 +60,7 @@ export default function DeliveriesPage() {
   const [openId, setOpenId] = useState("");
   const [detail, setDetail] = useState<AlertDeliveryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [stats, setStats] = useState<AlertDeliveryStats | null>(null);
 
   useEffect(() => {
     const current = getUser();
@@ -74,16 +76,20 @@ export default function DeliveriesPage() {
     setLoading(true);
     setError("");
     try {
-      const page = await listAlertDeliveries({
-        status: status || undefined,
-        event: event.trim() || undefined,
-        since: dayStart(since),
-        until: dayEnd(until),
-        limit: PAGE_SIZE,
-        offset: pageIndex * PAGE_SIZE,
-      });
+      const [page, overview] = await Promise.all([
+        listAlertDeliveries({
+          status: status || undefined,
+          event: event.trim() || undefined,
+          since: dayStart(since),
+          until: dayEnd(until),
+          limit: PAGE_SIZE,
+          offset: pageIndex * PAGE_SIZE,
+        }),
+        getAlertDeliveryStats(7),
+      ]);
       setItems(page.items);
       setTotal(page.total);
+      setStats(overview);
       setSelected([]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
@@ -185,6 +191,45 @@ export default function DeliveriesPage() {
             共 {total} 条 · 第 {pageIndex + 1} / {pageCount} 页
           </span>
         </header>
+
+        {allowed !== false && stats ? (
+          <section className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border border-line bg-surface px-4 py-3 text-xs text-ink-muted">
+            <span className="font-mono">近 {stats.window_days} 天</span>
+            <span>
+              投递 <span className="font-mono text-ink">{stats.total}</span>
+            </span>
+            <span>
+              已送达 <span className="font-mono text-ink">{stats.sent}</span>
+            </span>
+            <span>
+              失败{" "}
+              <span
+                className={`font-mono ${stats.failed > 0 ? "text-danger" : "text-ink"}`}
+              >
+                {stats.failed}
+              </span>
+            </span>
+            <span>
+              成功率{" "}
+              <span className="font-mono text-ink">
+                {stats.success_rate === null
+                  ? "—"
+                  : `${Math.round(stats.success_rate * 1000) / 10}%`}
+              </span>
+            </span>
+            {stats.by_event.some((entry) => entry.failed > 0) ? (
+              <span className="min-w-0">
+                失败最多：
+                {stats.by_event
+                  .filter((entry) => entry.failed > 0)
+                  .slice(0, 3)
+                  .map((entry) => `${entry.event}（${entry.failed}）`)
+                  .join("、")}
+              </span>
+            ) : null}
+            <span className="text-[11px]">按当前租户统计</span>
+          </section>
+        ) : null}
 
         {allowed === false ? (
           <p className="mt-10 text-sm text-ink-muted">

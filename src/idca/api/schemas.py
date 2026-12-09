@@ -1602,6 +1602,22 @@ class AlertDeliveryRetryBatchRead(BaseModel):
     items: list[AlertDeliveryRetryResult] = Field(default_factory=list)
 
 
+class AlertDeliveryEventStat(BaseModel):
+    event: str
+    sent: int = 0
+    failed: int = 0
+    total: int = 0
+
+
+class AlertDeliveryStatsRead(BaseModel):
+    window_days: int
+    total: int
+    sent: int
+    failed: int
+    success_rate: float | None = None
+    by_event: list[AlertDeliveryEventStat] = []
+
+
 class AlertDeliveryPage(BaseModel):
     items: list[AlertDeliveryRead] = Field(default_factory=list)
     total: int = 0

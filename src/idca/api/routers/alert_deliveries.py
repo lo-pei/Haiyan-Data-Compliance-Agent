@@ -8,10 +8,12 @@ from fastapi import APIRouter, Query, Request
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
     AlertDeliveryDetail,
+    AlertDeliveryEventStat,
     AlertDeliveryPage,
     AlertDeliveryRead,
     AlertDeliveryRetryBatchRead,
     AlertDeliveryRetryBatchRequest,
+    AlertDeliveryStatsRead,
     ApiResponse,
 )
 from idca.platform import alert_delivery as service
@@ -60,6 +62,28 @@ async def list_deliveries(
             total=total,
             limit=limit,
             offset=offset,
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/stats", response_model=ApiResponse[AlertDeliveryStatsRead])
+async def delivery_stats(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    days: Annotated[int, Query(ge=1, le=30)] = service.STATS_DEFAULT_DAYS,
+) -> ApiResponse[AlertDeliveryStatsRead]:
+    """近 N 天投递成功率与失败最多的事件（租户内）。"""
+    data = await service.delivery_stats(session, user.tenant_id, days=days)
+    return ApiResponse(
+        data=AlertDeliveryStatsRead(
+            window_days=data["window_days"],
+            total=data["total"],
+            sent=data["sent"],
+            failed=data["failed"],
+            success_rate=data["success_rate"],
+            by_event=[AlertDeliveryEventStat(**item) for item in data["by_event"]],
         ),
         trace_id=getattr(request.state, "trace_id", ""),
     )
