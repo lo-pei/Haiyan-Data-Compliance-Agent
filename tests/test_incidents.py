@@ -76,6 +76,91 @@ async def test_overdue_when_not_reported_in_72h(client, tokens):
     assert data["sla"]["overdue"] is False
 
 
+async def _stats(client, token) -> dict:
+    response = await client.get(f"{INCIDENT_PATH}/stats", headers=auth_header(token))
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+async def test_stats_reflects_counts_and_overdue(client, tokens):
+    """看板计数随登记与上报变化：高危逾期、状态与严重度分布、已上报数。"""
+    before = await _stats(client, tokens["reviewer"])
+    overdue = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "看板-逾期高危",
+            "discovered_at": (datetime.now(UTC) - timedelta(hours=100)).isoformat(),
+            "categories": [],
+            "affected_count": 1,
+            "severity": "high",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert overdue.status_code == 201, overdue.text
+    overdue_id = overdue.json()["data"]["id"]
+    low = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "看板-低危",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["账号信息"],
+            "affected_count": 1,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert low.status_code == 201, low.text
+
+    after = await _stats(client, tokens["reviewer"])
+    assert after["total"] == before["total"] + 2
+    assert after["by_severity"]["high"] == before["by_severity"]["high"] + 1
+    assert after["by_severity"]["low"] == before["by_severity"]["low"] + 1
+    assert after["by_status"]["reported"] == before["by_status"]["reported"] + 2
+    assert after["overdue_regulator"] == before["overdue_regulator"] + 1
+    assert after["notify_required"] == before["notify_required"] + 1
+
+    patched = await client.patch(
+        f"{INCIDENT_PATH}/{overdue_id}",
+        json={"notified_regulator": True, "status": "notifying"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert patched.status_code == 200, patched.text
+    final = await _stats(client, tokens["reviewer"])
+    assert final["overdue_regulator"] == before["overdue_regulator"]
+    assert final["notified_regulator"] == before["notified_regulator"] + 1
+    assert final["by_status"]["notifying"] == before["by_status"]["notifying"] + 1
+
+
+async def test_stats_trend_and_tenant_scope(client, tokens):
+    """趋势为近 7 个 UTC 自然日、升序补零；其他租户统计不受本租户新增影响。"""
+    before = await _stats(client, tokens["reviewer"])
+    outsider_before = await _stats(client, tokens["outsider"])
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "看板-趋势",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": [],
+            "affected_count": 0,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert created.status_code == 201, created.text
+
+    after = await _stats(client, tokens["reviewer"])
+    assert len(after["trend"]) == 7
+    dates = [point["date"] for point in after["trend"]]
+    assert dates == sorted(dates)
+    today = datetime.now(UTC).date().isoformat()
+    assert after["trend"][-1]["date"] == today
+    assert after["trend"][-1]["count"] == before["trend"][-1]["count"] + 1
+
+    outsider_after = await _stats(client, tokens["outsider"])
+    assert outsider_after["total"] == outsider_before["total"]
+    assert outsider_after["trend"] == outsider_before["trend"]
+
+
 async def test_incident_report_contains_duty_and_deadline(client, tokens):
     created = await client.post(
         INCIDENT_PATH,

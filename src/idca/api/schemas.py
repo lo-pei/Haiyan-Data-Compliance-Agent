@@ -1484,6 +1484,25 @@ class IncidentPage(BaseModel):
     offset: int
 
 
+class IncidentTrendPoint(BaseModel):
+    """事件登记趋势的一天：UTC 日期与当日登记数。"""
+
+    date: str
+    count: int
+
+
+class IncidentStatsRead(BaseModel):
+    """事件看板：状态/严重度计数、通知义务履行与近 7 天登记趋势。"""
+
+    total: int
+    by_status: dict[str, int]
+    by_severity: dict[str, int]
+    notify_required: int
+    notified_regulator: int
+    overdue_regulator: int
+    trend: list[IncidentTrendPoint] = Field(default_factory=list)
+
+
 class RemediationCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     source: Literal["manual", "review", "dpia", "incident"] = "manual"

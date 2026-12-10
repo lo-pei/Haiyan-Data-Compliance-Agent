@@ -1219,6 +1219,16 @@ export type IncidentPage = {
   offset: number;
 };
 
+export type IncidentStats = {
+  total: number;
+  by_status: Record<string, number>;
+  by_severity: Record<string, number>;
+  notify_required: number;
+  notified_regulator: number;
+  overdue_regulator: number;
+  trend: { date: string; count: number }[];
+};
+
 export type RemediationEvent = {
   id: string;
   action: string;

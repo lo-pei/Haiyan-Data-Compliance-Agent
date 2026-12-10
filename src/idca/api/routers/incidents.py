@@ -9,6 +9,7 @@ from idca.api.schemas import (
     IncidentCreate,
     IncidentPage,
     IncidentRead,
+    IncidentStatsRead,
     IncidentUpdate,
 )
 from idca.domains.compliance import incidents as service
@@ -85,6 +86,21 @@ async def list_incidents(
             limit=limit,
             offset=offset,
         ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/stats", response_model=ApiResponse[IncidentStatsRead])
+async def incident_stats(
+    request: Request, session: SessionDep, user: WorkflowReadUser
+) -> ApiResponse[IncidentStatsRead]:
+    """事件看板：状态/严重度计数、待上报逾期与近 7 天登记趋势。
+
+    须声明在 `/{incident_id}` 之前，避免被路径参数吞掉。
+    """
+    data = await service.stats(session, user.tenant_id)
+    return ApiResponse(
+        data=IncidentStatsRead(**data),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

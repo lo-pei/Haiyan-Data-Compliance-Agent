@@ -151,6 +151,52 @@ async def get_incident(
     return item
 
 
+async def stats(
+    session: AsyncSession, tenant_id: str, *, now: datetime | None = None
+) -> dict:
+    """租户事件看板：状态/严重度计数、通知义务履行与近 7 天登记趋势。
+
+    逾期口径与详情页一致：应当通知监管、尚未标记上报且已过 72 小时；
+    趋势按 `created_at` 的 UTC 自然日分桶，近 7 天（含今天）缺日补 0、日期升序。
+    """
+    current = _aware(now or datetime.now(UTC))
+    rows = list(
+        await session.scalars(
+            select(DataIncident).where(DataIncident.tenant_id == tenant_id)
+        )
+    )
+    by_status = {name: 0 for name in STATUSES}
+    by_severity = {name: 0 for name in SEVERITIES}
+    notify_required = 0
+    notified_regulator = 0
+    overdue_regulator = 0
+    days = [current.date() - timedelta(days=offset) for offset in range(6, -1, -1)]
+    trend = {day.isoformat(): 0 for day in days}
+    for item in rows:
+        if item.status in by_status:
+            by_status[item.status] += 1
+        if item.severity in by_severity:
+            by_severity[item.severity] += 1
+        if item.notify_regulator or item.notify_individuals:
+            notify_required += 1
+        if item.notified_regulator_at is not None:
+            notified_regulator += 1
+        elif item.notify_regulator and deadline_of(item.discovered_at) < current:
+            overdue_regulator += 1
+        key = _aware(item.created_at).date().isoformat()
+        if key in trend:
+            trend[key] += 1
+    return {
+        "total": len(rows),
+        "by_status": by_status,
+        "by_severity": by_severity,
+        "notify_required": notify_required,
+        "notified_regulator": notified_regulator,
+        "overdue_regulator": overdue_regulator,
+        "trend": [{"date": day, "count": count} for day, count in trend.items()],
+    }
+
+
 async def update_incident(
     session: AsyncSession,
     item: DataIncident,

@@ -37,6 +37,7 @@ import type {
   FindingDecisionPage,
   Incident,
   IncidentPage,
+  IncidentStats,
   LawApprovers,
   LawArticle,
   LawArticlePage,
@@ -1300,6 +1301,10 @@ export function listIncidents(params: {
   query.set("limit", String(params.limit ?? 10));
   query.set("offset", String(params.offset ?? 0));
   return request<IncidentPage>(`/api/v1/incidents?${query.toString()}`);
+}
+
+export function getIncidentStats(): Promise<IncidentStats> {
+  return request<IncidentStats>("/api/v1/incidents/stats");
 }
 
 export function getIncident(incidentId: string): Promise<Incident> {

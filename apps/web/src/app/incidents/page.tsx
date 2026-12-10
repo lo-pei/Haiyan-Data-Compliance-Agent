@@ -8,11 +8,12 @@ import {
   createIncident,
   downloadIncidentReport,
   getIncident,
+  getIncidentStats,
   getUser,
   listIncidents,
   updateIncident,
 } from "@/lib/api";
-import type { Incident } from "@/lib/types";
+import type { Incident, IncidentStats } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
@@ -67,6 +68,7 @@ function slaText(item: Incident): string {
 export default function IncidentsPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<Incident[]>([]);
+  const [stats, setStats] = useState<IncidentStats | null>(null);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
   const [status, setStatus] = useState("");
@@ -109,6 +111,8 @@ export default function IncidentsPage() {
       setItems(page.items);
       setTotal(page.total);
       setError("");
+      // 看板是辅助信息：加载失败静默，不影响列表
+      void getIncidentStats().then(setStats).catch(() => undefined);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载事件列表失败");
     } finally {
@@ -464,7 +468,75 @@ export default function IncidentsPage() {
               </article>
             ) : null}
 
-            <div className={`${selected ? "mt-6" : ""} flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2`}>
+            {stats ? (
+              <div className={`${selected ? "mt-6" : ""} border border-line bg-surface px-5 py-4`}>
+                <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
+                  <div>
+                    <p className="text-[11px] text-ink-muted">事件总数</p>
+                    <p className="mt-1 font-mono text-lg text-ink">{stats.total}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-ink-muted">高严重度</p>
+                    <p
+                      className={`mt-1 font-mono text-lg ${
+                        stats.by_severity.high > 0 ? "text-danger" : "text-ink"
+                      }`}
+                    >
+                      {stats.by_severity.high}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-ink-muted">待上报逾期</p>
+                    <p
+                      className={`mt-1 font-mono text-lg ${
+                        stats.overdue_regulator > 0 ? "text-danger" : "text-ink"
+                      }`}
+                    >
+                      {stats.overdue_regulator}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-ink-muted">应通知 / 已上报监管</p>
+                    <p className="mt-1 font-mono text-lg text-ink">
+                      {stats.notify_required} / {stats.notified_regulator}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-ink-muted">状态分布</p>
+                    <p className="mt-1 font-mono text-xs text-ink-muted">
+                      {STATUS_LABEL.reported} {stats.by_status.reported ?? 0} ·{" "}
+                      {STATUS_LABEL.assessing} {stats.by_status.assessing ?? 0} ·{" "}
+                      {STATUS_LABEL.notifying} {stats.by_status.notifying ?? 0} ·{" "}
+                      {STATUS_LABEL.closed} {stats.by_status.closed ?? 0}
+                    </p>
+                  </div>
+                  <div className="ml-auto">
+                    <p className="text-[11px] text-ink-muted">近 7 天登记</p>
+                    <div className="mt-1 flex h-8 items-end gap-1">
+                      {stats.trend.map((point) => (
+                        <span
+                          key={point.date}
+                          title={`${point.date} · ${point.count} 条`}
+                          className={`w-2.5 ${point.count > 0 ? "bg-ink" : "bg-line"}`}
+                          style={{
+                            height: `${Math.max(
+                              3,
+                              Math.round(
+                                (point.count /
+                                  Math.max(1, ...stats.trend.map((row) => row.count))) *
+                                  32,
+                              ),
+                            )}px`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            <div className={`${selected ? "mt-6" : ""} ${stats ? "mt-6" : ""} flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2`}>
               <h2 className="font-serif text-lg text-ink">事件列表</h2>
               <label className="flex items-center gap-2 text-xs text-ink-muted">
                 状态

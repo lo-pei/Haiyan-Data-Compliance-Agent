@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.179.0` · 对应 CR [CR-20261210-219](2026/CR-20261210-219-product-list-filters.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.180.0` · 对应 CR [CR-20261210-220](2026/CR-20261210-220-incident-stats.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.179.0` |
+| 当前版本 | `v0.180.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -181,6 +181,7 @@
 | 法规语料更新单留存清理 | `domains/law/retention.py` 新增 `purge_corpus_updates`：按 `created_at` 删除过期且终结（applied / discarded / rolled_back）的更新单，pending 一律保留；跳过仍被来源监听 `draft_update_id` 引用的单据；会签与回滚会签行显式按序删除；`days<=0` 报错、dry-run 只统计；`scripts/purge_law_corpus_updates.py`（`--days` 默认取 `IDCA_LAW_UPDATE_RETENTION_DAYS`，默认 0 长期保留 / `--dry-run`，实际删除写审计 `law_corpus_updates_purged`）；无迁移、不自动调度（CR-217） |
 | 复核历史批量恢复 | `ReviewService.restore_decisions_batch`：去重后整批校验（未知/跨审查 404、目标风险项被重跑重建 400），全部通过才逐条重写并各追加一行 `restored_from` 恢复记录、一次提交；`POST /reviews/{id}/decisions/restore-batch`（`review:write`，1–100，审计 `finding_decisions_restored_batch` 记 count）；审查详情页复核记录勾选 + 「恢复所选（n）」（已重建行不显示勾选、翻页/加载清勾选、恢复后清被恢复项草稿并选中最后恢复项）；无迁移（CR-218） |
 | 产品审查列表筛选与翻页修复 | `GET /product-reviews` 新增可选 `status`（pending/running/completed/failed 正则、非法 422）与 `keyword`（标题 ilike、≤100 字符）；`list_products` 状态精确匹配 + 标题模糊，计数与查询同条件；前端列表筛选条（状态下拉即时生效、关键词按钮/Enter 提交、查询/重置、筛选回第 1 页、过滤空态区分）；顺带修复翻页缺陷——`loadList` 曾依赖 `offset`，点下一页后挂号 effect 立即以 0 偏移重查把页面拉回首页，改为 `offsetRef` 记忆当前页、回调只依赖筛选条件（轮询/复核/重试刷新沿用当前页）；无迁移（CR-219） |
+| 事件响应统计看板 | `incidents.stats`：租户内一次拉取聚合——总数、`by_status`（四状态固定键）、`by_severity`（三档固定键）、`notify_required`、`notified_regulator`、`overdue_regulator`（应通知监管、未上报且过 72h，与详情页 `sla` 同口径）、`trend`（近 7 个 UTC 自然日缺日补 0、升序）；`GET /incidents/stats`（`workflow:read`，声明在 `/{incident_id}` 之前，新读模型 `IncidentStatsRead` / `IncidentTrendPoint`）；事件页看板条（总数、高严重度与待上报逾期标红、应通知/已上报、状态分布、7 天迷你趋势柱），随列表与登记/更新刷新、失败静默；无迁移（CR-220） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -287,6 +288,7 @@
 | GET | `/api/v1/dpia/{id}/report` | `workflow:read`，导出评估报告；`format=md`（默认）、`docx` 或 `pdf`，其他值 422；PDF 缺中文字体时 503（`code=1009`）；写审计 `dpia_report_exported`（含格式） |
 | POST | `/api/v1/incidents` | `workflow:write`，登记安全事件并判定通知义务，201；写审计 `incident_created` |
 | GET | `/api/v1/incidents` | `workflow:read`，分页（可按 `status` 过滤），按发现时间倒序 |
+| GET | `/api/v1/incidents/stats` | `workflow:read`，租户事件看板：总数、`by_status` / `by_severity` 固定键计数、`notify_required`、`notified_regulator`、`overdue_regulator`（应通知监管未上报且过 72h）、`trend`（近 7 个 UTC 自然日缺日补 0、升序）（CR-220） |
 | GET | `/api/v1/incidents/{id}` | `workflow:read`，详情含 `sla`（截止时间、剩余小时、是否逾期） |
 | PATCH | `/api/v1/incidents/{id}` | `workflow:write`，更新状态/措施或标记已通知（记录首次时间）；写审计 `incident_updated` |
 | GET | `/api/v1/incidents/{id}/report` | `workflow:read`，导出监管报送材料草稿（Markdown）；写审计 `incident_report_exported` |
@@ -402,7 +404,7 @@ docker compose up -d --build
 - 库结构校验只比对「表是否存在」，不校验列是否齐全与 `alembic_version` 是否落后（迁移中断仍会通过），也不替代 `alembic check` 的漂移检查；PostgreSQL 权限不足时仍抛驱动原生异常；API 遇缺表直接启动失败，无降级启动与 `/healthz` degraded 形态；脚本的拦截需新增脚本自行接入，未抽公共 CLI 运行器。
 - 定时/增量同步：指纹只看表结构，数据更新不会触发重新采样；远端删表/删列会连带删除人工确认记录且无归档；无源级锁与多副本选举，手动与定时、多个副本可能重复同步（进程内巡检已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，减少同时争抢但不保证只跑一次）；失败按连续次数 2 的幂退避（上限可配、确定性抖动，封顶后向下打散），手动/脚本重试不受退避限制；每轮巡检最多 20 个源，实际触发受 30 秒巡检粒度影响。
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
-- 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
+- 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无监管模板配置；看板已提供（CR-220：总数、状态/严重度分布、应通知/已上报、逾期与近 7 天登记趋势；读时聚合、窗口固定 7 天、无按类别分布与历史留存）；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
 - 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色，审批组已支持作为创建时的会签人模板（CR-174：创建任务可传 `approver_group` 整体带出、与手填互斥，审批组本身无任务级语义），不能加签、按组织选人转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook/邮件（默认关闭、单 URL 全局配置、无签名/自定义 Header；接收人可按租户+严重度覆盖，未覆盖回落全局，CR-167），按通道落投递记录、失败进指数退避重试并可在 `/deliveries` 手动重投（CR-114/133/149）；提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户按事件覆盖、占位符按事件白名单校验，主题保持旧格式），但无 HTML 正文、发送预览与测试发送；任务在未复验/未关闭前可转派与调整期限，转派成功后已通知新责任人（CR-166：Webhook/邮件、按通道落投递记录失败可重试、双通道未配置时静默、通知失败不影响转派），但仍无转派审批与按组织选人（批量转派已支持，CR-168：1~50 个逐项 updated/skipped、跳过原因三态、复用转派通知），不校验新责任人是否为本租户成员，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照；每次重开累计 `reopen_count`，租户可配重开次数上限、超限 422，CR-169，默认不限制；可开启重开审批（CR-170：reopen 先登记待审批申请，由其他 `workflow:write` 成员通过才重开，申请人不能自审，无审批组/名单与申请通知，驳回后可无限次重新申请）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；除批量转派（CR-168）外仍无其他批量操作与导出，也不与审查风险项/事件自动建单。
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），用量与配额占用可在设置页查看（CR-214：`GET /remediation/attachments/usage`，读时聚合、无缓存），并发上传仍可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）；成功率已支持近 N 天聚合、失败最多事件 top、按通道分组、逐日趋势与失败原因固定桶 top5（CR-201/204/206：租户内、窗口 1–30 天、UTC 日界；原因归类为关键词启发式、长尾落「其他」，无原因筛选下钻；支持任意起止窗口 since/until（两端必填、≤90 天、无快捷预设，CR-208；前端统计跟随列表日期筛选，单边回落近 7 天）），批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
@@ -500,7 +502,7 @@ docker compose up -d --build
 | [scripts/check_law_sources.py](../../scripts/check_law_sources.py) | 法规来源检查脚本（`--force` / `--source` / `--dry-run`） |
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
 | [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 封面与页脚复用 `reviews.report` 共享助手；PDF 复用 `platform/pdf.py` 基建并带封面） |
-| [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
+| [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限、报送草稿与租户看板聚合（`stats`，CR-220） |
 | [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签（租户覆盖优先）、逾期统计、转派/期限、重开（计数与上限校验，CR-169；审批开关、待审批申请与通过/驳回，CR-170）、附件上传/下载/删除、附件上限的租户覆盖解析与用量聚合（`attachment_usage`，CR-214） |
 | [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派（含转派通知钩子）、批量转派、重开（含上限校验）、重开申请通过与驳回、会签与附件接口（含用量 `GET /attachments/usage`，CR-214）及审计落点 |
 | [tests/test_remediation_transfer.py](../../tests/test_remediation_transfer.py) | 整改转派与期限调整、状态锁定、权限与审计用例 |
