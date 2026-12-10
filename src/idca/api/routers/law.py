@@ -373,6 +373,38 @@ async def get_qa_record(
     )
 
 
+@router.delete("/qa-records/{record_id}", response_model=ApiResponse[dict])
+async def delete_qa_record(
+    request: Request, session: SessionDep, user: LawWriteUser, record_id: str
+) -> ApiResponse[dict]:
+    """删除一条问答记录（用户显式动作，写审计；不留归档）。
+
+    按留存期的大批量清理走 `scripts/purge_law_qa_records.py`（删除前先归档）；
+    审计只记记录标识与元信息，问题与结论原文不入审计。
+    """
+    item = await qa_history.delete_record(session, user.tenant_id, record_id)
+    if item is None:
+        raise NotFoundError("问答记录不存在")
+    await record_audit(
+        session,
+        event="law_qa_record_deleted",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "record_id": item.id,
+            "law_code": item.law_code,
+            "status": item.status,
+            "had_feedback": bool(item.feedback),
+        },
+    )
+    return ApiResponse(
+        data={"deleted": True, "record_id": item.id},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
 @router.get("/qa-records/{record_id}/report")
 async def export_qa_report(
     request: Request, session: SessionDep, user: LawReadUser, record_id: str

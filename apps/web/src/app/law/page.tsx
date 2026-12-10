@@ -15,6 +15,7 @@ import {
   createLawCorpusUpdate,
   createLawSource,
   decideLawCorpusRollback,
+  deleteLawQaRecord,
   discardLawCorpusUpdate,
   downloadLawQaReport,
   getApprovalGroups,
@@ -355,6 +356,7 @@ export default function LawPage() {
   const [qaHistoryError, setQaHistoryError] = useState("");
   const [qaDraft, setQaDraft] = useState<QaFilters>(EMPTY_QA_FILTERS);
   const [qaFilters, setQaFilters] = useState<QaFilters>(EMPTY_QA_FILTERS);
+  const [deletingQaId, setDeletingQaId] = useState("");
 
   // 检索区
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
@@ -554,6 +556,26 @@ export default function LawPage() {
       setQaHistoryError(
         err instanceof ApiError ? err.message : "导出问答记录失败",
       );
+    }
+  }
+
+  async function deleteQaRecord(recordId: string) {
+    if (
+      !window.confirm(
+        "删除这条问答记录？删除后不可恢复；如需留档请先导出记录。",
+      )
+    ) {
+      return;
+    }
+    setDeletingQaId(recordId);
+    setQaHistoryError("");
+    try {
+      await deleteLawQaRecord(recordId);
+      await loadQaRecords();
+    } catch (err) {
+      setQaHistoryError(err instanceof ApiError ? err.message : "删除问答记录失败");
+    } finally {
+      setDeletingQaId("");
     }
   }
 
@@ -1421,6 +1443,16 @@ export default function LawPage() {
                       >
                         导出记录
                       </button>
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          onClick={() => void deleteQaRecord(record.id)}
+                          disabled={deletingQaId === record.id}
+                          className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                        >
+                          {deletingQaId === record.id ? "删除中…" : "删除"}
+                        </button>
+                      ) : null}
                     </div>
                   </li>
                 ))}

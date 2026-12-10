@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from conftest import TENANT_A, auth_header
+from conftest import TENANT_A, TENANT_B, auth_header
 from sqlalchemy import update
 
 from idca.domains.auth.service import AuthService
@@ -381,6 +381,73 @@ async def test_purge_drops_expired_records(client, tokens, session, monkeypatch)
 
     with pytest.raises(ValueError):
         await purge_records(session, days=0)
+
+
+async def test_qa_record_delete_scoped_and_audited(client, tokens, session, monkeypatch):
+    """单条删除：仅 law:write、租户内生效、写审计且不记原文，删除后详情 404。"""
+    _use_client(monkeypatch, _payload())
+    answered = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    record_id = answered.json()["data"]["record_id"]
+    assert record_id
+
+    # 无 law:write 的角色不能删除
+    denied = await client.delete(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert denied.status_code == 403
+
+    # 跨租户记录对管理员也不可见（404 且记录保留）
+    from idca.domains.law.qa_history import save_record
+
+    foreign = await save_record(
+        session,
+        tenant_id=TENANT_B,
+        created_by="outsider@idca.local",
+        question="其他租户的问题",
+        law_code="TESTQA",
+        result={"status": "answered"},
+    )
+    cross = await client.delete(
+        f"{HISTORY_PATH}/{foreign.id}", headers=auth_header(tokens["admin"])
+    )
+    assert cross.status_code == 404
+    still_there = await client.get(
+        f"{HISTORY_PATH}?limit=100", headers=auth_header(tokens["outsider"])
+    )
+    assert any(item["id"] == foreign.id for item in still_there.json()["data"]["items"])
+    # 清理该记录：后续用例假设 TENANT_B 没有问答记录
+    await session.delete(foreign)
+    await session.commit()
+
+    deleted = await client.delete(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["admin"])
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"] == {"deleted": True, "record_id": record_id}
+
+    detail = await client.get(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["reviewer"])
+    )
+    assert detail.status_code == 404
+    missing = await client.delete(
+        f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["admin"])
+    )
+    assert missing.status_code == 404
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_record_deleted", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["record_id"] == record_id
+    assert rows[0].detail["status"] == "answered"
+    assert rows[0].detail["had_feedback"] is False
+    # 审计不保存问题与结论原文
+    assert "question" not in rows[0].detail
+    assert "conclusion" not in rows[0].detail
 
 
 async def test_qa_feedback_overwrites_and_audits(client, tokens, session, monkeypatch):

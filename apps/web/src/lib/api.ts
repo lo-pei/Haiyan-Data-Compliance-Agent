@@ -939,6 +939,15 @@ export function downloadLawQaReport(recordId: string): Promise<void> {
   );
 }
 
+export function deleteLawQaRecord(
+  recordId: string,
+): Promise<{ deleted: boolean; record_id: string }> {
+  return request<{ deleted: boolean; record_id: string }>(
+    `/api/v1/law/qa-records/${recordId}`,
+    { method: "DELETE" },
+  );
+}
+
 export function listLawCorpusUpdates(params: {
   status?: string;
   law?: string;

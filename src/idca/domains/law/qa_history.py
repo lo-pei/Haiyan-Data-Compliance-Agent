@@ -233,6 +233,22 @@ async def get_record(
     return item
 
 
+async def delete_record(
+    session: AsyncSession, tenant_id: str, record_id: str
+) -> LawQaRecord | None:
+    """删除一条问答记录，返回被删记录快照（供审计）；不存在或跨租户返回 None。
+
+    单条删除是用户的显式动作，不入归档、审计由调用方写入；按留存期的大批量
+    清理走 [qa_retention.purge_records](qa_retention.py)（删除前先归档）。
+    """
+    item = await get_record(session, tenant_id, record_id)
+    if item is None:
+        return None
+    await session.delete(item)
+    await session.commit()
+    return item
+
+
 def report_markdown(item: LawQaRecord) -> str:
     """导出问答记录：提问、结论、依据与元信息，便于评审留档。"""
     result = item.result or {}
