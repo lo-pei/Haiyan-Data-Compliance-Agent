@@ -1,5 +1,7 @@
+import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, Request, Response
@@ -9,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from idca.domains.open_api import ratelimit
 from idca.domains.open_api.service import API_KEY_PREFIX, ApiKeyService
 from idca.platform.audit import AuditContext
-from idca.platform.config import get_settings
+from idca.platform.config import NETWORK, get_settings, parse_trusted_networks
 from idca.platform.db import get_session, set_tenant_context
 from idca.platform.errors import ForbiddenError, UnauthorizedError
 from idca.platform.models import User
@@ -138,17 +140,40 @@ OpenReviewRead = Annotated[ApiKeyContext, Depends(require_api_scope("review:read
 OpenReportRead = Annotated[ApiKeyContext, Depends(require_api_scope("report:read"))]
 
 
+@lru_cache(maxsize=8)
+def _trusted_networks(raw: str) -> tuple[NETWORK, ...]:
+    """白名单按配置串缓存解析结果：Settings 启动时已校验，这里只需解析一次。"""
+    return parse_trusted_networks(raw)
+
+
+def _parse_ip(value: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    if not value:
+        return None
+    try:
+        return ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+
+
 def client_ip(request: Request) -> str:
-    """直连地址；直连来自受信代理时，取 X-Forwarded-For 最左地址。"""
+    """直连地址；直连命中受信代理（IP 或 CIDR）时，取 X-Forwarded-For 最左的合法地址。
+
+    转发的首个地址不是合法 IP（如 `unknown`、带端口的形态）时回落到直连地址，
+    避免把无法解析的值写进审计；多级代理仍只取最左一跳，不做链路逐跳校验。
+    """
     host = request.client.host if request.client else ""
-    trusted = {
-        item.strip() for item in get_settings().trusted_proxies.split(",") if item.strip()
-    }
-    if host and host in trusted:
+    host_ip = _parse_ip(host)
+    networks = _trusted_networks(get_settings().trusted_proxies)
+    trusted = host_ip is not None and any(
+        network.version == host_ip.version and host_ip in network
+        for network in networks
+    )
+    if trusted:
         forwarded = request.headers.get("x-forwarded-for", "")
         first = forwarded.split(",")[0].strip()
-        if first:
-            return first
+        candidate = _parse_ip(first)
+        if candidate is not None:
+            return str(candidate)
     return host
 
 

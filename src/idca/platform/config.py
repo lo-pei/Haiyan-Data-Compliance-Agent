@@ -1,3 +1,4 @@
+import ipaddress
 from functools import lru_cache
 from pathlib import Path
 from typing import Self
@@ -9,6 +10,26 @@ DEV_JWT_SECRET = "dev-only-change-me-0123456789abcdef"
 # 退避抖动比例上限：再大时相邻失败次数的等待可能反而变短
 # （最坏比值 2×(1-r)/(1+r) < 1），破坏「越失败越慢」的倍增退避
 MAX_BACKOFF_JITTER_RATIO = 1.0 / 3.0
+
+NETWORK = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def parse_trusted_networks(raw: str) -> tuple[NETWORK, ...]:
+    """把逗号分隔的受信代理白名单解析为网段：条目为 IP 或 CIDR，非法值报错。
+
+    `ip_network(..., strict=False)` 同时接受裸地址（按 /32 或 /128）与带主机位的
+    CIDR（按网络地址归一）；解析失败抛 `ValueError`，消息带出原始条目。
+    """
+    networks: list[NETWORK] = []
+    for item in raw.split(","):
+        text = item.strip()
+        if not text:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(text, strict=False))
+        except ValueError as exc:
+            raise ValueError(f"非法代理地址 {text!r}（只接受 IP 或 CIDR）") from exc
+    return tuple(networks)
 
 
 class Settings(BaseSettings):
@@ -22,6 +43,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "IDCA_WATCH_INSTANCE_INDEX 必须小于 IDCA_WATCH_INSTANCE_COUNT"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_trusted_proxies(self) -> Self:
+        # 非法白名单在启动时直接失败，避免运行期把不可信来源静默当代理
+        try:
+            parse_trusted_networks(self.trusted_proxies)
+        except ValueError as exc:
+            raise ValueError(f"IDCA_TRUSTED_PROXIES：{exc}") from exc
         return self
 
     app_name: str = "IDCA 智能数据合规 Agent"
@@ -177,7 +207,8 @@ class Settings(BaseSettings):
     review_archive_retention_days: int = 0
     # 投递记录留存天数：超过该天数的 archive_deliveries 行由脚本清理，0 长期保留
     archive_delivery_retention_days: int = 90
-    # 受信反向代理地址（逗号分隔）：直连地址命中时取 X-Forwarded-For 首个地址作为客户端 IP
+    # 受信反向代理白名单（逗号分隔，IP 或 CIDR）：直连地址命中时取 X-Forwarded-For
+    # 首个合法地址作为客户端 IP；非法条目在启动时直接报错
     trusted_proxies: str = ""
 
     # 开放接口按 Key 限流：每秒请求上限（进程内滑动窗口）与每日配额（库内计数），

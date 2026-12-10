@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.171.0` · 对应 CR [CR-20261210-211](2026/CR-20261210-211-law-qa-archive-purge.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.172.0` · 对应 CR [CR-20261210-212](2026/CR-20261210-212-proxy-cidr-validation.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.171.0` |
+| 当前版本 | `v0.172.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -37,7 +37,7 @@
 | 审计排序修复 | `record_audit` 写入显式带微秒的 `created_at`（SQLite `CURRENT_TIMESTAMP` 只到秒，同秒流水曾按随机 UUID 排序导致「最新一条」取错）；查询仍为时间倒序 + `id` 兜底，新增同秒连续写入的回归用例 |
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
-| 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单：直连地址命中时取 `X-Forwarded-For` 最左地址，否则记录直连地址；登录与业务路由共用同一解析 |
+| 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
 | 迁移 | Alembic 0001–0060，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
@@ -173,6 +173,7 @@
 | 投递统计任意起止窗口 | `delivery_stats` 支持 `since/until`（两端必填、跨度 ≤90 天、daily 闭区间补零、回显区间与窗口天数），days 模式不变；stats 端点 datetime 参数 `_as_utc` 归一、服务层 ValueError 转 422；前端统计跟随列表日期筛选（两端齐备才传自定义区间，单边回落近 7 天——修复单边 422 的中间态），概览与趋势标签使用本地日期区间；测试覆盖包含/排除与单边/倒置/超 90 天 422（CR-208） |
 | 工作台页大小切换 | 审查记录每页 10/20/50（默认 10，`size` 入 URL、非默认才写、随 status/q/page 恢复回填、切换重置页码；limit/offset、分页文案、下一页禁用与越界钳制动态化）与最近文档每页 10/20/50（默认 20，本地状态，多取一条探测随动、切换重置偏移）；无后端改动；浏览器实测切换/URL/刷新保持（CR-209）；最近文档的搜索词/页码/页大小已入 URL（`dq`/`dpage`/`dsize`，非默认才写、恢复先于请求、越界页回落第 1 页并清 dpage，CR-210） |
 | 法规问答记录归档式清理 | `domains/law/qa_retention.py`（自 `qa_history.py` 迁入并扩展）：过期问答删除前按租户 gzip NDJSON（`law-qa-*.ndjson.gz`）→ 可选密钥环加密（AES-256-GCM，`IDCA2` 密钥 ID）→ SHA-256 清单（`manifest-law-qa-*.json`）→ 可选 HMAC 签名 → S3 SigV4（优先，含对象锁）或 HTTP 网关投递；加密/签名/投递复用 `IDCA_REVIEW_ARCHIVE_*` 配置，本地目录 `IDCA_LAW_QA_ARCHIVE_DIR`（默认 `var/law-qa-archives`）；逐文件写 `archive_deliveries`，任一环节失败数据库一行不删；审计 `law_qa_records_purged` 改为按租户（含 count/retention_days/archived/delivered/encrypted/key_id/manifest/signature）；共享助手 `stamp`/`tenant_of`/`resolve_key_ring`/`s3_target`/`record_deliveries` 沉淀到 `reviews/archive.py`（审查留存行为不变）；`scripts/purge_law_qa_records.py` 默认先归档、新增 `--archive-dir` / `--no-archive`；无迁移（CR-211） |
+| 受信代理 CIDR 与启动校验 | `parse_trusted_networks`（config）：`IDCA_TRUSTED_PROXIES` 按逗号解析 IP/CIDR（`strict=False` 归一，主机名/带端口/越界掩码启动即报错，`_validate_trusted_proxies` 校验）；`deps.client_ip` 改为网段匹配（IPv4/IPv6 同版本），转发最左值必须是合法 IP（非法回落直连）、输出经 `ipaddress` 归一，白名单解析按配置串 `lru_cache`；多级代理仍只取最左一跳（CR-212） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -377,7 +378,7 @@ docker compose up -d --build
 - 语义通道 `semantic-v4` 已把 17-001 在 test-v9 收敛到 TP=3 / FP=0，冲突率 4.6%；23-001 的判据已在规则 YAML 补充「承诺告知接收方即算满足」，2026-12-03 在 dev-3 用 `deepseek-v4.1-flash` 真机复测通过（d3-06 不再误报、d3-08/d3-09 仍判违反）；同日冲突复核后 17-001 认「服务级目的算具体」、29-001 补「体检」，dev-3 冲突降到 2 条；CR-098 用 dev-5 证明 44-001 旧语义（四项齐全）过严，放宽为「任一可执行途径即达标」后 dev-3 冲突 1 条（d3-02 只给可携带路径：规则命中、语义判合规，仍保留人工复核）。结论依赖该模型，换模型或模型升级需重跑；语义通道只持久化违规结论，合规判定只能由「`semantic_status=ok` + 无输出」间接证明。语义只覆盖 8 条规则，合并策略只补召回、不消除规则误报；无重试、限流、缓存与用量入库，成本为独立脚本估算；Prompt 版本与模型已随审查记录落快照（`semantic_prompt_version` / `semantic_model`，失败也记录尝试项；存量空串表示未记录、不回溯推断，CR-195），列表摘要不含该快照。
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核历史已按次追加（`finding_decisions`）并支持服务端分页与「恢复到某条历史结论」，但只能逐条恢复：无批量恢复、无恢复预览（差异对比）；风险项被重跑重建后旧历史不可恢复（`finding_id` 不重映射）；历史无按结论/操作者/时间筛选，页大小固定 10 条、无页码跳转；恢复不校验规则集版本变化；`Finding` 上只有最后一次状态，无「当前结论来自哪条历史」的反向指针；批量复核对选中项各写一行，意见相同；历史随审查留存清理删除（仅归档文件保留）。
-- 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文（段落）与已完成/失败审查详情读取已留痕（`document_content_viewed` / `review_viewed`；运行中轮询不写、报告正文查看仍不留痕，CR-199）；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索支持事件/操作者/IP/追踪 ID/时间，IP 与追踪 ID（以及对 `actor_email`）均为精确匹配，历史行 `trace_id` 已由迁移 0060 从 `detail` 回填（`detail` 无该键的脚本流水仍为空），时间筛选页面按日期粒度；受信代理为静态白名单、多级代理只取最左地址；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警；新写入行时间戳带微秒，历史行仅到秒，同秒并列仍靠 UUID 兜底，极端并发下不保证严格写入顺序。
+- 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文（段落）与已完成/失败审查详情读取已留痕（`document_content_viewed` / `review_viewed`；运行中轮询不写、报告正文查看仍不留痕，CR-199）；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索支持事件/操作者/IP/追踪 ID/时间，IP 与追踪 ID（以及对 `actor_email`）均为精确匹配，历史行 `trace_id` 已由迁移 0060 从 `detail` 回填（`detail` 无该键的脚本流水仍为空），时间筛选页面按日期粒度；受信代理白名单支持 IP/CIDR 且非法条目启动报错、转发值非法回落直连（CR-212），多级代理仍只取最左一跳、不做逐跳信任链；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警；新写入行时间戳带微秒，历史行仅到秒，同秒并列仍靠 UUID 兜底，极端并发下不保证严格写入顺序。
 - 报告正文结构固定，无客户模板编辑、签章与目录；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖；封面附加文案（报送对象 + 附加说明）可按租户配置（CR-176，仅租户级、不可分模板覆盖），Word 报告版式可三选一按租户切换（经典 / 公文 / 商务，CR-177：整版套用 Normal/标题样式与页面设置，不支持自定义样式组合），但仍无历史版本、无预览对比；Markdown 无页码（纯文本），DOCX 三模板均带封面、页眉与 PAGE 页码页脚（CR-161），其中标准与监管举证模板逐条字段与 Markdown 同构（CR-163 补齐判定来源、复核人与通道冲突），PDF 三模板均带封面与「第 N 页」页码页脚并与 Markdown 字段同构（CR-162；依赖中文字体，缺失时 503，无目录与 PDF/A）；管理层摘要按设计省略逐条字段；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；生成时间为服务器本地时区、无时区标识；字段矩阵见 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md) §4.4。
 - 审查由 API 进程内的 worker 执行：单并发、分阶段进度 10/25/55/85/100（失败与重排归零，CR-205；阶段点非按工作量加权，语义段无更细颗粒度）；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
@@ -453,7 +454,7 @@ docker compose up -d --build
 | [design/DESIGN.md](../design/DESIGN.md) | 设计规范：token、组件规则、验收清单 |
 | [changelog/README.md](README.md) | 变更规则、条目模板、索引表 |
 | [src/idca/api/main.py](../../src/idca/api/main.py) | FastAPI 入口、CORS、中间件 |
-| [src/idca/api/deps.py](../../src/idca/api/deps.py) | 认证与权限依赖 |
+| [src/idca/api/deps.py](../../src/idca/api/deps.py) | 认证与权限依赖；客户端 IP 解析（受信代理 IP/CIDR 网段匹配、转发值非法回落直连、IPv6 归一，CR-212） |
 | [src/idca/api/routers/audit.py](../../src/idca/api/routers/audit.py) | 审计日志查询接口：租户隔离、过滤与分页、CSV 导出（含 IP / 追踪 ID 精确过滤，CR-181） |
 | [src/idca/platform/models.py](../../src/idca/platform/models.py) | 全部数据模型 |
 | [src/idca/platform/db.py](../../src/idca/platform/db.py) | 引擎与会话工厂、库结构前置校验（缺表指引与 SQLite 父目录兜底） |
