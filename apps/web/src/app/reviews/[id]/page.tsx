@@ -16,6 +16,7 @@ import {
   getSegments,
   listFindingDecisions,
   restoreFindingDecision,
+  restoreFindingDecisionsBatch,
   retryReview,
 } from "@/lib/api";
 import type {
@@ -205,6 +206,9 @@ export default function ReviewPage() {
   const [decisionPage, setDecisionPage] = useState(() => readHistoryPage(reviewId));
   const [decisionError, setDecisionError] = useState("");
   const [restoringId, setRestoringId] = useState("");
+  // 复核记录勾选：翻页 / 重新加载后清空，避免跨页残留
+  const [historyChecked, setHistoryChecked] = useState<string[]>([]);
+  const [batchRestoring, setBatchRestoring] = useState(false);
   // 初始值直接取存储：回写 effect 在挂载后立即执行，若先用空串会先把已存选择冲掉
   const [selectedId, setSelectedId] = useState(() => readSelectedFinding(reviewId));
   const [note, setNote] = useState("");
@@ -233,6 +237,7 @@ export default function ReviewPage() {
       setDecisions(data.items);
       setDecisionTotal(data.total);
       setDecisionPage(page);
+      setHistoryChecked([]);
       setDecisionError("");
       if (page > 0 && data.items.length === 0) {
         // 记录变少后页码越界：钳制到最后一页
@@ -241,6 +246,39 @@ export default function ReviewPage() {
       }
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
+    }
+  }
+
+  function toggleHistoryCheck(decisionId: string) {
+    setHistoryChecked((current) =>
+      current.includes(decisionId)
+        ? current.filter((id) => id !== decisionId)
+        : [...current, decisionId],
+    );
+  }
+
+  async function restoreSelectedDecisions() {
+    if (historyChecked.length === 0 || batchRestoring) return;
+    setBatchRestoring(true);
+    setDecisionError("");
+    try {
+      const updated = await restoreFindingDecisionsBatch(reviewId, historyChecked);
+      setReview(updated);
+      // 恢复出的结论成为当前状态：清掉对应风险项残留的未提交草稿
+      const restored = decisions.filter((item) => historyChecked.includes(item.id));
+      for (const findingId of new Set(restored.map((item) => item.finding_id))) {
+        clearDraft(reviewId, findingId);
+      }
+      const last = restored[restored.length - 1];
+      if (last) {
+        setSelectedId(last.finding_id);
+        setNote(last.note);
+      }
+      await loadHistory(decisionPage);
+    } catch (err) {
+      setDecisionError(err instanceof ApiError ? err.message : "批量恢复历史结论失败");
+    } finally {
+      setBatchRestoring(false);
     }
   }
 
@@ -1107,9 +1145,31 @@ export default function ReviewPage() {
         <section aria-label="复核记录" className="mt-10">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
             <h2 className="text-xs uppercase tracking-wider text-ink-muted">复核记录</h2>
-            <span className="font-mono text-[11px] text-ink-muted">
-              共 {decisionTotal} 条 · 每页 {HISTORY_PAGE_SIZE} 条 · 最近在前
-            </span>
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
+              {historyChecked.length > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={batchRestoring}
+                    onClick={() => void restoreSelectedDecisions()}
+                    className="h-8 border border-ink bg-ink px-3 font-sans text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                  >
+                    {batchRestoring ? "恢复中…" : `恢复所选（${historyChecked.length}）`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={batchRestoring}
+                    onClick={() => setHistoryChecked([])}
+                    className="font-sans text-xs underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                  >
+                    清空
+                  </button>
+                </>
+              ) : null}
+              <span>
+                共 {decisionTotal} 条 · 每页 {HISTORY_PAGE_SIZE} 条 · 最近在前
+              </span>
+            </div>
           </div>
           {decisionError ? (
             <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
@@ -1126,9 +1186,20 @@ export default function ReviewPage() {
               {decisions.map((item) => (
                 <li key={item.id} className="py-3 text-[13px]">
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-mono text-[11px] text-ink-muted">
-                      {formatHistoryTime(item.created_at)}
-                    </span>
+                    <label className="flex items-center gap-2">
+                      {findings.some((finding) => finding.id === item.finding_id) ? (
+                        <input
+                          type="checkbox"
+                          checked={historyChecked.includes(item.id)}
+                          onChange={() => toggleHistoryCheck(item.id)}
+                          aria-label={`选择复核记录 ${item.id}`}
+                          className="h-3.5 w-3.5 accent-[var(--ink)]"
+                        />
+                      ) : null}
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {formatHistoryTime(item.created_at)}
+                      </span>
+                    </label>
                     <span
                       className={
                         item.decision === "accepted"
@@ -1166,6 +1237,7 @@ export default function ReviewPage() {
             <table className="mt-3 hidden w-full border-collapse text-[13px] sm:table">
               <thead>
                 <tr className="text-left text-xs text-ink-muted">
+                  <th className="w-8 py-2 font-normal" aria-label="选择" />
                   <th className="w-40 py-2 font-normal">时间</th>
                   <th className="py-2 font-normal">规则</th>
                   <th className="w-16 py-2 font-normal">结论</th>
@@ -1177,6 +1249,17 @@ export default function ReviewPage() {
               <tbody>
                 {decisions.map((item) => (
                   <tr key={item.id} className="border-t border-line align-top">
+                    <td className="py-2">
+                      {findings.some((finding) => finding.id === item.finding_id) ? (
+                        <input
+                          type="checkbox"
+                          checked={historyChecked.includes(item.id)}
+                          onChange={() => toggleHistoryCheck(item.id)}
+                          aria-label={`选择复核记录 ${item.id}`}
+                          className="h-3.5 w-3.5 accent-[var(--ink)]"
+                        />
+                      ) : null}
+                    </td>
                     <td className="py-2 font-mono text-[11px] text-ink-muted">
                       {formatHistoryTime(item.created_at)}
                     </td>

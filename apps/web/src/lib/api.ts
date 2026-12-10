@@ -251,6 +251,16 @@ export function restoreFindingDecision(
   );
 }
 
+export function restoreFindingDecisionsBatch(
+  reviewId: string,
+  decisionIds: string[],
+): Promise<Review> {
+  return request<Review>(
+    `/api/v1/reviews/${reviewId}/decisions/restore-batch`,
+    { method: "POST", body: JSON.stringify({ decision_ids: decisionIds }) },
+  );
+}
+
 export function batchCreateReviews(documentIds: string[]): Promise<BatchReviewResult> {
   return request<BatchReviewResult>("/api/v1/reviews/batch", {
     method: "POST",

@@ -24,6 +24,7 @@ from idca.api.schemas import (
     BatchReviewSkip,
     FindingDecisionPage,
     FindingDecisionRead,
+    FindingDecisionRestoreBatch,
     FindingRead,
     ReviewCreate,
     ReviewPage,
@@ -311,6 +312,39 @@ async def restore_review_decision(
             "review_id": review.id,
             "decision_id": decision_id,
         },
+    )
+    return ApiResponse(data=response_data, trace_id=_trace(request))
+
+
+@router.post(
+    "/{review_id}/decisions/restore-batch",
+    response_model=ApiResponse[ReviewRead],
+)
+async def restore_review_decisions_batch(
+    request: Request,
+    session: SessionDep,
+    user: ReviewDecideUser,
+    review_id: str,
+    payload: FindingDecisionRestoreBatch,
+) -> ApiResponse[ReviewRead]:
+    """批量恢复历史结论：整批校验后逐条重写风险项并各追加一行恢复记录。
+
+    任一记录不存在（含跨审查）→ 404；任一目标风险项已被重跑重建 → 400 且不落
+    任何更改；重复 id 自动去重；同一风险项的多个历史按传入顺序依次应用。
+    """
+    ids = list(dict.fromkeys(payload.decision_ids))
+    review = await ReviewService(session).restore_decisions_batch(
+        user.tenant_id, review_id, ids, user.id, user.email
+    )
+    response_data = _review_read(review)
+    await record_audit(
+        session,
+        event="finding_decisions_restored_batch",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"review_id": review.id, "count": len(ids)},
     )
     return ApiResponse(data=response_data, trace_id=_trace(request))
 

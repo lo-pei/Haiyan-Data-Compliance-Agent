@@ -242,6 +242,145 @@ async def test_restore_refuses_rebuilt_finding(client, tokens, session):
     assert "重建" in restored.json()["message"]
 
 
+async def test_restore_decisions_batch_applies_and_appends(client, tokens):
+    """批量恢复两条历史：逐条重写、各追加一行恢复记录、重复 id 去重、写汇总审计。"""
+    review = await _completed_review(client, tokens["reviewer"])
+    findings = review["findings"][:2]
+    assert len(findings) == 2
+    for index, finding in enumerate(findings, start=1):
+        decided = await client.post(
+            f"/api/v1/findings/{finding['id']}/decisions",
+            json={"decision": "accepted", "note": f"确认{index}"},
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert decided.status_code == 200, decided.text
+
+    history = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    ids = [item["id"] for item in history.json()["data"]["items"]]
+    assert len(ids) == 2
+
+    restored = await client.post(
+        f"/api/v1/reviews/{review['id']}/decisions/restore-batch",
+        json={"decision_ids": ids + [ids[0]]},  # 重复 id 应去重
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert restored.status_code == 200, restored.text
+    wanted = {finding["id"] for finding in findings}
+    for item in restored.json()["data"]["findings"]:
+        if item["id"] in wanted:
+            assert item["status"] == "accepted"
+
+    after = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    data = after.json()["data"]
+    assert data["total"] == 4  # 2 条原始 + 2 条恢复（重复 id 不重复应用）
+    restored_rows = [item for item in data["items"] if item["restored_from"]]
+    assert len(restored_rows) == 2
+    assert {row["restored_from"] for row in restored_rows} == set(ids)
+    assert all(row["actor_email"] == "reviewer@idca.local" for row in restored_rows)
+
+    audit = await client.get(
+        "/api/v1/audit-logs",
+        params={"event": "finding_decisions_restored_batch", "limit": 5},
+        headers=auth_header(tokens["admin"]),
+    )
+    items = audit.json()["data"]["items"]
+    assert any(
+        item["detail"].get("review_id") == review["id"]
+        and item["detail"].get("count") == 2
+        for item in items
+    )
+
+
+async def test_restore_batch_rejects_mixed_unknown(client, tokens):
+    review = await _completed_review(client, tokens["reviewer"])
+    finding = review["findings"][0]
+    decided = await client.post(
+        f"/api/v1/findings/{finding['id']}/decisions",
+        json={"decision": "accepted", "note": "确认"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert decided.status_code == 200, decided.text
+    history = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    valid_id = history.json()["data"]["items"][0]["id"]
+
+    rejected = await client.post(
+        f"/api/v1/reviews/{review['id']}/decisions/restore-batch",
+        json={"decision_ids": [valid_id, "not-exist"]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert rejected.status_code == 404, rejected.text
+    after = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert after.json()["data"]["total"] == 1  # 整批拒绝，一条不多
+
+    # 跨租户同样 404，且不落任何更改
+    foreign = await client.post(
+        f"/api/v1/reviews/{review['id']}/decisions/restore-batch",
+        json={"decision_ids": [valid_id]},
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert foreign.status_code == 404, foreign.text
+
+
+async def test_restore_batch_refuses_rebuilt_finding(client, tokens, session):
+    review = await _completed_review(client, tokens["reviewer"])
+    finding = review["findings"][0]
+    decided = await client.post(
+        f"/api/v1/findings/{finding['id']}/decisions",
+        json={"decision": "accepted", "note": "重跑前"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert decided.status_code == 200, decided.text
+    history = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    decision_id = history.json()["data"]["items"][0]["id"]
+
+    await ReviewService(session).execute(TENANT_A, review["id"])
+
+    rejected = await client.post(
+        f"/api/v1/reviews/{review['id']}/decisions/restore-batch",
+        json={"decision_ids": [decision_id]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "重建" in rejected.json()["message"]
+
+    detail = await client.get(
+        f"/api/v1/reviews/{review['id']}", headers=auth_header(tokens["reviewer"])
+    )
+    assert all(item["status"] == "pending" for item in detail.json()["data"]["findings"])
+
+
+async def test_restore_batch_validation(client, tokens):
+    review = await _completed_review(client, tokens["reviewer"])
+    path = f"/api/v1/reviews/{review['id']}/decisions/restore-batch"
+
+    empty = await client.post(
+        path, json={"decision_ids": []}, headers=auth_header(tokens["reviewer"])
+    )
+    assert empty.status_code == 422
+
+    too_many = await client.post(
+        path,
+        json={"decision_ids": [f"id-{index}" for index in range(101)]},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert too_many.status_code == 422
+
+
 async def test_decision_history_pagination(client, tokens):
     review = await _completed_review(client, tokens["reviewer"])
     finding = review["findings"][0]

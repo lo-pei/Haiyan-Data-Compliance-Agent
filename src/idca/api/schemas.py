@@ -150,6 +150,12 @@ class FindingDecisionPage(BaseModel):
     offset: int
 
 
+class FindingDecisionRestoreBatch(BaseModel):
+    """批量恢复复核历史：1–100 个决策 id，服务端去重后按传入顺序应用。"""
+
+    decision_ids: list[str] = Field(min_length=1, max_length=100)
+
+
 class ArchiveDeliveryRead(BaseModel):
     """归档投递记录：一个文件一行，成功与失败都在内。"""
 
