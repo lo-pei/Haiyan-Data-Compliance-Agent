@@ -132,9 +132,13 @@ async def list_product_reviews(
     user: ReviewReadUser,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    status: Annotated[
+        str | None, Query(pattern="^(pending|running|completed|failed)$")
+    ] = None,
+    keyword: Annotated[str | None, Query(max_length=100)] = None,
 ) -> ApiResponse[ProductReviewPage]:
     rows, total = await service.ProductService(session).list_products(
-        user.tenant_id, limit=limit, offset=offset
+        user.tenant_id, status=status, keyword=keyword, limit=limit, offset=offset
     )
     return ApiResponse(
         data=ProductReviewPage(

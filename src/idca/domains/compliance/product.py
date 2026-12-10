@@ -542,9 +542,20 @@ class ProductService:
         return await self._with_observations(product)
 
     async def list_products(
-        self, tenant_id: str, limit: int = 20, offset: int = 0
+        self,
+        tenant_id: str,
+        *,
+        status: str | None = None,
+        keyword: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
     ) -> tuple[list[ProductReview], int]:
         conditions = [ProductReview.tenant_id == tenant_id]
+        if status:
+            conditions.append(ProductReview.status == status)
+        text = (keyword or "").strip()
+        if text:
+            conditions.append(ProductReview.title.ilike(f"%{text}%"))
         total = await self.session.scalar(
             select(func.count()).select_from(ProductReview).where(*conditions)
         )

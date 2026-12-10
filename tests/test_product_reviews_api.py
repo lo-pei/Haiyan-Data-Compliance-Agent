@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import uuid
 from datetime import UTC, datetime
 
 import pytest
@@ -460,6 +461,75 @@ async def test_product_reviewer_unavailable_and_requires_completed(
     detail = await client.get(f"/api/v1/product-reviews/{data['id']}", headers=headers)
     assert detail.json()["data"]["reviewer_status"] == "failed"
     assert "boom" in detail.json()["data"]["reviewer_error"]
+
+
+async def test_list_filters_by_status_and_title(client, tokens, monkeypatch):
+    """列表筛选：按标题关键词 ilike、与状态组合、total 与条数一致、非法状态 422。"""
+    _patch_fetch(
+        monkeypatch,
+        {
+            PRODUCT_URL: _page(PRODUCT_URL, PRODUCT_HTML),
+            POLICY_URL: _page(POLICY_URL, POLICY_HTML),
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    marker = uuid.uuid4().hex[:8]
+    created = []
+    for suffix in ("甲", "乙"):
+        response = await client.post(
+            "/api/v1/product-reviews",
+            json={"title": f"筛选{suffix}-{marker}", "url": PRODUCT_URL},
+            headers=headers,
+        )
+        assert response.status_code == 201, response.text
+        created.append(response.json()["data"])
+
+    # 等内容审查完成并读一次详情触发惰性定稿，状态筛选才有 completed
+    for item in created:
+        await wait_review(client, tokens["reviewer"], item["review_id"])
+        detail = await client.get(
+            f"/api/v1/product-reviews/{item['id']}", headers=headers
+        )
+        assert detail.json()["data"]["status"] == "completed"
+
+    single = await client.get(
+        "/api/v1/product-reviews",
+        params={"keyword": f"筛选甲-{marker}"},
+        headers=headers,
+    )
+    assert single.status_code == 200, single.text
+    data = single.json()["data"]
+    assert data["total"] == 1
+    assert data["items"][0]["title"] == f"筛选甲-{marker}"
+
+    completed = await client.get(
+        "/api/v1/product-reviews",
+        params={"status": "completed", "keyword": marker},
+        headers=headers,
+    )
+    completed_data = completed.json()["data"]
+    assert completed_data["total"] == 2
+    assert len(completed_data["items"]) == completed_data["total"]
+    assert all(item["status"] == "completed" for item in completed_data["items"])
+
+    running = await client.get(
+        "/api/v1/product-reviews",
+        params={"status": "running", "keyword": marker},
+        headers=headers,
+    )
+    assert running.json()["data"]["total"] == 0
+
+    missing = await client.get(
+        "/api/v1/product-reviews",
+        params={"keyword": f"无此标题-{marker}"},
+        headers=headers,
+    )
+    assert missing.json()["data"]["total"] == 0
+
+    invalid = await client.get(
+        "/api/v1/product-reviews", params={"status": "bogus"}, headers=headers
+    )
+    assert invalid.status_code == 422
 
 
 async def test_product_retry_refetch_branch(client, session, tokens, monkeypatch):

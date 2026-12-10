@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
@@ -133,6 +133,11 @@ export default function ProductReviewPage() {
   const [items, setItems] = useState<ProductReviewSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [keywordDraft, setKeywordDraft] = useState("");
+  const [keywordFilter, setKeywordFilter] = useState("");
+  // 轮询刷新要沿用当前页码，但不能让「页码变化」触发换页 effect：用 ref 记住偏移
+  const offsetRef = useRef(0);
   const [selected, setSelected] = useState<ProductReviewDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -143,22 +148,40 @@ export default function ProductReviewPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadList = useCallback(async (nextOffset = offset) => {
-    try {
-      const page = await listProductReviews(PAGE_SIZE, nextOffset);
-      setItems(page.items);
-      setTotal(page.total);
-      setOffset(nextOffset);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "读取产品审查列表失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [offset]);
+  const loadList = useCallback(
+    async (nextOffset: number) => {
+      try {
+        const page = await listProductReviews(PAGE_SIZE, nextOffset, {
+          status: statusFilter || undefined,
+          keyword: keywordFilter || undefined,
+        });
+        setItems(page.items);
+        setTotal(page.total);
+        setOffset(nextOffset);
+        offsetRef.current = nextOffset;
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "读取产品审查列表失败");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [statusFilter, keywordFilter],
+  );
 
+  // 状态或关键词变化后回到第 1 页重查；翻页不改变本回调，不会被拉回首页
   useEffect(() => {
     void loadList(0);
   }, [loadList]);
+
+  function applyFilters() {
+    setKeywordFilter(keywordDraft.trim());
+  }
+
+  function resetFilters() {
+    setStatusFilter("");
+    setKeywordDraft("");
+    setKeywordFilter("");
+  }
 
   // 审查进行中时轮询详情与列表，完成后自动停
   useEffect(() => {
@@ -168,7 +191,7 @@ export default function ProductReviewPage() {
         try {
           const next = await getProductReview(selected.id);
           setSelected(next);
-          await loadList();
+          await loadList(offsetRef.current);
         } catch {
           // 轮询失败静默，下一轮再试
         }
@@ -237,7 +260,7 @@ export default function ProductReviewPage() {
       const detail = await getProductReview(selected.id);
       setSelected(detail);
       setNotice("独立复核完成：意见与主结论并列展示，不改变主结论。");
-      await loadList();
+      await loadList(offsetRef.current);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "独立复核失败");
       const detail = await getProductReview(selected.id).catch(() => null);
@@ -255,7 +278,7 @@ export default function ProductReviewPage() {
     try {
       await retryProductReview(selected.id);
       setSelected(await getProductReview(selected.id));
-      await loadList();
+      await loadList(offsetRef.current);
       setNotice("已重新取证或重建审查，完成后会自动更新。");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "重试失败");
@@ -380,13 +403,60 @@ export default function ProductReviewPage() {
           <h2 className="text-sm text-ink">审查记录</h2>
           <span className="text-xs text-ink-muted">按创建时间倒序</span>
         </div>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            状态
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              <option value="">全部</option>
+              <option value="running">审查中</option>
+              <option value="completed">已完成</option>
+              <option value="failed">失败</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            产品名称
+            <input
+              value={keywordDraft}
+              onChange={(event) => setKeywordDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") applyFilters();
+              }}
+              placeholder="按标题筛选"
+              className="h-9 w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => applyFilters()}
+            className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+          >
+            查询
+          </button>
+          <button
+            type="button"
+            onClick={() => resetFilters()}
+            className="h-9 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+          >
+            重置
+          </button>
+        </div>
         {loading ? (
           <p className="py-10 text-xs text-ink-muted">正在加载…</p>
         ) : items.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm text-ink">还没有产品审查记录</p>
+            <p className="text-sm text-ink">
+              {statusFilter || keywordFilter
+                ? "没有符合筛选条件的记录"
+                : "还没有产品审查记录"}
+            </p>
             <p className="mt-2 text-xs text-ink-muted">
-              在上方输入产品网址或粘贴正文后发起审查，页面观测与隐私政策结论会出现在这里。
+              {statusFilter || keywordFilter
+                ? "可调整状态或产品名称后重试，或重置筛选。"
+                : "在上方输入产品网址或粘贴正文后发起审查，页面观测与隐私政策结论会出现在这里。"}
             </p>
           </div>
         ) : (

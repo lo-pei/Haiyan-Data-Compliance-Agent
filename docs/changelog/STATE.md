@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.178.0` · 对应 CR [CR-20261210-218](2026/CR-20261210-218-decision-restore-batch.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.179.0` · 对应 CR [CR-20261210-219](2026/CR-20261210-219-product-list-filters.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.178.0` |
+| 当前版本 | `v0.179.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -180,6 +180,7 @@
 | 审计日志归档式清理 | `platform/audit_retention.py`（自 `audit.py` 迁入并扩展）：过期流水删除前按租户 gzip NDJSON（`audit-*.ndjson.gz`，无租户流水归 `_platform`）→ 密钥环加密 → SHA-256 清单（`manifest-audit-*.json`）→ HMAC 签名 → S3/HTTP 投递（复用 `IDCA_REVIEW_ARCHIVE_*`，本地目录 `IDCA_AUDIT_ARCHIVE_DIR` 默认 `var/audit-archives`）；逐文件写 `archive_deliveries`，任一环节失败不删；删除按租户写审计 `audit_logs_purged`（ops-script，含 archived/delivered/encrypted/key_id/manifest/signature）；`scripts/purge_audit_logs.py` 默认先归档、新增 `--archive-dir` / `--no-archive`；无迁移（CR-216） |
 | 法规语料更新单留存清理 | `domains/law/retention.py` 新增 `purge_corpus_updates`：按 `created_at` 删除过期且终结（applied / discarded / rolled_back）的更新单，pending 一律保留；跳过仍被来源监听 `draft_update_id` 引用的单据；会签与回滚会签行显式按序删除；`days<=0` 报错、dry-run 只统计；`scripts/purge_law_corpus_updates.py`（`--days` 默认取 `IDCA_LAW_UPDATE_RETENTION_DAYS`，默认 0 长期保留 / `--dry-run`，实际删除写审计 `law_corpus_updates_purged`）；无迁移、不自动调度（CR-217） |
 | 复核历史批量恢复 | `ReviewService.restore_decisions_batch`：去重后整批校验（未知/跨审查 404、目标风险项被重跑重建 400），全部通过才逐条重写并各追加一行 `restored_from` 恢复记录、一次提交；`POST /reviews/{id}/decisions/restore-batch`（`review:write`，1–100，审计 `finding_decisions_restored_batch` 记 count）；审查详情页复核记录勾选 + 「恢复所选（n）」（已重建行不显示勾选、翻页/加载清勾选、恢复后清被恢复项草稿并选中最后恢复项）；无迁移（CR-218） |
+| 产品审查列表筛选与翻页修复 | `GET /product-reviews` 新增可选 `status`（pending/running/completed/failed 正则、非法 422）与 `keyword`（标题 ilike、≤100 字符）；`list_products` 状态精确匹配 + 标题模糊，计数与查询同条件；前端列表筛选条（状态下拉即时生效、关键词按钮/Enter 提交、查询/重置、筛选回第 1 页、过滤空态区分）；顺带修复翻页缺陷——`loadList` 曾依赖 `offset`，点下一页后挂号 effect 立即以 0 偏移重查把页面拉回首页，改为 `offsetRef` 记忆当前页、回调只依赖筛选条件（轮询/复核/重试刷新沿用当前页）；无迁移（CR-219） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -207,6 +208,7 @@
 | GET | `/api/v1/reviews/{id}/decisions` | `review:read`，复核历史分页 `{items,total,limit,offset}`，时间倒序；每条含规则快照、结论、意见、操作者、时间与 `restored_from` |
 | POST | `/api/v1/reviews/{id}/decisions/{decision_id}/restore` | `review:decide`，按历史结论重写风险项并追加恢复记录（`restored_from` 指向原历史行），返回刷新后的审查详情；风险项已被重跑重建时 400，写审计 `finding_decision_restored` |
 | POST | `/api/v1/reviews/{id}/decisions/restore-batch` | `review:decide`，批量恢复 `{decision_ids}`（1–100，服务端去重）：整批校验（未知/跨审查 404、任一目标风险项被重跑重建 400 且不落任何更改），通过后逐条重写并各追加恢复记录，返回刷新后的审查详情；写审计 `finding_decisions_restored_batch`（review_id、count）（CR-218） |
+| GET | `/api/v1/product-reviews` | `review:read`，租户内产品审查分页（`limit` / `offset`，时间倒序）；可选 `status`（`pending|running|completed|failed` 正则、非法 422）与 `keyword`（标题 ilike、≤100 字符），计数与查询同条件；摘要含状态、结论三档与地址/取证摘要（CR-219 筛选） |
 | GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx|pdf`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported`；PDF 缺中文字体时 503（`code=1009`） |
 | GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值与分模板覆盖原始值（空值回落全局） |
 | PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板/分模板覆盖，写审计 `settings_updated` |
@@ -438,7 +440,7 @@ docker compose up -d --build
 
 - 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。
 
-- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；失败原单重试已支持（文档可复用则重建审查、否则按存储 URL 重新取证；粘贴正文不落库，粘贴型失败仍需重新发起；重试新建文档/审查行、旧行由审查留存处理，CR-202）；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表无筛选与页码跳转；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
+- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；失败原单重试已支持（文档可复用则重建审查、否则按存储 URL 重新取证；粘贴正文不落库，粘贴型失败仍需重新发起；重试新建文档/审查行、旧行由审查留存处理，CR-202）；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表已支持状态与标题关键词筛选、上一页/下一页可用（CR-219：筛选走服务端、回第 1 页，顺带修复翻页被拉回首页的缺陷；筛选不写入 URL、仍无页码跳转与页大小切换、无结论/取证状态维度筛选）；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
 
 - 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见已按 run 折叠展示（最近展开、历史折叠）并支持单条「已处理」标记（acknowledged_at/by、幂等、审计 note_acknowledged，CR-200），仍无「忽略」与批量标记、run 间对比，折叠展开状态不持久化；报告已包含意见处理状态（已处理 x/y 与逐条操作者/时间，导出快照不自动回填，CR-203）；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 

@@ -1191,10 +1191,17 @@ export function downloadDpiaReport(
   );
 }
 
-export function listProductReviews(limit = 10, offset = 0): Promise<ProductReviewPage> {
-  return request<ProductReviewPage>(
-    `/api/v1/product-reviews?limit=${limit}&offset=${offset}`,
-  );
+export function listProductReviews(
+  limit = 10,
+  offset = 0,
+  filters: { status?: string; keyword?: string } = {},
+): Promise<ProductReviewPage> {
+  const search = new URLSearchParams();
+  search.set("limit", String(limit));
+  search.set("offset", String(offset));
+  if (filters.status) search.set("status", filters.status);
+  if (filters.keyword?.trim()) search.set("keyword", filters.keyword.trim());
+  return request<ProductReviewPage>(`/api/v1/product-reviews?${search}`);
 }
 
 export function createProductReview(payload: {
