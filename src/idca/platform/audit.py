@@ -2,13 +2,15 @@
 
 写入是旁路：调用方给什么会话就用什么会话，写入或提交失败只记日志并回滚，
 不向上抛异常，避免登录、刷新、登出因为审计失败而失败。
+
+留存清理已迁到 [audit_retention.py](audit_retention.py)：过期流水删除前先归档。
 """
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import AuditLog
@@ -105,24 +107,3 @@ async def list_audit_logs(
         .offset(offset)
     )
     return list(rows), int(total or 0)
-
-
-async def purge_audit_logs(
-    session: AsyncSession, *, retention_days: int, dry_run: bool = False
-) -> int:
-    """删除早于保留期的流水，返回删除（或 dry-run 下命中）条数。
-
-    留存是平台级运维动作，不按租户拆分；`retention_days <= 0` 视为不清理。
-    """
-    if retention_days <= 0:
-        return 0
-    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
-    condition = AuditLog.created_at < cutoff
-    if dry_run:
-        matched = await session.scalar(
-            select(func.count()).select_from(AuditLog).where(condition)
-        )
-        return int(matched or 0)
-    result = await session.execute(delete(AuditLog).where(condition))
-    await session.commit()
-    return int(result.rowcount or 0)

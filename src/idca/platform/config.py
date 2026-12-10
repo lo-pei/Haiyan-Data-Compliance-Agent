@@ -170,6 +170,9 @@ class Settings(BaseSettings):
 
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
+    # 审计归档目录：清理前把过期流水写成 NDJSON，归档失败则不删除；
+    # 加密 / 签名 / 投递复用 IDCA_REVIEW_ARCHIVE_* 的密钥环与对象存储配置
+    audit_archive_dir: str = "var/audit-archives"
     # 审查留存：超过该天数的终态审查由 scripts/purge_reviews.py 清理，0 表示长期保留（默认）
     review_retention_days: int = 0
     # 审查归档目录：清理前把审查与证据写成 NDJSON，归档失败则不删除

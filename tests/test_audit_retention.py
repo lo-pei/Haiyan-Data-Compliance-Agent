@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from conftest import TENANT_A, auth_header
 from sqlalchemy import select
 
-from idca.platform.audit import purge_audit_logs
+from idca.platform.audit_retention import purge_audit_logs
 from idca.platform.models import AuditLog
 
 
@@ -25,8 +25,10 @@ async def test_purge_removes_expired_rows(client, session):
     session.add_all([_audit_row("expired@idca.local", 90), _audit_row("fresh@idca.local", 1)])
     await session.commit()
 
-    deleted = await purge_audit_logs(session, retention_days=30)
-    assert deleted >= 1
+    # 不传 archive_dir 为显式直接删除（仅供人工确认的路径），本用例只验证清理范围
+    report = await purge_audit_logs(session, retention_days=30)
+    assert report.deleted >= 1
+    assert report.archived == 0
     remaining = await _emails(session, "expired@idca.local", "fresh@idca.local")
     assert remaining == {"fresh@idca.local"}
 
@@ -36,7 +38,8 @@ async def test_dry_run_keeps_rows(client, session):
     await session.commit()
 
     matched = await purge_audit_logs(session, retention_days=30, dry_run=True)
-    assert matched >= 1
+    assert matched.deleted >= 1
+    assert matched.archived == 0
     assert await _emails(session, "dryrun@idca.local") == {"dryrun@idca.local"}
 
 
@@ -44,7 +47,9 @@ async def test_zero_retention_disables_purge(client, session):
     session.add(_audit_row("keep@idca.local", 3650))
     await session.commit()
 
-    assert await purge_audit_logs(session, retention_days=0) == 0
+    disabled = await purge_audit_logs(session, retention_days=0)
+    assert disabled.deleted == 0
+    assert disabled.archived == 0
     assert await _emails(session, "keep@idca.local") == {"keep@idca.local"}
 
 

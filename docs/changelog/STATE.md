@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.175.0` · 对应 CR [CR-20261210-215](2026/CR-20261210-215-selected-finding-persistence.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.176.0` · 对应 CR [CR-20261210-216](2026/CR-20261210-216-audit-archive-purge.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.175.0` |
+| 当前版本 | `v0.176.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -36,7 +36,7 @@
 | 审计读取留痕 | 查询审计流水写 `audit_logs_read`（筛选条件、分页、命中总数），导出 CSV 写 `audit_logs_exported`（同组筛选 + 实际条数）；写入在查询之后，不改变返回结果；前端「审计日志」页新增两个事件筛选项 |
 | 审计排序修复 | `record_audit` 写入显式带微秒的 `created_at`（SQLite `CURRENT_TIMESTAMP` 只到秒，同秒流水曾按随机 UUID 排序导致「最新一条」取错）；查询仍为时间倒序 + `id` 兜底，新增同秒连续写入的回归用例 |
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
-| 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`），按截止时间删除过期流水，不自动调度 |
+| 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
 | 迁移 | Alembic 0001–0060，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
@@ -177,6 +177,7 @@
 | 法规问答记录单条删除 | `qa_history.delete_record`（租户内取记录、硬删除、返回快照）与 `DELETE /law/qa-records/{id}`（`law:write`，跨租户/不存在 404）；审计 `law_qa_record_deleted` 只记 record_id/law_code/status/had_feedback，不记问题与结论原文；`/law` 问答记录行内「删除」（`canWrite` 门控、二次确认、删除中禁用、成功后刷新列表与反馈统计）；单条删除不入归档，留存清理仍走归档链路（CR-213） |
 | 整改附件配额使用率 | `remediation.attachment_usage`（租户内件数 + 字节合计 + 生效上限；`quota_mb=0` 时 `quota_bytes`/`usage_ratio` 为 None，占比 4 位小数）与 `GET /remediation/attachments/usage`（`workflow:read`，读模型 `AttachmentUsageRead`）；设置页「附件存储上限」区块展示「当前已用 X · 附件 N 个 · 配额占用 Z%」（不限制时省略占比），加载失败静默、保存/清空覆盖后重拉用量；无迁移（CR-214） |
 | 审查详情页选中项持久化 | 选中风险项按审查存 sessionStorage（`idca.review-selected-finding.<reviewId>`）：初始值直接读存储、经 `viewRestored` 闸门回写、空值删键；加载与轮询完成统一 `preferredFinding`（上次选中的（若仍存在）→ 首个证据类 → 首条，重跑后失效 id 自然回落）；`jumpTo` / `restoreDecision` 复用同一写入 effect；浏览器实测刷新后选中项与高亮保持；无后端改动（CR-215） |
+| 审计日志归档式清理 | `platform/audit_retention.py`（自 `audit.py` 迁入并扩展）：过期流水删除前按租户 gzip NDJSON（`audit-*.ndjson.gz`，无租户流水归 `_platform`）→ 密钥环加密 → SHA-256 清单（`manifest-audit-*.json`）→ HMAC 签名 → S3/HTTP 投递（复用 `IDCA_REVIEW_ARCHIVE_*`，本地目录 `IDCA_AUDIT_ARCHIVE_DIR` 默认 `var/audit-archives`）；逐文件写 `archive_deliveries`，任一环节失败不删；删除按租户写审计 `audit_logs_purged`（ops-script，含 archived/delivered/encrypted/key_id/manifest/signature）；`scripts/purge_audit_logs.py` 默认先归档、新增 `--archive-dir` / `--no-archive`；无迁移（CR-216） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -360,6 +361,7 @@ uv run python scripts/diff_law_corpus.py --file <语料.yaml> # 法规语料差�
 uv run python scripts/check_law_sources.py --dry-run        # 法规来源监听：列出到期来源（去掉 --dry-run 实际抓取）
 uv run python scripts/purge_law_source_changes.py --dry-run # 来源变化历史留存清理（只删已确认，预演）
 uv run python scripts/purge_law_qa_records.py --dry-run     # 法规问答记录留存清理（默认先归档，预演）
+uv run python scripts/purge_audit_logs.py --dry-run         # 审计留存清理（默认先归档，预演）
 uv run python scripts/purge_api_key_usage.py --dry-run      # API Key 每日用量留存清理（默认 90 天，预演）
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 ```
@@ -383,7 +385,7 @@ docker compose up -d --build
 - 语义通道 `semantic-v4` 已把 17-001 在 test-v9 收敛到 TP=3 / FP=0，冲突率 4.6%；23-001 的判据已在规则 YAML 补充「承诺告知接收方即算满足」，2026-12-03 在 dev-3 用 `deepseek-v4.1-flash` 真机复测通过（d3-06 不再误报、d3-08/d3-09 仍判违反）；同日冲突复核后 17-001 认「服务级目的算具体」、29-001 补「体检」，dev-3 冲突降到 2 条；CR-098 用 dev-5 证明 44-001 旧语义（四项齐全）过严，放宽为「任一可执行途径即达标」后 dev-3 冲突 1 条（d3-02 只给可携带路径：规则命中、语义判合规，仍保留人工复核）。结论依赖该模型，换模型或模型升级需重跑；语义通道只持久化违规结论，合规判定只能由「`semantic_status=ok` + 无输出」间接证明。语义只覆盖 8 条规则，合并策略只补召回、不消除规则误报；无重试、限流、缓存与用量入库，成本为独立脚本估算；Prompt 版本与模型已随审查记录落快照（`semantic_prompt_version` / `semantic_model`，失败也记录尝试项；存量空串表示未记录、不回溯推断，CR-195），列表摘要不含该快照。
 - 语义判断为文档级，不做条款级定位；文档截断 8000 字符。
 - 复核历史已按次追加（`finding_decisions`）并支持服务端分页与「恢复到某条历史结论」，但只能逐条恢复：无批量恢复、无恢复预览（差异对比）；风险项被重跑重建后旧历史不可恢复（`finding_id` 不重映射）；历史无按结论/操作者/时间筛选，页大小固定 10 条、无页码跳转；恢复不校验规则集版本变化；`Finding` 上只有最后一次状态，无「当前结论来自哪条历史」的反向指针；批量复核对选中项各写一行，意见相同；历史随审查留存清理删除（仅归档文件保留）。
-- 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文（段落）与已完成/失败审查详情读取已留痕（`document_content_viewed` / `review_viewed`；运行中轮询不写、报告正文查看仍不留痕，CR-199）；清理需部署侧 cron 调用脚本且为直接删除（无归档）；导出上限 5000 条，超出静默截断；检索支持事件/操作者/IP/追踪 ID/时间，IP 与追踪 ID（以及对 `actor_email`）均为精确匹配，历史行 `trace_id` 已由迁移 0060 从 `detail` 回填（`detail` 无该键的脚本流水仍为空），时间筛选页面按日期粒度；受信代理白名单支持 IP/CIDR 且非法条目启动报错、转发值非法回落直连（CR-212），多级代理仍只取最左一跳、不做逐跳信任链；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警；新写入行时间戳带微秒，历史行仅到秒，同秒并列仍靠 UUID 兜底，极端并发下不保证严格写入顺序。
+- 审计覆盖登录/锁定/登出/吊销、上传/审查/复核/重跑、报告设置与报告导出、数据源创建/同步/告警与分级确认/导出/矩阵切换、审计查询与审计导出；文档正文（段落）与已完成/失败审查详情读取已留痕（`document_content_viewed` / `review_viewed`；运行中轮询不写、报告正文查看仍不留痕，CR-199）；清理需部署侧 cron 调用脚本，默认先归档再删除（CR-216：复用审查归档链路，加密/签名/投递沿用 `IDCA_REVIEW_ARCHIVE_*`，失败不删，`--no-archive` 为显式直接删除）；导出上限 5000 条，超出静默截断；检索支持事件/操作者/IP/追踪 ID/时间，IP 与追踪 ID（以及对 `actor_email`）均为精确匹配，历史行 `trace_id` 已由迁移 0060 从 `detail` 回填（`detail` 无该键的脚本流水仍为空），时间筛选页面按日期粒度；受信代理白名单支持 IP/CIDR 且非法条目启动报错、转发值非法回落直连（CR-212），多级代理仍只取最左一跳、不做逐跳信任链；审计写入与业务提交不同事务，失败只记应用日志，无补偿与告警；新写入行时间戳带微秒，历史行仅到秒，同秒并列仍靠 UUID 兜底，极端并发下不保证严格写入顺序。
 - 报告正文结构固定，无客户模板编辑、签章与目录；抬头/标题/保密声明与默认模板可按租户配置，且标题与保密声明可按模板覆盖；封面附加文案（报送对象 + 附加说明）可按租户配置（CR-176，仅租户级、不可分模板覆盖），Word 报告版式可三选一按租户切换（经典 / 公文 / 商务，CR-177：整版套用 Normal/标题样式与页面设置，不支持自定义样式组合），但仍无历史版本、无预览对比；Markdown 无页码（纯文本），DOCX 三模板均带封面、页眉与 PAGE 页码页脚（CR-161），其中标准与监管举证模板逐条字段与 Markdown 同构（CR-163 补齐判定来源、复核人与通道冲突），PDF 三模板均带封面与「第 N 页」页码页脚并与 Markdown 字段同构（CR-162；依赖中文字体，缺失时 503，无目录与 PDF/A）；管理层摘要按设计省略逐条字段；分模板不能覆盖机构名称；`PUT /settings/report` 为整表替换，未传分模板配置会清空覆盖；生成时间为服务器本地时区、无时区标识；字段矩阵见 [报告占位符与可配置项清单](../报告占位符与可配置项清单.md) §4.4。
 - 审查由 API 进程内的 worker 执行：单并发、分阶段进度 10/25/55/85/100（失败与重排归零，CR-205；阶段点非按工作量加权，语义段无更细颗粒度）；失败自动重试为进程内退避（默认 3 次、30→60→120 秒）；租约过期的中断任务也会按剩余次数退避重排，但单副本崩溃后要等一个租约周期（默认 600 秒）才会被巡检接管；手动重试会完整重跑并清空原复核结论；任务超时只丢弃结果，已进入线程池的规则计算不会被真正中断。
 - 租约依赖各副本时钟大致一致，无 fencing token：进程长时间暂停后在租约过期后才完成的服务层收尾没有二次校验；巡检间隔 60 秒是模块常量；租约与保留期是全局配置，不按租户区分。清理脚本不自动调度、直接删除无归档，且只删任务行，审查与风险项仍需各自的留存策略。
@@ -463,8 +465,10 @@ docker compose up -d --build
 | [src/idca/api/routers/audit.py](../../src/idca/api/routers/audit.py) | 审计日志查询接口：租户隔离、过滤与分页、CSV 导出（含 IP / 追踪 ID 精确过滤，CR-181） |
 | [src/idca/platform/models.py](../../src/idca/platform/models.py) | 全部数据模型 |
 | [src/idca/platform/db.py](../../src/idca/platform/db.py) | 引擎与会话工厂、库结构前置校验（缺表指引与 SQLite 父目录兜底） |
-| [src/idca/platform/audit.py](../../src/idca/platform/audit.py) | 审计日志写入、查询与留存清理：上下文与 best-effort 落库 |
-| [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py) | 审计留存清理脚本（`--days` / `--dry-run`） |
+| [src/idca/platform/audit.py](../../src/idca/platform/audit.py) | 审计日志写入与查询：上下文与 best-effort 落库（留存清理见 audit_retention） |
+| [src/idca/platform/audit_retention.py](../../src/idca/platform/audit_retention.py) | 审计日志归档式清理：过期流水先按租户归档（gzip → 密钥环加密 → SHA-256 清单 → HMAC → S3/HTTP 投递，复用 `IDCA_REVIEW_ARCHIVE_*`；无租户流水归 `_platform`）再删除，失败不删，审计按租户（CR-216） |
+| [tests/test_audit_archive.py](../../tests/test_audit_archive.py) | 审计归档清理：全字段入档、多租户与 `_platform` 拆分、加密/签名/密钥环、投递记录、失败不删、dry-run 与按租户审计用例（CR-216） |
+| [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py) | 审计留存清理脚本（删除前先归档；`--days` / `--dry-run` / `--archive-dir` / `--no-archive`，审计 `audit_logs_purged`，CR-216） |
 | [scripts/full_sync_after_matrix.py](../../scripts/full_sync_after_matrix.py) | 矩阵切换后批量全量同步（`--tenant` / `--source` / `--dry-run`） |
 | [src/idca/domains/auth/service.py](../../src/idca/domains/auth/service.py) | 登录校验、锁定、吊销与审计落点 |
 | [src/idca/rules/builtin](../../src/idca/rules/builtin) | 33 条规则，9 个义务域 |
