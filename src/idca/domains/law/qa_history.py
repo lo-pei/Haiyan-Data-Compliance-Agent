@@ -1,15 +1,16 @@
-"""法规问答记录：快照落库、分页查询、留存清理与 Markdown 报告。"""
+"""法规问答记录：快照落库、分页查询与 Markdown 报告。
+
+留存清理已迁到 [qa_retention.py](qa_retention.py)：过期记录删除前先归档。
+"""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import LawQaRecord
-
-PURGE_DEFAULT_DAYS = 180
 
 # 差评原因分类：代码 → 中文标签。代码落库与统计聚合，标签供接口与页面展示。
 FEEDBACK_REASONS: dict[str, str] = {
@@ -81,35 +82,6 @@ async def list_records(
         .offset(offset)
     )
     return list(rows), int(total or 0)
-
-
-async def purge_records(
-    session: AsyncSession,
-    *,
-    days: int = PURGE_DEFAULT_DAYS,
-    dry_run: bool = False,
-    now: datetime | None = None,
-) -> int:
-    """按留存期删除过期问答记录并返回条数。
-
-    `dry_run` 只统计不删除；保留天数必须为正，避免误清空全部历史。
-    """
-    if days <= 0:
-        raise ValueError("保留天数必须大于 0")
-    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
-    condition = (LawQaRecord.created_at < cutoff,)
-    if dry_run:
-        total = await session.scalar(
-            select(func.count()).select_from(LawQaRecord).where(*condition)
-        )
-        return int(total or 0)
-    result = await session.execute(
-        delete(LawQaRecord)
-        .where(*condition)
-        .execution_options(synchronize_session=False)
-    )
-    await session.commit()
-    return int(result.rowcount or 0)
 
 
 async def record_feedback(

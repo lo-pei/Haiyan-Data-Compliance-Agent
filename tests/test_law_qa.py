@@ -6,7 +6,7 @@ from conftest import TENANT_A, auth_header
 from sqlalchemy import update
 
 from idca.domains.auth.service import AuthService
-from idca.domains.law.qa_history import purge_records
+from idca.domains.law.qa_retention import purge_records
 from idca.domains.law.service import import_corpus
 from idca.platform.audit import list_audit_logs
 from idca.platform.models import LawQaRecord
@@ -364,14 +364,16 @@ async def test_purge_drops_expired_records(client, tokens, session, monkeypatch)
     await session.commit()
 
     preview = await purge_records(session, days=180, dry_run=True)
-    assert preview >= 1
+    assert preview.deleted >= 1
     detail = await client.get(
         f"{HISTORY_PATH}/{record_id}", headers=auth_header(tokens["reviewer"])
     )
     assert detail.status_code == 200
 
-    deleted = await purge_records(session, days=180)
-    assert deleted == preview
+    # 不传 archive_dir 为显式直接删除（仅供人工确认的路径），本用例只验证清理范围
+    report = await purge_records(session, days=180)
+    assert report.deleted == preview.deleted
+    assert report.archived == 0
     listing = await client.get(
         f"{HISTORY_PATH}?limit=100", headers=auth_header(tokens["reviewer"])
     )

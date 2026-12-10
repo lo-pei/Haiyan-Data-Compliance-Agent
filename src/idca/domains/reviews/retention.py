@@ -6,7 +6,6 @@
 原始文档不在此处删除：同一文档可能被多次审查引用，文档留存另有策略。
 """
 
-import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,23 +17,23 @@ from sqlalchemy.orm import selectinload
 from idca.domains.reviews.archive import (
     ArchiveDeliveryError,
     DeliveryResult,
-    S3Target,
     deliver_files,
     deliver_s3,
     encrypt_file,
-    fetch_key_ring,
     load_archive_key,
-    load_key_ring,
+    record_deliveries,
+    resolve_key_ring,
     review_record,
+    s3_target,
     sha256_file,
     sign_manifest,
+    stamp,
     write_archive,
     write_manifest,
 )
 from idca.platform.audit import record_audit
-from idca.platform.config import Settings, get_settings
+from idca.platform.config import get_settings
 from idca.platform.models import (
-    ArchiveDelivery,
     Evidence,
     Finding,
     FindingDecision,
@@ -60,69 +59,9 @@ class PurgeReport:
     tenants: dict[str, int] = field(default_factory=dict)
 
 
-def tenant_of(relative: str) -> str:
-    """归档文件的租户取相对路径第一段；根目录清单/签名为空串。"""
-    head, _, rest = relative.partition("/")
-    return head if rest and head != relative else ""
-
-
-def _record_deliveries(
-    session: AsyncSession, results: list[DeliveryResult]
-) -> None:
-    """把逐文件投递结果写入 archive_deliveries，成功与失败都留档。"""
-    for item in results:
-        session.add(
-            ArchiveDelivery(
-                tenant_id=tenant_of(item.relative),
-                archive_file=item.relative,
-                target_url=item.url,
-                backend=item.backend,
-                status="success" if item.success else "failed",
-                attempts=item.attempts,
-                bytes=item.bytes,
-                error=item.error[:2000],
-            )
-        )
-
-
-async def _resolve_key_ring(settings: Settings):
-    """KMS 地址优先；否则密钥环 JSON、密钥文件、单密钥依次回落。"""
-    if settings.review_archive_kms_url.strip():
-        return await fetch_key_ring(
-            settings.review_archive_kms_url,
-            token=settings.review_archive_kms_token,
-            timeout=settings.review_archive_upload_timeout_seconds,
-        )
-    return load_key_ring(
-        settings.review_archive_keys,
-        path=settings.review_archive_key_file,
-        single=settings.review_archive_key,
-        active=settings.review_archive_active_key,
-    )
-
-
-def s3_target(settings: Settings) -> S3Target | None:
-    if not settings.review_archive_s3_bucket.strip():
-        return None
-    return S3Target(
-        bucket=settings.review_archive_s3_bucket.strip(),
-        region=settings.review_archive_s3_region.strip() or "us-east-1",
-        endpoint=settings.review_archive_s3_endpoint.strip(),
-        access_key=settings.review_archive_s3_access_key.strip(),
-        secret_key=settings.review_archive_s3_secret_key.strip(),
-        session_token=settings.review_archive_s3_session_token.strip(),
-        prefix=settings.review_archive_s3_prefix.strip(),
-    )
-
-
-def _stamp(now: datetime) -> str:
-    """UTC 时间戳 + 进程号：同一秒两次清理不会互相覆盖。"""
-    return f"{now.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')}-{os.getpid()}"
-
-
 def archive_path_for(archive_dir: Path, tenant_id: str, now: datetime) -> Path:
     """按租户拆分归档文件，交付单租户时不需要再手工筛选。"""
-    return archive_dir / tenant_id / f"reviews-{_stamp(now)}.ndjson.gz"
+    return archive_dir / tenant_id / f"reviews-{stamp(now)}.ndjson.gz"
 
 
 async def purge_reviews(
@@ -174,7 +113,7 @@ async def purge_reviews(
     if archive_dir is not None:
         settings = get_settings()
         try:
-            ring = await _resolve_key_ring(settings)
+            ring = await resolve_key_ring(settings)
             signing_key = (
                 load_archive_key(settings.review_archive_signing_key)
                 if settings.review_archive_signing_key.strip()
@@ -210,7 +149,7 @@ async def purge_reviews(
             )
             archive_paths.append(target)
         manifest_path = write_manifest(
-            archive_dir / f"manifest-{_stamp(now)}.json", entries
+            archive_dir / f"manifest-{stamp(now)}.json", entries
         )
         if signing_key is not None:
             signature_path = sign_manifest(manifest_path, signing_key)
@@ -238,11 +177,11 @@ async def purge_reviews(
                 )
         except ArchiveDeliveryError as exc:
             # 失败也必须留档：先落投递记录再抛错，数据库一行不删
-            _record_deliveries(session, exc.results)
+            record_deliveries(session, exc.results)
             await session.commit()
             raise
         if delivery_results:
-            _record_deliveries(session, delivery_results)
+            record_deliveries(session, delivery_results)
             delivered = sum(1 for item in delivery_results if item.success)
 
     review_ids = [review.id for review in reviews]

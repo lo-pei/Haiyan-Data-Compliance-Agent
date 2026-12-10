@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.170.0` · 对应 CR [CR-20261210-210](2026/CR-20261210-210-doc-list-url-state.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.171.0` · 对应 CR [CR-20261210-211](2026/CR-20261210-211-law-qa-archive-purge.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.170.0` |
+| 当前版本 | `v0.171.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -172,6 +172,7 @@
 | 登录锁定运维解锁 | `AuthService.unlock_login(email, dry_run)`（仅真实清零时写 `account_unlocked` 审计、actor 固定 ops-script、detail 仅 target_email；dry-run 不落库不写审计；幂等）与 `list_locked_accounts`（按期未过账号升序）；`scripts/unlock_login.py`（`--list-locked`/`--email`/`--dry-run`，退出码 0/1/2）；审计页新增「账号解锁」筛选；测试覆盖预演/清零/幂等/未知账号，开发库端到端实测（CR-207） |
 | 投递统计任意起止窗口 | `delivery_stats` 支持 `since/until`（两端必填、跨度 ≤90 天、daily 闭区间补零、回显区间与窗口天数），days 模式不变；stats 端点 datetime 参数 `_as_utc` 归一、服务层 ValueError 转 422；前端统计跟随列表日期筛选（两端齐备才传自定义区间，单边回落近 7 天——修复单边 422 的中间态），概览与趋势标签使用本地日期区间；测试覆盖包含/排除与单边/倒置/超 90 天 422（CR-208） |
 | 工作台页大小切换 | 审查记录每页 10/20/50（默认 10，`size` 入 URL、非默认才写、随 status/q/page 恢复回填、切换重置页码；limit/offset、分页文案、下一页禁用与越界钳制动态化）与最近文档每页 10/20/50（默认 20，本地状态，多取一条探测随动、切换重置偏移）；无后端改动；浏览器实测切换/URL/刷新保持（CR-209）；最近文档的搜索词/页码/页大小已入 URL（`dq`/`dpage`/`dsize`，非默认才写、恢复先于请求、越界页回落第 1 页并清 dpage，CR-210） |
+| 法规问答记录归档式清理 | `domains/law/qa_retention.py`（自 `qa_history.py` 迁入并扩展）：过期问答删除前按租户 gzip NDJSON（`law-qa-*.ndjson.gz`）→ 可选密钥环加密（AES-256-GCM，`IDCA2` 密钥 ID）→ SHA-256 清单（`manifest-law-qa-*.json`）→ 可选 HMAC 签名 → S3 SigV4（优先，含对象锁）或 HTTP 网关投递；加密/签名/投递复用 `IDCA_REVIEW_ARCHIVE_*` 配置，本地目录 `IDCA_LAW_QA_ARCHIVE_DIR`（默认 `var/law-qa-archives`）；逐文件写 `archive_deliveries`，任一环节失败数据库一行不删；审计 `law_qa_records_purged` 改为按租户（含 count/retention_days/archived/delivered/encrypted/key_id/manifest/signature）；共享助手 `stamp`/`tenant_of`/`resolve_key_ring`/`s3_target`/`record_deliveries` 沉淀到 `reviews/archive.py`（审查留存行为不变）；`scripts/purge_law_qa_records.py` 默认先归档、新增 `--archive-dir` / `--no-archive`；无迁移（CR-211） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -313,7 +314,6 @@
 
 ## 4. 未开始
 
-- 法规问答记录无归档式清理
 - 按严重程度自动选会签人已支持（全局 JSON 配置 + 租户级覆盖）；整改通知邮件模板已支持（CR-171：内置中文默认 + 租户按事件覆盖）；短信通道仍未做（依赖外部服务商账号，外部阻塞）
 - 法规更新会签人已支持按租户「法规代码 → 会签人」配置自动带出（CR-172）；回滚已支持走会签（CR-173：配置会签人的更新单回滚登记为申请、同一批会签人同一阈值、达阈值先复检再执行、驳回即取消、可撤回）；审批组已支持租户级「组名 + 成员」模板（CR-174：最多 20 组、创建更新单/整改任务时可按组整体带出会签人、与手填互斥）；结构化款/项 diff 与并排视图已支持（CR-175：按行拆款/项、同类配对、上限截断），未配置会签人的租户仍需手填
 
@@ -353,6 +353,7 @@ uv run python scripts/remask_field_samples.py --dry-run     # 历史样例重掩
 uv run python scripts/diff_law_corpus.py --file <语料.yaml> # 法规语料差异预演（加 --submit 生成更新单）
 uv run python scripts/check_law_sources.py --dry-run        # 法规来源监听：列出到期来源（去掉 --dry-run 实际抓取）
 uv run python scripts/purge_law_source_changes.py --dry-run # 来源变化历史留存清理（只删已确认，预演）
+uv run python scripts/purge_law_qa_records.py --dry-run     # 法规问答记录留存清理（默认先归档，预演）
 uv run python scripts/purge_api_key_usage.py --dry-run      # API Key 每日用量留存清理（默认 90 天，预演）
 node apps/web/scripts/shoot.mjs   # 多视口截图（需前后端已启动）
 ```
@@ -392,7 +393,7 @@ docker compose up -d --build
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），但仍无使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）；成功率已支持近 N 天聚合、失败最多事件 top、按通道分组、逐日趋势与失败原因固定桶 top5（CR-201/204/206：租户内、窗口 1–30 天、UTC 日界；原因归类为关键词启发式、长尾落「其他」，无原因筛选下钻；支持任意起止窗口 since/until（两端必填、≤90 天、无快捷预设，CR-208；前端统计跟随列表日期筛选，单边回落近 7 天）），批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域）；PDF 已带封面与页脚页码（共享 `platform/pdf.py` 基建，CR-162）；Word 版式可随租户切换（与审查报告共用三套内置版式，CR-177）；页面已提供（`/dpia`）。
-- 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出，但无删除/留存与筛选、无会话多轮、无用户反馈与人工修订。
+- 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出、可反馈（CR-158），留存清理为先归档再删除（CR-211：按租户 gzip → 密钥环加密 → SHA-256 清单 → HMAC 签名 → S3/HTTP 投递，任一环节失败不删），但无单条删除与页面筛选、无会话多轮、无人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人可按租户「法规代码 → 会签人」配置自动带出（CR-172：精确代码 → `*` 默认组、无全局回落、未配置仍需手填），也可在创建时按租户审批组整体带出（CR-174：组名 + 成员模板、与手填互斥、未知组 422；仍无组织架构选人，也不校验邮箱是否为本租户成员）；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文；回滚需 `law:write`，配置了会签人的更新单回滚须经同一批会签人按同一阈值通过（CR-173：登记为申请可撤回、驳回即取消可重新申请、达阈值先复检再执行、未配置会签人的仍立即执行），会签人不发通知；差异为文本行级 diff（限 120 行），另附结构化款/项对齐与并排视图（CR-175：按行拆款/项、同类型下标配对、每侧 ≤60 单元/变化 ≤60 条/单条 ≤500 字符超限截断；项只认行首中文数字标记，目与表格不识别）；删除条文引用检查已补（CR-150：更新单标注仍被内置规则引用的删除条文，详情按租户现算问答引用、只扫描最近 5000 条、条号粒度、不逐条定位失效答案）；更新单与语料全租户共享、无留存清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天；抖动为确定性偏移、比例由 `IDCA_LAW_WATCH_BACKOFF_JITTER_RATIO` 配置，默认 0.1、上限 1/3、越界启动报错，只打散失败后的重试时刻（未到封顶时上下浮动，到封顶后自封顶值向下偏移；间隔本身等于封顶的源不打散，保证不早于来源间隔），正常巡检间隔不抖动，多副本巡检轮次已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动（尽力而为，不保证只跑一次）），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化默认不自动生成更新单（`IDCA_LAW_WATCH_AUTO_DRAFT` 开启后自动建待审单，同法规未动过会签的草稿会跨来源合并：草稿里仍是现行原文的条号换用新修订、两边修订不一致时保留先到版本并把冲突条号写进备注，人工更新单不参与；建单失败按同一告警通道推一次 `law_source_draft_failed` 并落投递记录）；变化判定时保存条文正文快照并生成条级字符级差异（CR-144：快照上限 200 KB、最多 10 条/段 60 段/段 300 字符/总 12000 字符，超限只给 `truncated`；快照超限即无 diff），多来源一致性只按条号先到先得、其余条号不交叉校验；来源只能停用不能删除，无租户隔离（变化历史由 CR-137 的脚本按保留期清理已确认记录）；进程内巡检（默认关闭）多副本会各跑一次（已支持启动错峰），仍需单副本或改用 cron 脚本保证严格只跑一次。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），字段热力无独立页面；地图可导出 CSV / Excel，但只到资产粒度；资产/字段无改名接口。
@@ -470,7 +471,9 @@ docker compose up -d --build
 | [tests/test_law_watch.py](../../tests/test_law_watch.py) | 来源监听：基线/变化/确认、自动建单去重、跨来源合并、条号冲突保留与人工单不合并、来源变化款/项结构化对齐（无换行断行、单条号截断、总载荷预算）用例 |
 | [tests/test_law_watch_alerts.py](../../tests/test_law_watch_alerts.py) | 退避告警：阈值跨越与恢复、双通道投递记录、自动建单失败告警用例 |
 | [src/idca/domains/law/qa_history.py](../../src/idca/domains/law/qa_history.py) | 法规问答历史：快照落库、分页查询、反馈统计（时间范围 / Prompt 版本 / 差评原因分组，`FEEDBACK_REASONS` 枚举）与 Markdown 报告 |
+| [src/idca/domains/law/qa_retention.py](../../src/idca/domains/law/qa_retention.py) | 法规问答记录归档式清理：过期记录先按租户归档（gzip → 密钥环加密 → SHA-256 清单 → HMAC → S3/HTTP 投递，复用 `IDCA_REVIEW_ARCHIVE_*`）再删除，失败不删，审计按租户（CR-211） |
 | [tests/test_law_qa.py](../../tests/test_law_qa.py) | 法规问答、引用核验、拒答、审计与历史/导出用例 |
+| [tests/test_law_qa_archive.py](../../tests/test_law_qa_archive.py) | 问答归档清理：归档内容/多租户清单、加密与签名、投递记录、失败不删、dry-run 与非法天数、按租户审计用例（CR-211） |
 | [src/idca/domains/law/alerts.py](../../src/idca/domains/law/alerts.py) | 法规来源失败告警：跨阈值判定、失败与自动建单失败 payload 构造、收件人解析与 Webhook / 邮件推送 |
 | [tests/test_law_source_changes.py](../../tests/test_law_source_changes.py) | 来源变化历史：留档条件、确认留痕、批量确认、接口分页与确认人回显、筛选与待确认计数、结构化对齐响应字段用例 |
 | [src/idca/domains/law/retention.py](../../src/idca/domains/law/retention.py) | 来源变化历史留存清理：只删过期且已确认记录 |
@@ -512,7 +515,7 @@ docker compose up -d --build
 | [scripts/purge_open_api_request_logs.py](../../scripts/purge_open_api_request_logs.py) | 开放接口请求流水留存清理脚本（`--days` 默认取 `IDCA_OPEN_API_REQUEST_LOG_DAYS` 30 / `--dry-run`，写审计） |
 | [scripts/purge_api_key_usage.py](../../scripts/purge_api_key_usage.py) | API Key 每日用量留存清理脚本（`--days` 默认取 `IDCA_OPEN_API_USAGE_RETENTION_DAYS` 90 / `--dry-run`，写审计 `api_key_usage_purged`） |
 | [tests/test_api_key_usage.py](../../tests/test_api_key_usage.py) | Key 列表当日用量与生效配额、租户隔离、吊销后用量保留与用量留存清理用例；按日用量趋势（缺日补 0、窗口边界 422、跨租户 404 与权限）用例（CR-186） |
-| [scripts/purge_law_qa_records.py](../../scripts/purge_law_qa_records.py) | 法规问答记录留存清理脚本（`--days` 默认 180 / `--dry-run`，写审计） |
+| [scripts/purge_law_qa_records.py](../../scripts/purge_law_qa_records.py) | 法规问答记录留存清理脚本（删除前先归档，加密/签名/投递复用 `IDCA_REVIEW_ARCHIVE_*`；`--days` 默认 180 / `--dry-run` / `--archive-dir` / `--no-archive`，审计按租户，CR-211） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |
@@ -533,7 +536,7 @@ docker compose up -d --build
 | [src/idca/platform/pdf.py](../../src/idca/platform/pdf.py) | PDF 共享基建：中文字体定位（`IDCA_PDF_FONT_PATH` + 候选表，缺失抛 503）、带页码页脚的文档与封面页助手 |
 | [tests/test_report_pdf.py](../../tests/test_report_pdf.py) | 审查报告 PDF：文件头/文本提取、封面首页无页脚、页码、审计、缺字体 503、三模板差异用例 |
 | [tests/test_report_word_layout.py](../../tests/test_report_word_layout.py) | Word 报告版式：注册表/回落、设置往返与权限/422、脏数据回落、审查与 DPIA DOCX 版式套用用例 |
-| [src/idca/domains/reviews/archive.py](../../src/idca/domains/reviews/archive.py) | 审查归档：按租户 gzip NDJSON + SHA-256 清单，临时文件 + fsync + 原子替换 |
+| [src/idca/domains/reviews/archive.py](../../src/idca/domains/reviews/archive.py) | 归档链路：按租户 gzip NDJSON + SHA-256 清单，临时文件 + fsync + 原子替换；共享助手 `stamp` / `tenant_of` / `resolve_key_ring` / `s3_target` / `record_deliveries`（审查与法规问答留存共用，CR-211） |
 | [src/idca/domains/reviews/archive_retention.py](../../src/idca/domains/reviews/archive_retention.py) | 归档文件/投递记录留存清理与失败投递重试 |
 | [scripts/purge_archives.py](../../scripts/purge_archives.py) | 本地归档留存清理（`--days` / `--dry-run` / `--archive-dir`） |
 | [scripts/purge_archive_deliveries.py](../../scripts/purge_archive_deliveries.py) | 投递记录留存清理（`--days` / `--dry-run`） |

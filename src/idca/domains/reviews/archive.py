@@ -18,8 +18,10 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.platform.models import Review, ReviewJob
+from idca.platform.config import Settings
+from idca.platform.models import ArchiveDelivery, Review, ReviewJob
 
 # 加密文件头：IDCA1 为单密钥旧格式，IDCA2 带密钥 ID 便于轮换
 MAGIC = b"IDCA1"
@@ -640,3 +642,69 @@ async def deliver_s3(
         if owned:
             await http.aclose()
     return results
+
+
+# ---------------------------------------------------------------------------
+# 共享归档助手：审查留存与法规问答留存共用同一套密钥、签名与投递配置。
+# 一次部署准备一套归档基础设施（密钥环 / 签名密钥 / S3 或 HTTP 网关），
+# 不同数据类型的归档只在本地目录与文件前缀上区分。
+# ---------------------------------------------------------------------------
+
+
+def stamp(now: datetime) -> str:
+    """UTC 时间戳 + 进程号：同一秒两次清理不会互相覆盖。"""
+    return f"{now.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')}-{os.getpid()}"
+
+
+def tenant_of(relative: str) -> str:
+    """归档文件的租户取相对路径第一段；根目录清单/签名为空串。"""
+    head, _, rest = relative.partition("/")
+    return head if rest and head != relative else ""
+
+
+async def resolve_key_ring(settings: Settings) -> KeyRing | None:
+    """KMS 地址优先；否则密钥环 JSON、密钥文件、单密钥依次回落。"""
+    if settings.review_archive_kms_url.strip():
+        return await fetch_key_ring(
+            settings.review_archive_kms_url,
+            token=settings.review_archive_kms_token,
+            timeout=settings.review_archive_upload_timeout_seconds,
+        )
+    return load_key_ring(
+        settings.review_archive_keys,
+        path=settings.review_archive_key_file,
+        single=settings.review_archive_key,
+        active=settings.review_archive_active_key,
+    )
+
+
+def s3_target(settings: Settings) -> S3Target | None:
+    """S3 原生投递目标：bucket 未配置返回 None，回落 HTTP 网关或只留本地。"""
+    if not settings.review_archive_s3_bucket.strip():
+        return None
+    return S3Target(
+        bucket=settings.review_archive_s3_bucket.strip(),
+        region=settings.review_archive_s3_region.strip() or "us-east-1",
+        endpoint=settings.review_archive_s3_endpoint.strip(),
+        access_key=settings.review_archive_s3_access_key.strip(),
+        secret_key=settings.review_archive_s3_secret_key.strip(),
+        session_token=settings.review_archive_s3_session_token.strip(),
+        prefix=settings.review_archive_s3_prefix.strip(),
+    )
+
+
+def record_deliveries(session: AsyncSession, results: list[DeliveryResult]) -> None:
+    """把逐文件投递结果写入 archive_deliveries，成功与失败都留档。"""
+    for item in results:
+        session.add(
+            ArchiveDelivery(
+                tenant_id=tenant_of(item.relative),
+                archive_file=item.relative,
+                target_url=item.url,
+                backend=item.backend,
+                status="success" if item.success else "failed",
+                attempts=item.attempts,
+                bytes=item.bytes,
+                error=item.error[:2000],
+            )
+        )

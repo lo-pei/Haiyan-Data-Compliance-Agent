@@ -17,8 +17,10 @@ from idca.domains.reviews.archive import (
     DeliveryResult,
     deliver_files,
     deliver_s3,
+    s3_target,
+    tenant_of,
 )
-from idca.domains.reviews.retention import PURGE_ACTOR, s3_target, tenant_of
+from idca.domains.reviews.retention import PURGE_ACTOR
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.models import ArchiveDelivery

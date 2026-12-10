@@ -353,6 +353,7 @@ docs/changelog/
 | [CR-20261210-208](2026/CR-20261210-208-delivery-stats-custom-window.md) | 2026-12-10 | v0.167.0 → v0.168.0 | feat | 投递统计任意起止窗口：`delivery_stats` 支持 since/until（两端必填、跨度 ≤90 天、daily 闭区间补零、回显区间），days 模式不变；stats 端点 `_as_utc` 归一与 422；前端统计跟随列表日期筛选（两端齐备才传、单边回落 7 天，修复单边 422）、区间标签本地日期；新增窗口用例（含/排除/三种非法 422）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-209](2026/CR-20261210-209-workbench-page-size.md) | 2026-12-10 | v0.168.0 → v0.169.0 | feat | 工作台两列表每页条数可选：审查记录 10/20/50（默认 10，`size` 入 URL、非默认才写、切换重置页码，limit/offset、文案与禁用条件动态化）与最近文档 10/20/50（默认 20，本地状态，多取一条探测随动）；无后端改动；浏览器实测切换与刷新保持 | apps/web、docs | A | 生效 |
 | [CR-20261210-210](2026/CR-20261210-210-doc-list-url-state.md) | 2026-12-10 | v0.169.0 → v0.170.0 | feat | 最近文档搜索/页码/页大小入 URL：`dq`/`dpage`/`dsize` 非默认才写、挂载先恢复再请求（复用 listRestored）、与审查记录共用回写 effect；越界页回落第 1 页并清 `dpage`；无后端改动；浏览器实测搜索+页大小组合、直开恢复与越界回落 | apps/web、docs | A | 生效 |
+| [CR-20261210-211](2026/CR-20261210-211-law-qa-archive-purge.md) | 2026-12-10 | v0.170.0 → v0.171.0 | feat | 法规问答记录归档式清理：`purge_records` 迁入 `domains/law/qa_retention.py`，删除前按租户 gzip NDJSON → 密钥环加密 → SHA-256 清单 → HMAC 签名 → S3/HTTP 投递（加密/签名/投递复用 `IDCA_REVIEW_ARCHIVE_*`，本地目录 `IDCA_LAW_QA_ARCHIVE_DIR` 默认 `var/law-qa-archives`），逐文件写 `archive_deliveries`，任一环节失败不删；共享归档助手沉淀 `reviews/archive.py`；脚本默认先归档、新增 `--archive-dir`/`--no-archive`，审计按租户；无迁移 | src/idca、scripts、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
