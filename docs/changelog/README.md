@@ -357,6 +357,7 @@ docs/changelog/
 | [CR-20261210-212](2026/CR-20261210-212-proxy-cidr-validation.md) | 2026-12-10 | v0.171.0 → v0.172.0 | feat | 受信代理白名单 CIDR 与启动校验：`parse_trusted_networks` 接受 IP/CIDR（`strict=False` 归一）、`IDCA_TRUSTED_PROXIES` 非法条目启动即报错；`client_ip` 网段匹配（IPv4/IPv6 同版本）、转发值非法（unknown/带端口）回落直连、IPv6 归一，解析结果按配置串缓存；无迁移 | src/idca、tests、docs | A | 生效 |
 | [CR-20261210-213](2026/CR-20261210-213-law-qa-record-delete.md) | 2026-12-10 | v0.172.0 → v0.173.0 | feat | 法规问答记录单条删除：`DELETE /law/qa-records/{id}`（`law:write`，租户内 404、硬删除、审计 `law_qa_record_deleted` 只记 id/law_code/status/had_feedback 不记原文）；`/law` 问答记录行内「删除」按钮（`canWrite` 门控、二次确认、删除中禁用、成功后刷新列表与统计）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-214](2026/CR-20261210-214-attachment-usage.md) | 2026-12-10 | v0.173.0 → v0.174.0 | feat | 整改附件配额使用率：`attachment_usage`（件数、字节合计、生效上限、配额占比；`quota_mb=0` 时字节与占比为 None）与 `GET /remediation/attachments/usage`（`workflow:read`，新读模型 `AttachmentUsageRead`）；设置页附件区块展示「已用 / 件数 / 占用百分比」，保存或清空覆盖后刷新；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-215](2026/CR-20261210-215-selected-finding-persistence.md) | 2026-12-10 | v0.174.0 → v0.175.0 | feat | 审查详情页选中风险项持久化：sessionStorage `idca.review-selected-finding.<reviewId>`，初始值直接读存储、经 viewRestored 闸门回写、空值删键；加载与轮询统一 `preferredFinding`（上次选中的→首个证据类→首条，重跑后失效 id 自然回落）；浏览器实测刷新后选中项与高亮保持；无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

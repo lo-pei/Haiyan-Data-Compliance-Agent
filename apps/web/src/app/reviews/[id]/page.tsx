@@ -49,6 +49,7 @@ function formatHistoryTime(value: string): string {
 const SEVERITY_VALUES = ["high", "medium", "low"];
 const STATUS_VALUES = ["pending", "accepted", "rejected"];
 const SELECTION_STORAGE_PREFIX = "idca.review-selection.";
+const SELECTED_FINDING_STORAGE_PREFIX = "idca.review-selected-finding.";
 const HISTORY_PAGE_STORAGE_PREFIX = "idca.review-history-page.";
 const TEMPLATE_STORAGE_KEY = "idca.report-template";
 const TEMPLATE_VALUES = ["standard", "executive", "audit"];
@@ -81,6 +82,16 @@ function readSelection(reviewId: string): string[] {
     return parsed.filter((item): item is string => typeof item === "string");
   } catch {
     return [];
+  }
+}
+
+/** 读取本标签页内该审查上次选中的风险项 id；不存在或已失效由加载后回落默认项。 */
+function readSelectedFinding(reviewId: string): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(`${SELECTED_FINDING_STORAGE_PREFIX}${reviewId}`) ?? "";
+  } catch {
+    return "";
   }
 }
 
@@ -194,7 +205,8 @@ export default function ReviewPage() {
   const [decisionPage, setDecisionPage] = useState(() => readHistoryPage(reviewId));
   const [decisionError, setDecisionError] = useState("");
   const [restoringId, setRestoringId] = useState("");
-  const [selectedId, setSelectedId] = useState("");
+  // 初始值直接取存储：回写 effect 在挂载后立即执行，若先用空串会先把已存选择冲掉
+  const [selectedId, setSelectedId] = useState(() => readSelectedFinding(reviewId));
   const [note, setNote] = useState("");
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [batchNote, setBatchNote] = useState("");
@@ -207,6 +219,13 @@ export default function ReviewPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [viewRestored, setViewRestored] = useState(false);
+
+  /** 首选选中的风险项：上次停留的（若仍存在）→ 首个证据类 → 首条。 */
+  function preferredFinding(items: Finding[]): Finding | undefined {
+    const savedId = readSelectedFinding(reviewId);
+    const saved = savedId ? items.find((item) => item.id === savedId) : undefined;
+    return saved ?? items.find((item) => !item.is_gap) ?? items[0];
+  }
 
   async function loadHistory(page = 0) {
     try {
@@ -269,8 +288,7 @@ export default function ReviewPage() {
         setReview(current);
         setDocument(doc);
         setSegments(segs);
-        const preferred =
-          current.findings.find((item) => !item.is_gap) ?? current.findings[0];
+        const preferred = preferredFinding(current.findings);
         setSelectedId(preferred?.id ?? "");
         setNote(
           (preferred ? readDraft(reviewId, preferred.id) : null) ?? preferred?.decision_note ?? "",
@@ -305,8 +323,7 @@ export default function ReviewPage() {
           if (cancelled) return;
           setReview(next);
           if (next.status === "completed") {
-            const preferred =
-              next.findings.find((item) => !item.is_gap) ?? next.findings[0];
+            const preferred = preferredFinding(next.findings);
             setSelectedId(preferred?.id ?? "");
             setNote(
               (preferred ? readDraft(reviewId, preferred.id) : null) ??
@@ -397,6 +414,21 @@ export default function ReviewPage() {
       return current.filter((id) => valid.has(id));
     });
   }, [viewRestored, review]);
+
+  // 当前选中的风险项按审查持久化：同标签页刷新后回到同一处上下文
+  useEffect(() => {
+    if (!viewRestored) return;
+    const key = `${SELECTED_FINDING_STORAGE_PREFIX}${reviewId}`;
+    try {
+      if (selectedId === "") {
+        window.sessionStorage.removeItem(key);
+      } else {
+        window.sessionStorage.setItem(key, selectedId);
+      }
+    } catch {
+      // 隐私模式或配额耗尽时放弃持久化
+    }
+  }, [viewRestored, reviewId, selectedId]);
 
   // 复核记录页码按审查持久化（0 为默认页，不落键）
   useEffect(() => {
