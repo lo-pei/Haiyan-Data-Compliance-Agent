@@ -799,6 +799,33 @@ async def _attachment_limits(
     return quota_mb, limit_count
 
 
+async def attachment_usage(session: AsyncSession, tenant_id: str) -> dict:
+    """租户附件用量与生效上限：件数、字节数与配额占用比。
+
+    用量取 `remediation_attachments` 现存行合计，删除附件即时释放；
+    `quota_mb = 0` 表示不限制，此时 `quota_bytes` 与 `usage_ratio` 为 None。
+    """
+    count, total = (
+        await session.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(RemediationAttachment.size_bytes), 0),
+            ).where(RemediationAttachment.tenant_id == tenant_id)
+        )
+    ).one()
+    quota_mb, limit_count = await _attachment_limits(session, tenant_id)
+    used_bytes = int(total or 0)
+    quota_bytes = quota_mb * 1024 * 1024 if quota_mb > 0 else None
+    return {
+        "attachment_count": int(count or 0),
+        "used_bytes": used_bytes,
+        "quota_mb": quota_mb,
+        "quota_bytes": quota_bytes,
+        "limit": limit_count,
+        "usage_ratio": round(used_bytes / quota_bytes, 4) if quota_bytes else None,
+    }
+
+
 async def add_attachment(
     session: AsyncSession,
     item: RemediationTask,

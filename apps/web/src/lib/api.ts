@@ -14,6 +14,7 @@ import type {
   AssetImportResult,
   AssetStats,
   AttachmentLimits,
+  AttachmentUsage,
   AuditLogPage,
   BatchReviewResult,
   ClassificationLevel,
@@ -306,6 +307,10 @@ export function updateReportSettings(payload: {
 
 export function getAttachmentLimits(): Promise<AttachmentLimits> {
   return request<AttachmentLimits>("/api/v1/settings/attachments");
+}
+
+export function getAttachmentUsage(): Promise<AttachmentUsage> {
+  return request<AttachmentUsage>("/api/v1/remediation/attachments/usage");
 }
 
 export function updateAttachmentLimits(payload: {

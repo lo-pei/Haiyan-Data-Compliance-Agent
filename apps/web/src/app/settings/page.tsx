@@ -7,6 +7,7 @@ import {
   ApiError,
   getApprovalGroups,
   getAttachmentLimits,
+  getAttachmentUsage,
   getClassificationSettings,
   getLawApprovers,
   getRemediationAlertRecipients,
@@ -36,6 +37,7 @@ import {
 import type {
   ApprovalGroups,
   AttachmentLimits,
+  AttachmentUsage,
   ClassificationCustomRule,
   ClassificationLevel,
   ClassificationRuleTestResult,
@@ -255,6 +257,13 @@ function limitsToText(value: number | null): string {
   return value === null ? "" : String(value);
 }
 
+/** 附件用量展示：字节转 MB（保留一位小数），小于 1 MB 时按 KB。 */
+function formatUsageBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
 /** 留空（null）= 跟随全局；非法输入返回 undefined，由调用方提示。 */
 function parseLimitInput(text: string): number | null | undefined {
   const trimmed = text.trim();
@@ -335,6 +344,7 @@ export default function ReportSettingsPage() {
   const [testBusy, setTestBusy] = useState(false);
   const [testError, setTestError] = useState("");
   const [limits, setLimits] = useState<AttachmentLimits | null>(null);
+  const [attachmentUsage, setAttachmentUsage] = useState<AttachmentUsage | null>(null);
   const [quotaText, setQuotaText] = useState("");
   const [limitText, setLimitText] = useState("");
   const [limitsBusy, setLimitsBusy] = useState(false);
@@ -417,6 +427,7 @@ export default function ReportSettingsPage() {
         emailTemplatesData,
         lawApproversData,
         approvalGroupsData,
+        attachmentUsageData,
       ] = await Promise.all([
         getReportSettings(),
         getReportCover(),
@@ -431,6 +442,7 @@ export default function ReportSettingsPage() {
         getRemediationEmailTemplates(),
         getLawApprovers(),
         getApprovalGroups(),
+        getAttachmentUsage().catch(() => null),
       ]);
       setSaved(report);
       setForm(brandingForm(report));
@@ -445,6 +457,7 @@ export default function ReportSettingsPage() {
       setLimits(limitsData);
       setQuotaText(limitsToText(limitsData.quota_mb));
       setLimitText(limitsToText(limitsData.limit));
+      setAttachmentUsage(attachmentUsageData);
       setReopenLimit(reopenLimitData);
       setReopenLimitText(limitsToText(reopenLimitData.limit));
       setReopenApproval(reopenApprovalData);
@@ -506,6 +519,7 @@ export default function ReportSettingsPage() {
       setLimits(data);
       setQuotaText(limitsToText(data.quota_mb));
       setLimitText(limitsToText(data.limit));
+      void getAttachmentUsage().then(setAttachmentUsage).catch(() => undefined);
       setLimitsNotice("已保存，之后上传的整改附件按新生效值校验");
     } catch (err) {
       setLimitsError(err instanceof ApiError ? err.message : "保存附件上限失败");
@@ -523,6 +537,7 @@ export default function ReportSettingsPage() {
     try {
       const data = await updateAttachmentLimits({ quota_mb: null, limit: null });
       setLimits(data);
+      void getAttachmentUsage().then(setAttachmentUsage).catch(() => undefined);
       setLimitsNotice("已清空覆盖，附件上限回落部署全局配置");
     } catch (err) {
       setLimitsError(err instanceof ApiError ? err.message : "保存附件上限失败");
@@ -1453,6 +1468,15 @@ export default function ReportSettingsPage() {
         <p className="mt-1 text-xs leading-5 text-ink-muted">
           整改任务附件按租户累计计量。留空表示跟随部署全局配置，填 0 表示不限制；保存后立即对新上传生效。
         </p>
+        {attachmentUsage ? (
+          <p className="mt-1 font-mono text-[11px] text-ink-muted">
+            当前已用 {formatUsageBytes(attachmentUsage.used_bytes)} · 附件{" "}
+            {attachmentUsage.attachment_count} 个
+            {attachmentUsage.quota_bytes
+              ? ` · 配额占用 ${Math.round((attachmentUsage.usage_ratio ?? 0) * 100)}%`
+              : ""}
+          </p>
+        ) : null}
         {loading ? (
           <p className="mt-4 text-sm text-ink-muted">读取中…</p>
         ) : (

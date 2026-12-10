@@ -356,6 +356,7 @@ docs/changelog/
 | [CR-20261210-211](2026/CR-20261210-211-law-qa-archive-purge.md) | 2026-12-10 | v0.170.0 → v0.171.0 | feat | 法规问答记录归档式清理：`purge_records` 迁入 `domains/law/qa_retention.py`，删除前按租户 gzip NDJSON → 密钥环加密 → SHA-256 清单 → HMAC 签名 → S3/HTTP 投递（加密/签名/投递复用 `IDCA_REVIEW_ARCHIVE_*`，本地目录 `IDCA_LAW_QA_ARCHIVE_DIR` 默认 `var/law-qa-archives`），逐文件写 `archive_deliveries`，任一环节失败不删；共享归档助手沉淀 `reviews/archive.py`；脚本默认先归档、新增 `--archive-dir`/`--no-archive`，审计按租户；无迁移 | src/idca、scripts、tests、docs | A | 生效 |
 | [CR-20261210-212](2026/CR-20261210-212-proxy-cidr-validation.md) | 2026-12-10 | v0.171.0 → v0.172.0 | feat | 受信代理白名单 CIDR 与启动校验：`parse_trusted_networks` 接受 IP/CIDR（`strict=False` 归一）、`IDCA_TRUSTED_PROXIES` 非法条目启动即报错；`client_ip` 网段匹配（IPv4/IPv6 同版本）、转发值非法（unknown/带端口）回落直连、IPv6 归一，解析结果按配置串缓存；无迁移 | src/idca、tests、docs | A | 生效 |
 | [CR-20261210-213](2026/CR-20261210-213-law-qa-record-delete.md) | 2026-12-10 | v0.172.0 → v0.173.0 | feat | 法规问答记录单条删除：`DELETE /law/qa-records/{id}`（`law:write`，租户内 404、硬删除、审计 `law_qa_record_deleted` 只记 id/law_code/status/had_feedback 不记原文）；`/law` 问答记录行内「删除」按钮（`canWrite` 门控、二次确认、删除中禁用、成功后刷新列表与统计）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261210-214](2026/CR-20261210-214-attachment-usage.md) | 2026-12-10 | v0.173.0 → v0.174.0 | feat | 整改附件配额使用率：`attachment_usage`（件数、字节合计、生效上限、配额占比；`quota_mb=0` 时字节与占比为 None）与 `GET /remediation/attachments/usage`（`workflow:read`，新读模型 `AttachmentUsageRead`）；设置页附件区块展示「已用 / 件数 / 占用百分比」，保存或清空覆盖后刷新；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
     ApiResponse,
+    AttachmentUsageRead,
     RemediationApprovalRead,
     RemediationAttachmentRead,
     RemediationBatchTransferItem,
@@ -136,6 +137,18 @@ async def task_stats(
     data = await service.stats(session, user.tenant_id)
     return ApiResponse(
         data=RemediationStatsRead(**data), trace_id=getattr(request.state, "trace_id", "")
+    )
+
+
+@router.get("/attachments/usage", response_model=ApiResponse[AttachmentUsageRead])
+async def attachment_usage(
+    request: Request, session: SessionDep, user: WorkflowReadUser
+) -> ApiResponse[AttachmentUsageRead]:
+    """租户整改附件用量与生效上限（配额 MB 为 0 表示不限制）。"""
+    data = await service.attachment_usage(session, user.tenant_id)
+    return ApiResponse(
+        data=AttachmentUsageRead(**data),
+        trace_id=getattr(request.state, "trace_id", ""),
     )
 
 

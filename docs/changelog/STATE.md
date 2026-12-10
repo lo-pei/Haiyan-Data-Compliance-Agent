@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-10 · 对应版本 `v0.173.0` · 对应 CR [CR-20261210-213](2026/CR-20261210-213-law-qa-record-delete.md)
+> 最后更新：2026-12-10 · 对应版本 `v0.174.0` · 对应 CR [CR-20261210-214](2026/CR-20261210-214-attachment-usage.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.173.0` |
+| 当前版本 | `v0.174.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.141.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -175,6 +175,7 @@
 | 法规问答记录归档式清理 | `domains/law/qa_retention.py`（自 `qa_history.py` 迁入并扩展）：过期问答删除前按租户 gzip NDJSON（`law-qa-*.ndjson.gz`）→ 可选密钥环加密（AES-256-GCM，`IDCA2` 密钥 ID）→ SHA-256 清单（`manifest-law-qa-*.json`）→ 可选 HMAC 签名 → S3 SigV4（优先，含对象锁）或 HTTP 网关投递；加密/签名/投递复用 `IDCA_REVIEW_ARCHIVE_*` 配置，本地目录 `IDCA_LAW_QA_ARCHIVE_DIR`（默认 `var/law-qa-archives`）；逐文件写 `archive_deliveries`，任一环节失败数据库一行不删；审计 `law_qa_records_purged` 改为按租户（含 count/retention_days/archived/delivered/encrypted/key_id/manifest/signature）；共享助手 `stamp`/`tenant_of`/`resolve_key_ring`/`s3_target`/`record_deliveries` 沉淀到 `reviews/archive.py`（审查留存行为不变）；`scripts/purge_law_qa_records.py` 默认先归档、新增 `--archive-dir` / `--no-archive`；无迁移（CR-211） |
 | 受信代理 CIDR 与启动校验 | `parse_trusted_networks`（config）：`IDCA_TRUSTED_PROXIES` 按逗号解析 IP/CIDR（`strict=False` 归一，主机名/带端口/越界掩码启动即报错，`_validate_trusted_proxies` 校验）；`deps.client_ip` 改为网段匹配（IPv4/IPv6 同版本），转发最左值必须是合法 IP（非法回落直连）、输出经 `ipaddress` 归一，白名单解析按配置串 `lru_cache`；多级代理仍只取最左一跳（CR-212） |
 | 法规问答记录单条删除 | `qa_history.delete_record`（租户内取记录、硬删除、返回快照）与 `DELETE /law/qa-records/{id}`（`law:write`，跨租户/不存在 404）；审计 `law_qa_record_deleted` 只记 record_id/law_code/status/had_feedback，不记问题与结论原文；`/law` 问答记录行内「删除」（`canWrite` 门控、二次确认、删除中禁用、成功后刷新列表与反馈统计）；单条删除不入归档，留存清理仍走归档链路（CR-213） |
+| 整改附件配额使用率 | `remediation.attachment_usage`（租户内件数 + 字节合计 + 生效上限；`quota_mb=0` 时 `quota_bytes`/`usage_ratio` 为 None，占比 4 位小数）与 `GET /remediation/attachments/usage`（`workflow:read`，读模型 `AttachmentUsageRead`）；设置页「附件存储上限」区块展示「当前已用 X · 附件 N 个 · 配额占用 Z%」（不限制时省略占比），加载失败静默、保存/清空覆盖后重拉用量；无迁移（CR-214） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
 | 报告复核处理状态 | 产品审查报告「独立复核意见」章节：摘要「意见处理：已处理 x / y 条」、逐条末尾「（已处理 · 操作者 · 时间）」或「（未处理）」，Markdown/Word/PDF 共用同一文本构造；测试在标记前后分别导出并断言；导出即快照、不自动回填（CR-203） |
 
@@ -285,6 +286,7 @@
 | POST | `/api/v1/remediation/tasks` | `workflow:write`，创建整改任务（初始 open），可选 `approvers`（≤10）与 `approval_threshold`；未填会签人时按严重程度自动带出（配置缺失则单人复验）；审计 `remediation_task_created` |
 | GET | `/api/v1/remediation/tasks` | `workflow:read`，分页，支持 `status` / `owner_email` / `overdue` / `reopen_pending`（仅看待审重开），每行带 `pending_reopen` 标记 |
 | GET | `/api/v1/remediation/tasks/stats` | `workflow:read`，各状态数量、逾期数、24 小时内到期数（`due_soon`）、已升级数（`escalated`）、发生过重开的任务数（`reopened`）、累计重开次数（`reopen_total`）与待审批重开申请数（`reopen_pending`） |
+| GET | `/api/v1/remediation/attachments/usage` | `workflow:read`，租户附件用量与生效上限：`attachment_count` / `used_bytes` / `quota_mb` / `quota_bytes`（不限制为 null）/ `limit` / `usage_ratio`（不限制为 null，4 位小数）（CR-214） |
 | GET | `/api/v1/remediation/tasks/{id}` | `workflow:read`，详情（含 `reopen_count` 累计重开次数、`pending_reopen` 标记与 `pending_reopen_request` 待审批申请：申请人/理由/状态/决策）+ 流转记录 + 会签行（`approvals`）与提醒/升级时间，跨租户 404 |
 | POST | `/api/v1/remediation/tasks/{id}/transition` | `workflow:write`，按状态机流转（start/submit/approve/reject/close/reopen）；有会签人时通过/驳回仅限名单内用户（否则 403），未达阈值写 `countersign`；驳回与重开必须填写理由；重开超过生效上限（租户覆盖优先、全局默认 0 不限制）返回 422「重开次数已达上限 N 次」；开启重开审批时 reopen 只登记待审批申请（任务保持 closed、不计数、事件 `reopen_request`），已有待审申请再申请 422；非法流转 422；审计 `remediation_task_transitioned` |
 | PATCH | `/api/v1/remediation/tasks/{id}` | `workflow:write`，转派责任人或调整期限（`due_at=null` 移除）；`verified`/`closed` 或空更新 422；追加 `update` 事件；审计 `remediation_task_updated`；责任人实际变化时通知新责任人（Webhook/邮件，按通道落投递记录与 `remediation_task_notified` 审计，失败不影响转派） |
@@ -393,7 +395,7 @@ docker compose up -d --build
 - 同步历史与告警：留存默认 90 天、由脚本清理，但需部署侧 cron 调度且直接删除无归档；保留期全局，不按租户或数据源区分，也不能只保留失败记录；只记批次汇总计数，无逐表明细与阶段耗时；告警阈值默认 2 次、全局可配，Webhook 为单 URL 全局配置且无签名/重试/投递记录，未配置时只留页面告警；确认只记最后一次操作者、无备注，静默最长 720 小时且到期不主动提醒，二者都不暂停退避与定时同步；历史只按源查询、页面只展示最近 5 条（无跨源「最近失败」与时间筛选）；`next_attempt_at` 为读时预测值，手动同步后立即变化；`consecutive_failures` 自 v0.45.0 起累计，历史失败不追溯。
 - 事件响应为登记与时限工具：通知判定是阈值启发式，未区分「可能造成危害」的实质；无短信/邮件通道、无整改任务联动、无事件统计看板、无监管模板配置；时间按 UTC 存储，本地展示由前端处理；页面已提供（`/incidents`）。
 - 整改闭环为固定五状态，会签人按任务配置且最多 10 位：无租户级审批角色，审批组已支持作为创建时的会签人模板（CR-174：创建任务可传 `approver_group` 整体带出、与手填互斥，审批组本身无任务级语义），不能加签、按组织选人转派或超时自动处理；驳回只记当前人结论，重新提交统一重置；提醒与升级已可推 Webhook/邮件（默认关闭、单 URL 全局配置、无签名/自定义 Header；接收人可按租户+严重度覆盖，未覆盖回落全局，CR-167），按通道落投递记录、失败进指数退避重试并可在 `/deliveries` 手动重投（CR-114/133/149）；提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户按事件覆盖、占位符按事件白名单校验，主题保持旧格式），但无 HTML 正文、发送预览与测试发送；任务在未复验/未关闭前可转派与调整期限，转派成功后已通知新责任人（CR-166：Webhook/邮件、按通道落投递记录失败可重试、双通道未配置时静默、通知失败不影响转派），但仍无转派审批与按组织选人（批量转派已支持，CR-168：1~50 个逐项 updated/skipped、跳过原因三态、复用转派通知），不校验新责任人是否为本租户成员，期限可改到过去且不自动重算逾期显示；已关闭任务可重开（理由必填，不重置会签与复验快照；每次重开累计 `reopen_count`，租户可配重开次数上限、超限 422，CR-169，默认不限制；可开启重开审批（CR-170：reopen 先登记待审批申请，由其他 `workflow:write` 成员通过才重开，申请人不能自审，无审批组/名单与申请通知，驳回后可无限次重新申请）；多副本部署巡检会各跑一次（已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动，并发时同一任务仍可能重复推送）；除批量转派（CR-168）外仍无其他批量操作与导出，也不与审查风险项/事件自动建单。
-- 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），但仍无使用率展示，并发上传可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
+- 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），用量与配额占用可在设置页查看（CR-214：`GET /remediation/attachments/usage`，读时聚合、无缓存），并发上传仍可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）；成功率已支持近 N 天聚合、失败最多事件 top、按通道分组、逐日趋势与失败原因固定桶 top5（CR-201/204/206：租户内、窗口 1–30 天、UTC 日界；原因归类为关键词启发式、长尾落「其他」，无原因筛选下钻；支持任意起止窗口 since/until（两端必填、≤90 天、无快捷预设，CR-208；前端统计跟随列表日期筛选，单边回落近 7 天）），批量重投上限 20 条；日期筛选只到天且无快捷区间；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试无抖动与并发锁，多副本同时跑脚本可能重复投递。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签、无再评估与版本对比；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域）；PDF 已带封面与页脚页码（共享 `platform/pdf.py` 基建，CR-162）；Word 版式可随租户切换（与审查报告共用三套内置版式，CR-177）；页面已提供（`/dpia`）。
 - 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答为单轮、按二元组召回，无可信度阈值拒答、无会话历史与缓存/限流；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出、可反馈（CR-158）、可按状态/法规/关键词筛选，支持单条删除（CR-213：`law:write`、硬删除、审计只记元信息）与先归档再删除的留存清理（CR-211：按租户 gzip → 密钥环加密 → SHA-256 清单 → HMAC 签名 → S3/HTTP 投递，任一环节失败不删），但单条删除不入归档、无会话多轮、无人工修订。
@@ -486,12 +488,13 @@ docker compose up -d --build
 | [scripts/diff_law_corpus.py](../../scripts/diff_law_corpus.py) | 法规语料差异预演 / 提交 / 应用 / 弃用 |
 | [src/idca/domains/compliance/dpia.py](../../src/idca/domains/compliance/dpia.py) | DPIA 评分、风险等级、结论与 Markdown / Word / PDF 报告（Word 封面与页脚复用 `reviews.report` 共享助手；PDF 复用 `platform/pdf.py` 基建并带封面） |
 | [src/idca/domains/compliance/incidents.py](../../src/idca/domains/compliance/incidents.py) | 事件通知义务判定、72 小时时限与报送草稿 |
-| [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签（租户覆盖优先）、逾期统计、转派/期限、重开（计数与上限校验，CR-169；审批开关、待审批申请与通过/驳回，CR-170）、附件上传/下载/删除与附件上限的租户覆盖解析 |
-| [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派（含转派通知钩子）、批量转派、重开（含上限校验）、重开申请通过与驳回、会签与附件接口及审计落点 |
+| [src/idca/domains/compliance/remediation.py](../../src/idca/domains/compliance/remediation.py) | 整改状态机、会签阈值、按严重程度自动会签（租户覆盖优先）、逾期统计、转派/期限、重开（计数与上限校验，CR-169；审批开关、待审批申请与通过/驳回，CR-170）、附件上传/下载/删除、附件上限的租户覆盖解析与用量聚合（`attachment_usage`，CR-214） |
+| [src/idca/api/routers/remediation.py](../../src/idca/api/routers/remediation.py) | 整改任务、流转、转派（含转派通知钩子）、批量转派、重开（含上限校验）、重开申请通过与驳回、会签与附件接口（含用量 `GET /attachments/usage`，CR-214）及审计落点 |
 | [tests/test_remediation_transfer.py](../../tests/test_remediation_transfer.py) | 整改转派与期限调整、状态锁定、权限与审计用例 |
 | [tests/test_remediation_reopen.py](../../tests/test_remediation_reopen.py) | 整改重开、理由校验、非关闭状态拒绝与审计用例 |
 | [tests/test_remediation_attachments.py](../../tests/test_remediation_attachments.py) | 整改附件上传/下载/删除、格式与大小限制、租户隔离用例 |
 | [tests/test_attachment_limits.py](../../tests/test_attachment_limits.py) | 租户级附件上限：回落、持久化、逐字段覆盖、隔离、校验、权限、审计与上传生效用例 |
+| [tests/test_attachment_usage.py](../../tests/test_attachment_usage.py) | 附件用量：上传增量、生效上限、配额占比、不限制时为空、租户隔离与权限用例（CR-214） |
 | [tests/test_remediation_approver_settings.py](../../tests/test_remediation_approver_settings.py) | 租户级自动会签人：回落、归一化、整表替换、显式关闭、隔离、校验、权限、审计与创建任务生效用例 |
 | [tests/test_settings_remediation_alert_recipients.py](../../tests/test_settings_remediation_alert_recipients.py) | 按严重度配置整改告警接收人：回落、归一化、整表替换、隔离、校验、权限、审计，巡检与转派通知的接收人解析集成用例 |
 | [tests/test_remediation_transfer_notify.py](../../tests/test_remediation_transfer_notify.py) | 转派通知：Webhook/邮件载荷、邮件收件人固定新责任人、投递记录、失败留痕可重投与未配置静默用例 |
@@ -547,7 +550,7 @@ docker compose up -d --build
 | [scripts/purge_reviews.py](../../scripts/purge_reviews.py) | 审查留存清理：默认先归档，失败不删（`--archive-dir` / `--no-archive` / `--dry-run`） |
 | [src/idca/domains/settings/service.py](../../src/idca/domains/settings/service.py) | 报告抬头/默认模板、附件上限、自动会签人、整改告警接收人、整改重开次数上限与重开审批开关、法规更新会签人（按法规代码，无全局回落，CR-172）、整改邮件模板、审批组（组名 + 成员模板，CR-174）：租户覆盖与生效值解析 |
 | [src/idca/api/routers/settings.py](../../src/idca/api/routers/settings.py) | 报告配置、分级矩阵、附件上限、自动会签人、告警接收人、重开次数上限与重开审批开关、法规更新会签人、整改邮件模板、审批组的读写接口及审计落点 |
-| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 平台设置页（报告配置、分级规则、附件上限、自动会签人、重开次数上限、重开审批、法规更新会签人、整改邮件模板、审批组） |
+| [apps/web/src/app/settings/page.tsx](../../apps/web/src/app/settings/page.tsx) | 平台设置页（报告配置、分级规则、附件上限与用量展示（CR-214）、自动会签人、重开次数上限、重开审批、法规更新会签人、整改邮件模板、审批组） |
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志/开放接口管理） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |

@@ -418,6 +418,17 @@ class AttachmentLimitsRead(BaseModel):
     updated_at: datetime | None = None
 
 
+class AttachmentUsageRead(BaseModel):
+    """租户整改附件用量与生效上限：`quota_mb = 0` 表示不限制（字节与占比为 None）。"""
+
+    attachment_count: int
+    used_bytes: int
+    quota_mb: int
+    quota_bytes: int | None = None
+    limit: int
+    usage_ratio: float | None = None
+
+
 class AttachmentLimitsUpdate(BaseModel):
     """留空（null）表示清除覆盖、回落全局配置；0 表示不限制。"""
 

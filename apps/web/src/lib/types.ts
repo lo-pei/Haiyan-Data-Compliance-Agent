@@ -268,6 +268,15 @@ export type AttachmentLimits = {
   updated_at: string | null;
 };
 
+export type AttachmentUsage = {
+  attachment_count: number;
+  used_bytes: number;
+  quota_mb: number;
+  quota_bytes: number | null;
+  limit: number;
+  usage_ratio: number | null;
+};
+
 export type RemediationReopenLimit = {
   limit: number | null;
   effective_limit: number;
