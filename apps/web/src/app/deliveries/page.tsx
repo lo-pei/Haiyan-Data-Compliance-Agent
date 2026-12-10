@@ -42,6 +42,14 @@ function dayEnd(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/** 日期输入控件的值：按本地时区格式化为 YYYY-MM-DD。 */
+function dateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export default function DeliveriesPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<AlertDelivery[]>([]);
@@ -110,6 +118,25 @@ export default function DeliveriesPage() {
   useEffect(() => {
     if (allowed) void refresh();
   }, [allowed, refresh]);
+
+  /** 快捷区间：本地自然日、含今天，两端齐备后由 refresh 依赖自动重查。 */
+  function applyQuickRange(days: number) {
+    const today = new Date();
+    const start = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - (days - 1),
+    );
+    setSince(dateInputValue(start));
+    setUntil(dateInputValue(today));
+    setPageIndex(0);
+  }
+
+  function clearRange() {
+    setSince("");
+    setUntil("");
+    setPageIndex(0);
+  }
 
   async function retry(deliveryId: string) {
     setRetrying(deliveryId);
@@ -349,6 +376,29 @@ export default function DeliveriesPage() {
                   className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
+              <div className="flex items-center gap-3 pb-2 text-xs">
+                {[
+                  { days: 7, label: "近 7 天" },
+                  { days: 30, label: "近 30 天" },
+                  { days: 90, label: "近 90 天" },
+                ].map((option) => (
+                  <button
+                    key={option.days}
+                    type="button"
+                    onClick={() => applyQuickRange(option.days)}
+                    className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                  >
+                    {option.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => clearRange()}
+                  className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  清除
+                </button>
+              </div>
             </section>
 
             {error ? (
