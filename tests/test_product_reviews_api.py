@@ -424,7 +424,9 @@ async def test_product_reviewer_unavailable_and_requires_completed(
         headers=headers,
     )
     data = created.json()["data"]
-    assert data["status"] == "running"
+    # 审查异步执行：创建响应通常是 running；测试 worker 轮询极快时可能已完成，
+    # 本用例关注的是复核通道的 503 语义，不依赖创建瞬间的状态
+    assert data["status"] in ("running", "completed")
 
     # 未启用复核通道 → 503
     monkeypatch.setattr(

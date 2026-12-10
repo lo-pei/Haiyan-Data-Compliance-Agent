@@ -138,6 +138,9 @@ class Settings(BaseSettings):
     law_watch_auto_draft: bool = False
     # 来源变化历史保留天数：只清理已确认记录，由 scripts/purge_law_source_changes.py 执行，0 关闭
     law_source_change_retention_days: int = 180
+    # 语料更新单保留天数：只清理已终结（applied/discarded/rolled_back）单据，
+    # 由 scripts/purge_law_corpus_updates.py 执行，0 表示长期保留（默认）
+    law_update_retention_days: int = 0
     # 法规问答记录归档目录：清理前把过期问答写成 NDJSON，归档失败则不删除；
     # 加密 / 签名 / 投递复用 IDCA_REVIEW_ARCHIVE_* 的密钥环与对象存储配置
     law_qa_archive_dir: str = "var/law-qa-archives"
