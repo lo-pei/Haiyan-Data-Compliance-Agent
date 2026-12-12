@@ -10,6 +10,7 @@ import {
   createRemediationTask,
   deleteRemediationAttachment,
   downloadRemediationAttachment,
+  exportRemediationTasks,
   getApprovalGroups,
   getRemediationStats,
   getRemediationTask,
@@ -112,6 +113,7 @@ export default function RemediationPage() {
   const [stats, setStats] = useState<RemediationStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const [title, setTitle] = useState("");
   const [source, setSource] = useState<"manual" | "review" | "dpia" | "incident">("manual");
@@ -399,6 +401,22 @@ export default function RemediationPage() {
       await downloadRemediationAttachment(selected.id, attachmentId, filename);
     } catch (err) {
       setAttachmentError(err instanceof ApiError ? err.message : "下载附件失败");
+    }
+  }
+
+  async function exportTasks() {
+    setExporting(true);
+    setError("");
+    try {
+      await exportRemediationTasks({
+        status: status || undefined,
+        overdue: overdueOnly || undefined,
+        reopenPending: reopenPendingOnly || undefined,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "导出整改任务失败");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -954,6 +972,14 @@ export default function RemediationPage() {
                     ))}
                   </select>
                 </label>
+                <button
+                  type="button"
+                  onClick={() => void exportTasks()}
+                  disabled={exporting}
+                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                >
+                  {exporting ? "导出中…" : "导出 CSV"}
+                </button>
               </div>
             </div>
 

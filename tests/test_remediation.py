@@ -37,6 +37,39 @@ async def test_create_task_starts_open(client, tokens, session):
     assert rows[0].detail["source"] == "review"
 
 
+async def test_export_tasks_csv_with_filters(client, tokens, session):
+    """导出 CSV：带 BOM 与表头、含当前任务；筛选生效；写审计。"""
+    for title in ("导出-甲", "导出-乙"):
+        created = await client.post(
+            TASK_PATH, json=_payload(title=title), headers=auth_header(tokens["reviewer"])
+        )
+        assert created.status_code == 201, created.text
+
+    response = await client.get(
+        f"{TASK_PATH}/export", headers=auth_header(tokens["reviewer"])
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    text = response.text
+    assert text.startswith("\ufeff")
+    assert "任务编号" in text
+    assert "导出-甲" in text
+    assert "导出-乙" in text
+
+    closed_only = await client.get(
+        f"{TASK_PATH}/export?status=closed", headers=auth_header(tokens["reviewer"])
+    )
+    assert closed_only.status_code == 200, closed_only.text
+    assert "导出-甲" not in closed_only.text
+    assert "导出-乙" not in closed_only.text
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="remediation_tasks_exported", limit=5
+    )
+    assert total >= 2
+    assert any(row.detail["count"] >= 2 for row in rows)
+
+
 async def test_approvers_auto_filled_by_severity(client, tokens, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(

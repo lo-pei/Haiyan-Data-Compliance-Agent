@@ -1,8 +1,11 @@
+import csv
+import io
 import logging
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
@@ -38,6 +41,52 @@ from idca.platform.errors import (
 from idca.platform.models import RemediationTask
 
 router = APIRouter(prefix="/remediation", tags=["remediation"])
+
+# 单次导出上限：与审计日志导出一致，超出按当前排序截断
+EXPORT_LIMIT = 5000
+EXPORT_HEADER = [
+    "任务编号",
+    "标题",
+    "来源",
+    "来源单号",
+    "严重程度",
+    "状态",
+    "责任人",
+    "会签人数",
+    "会签通过阈值",
+    "重开次数",
+    "截止时间",
+    "创建时间",
+]
+
+
+def _csv_time(value) -> str:
+    return value.isoformat(sep=" ", timespec="seconds") if value else ""
+
+
+def _to_csv(items: list[RemediationTask]) -> str:
+    """带 BOM 的 UTF-8 CSV，Excel 直接打开不乱码。"""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(EXPORT_HEADER)
+    for item in items:
+        writer.writerow(
+            [
+                item.id,
+                item.title,
+                item.source,
+                item.source_id or "",
+                item.severity,
+                item.status,
+                item.owner_email or "",
+                len(item.approvers or []),
+                item.approval_threshold or 1,
+                item.reopen_count or 0,
+                _csv_time(item.due_at),
+                _csv_time(item.created_at),
+            ]
+        )
+    return "\ufeff" + buffer.getvalue()
 logger = logging.getLogger(__name__)
 
 
@@ -190,6 +239,50 @@ async def list_tasks(
             offset=offset,
         ),
         trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get("/tasks/export")
+async def export_tasks(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    status: str | None = None,
+    owner_email: str | None = None,
+    overdue: bool = False,
+    reopen_pending: bool = False,
+) -> Response:
+    """按当前筛选导出 CSV（最多 5000 条），排序与任务列表一致。"""
+    items, _ = await service.list_tasks(
+        session,
+        user.tenant_id,
+        status=status,
+        owner_email=owner_email,
+        overdue=overdue,
+        reopen_pending=reopen_pending,
+        limit=EXPORT_LIMIT,
+        offset=0,
+    )
+    await record_audit(
+        session,
+        event="remediation_tasks_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "status": status or "",
+            "owner_email": owner_email or "",
+            "overdue": overdue,
+            "reopen_pending": reopen_pending,
+            "count": len(items),
+        },
+    )
+    filename = quote("整改任务.csv")
+    return Response(
+        content=_to_csv(items),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )
 
 

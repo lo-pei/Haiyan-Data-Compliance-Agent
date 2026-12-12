@@ -1464,6 +1464,36 @@ export function listRemediationTasks(params: {
   return request<RemediationPage>(`/api/v1/remediation/tasks?${query.toString()}`);
 }
 
+export async function exportRemediationTasks(params: {
+  status?: string;
+  ownerEmail?: string;
+  overdue?: boolean;
+  reopenPending?: boolean;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.ownerEmail) query.set("owner_email", params.ownerEmail);
+  if (params.overdue) query.set("overdue", "true");
+  if (params.reopenPending) query.set("reopen_pending", "true");
+  const url = `${baseUrl()}/api/v1/remediation/tasks/export?${query.toString()}`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "导出整改任务失败", response.status);
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = "整改任务.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export function getRemediationStats(): Promise<RemediationStats> {
   return request<RemediationStats>("/api/v1/remediation/tasks/stats");
 }
