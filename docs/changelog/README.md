@@ -380,6 +380,7 @@ docs/changelog/
 | [CR-20261212-235](2026/CR-20261212-235-qa-history-page-size.md) | 2026-12-12 | v0.194.0 → v0.195.0 | feat | 法规问答记录页大小切换：5/10/20 三档、默认 5、切换回第 1 页，越界钳制按当前页大小；本地状态不入 URL、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261212-236](2026/CR-20261212-236-remediation-export-excel.md) | 2026-12-12 | v0.195.0 → v0.196.0 | feat | 整改任务导出支持 Excel：`GET /remediation/tasks/export` 新增 `format=csv\|xlsx`（默认 csv、其它 422），与 CSV 共用行构造、首行冻结，审计 detail 增加 `format`；页面拆成两个导出按钮；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261212-237](2026/CR-20261212-237-remediation-list-url-state.md) | 2026-12-12 | v0.196.0 → v0.197.0 | feat | 整改任务列表状态/仅看逾期/仅看重开待审与页码写入地址栏：非默认才写、非法值回落、越界页钳到最后一页、恢复完成后再首查；导出仍按已应用筛选；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-238](2026/CR-20261213-238-asset-ledger-url-state.md) | 2026-12-13 | v0.197.0 → v0.198.0 | feat | 分级台账数据源/资产/分级与页码写入地址栏：数据源按 id 匹配否则回落首个、资产仅在 source 匹配时恢复一次、非默认才写、越界页钳到最后一页；页码归零改事件内显式触发；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

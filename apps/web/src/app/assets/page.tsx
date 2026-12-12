@@ -112,6 +112,29 @@ function LevelBar({ counts }: { counts: Record<string, number> }) {
   );
 }
 
+/** 从地址栏读取数据源、资产、分级与页码；非法值回落默认，保证分享/刷新后台账可还原。 */
+function readAssetListState(): {
+  sourceId: string;
+  assetId: string;
+  level: "" | ClassificationLevel;
+  pageIndex: number;
+} {
+  if (typeof window === "undefined") {
+    return { sourceId: "", assetId: "", level: "", pageIndex: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const level = params.get("level") ?? "";
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  return {
+    sourceId: (params.get("source") ?? "").trim().slice(0, 64),
+    assetId: (params.get("asset") ?? "").trim().slice(0, 64),
+    level: LEVELS.some((item) => item.value === level)
+      ? (level as ClassificationLevel)
+      : "",
+    pageIndex: Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0,
+  };
+}
+
 export default function AssetsPage() {
   const [stats, setStats] = useState<AssetStats | null>(null);
   const [sources, setSources] = useState<DataSourceItem[]>([]);
@@ -147,6 +170,11 @@ export default function AssetsPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  // 地址栏恢复完成前不写回地址栏；数据源与资产只在首次概览返回时应用一次
+  const [listRestored, setListRestored] = useState(false);
+  const restoredRef = useRef<ReturnType<typeof readAssetListState> | null>(null);
+  const restoreAppliedRef = useRef(false);
+  const initialActiveRef = useRef(true);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -172,7 +200,20 @@ export default function AssetsPage() {
       setSources(nextSources);
       setDataMap(nextMap);
       setAlerts(nextAlerts);
-      setActiveId((current) => current || nextSources[0]?.id || "");
+      // 地址栏数据源存在才采用，否则回落第一个；资产只在两者匹配时恢复一次
+      const restored = restoredRef.current;
+      const wantedSource = restored?.sourceId ?? "";
+      const appliedSource =
+        wantedSource && nextSources.some((item) => item.id === wantedSource)
+          ? wantedSource
+          : nextSources[0]?.id || "";
+      setActiveId((current) => current || appliedSource);
+      if (restored && !restoreAppliedRef.current) {
+        restoreAppliedRef.current = true;
+        setAssetFilter(
+          appliedSource && appliedSource === wantedSource ? restored.assetId : "",
+        );
+      }
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "读取数据资产失败");
@@ -212,6 +253,12 @@ export default function AssetsPage() {
       setPageItems(page.items);
       setPageTotal(page.total);
       setError("");
+      // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
+      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      if (pageIndex > lastPage) {
+        setPageIndex(lastPage);
+        return;
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "读取字段台账失败");
     } finally {
@@ -219,22 +266,50 @@ export default function AssetsPage() {
     }
   }, [activeId, levelFilter, assetFilter, pageIndex]);
 
+  // 挂载后先读取地址栏；数据源需等概览返回后再匹配
+  useEffect(() => {
+    const state = readAssetListState();
+    restoredRef.current = state;
+    setLevelFilter(state.level);
+    setPageIndex(state.pageIndex);
+    setListRestored(true);
+  }, []);
+
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
 
+  // 首次确定数据源时保留地址栏带来的资产与页码，之后切换数据源才清空
   useEffect(() => {
+    if (!activeId) return;
+    if (initialActiveRef.current) {
+      initialActiveRef.current = false;
+      return;
+    }
     setAssetFilter("");
     setPageIndex(0);
   }, [activeId]);
 
   useEffect(() => {
-    setPageIndex(0);
-  }, [assetFilter, levelFilter]);
-
-  useEffect(() => {
     void loadFields();
   }, [loadFields]);
+
+  // 非默认才写入地址栏：首数据源不写 source，资产需与数据源同现，页码需有数据源
+  useEffect(() => {
+    if (!listRestored || loading) return;
+    const params = new URLSearchParams();
+    const firstSourceId = sources[0]?.id ?? "";
+    if (activeId && activeId !== firstSourceId) params.set("source", activeId);
+    if (activeId && assetFilter) params.set("asset", assetFilter);
+    if (levelFilter) params.set("level", levelFilter);
+    if (activeId && pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, loading, activeId, sources, assetFilter, levelFilter, pageIndex]);
 
   const activeSource = sources.find((item) => item.id === activeId) ?? null;
   const fields = pageItems;
@@ -621,6 +696,7 @@ export default function AssetsPage() {
                   onClick={() => {
                     setActiveId(source.id);
                     setAssetFilter("");
+                    setPageIndex(0);
                   }}
                   className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
                 >
@@ -641,6 +717,7 @@ export default function AssetsPage() {
                       onClick={() => {
                         setActiveId(source.id);
                         setAssetFilter(asset.id);
+                        setPageIndex(0);
                       }}
                       className={`border-l-2 bg-paper px-3 py-2 text-left transition-colors duration-150 hover:bg-surface ${
                         risky ? "border-danger" : warn ? "border-warn" : "border-line"
@@ -904,9 +981,10 @@ export default function AssetsPage() {
               分级筛选
               <select
                 value={levelFilter}
-                onChange={(event) =>
-                  setLevelFilter(event.target.value as "" | ClassificationLevel)
-                }
+                onChange={(event) => {
+                  setLevelFilter(event.target.value as "" | ClassificationLevel);
+                  setPageIndex(0);
+                }}
                 className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
               >
                 <option value="">全部</option>
@@ -963,7 +1041,10 @@ export default function AssetsPage() {
             已按资产筛选：{activeMap?.assets.find((item) => item.id === assetFilter)?.name}
             <button
               type="button"
-              onClick={() => setAssetFilter("")}
+              onClick={() => {
+                setAssetFilter("");
+                setPageIndex(0);
+              }}
               className="ml-2 underline underline-offset-4 hover:text-ink"
             >
               清除
