@@ -376,6 +376,7 @@ docs/changelog/
 | [CR-20261212-231](2026/CR-20261212-231-remediation-export.md) | 2026-12-12 | v0.190.0 → v0.191.0 | feat | 整改任务导出 CSV：`GET /remediation/tasks/export` 按列表筛选与排序导出（上限 5000、BOM），写审计 `remediation_tasks_exported`；页面新增导出按钮；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261212-232](2026/CR-20261212-232-incident-list-url-state.md) | 2026-12-12 | v0.191.0 → v0.192.0 | feat | 事件列表状态/类别筛选与页码写入地址栏：非默认才写、非法值回落、越界页钳到最后一页；看板窗口与详情面板不入 URL；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261212-233](2026/CR-20261212-233-delivery-reason-filter.md) | 2026-12-12 | v0.192.0 → v0.193.0 | feat | 通知投递按失败原因筛选：`GET /alert-deliveries` 新增 `reason`（固定 8 桶、未知 422、只筛失败记录），页面下拉与 URL 同步；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261212-234](2026/CR-20261212-234-open-api-logs-url-state.md) | 2026-12-12 | v0.193.0 → v0.194.0 | feat | 开放接口请求流水筛选（Key ID/状态码/起止日期）与页码写入地址栏：白名单与假日期校验、非默认才写、越界页钳到最后一页；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

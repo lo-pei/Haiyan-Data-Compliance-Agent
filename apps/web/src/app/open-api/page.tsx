@@ -42,6 +42,9 @@ const STATUS_OPTIONS = [
   { value: "429", label: "429 限流" },
   { value: "500", label: "500 服务错误" },
 ];
+// 地址栏只接受下拉里的固定状态码，避免把任意数字透传给接口
+const STATUS_VALUES = STATUS_OPTIONS.map((option) => option.value).filter(Boolean);
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 type LogFilters = {
   keyId: string;
@@ -94,6 +97,40 @@ function parseLimit(
   return { value: parsed, error: "" };
 }
 
+/** 日期输入控件的值：按本地时区格式化为 YYYY-MM-DD。 */
+function dateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** 从地址栏读取请求流水筛选与页码；非法值回落默认，保证分享/刷新后视图可还原。 */
+function readLogListState(): LogFilters & { page: number } {
+  if (typeof window === "undefined") {
+    return { ...EMPTY_LOG_FILTERS, page: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawStatus = params.get("status") ?? "";
+  const date = (value: string | null): string => {
+    const text = (value ?? "").trim();
+    if (!DATE_PATTERN.test(text)) return "";
+    const parsed = new Date(`${text}T00:00:00`);
+    // 回写比对可挡住 2026-02-31 这类被 Date 自动进位的假日期
+    if (Number.isNaN(parsed.getTime())) return "";
+    return dateInputValue(parsed) === text ? text : "";
+  };
+  return {
+    page,
+    keyId: (params.get("key") ?? "").trim().slice(0, 64),
+    statusCode: STATUS_VALUES.includes(rawStatus) ? rawStatus : "",
+    since: date(params.get("since")),
+    until: date(params.get("until")),
+  };
+}
+
 export default function OpenApiPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -137,6 +174,8 @@ export default function OpenApiPage() {
   const [logsError, setLogsError] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // 地址栏恢复完成前不发请求，避免先拉默认视图再纠正
+  const [logRestored, setLogRestored] = useState(false);
 
   useEffect(() => {
     const user = getUser();
@@ -214,6 +253,9 @@ export default function OpenApiPage() {
         setItems(page.items);
         setTotal(page.total);
         setLogsError("");
+        // 地址栏带来的页码可能越界：钳制到最后一页（无记录时回第 1 页）
+        const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+        if (pageIndex > lastPage) setPageIndex(lastPage);
       } catch (err) {
         if (err instanceof ApiError && err.status === 403) {
           setAllowed(false);
@@ -228,8 +270,39 @@ export default function OpenApiPage() {
   );
 
   useEffect(() => {
-    if (allowed) void refreshLogs();
-  }, [allowed, refreshLogs]);
+    const state = readLogListState();
+    const filters: LogFilters = {
+      keyId: state.keyId,
+      statusCode: state.statusCode,
+      since: state.since,
+      until: state.until,
+    };
+    // 草稿与已应用筛选一起还原，避免刷新后输入框与结果不一致
+    setLogDraft(filters);
+    setLogFilters(filters);
+    setPageIndex(state.page);
+    setLogRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!logRestored) return;
+    const params = new URLSearchParams();
+    if (logFilters.keyId.trim()) params.set("key", logFilters.keyId.trim());
+    if (logFilters.statusCode) params.set("status", logFilters.statusCode);
+    if (logFilters.since) params.set("since", logFilters.since);
+    if (logFilters.until) params.set("until", logFilters.until);
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [logRestored, logFilters, pageIndex]);
+
+  useEffect(() => {
+    if (allowed && logRestored) void refreshLogs();
+  }, [allowed, logRestored, refreshLogs]);
 
   // 自动刷新走静默模式：不置加载态，避免表格每 15 秒闪成「正在加载…」
   useEffect(() => {
