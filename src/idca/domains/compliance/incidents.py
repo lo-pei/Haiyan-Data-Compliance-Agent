@@ -152,13 +152,19 @@ async def get_incident(
 
 
 async def stats(
-    session: AsyncSession, tenant_id: str, *, now: datetime | None = None
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    days: int = 7,
+    now: datetime | None = None,
 ) -> dict:
-    """租户事件看板：状态/严重度计数、通知义务履行与近 7 天登记趋势。
+    """租户事件看板：状态/严重度计数、通知义务履行与近 N 天登记趋势。
 
     逾期口径与详情页一致：应当通知监管、尚未标记上报且已过 72 小时；
-    趋势按 `created_at` 的 UTC 自然日分桶，近 7 天（含今天）缺日补 0、日期升序。
+    趋势按 `created_at` 的 UTC 自然日分桶，近 N 天（含今天，1~90）缺日补 0、日期升序。
     """
+    if not 1 <= days <= 90:
+        raise ValueError("趋势窗口需在 1~90 天之间")
     current = _aware(now or datetime.now(UTC))
     rows = list(
         await session.scalars(
@@ -170,8 +176,10 @@ async def stats(
     notify_required = 0
     notified_regulator = 0
     overdue_regulator = 0
-    days = [current.date() - timedelta(days=offset) for offset in range(6, -1, -1)]
-    trend = {day.isoformat(): 0 for day in days}
+    window = [
+        current.date() - timedelta(days=offset) for offset in range(days - 1, -1, -1)
+    ]
+    trend = {day.isoformat(): 0 for day in window}
     for item in rows:
         if item.status in by_status:
             by_status[item.status] += 1

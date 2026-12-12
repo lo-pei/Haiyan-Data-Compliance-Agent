@@ -76,8 +76,11 @@ async def test_overdue_when_not_reported_in_72h(client, tokens):
     assert data["sla"]["overdue"] is False
 
 
-async def _stats(client, token) -> dict:
-    response = await client.get(f"{INCIDENT_PATH}/stats", headers=auth_header(token))
+async def _stats(client, token, days: int | None = None) -> dict:
+    query = f"?days={days}" if days is not None else ""
+    response = await client.get(
+        f"{INCIDENT_PATH}/stats{query}", headers=auth_header(token)
+    )
     assert response.status_code == 200, response.text
     return response.json()["data"]
 
@@ -159,6 +162,55 @@ async def test_stats_trend_and_tenant_scope(client, tokens):
     outsider_after = await _stats(client, tokens["outsider"])
     assert outsider_after["total"] == outsider_before["total"]
     assert outsider_after["trend"] == outsider_before["trend"]
+
+
+async def test_stats_trend_window_is_configurable(client, tokens, session):
+    """趋势窗口可调：10 天前的登记进 30 天趋势但不进 7 天；越界窗口 422。"""
+    from sqlalchemy import update
+
+    from idca.platform.models import DataIncident
+
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "看板-窗口",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": [],
+            "affected_count": 0,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert created.status_code == 201, created.text
+    incident_id = created.json()["data"]["id"]
+    old = datetime.now(UTC) - timedelta(days=10)
+    await session.execute(
+        update(DataIncident)
+        .where(DataIncident.id == incident_id)
+        .values(created_at=old)
+    )
+    await session.commit()
+
+    month = await _stats(client, tokens["reviewer"], days=30)
+    assert len(month["trend"]) == 30
+    today = datetime.now(UTC).date().isoformat()
+    assert month["trend"][-1]["date"] == today
+    month_counts = {point["date"]: point["count"] for point in month["trend"]}
+    assert month_counts.get(old.date().isoformat(), 0) >= 1
+
+    week = await _stats(client, tokens["reviewer"], days=7)
+    assert len(week["trend"]) == 7
+    assert old.date().isoformat() not in {point["date"] for point in week["trend"]}
+
+    single = await _stats(client, tokens["reviewer"], days=1)
+    assert [point["date"] for point in single["trend"]] == [today]
+
+    for bad in (0, 91):
+        rejected = await client.get(
+            f"{INCIDENT_PATH}/stats?days={bad}",
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert rejected.status_code == 422, rejected.text
 
 
 async def test_incident_report_contains_duty_and_deadline(client, tokens):

@@ -92,13 +92,16 @@ async def list_incidents(
 
 @router.get("/stats", response_model=ApiResponse[IncidentStatsRead])
 async def incident_stats(
-    request: Request, session: SessionDep, user: WorkflowReadUser
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
 ) -> ApiResponse[IncidentStatsRead]:
-    """事件看板：状态/严重度计数、待上报逾期与近 7 天登记趋势。
+    """事件看板：状态/严重度计数、待上报逾期与近 N 天（1~90，默认 7）登记趋势。
 
     须声明在 `/{incident_id}` 之前，避免被路径参数吞掉。
     """
-    data = await service.stats(session, user.tenant_id)
+    data = await service.stats(session, user.tenant_id, days=days)
     return ApiResponse(
         data=IncidentStatsRead(**data),
         trace_id=getattr(request.state, "trace_id", ""),

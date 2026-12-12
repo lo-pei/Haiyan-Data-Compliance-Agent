@@ -1303,8 +1303,8 @@ export function listIncidents(params: {
   return request<IncidentPage>(`/api/v1/incidents?${query.toString()}`);
 }
 
-export function getIncidentStats(): Promise<IncidentStats> {
-  return request<IncidentStats>("/api/v1/incidents/stats");
+export function getIncidentStats(days = 7): Promise<IncidentStats> {
+  return request<IncidentStats>(`/api/v1/incidents/stats?days=${days}`);
 }
 
 export function getIncident(incidentId: string): Promise<Incident> {

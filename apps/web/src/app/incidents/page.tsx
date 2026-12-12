@@ -72,6 +72,7 @@ export default function IncidentsPage() {
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
   const [status, setStatus] = useState("");
+  const [statsDays, setStatsDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -111,8 +112,6 @@ export default function IncidentsPage() {
       setItems(page.items);
       setTotal(page.total);
       setError("");
-      // 看板是辅助信息：加载失败静默，不影响列表
-      void getIncidentStats().then(setStats).catch(() => undefined);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载事件列表失败");
     } finally {
@@ -120,9 +119,18 @@ export default function IncidentsPage() {
     }
   }, [status, pageIndex]);
 
+  // 看板是辅助信息：加载失败静默，不影响列表；窗口切换只重查看板
+  const loadStats = useCallback(() => {
+    void getIncidentStats(statsDays).then(setStats).catch(() => undefined);
+  }, [statsDays]);
+
   useEffect(() => {
     if (allowed) void refresh();
   }, [allowed, refresh]);
+
+  useEffect(() => {
+    if (allowed) loadStats();
+  }, [allowed, loadStats]);
 
   function toggleCategory(value: string) {
     setCategories((prev) =>
@@ -157,6 +165,7 @@ export default function IncidentsPage() {
       setMeasures("");
       setPageIndex(0);
       await refresh();
+      loadStats();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "登记事件失败，请稍后重试");
     } finally {
@@ -189,6 +198,7 @@ export default function IncidentsPage() {
       setSelected(updated);
       setStatusDraft(updated.status);
       await refresh();
+      loadStats();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "更新事件失败");
     } finally {
@@ -511,13 +521,37 @@ export default function IncidentsPage() {
                     </p>
                   </div>
                   <div className="ml-auto">
-                    <p className="text-[11px] text-ink-muted">近 7 天登记</p>
-                    <div className="mt-1 flex h-8 items-end gap-1">
+                    <div className="flex items-center justify-end gap-3">
+                      <p className="text-[11px] text-ink-muted">近 {statsDays} 天登记</p>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        {[7, 30, 90].map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setStatsDays(option)}
+                            className={`font-mono underline underline-offset-4 ${
+                              statsDays === option
+                                ? "text-ink"
+                                : "text-ink-muted hover:text-ink"
+                            }`}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div
+                      className={`mt-1 flex h-8 max-w-full items-end overflow-x-auto ${
+                        statsDays <= 7 ? "gap-1" : "gap-[2px]"
+                      }`}
+                    >
                       {stats.trend.map((point) => (
                         <span
                           key={point.date}
                           title={`${point.date} · ${point.count} 条`}
-                          className={`w-2.5 ${point.count > 0 ? "bg-ink" : "bg-line"}`}
+                          className={`${
+                            statsDays <= 7 ? "w-2.5" : statsDays <= 30 ? "w-1.5" : "w-1"
+                          } ${point.count > 0 ? "bg-ink" : "bg-line"}`}
                           style={{
                             height: `${Math.max(
                               3,
