@@ -40,6 +40,7 @@ async def list_deliveries(
     user: WorkflowReadUser,
     status: Annotated[str | None, Query(pattern="^(sent|failed)$")] = None,
     event: str | None = None,
+    reason: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -49,11 +50,14 @@ async def list_deliveries(
     until = _as_utc(until)
     if since and until and since > until:
         raise InvalidPayloadError("开始时间不能晚于结束时间")
+    if reason and reason not in service.FAILURE_REASONS:
+        raise InvalidPayloadError("失败原因不在可选范围")
     items, total = await service.list_records(
         session,
         user.tenant_id,
         status=status,
         event=event or None,
+        reason=reason or None,
         since=since,
         until=until,
         limit=limit,

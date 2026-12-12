@@ -36,6 +36,17 @@ RETRY_MAX_SECONDS = 86400
 SEND_TIMEOUT_SECONDS = 5.0
 PURGE_DEFAULT_DAYS = 90
 STATS_DEFAULT_DAYS = 7
+# 失败原因固定桶：与 classify_failure_reason 的返回值一一对应，供筛选与统计共用
+FAILURE_REASONS = (
+    "超时",
+    "域名解析",
+    "证书/TLS",
+    "HTTP 4xx",
+    "HTTP 5xx",
+    "连接失败",
+    "其他",
+    "无错误信息",
+)
 
 
 def classify_failure_reason(message: str) -> str:
@@ -468,12 +479,13 @@ async def list_records(
     *,
     status: str | None = None,
     event: str | None = None,
+    reason: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[AlertDelivery], int]:
-    """租户内的投递记录分页，按创建时间倒序；可按状态、事件与时间范围过滤。"""
+    """租户内的投递记录分页，按创建时间倒序；可按状态、事件、失败原因与时间过滤。"""
     conditions = [AlertDelivery.tenant_id == tenant_id]
     if status:
         conditions.append(AlertDelivery.status == status)
@@ -483,17 +495,32 @@ async def list_records(
         conditions.append(AlertDelivery.created_at >= since)
     if until is not None:
         conditions.append(AlertDelivery.created_at <= until)
-    total = await session.scalar(
-        select(func.count()).select_from(AlertDelivery).where(*conditions)
+    wanted = (reason or "").strip()
+    if not wanted:
+        total = await session.scalar(
+            select(func.count()).select_from(AlertDelivery).where(*conditions)
+        )
+        rows = await session.scalars(
+            select(AlertDelivery)
+            .where(*conditions)
+            .order_by(AlertDelivery.created_at.desc(), AlertDelivery.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), int(total or 0)
+    # 失败原因是错误文本的启发式归类，无法在 SQL 过滤：只取失败记录、读时过滤后再分页
+    conditions.append(AlertDelivery.status == STATUS_FAILED)
+    rows = list(
+        await session.scalars(
+            select(AlertDelivery)
+            .where(*conditions)
+            .order_by(AlertDelivery.created_at.desc(), AlertDelivery.id.desc())
+        )
     )
-    rows = await session.scalars(
-        select(AlertDelivery)
-        .where(*conditions)
-        .order_by(AlertDelivery.created_at.desc(), AlertDelivery.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
-    return list(rows), int(total or 0)
+    matched = [
+        item for item in rows if classify_failure_reason(item.last_error or "") == wanted
+    ]
+    return matched[offset : offset + limit], len(matched)
 
 
 async def purge_sent(

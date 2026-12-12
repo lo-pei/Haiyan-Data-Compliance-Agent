@@ -143,6 +143,51 @@ async def test_filters_by_time_range(client, tokens, session):
     assert recent.id not in ids
 
 
+async def test_filters_by_failure_reason(client, tokens, session):
+    """失败原因筛选：按固定桶匹配失败记录，已送达与未知原因不混入。"""
+    timeout = await _record(
+        session,
+        event="reason_timeout",
+        target="https://hook.example.com/timeout",
+        error="request timeout after 5s",
+    )
+    dns = await _record(
+        session,
+        event="reason_dns",
+        target="https://hook.example.com/dns",
+        error="getaddrinfo failed",
+    )
+    sent = await _record(
+        session, event="reason_sent", target="https://hook.example.com/sent", delivered=True
+    )
+
+    async def _ids(query: str) -> set[str]:
+        response = await client.get(
+            f"{PATH}?limit=100&{query}", headers=auth_header(tokens["reviewer"])
+        )
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()["data"]["items"]}
+
+    timeout_ids = await _ids("reason=超时")
+    assert timeout.id in timeout_ids
+    assert dns.id not in timeout_ids
+    assert sent.id not in timeout_ids
+
+    dns_ids = await _ids("reason=域名解析")
+    assert dns.id in dns_ids
+    assert timeout.id not in dns_ids
+
+    # 原因筛选只针对失败记录，与 status=sent 组合时为空
+    combined = await _ids("reason=超时&status=sent")
+    assert timeout.id not in combined
+
+    rejected = await client.get(
+        f"{PATH}?reason=不存在的原因", headers=auth_header(tokens["reviewer"])
+    )
+    assert rejected.status_code == 422
+    assert "失败原因不在可选范围" in rejected.json()["message"]
+
+
 async def test_rejects_reversed_time_range(client, tokens):
     since = _iso(datetime.now(UTC))
     until = _iso(datetime.now(UTC) - timedelta(days=1))

@@ -869,6 +869,7 @@ export function getAlertDeliveryStats(
 export function listAlertDeliveries(params: {
   status?: string;
   event?: string;
+  reason?: string;
   since?: string;
   until?: string;
   limit?: number;
@@ -877,6 +878,7 @@ export function listAlertDeliveries(params: {
   const search = new URLSearchParams();
   if (params.status) search.set("status", params.status);
   if (params.event) search.set("event", params.event);
+  if (params.reason) search.set("reason", params.reason);
   if (params.since) search.set("since", params.since);
   if (params.until) search.set("until", params.until);
   search.set("limit", String(params.limit ?? 15));

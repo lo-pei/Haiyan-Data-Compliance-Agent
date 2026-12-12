@@ -52,17 +52,29 @@ function dateInputValue(date: Date): string {
 
 const STATUS_VALUES = ["sent", "failed"];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+// 失败原因固定桶：与后端 alert_delivery.FAILURE_REASONS 保持同序
+const REASON_OPTIONS = [
+  "超时",
+  "域名解析",
+  "证书/TLS",
+  "HTTP 4xx",
+  "HTTP 5xx",
+  "连接失败",
+  "其他",
+  "无错误信息",
+];
 
 /** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后视图可还原。 */
 function readDeliveryListState(): {
   page: number;
   status: string;
   event: string;
+  reason: string;
   since: string;
   until: string;
 } {
   if (typeof window === "undefined") {
-    return { page: 0, status: "", event: "", since: "", until: "" };
+    return { page: 0, status: "", event: "", reason: "", since: "", until: "" };
   }
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
@@ -76,10 +88,12 @@ function readDeliveryListState(): {
     if (Number.isNaN(parsed.getTime())) return "";
     return dateInputValue(parsed) === text ? text : "";
   };
+  const rawReason = params.get("reason") ?? "";
   return {
     page,
     status: STATUS_VALUES.includes(rawStatus) ? rawStatus : "",
     event: (params.get("event") ?? "").trim().slice(0, 100),
+    reason: REASON_OPTIONS.includes(rawReason) ? rawReason : "",
     since: date(params.get("since")),
     until: date(params.get("until")),
   };
@@ -92,6 +106,7 @@ export default function DeliveriesPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [status, setStatus] = useState("");
   const [event, setEvent] = useState("");
+  const [reason, setReason] = useState("");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
   const [loading, setLoading] = useState(true);
@@ -125,6 +140,7 @@ export default function DeliveriesPage() {
         listAlertDeliveries({
           status: status || undefined,
           event: event.trim() || undefined,
+          reason: reason || undefined,
           since: dayStart(since),
           until: dayEnd(until),
           limit: PAGE_SIZE,
@@ -153,12 +169,13 @@ export default function DeliveriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [pageIndex, status, event, since, until]);
+  }, [pageIndex, status, event, reason, since, until]);
 
   useEffect(() => {
     const state = readDeliveryListState();
     setStatus(state.status);
     setEvent(state.event);
+    setReason(state.reason);
     setSince(state.since);
     setUntil(state.until);
     setPageIndex(state.page);
@@ -170,6 +187,7 @@ export default function DeliveriesPage() {
     const params = new URLSearchParams();
     if (status) params.set("status", status);
     if (event.trim()) params.set("event", event.trim());
+    if (reason) params.set("reason", reason);
     if (since) params.set("since", since);
     if (until) params.set("until", until);
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
@@ -179,7 +197,7 @@ export default function DeliveriesPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, status, event, since, until, pageIndex]);
+  }, [listRestored, status, event, reason, since, until, pageIndex]);
 
   useEffect(() => {
     if (allowed && listRestored) void refresh();
@@ -402,6 +420,24 @@ export default function DeliveriesPage() {
                   <option value="">全部</option>
                   <option value="sent">已送达</option>
                   <option value="failed">失败</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                失败原因
+                <select
+                  value={reason}
+                  onChange={(input) => {
+                    setReason(input.target.value);
+                    setPageIndex(0);
+                  }}
+                  className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="">全部</option>
+                  {REASON_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
