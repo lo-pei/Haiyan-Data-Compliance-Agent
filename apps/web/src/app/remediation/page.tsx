@@ -39,6 +39,7 @@ const STATUS_COLOR: Record<string, string> = {
   verified: "text-ok",
   closed: "text-ink-muted",
 };
+const STATUS_VALUES = ["open", "in_progress", "pending_review", "verified", "closed"];
 const SEVERITY_LABEL: Record<string, string> = { high: "高", medium: "中", low: "低" };
 const SEVERITY_COLOR: Record<string, string> = {
   high: "text-danger",
@@ -101,6 +102,28 @@ function isoToLocalInput(value: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
+/** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后列表可还原。 */
+function readRemediationListState(): {
+  status: string;
+  overdueOnly: boolean;
+  reopenPendingOnly: boolean;
+  pageIndex: number;
+} {
+  if (typeof window === "undefined") {
+    return { status: "", overdueOnly: false, reopenPendingOnly: false, pageIndex: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get("status") ?? "";
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  return {
+    status: STATUS_VALUES.includes(status) ? status : "",
+    overdueOnly: params.get("overdue") === "1",
+    reopenPendingOnly: params.get("reopen") === "1",
+    pageIndex: page,
+  };
+}
+
 export default function RemediationPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<RemediationTask[]>([]);
@@ -112,6 +135,8 @@ export default function RemediationPage() {
   const [selfEmail, setSelfEmail] = useState("");
   const [stats, setStats] = useState<RemediationStats | null>(null);
   const [loading, setLoading] = useState(true);
+  // 地址栏恢复完成前不发列表请求，避免先按默认条件查一次
+  const [listRestored, setListRestored] = useState(false);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
 
@@ -174,6 +199,12 @@ export default function RemediationPage() {
       setTotal(page.total);
       setStats(summary);
       setError("");
+      // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
+      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      if (pageIndex > lastPage) {
+        setPageIndex(lastPage);
+        return;
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载整改任务失败");
     } finally {
@@ -181,9 +212,35 @@ export default function RemediationPage() {
     }
   }, [status, overdueOnly, reopenPendingOnly, pageIndex]);
 
+  // 挂载后先恢复地址栏筛选与页码，再发第一次列表请求
   useEffect(() => {
-    if (allowed) void refresh();
-  }, [allowed, refresh]);
+    const state = readRemediationListState();
+    setStatus(state.status);
+    setOverdueOnly(state.overdueOnly);
+    setReopenPendingOnly(state.reopenPendingOnly);
+    setPageIndex(state.pageIndex);
+    setListRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (allowed && listRestored) void refresh();
+  }, [allowed, listRestored, refresh]);
+
+  // 筛选与页码非默认才写入地址栏，replaceState 不产生历史栈
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (overdueOnly) params.set("overdue", "1");
+    if (reopenPendingOnly) params.set("reopen", "1");
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, status, overdueOnly, reopenPendingOnly, pageIndex]);
 
   // 翻页或切换筛选后，本页勾选不再对应可见任务，直接清空
   useEffect(() => {

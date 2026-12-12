@@ -379,6 +379,7 @@ docs/changelog/
 | [CR-20261212-234](2026/CR-20261212-234-open-api-logs-url-state.md) | 2026-12-12 | v0.193.0 → v0.194.0 | feat | 开放接口请求流水筛选（Key ID/状态码/起止日期）与页码写入地址栏：白名单与假日期校验、非默认才写、越界页钳到最后一页；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261212-235](2026/CR-20261212-235-qa-history-page-size.md) | 2026-12-12 | v0.194.0 → v0.195.0 | feat | 法规问答记录页大小切换：5/10/20 三档、默认 5、切换回第 1 页，越界钳制按当前页大小；本地状态不入 URL、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261212-236](2026/CR-20261212-236-remediation-export-excel.md) | 2026-12-12 | v0.195.0 → v0.196.0 | feat | 整改任务导出支持 Excel：`GET /remediation/tasks/export` 新增 `format=csv\|xlsx`（默认 csv、其它 422），与 CSV 共用行构造、首行冻结，审计 detail 增加 `format`；页面拆成两个导出按钮；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261212-237](2026/CR-20261212-237-remediation-list-url-state.md) | 2026-12-12 | v0.196.0 → v0.197.0 | feat | 整改任务列表状态/仅看逾期/仅看重开待审与页码写入地址栏：非默认才写、非法值回落、越界页钳到最后一页、恢复完成后再首查；导出仍按已应用筛选；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
