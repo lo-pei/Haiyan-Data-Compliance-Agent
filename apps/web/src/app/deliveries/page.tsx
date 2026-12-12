@@ -50,6 +50,41 @@ function dateInputValue(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+const STATUS_VALUES = ["sent", "failed"];
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后视图可还原。 */
+function readDeliveryListState(): {
+  page: number;
+  status: string;
+  event: string;
+  since: string;
+  until: string;
+} {
+  if (typeof window === "undefined") {
+    return { page: 0, status: "", event: "", since: "", until: "" };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawStatus = params.get("status") ?? "";
+  const date = (value: string | null): string => {
+    const text = (value ?? "").trim();
+    if (!DATE_PATTERN.test(text)) return "";
+    const parsed = new Date(`${text}T00:00:00`);
+    // 回写比对可挡住 2026-02-31 这类被 Date 自动进位的假日期
+    if (Number.isNaN(parsed.getTime())) return "";
+    return dateInputValue(parsed) === text ? text : "";
+  };
+  return {
+    page,
+    status: STATUS_VALUES.includes(rawStatus) ? rawStatus : "",
+    event: (params.get("event") ?? "").trim().slice(0, 100),
+    since: date(params.get("since")),
+    until: date(params.get("until")),
+  };
+}
+
 export default function DeliveriesPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [items, setItems] = useState<AlertDelivery[]>([]);
@@ -69,6 +104,8 @@ export default function DeliveriesPage() {
   const [detail, setDetail] = useState<AlertDeliveryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [stats, setStats] = useState<AlertDeliveryStats | null>(null);
+  // 地址栏恢复完成前不发请求，避免先拉默认视图再纠正
+  const [listRestored, setListRestored] = useState(false);
 
   useEffect(() => {
     const current = getUser();
@@ -104,6 +141,9 @@ export default function DeliveriesPage() {
       setTotal(page.total);
       setStats(overview);
       setSelected([]);
+      // 地址栏带来的页码可能越界：钳制到最后一页（无记录时回第 1 页）
+      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         setAllowed(false);
@@ -116,8 +156,34 @@ export default function DeliveriesPage() {
   }, [pageIndex, status, event, since, until]);
 
   useEffect(() => {
-    if (allowed) void refresh();
-  }, [allowed, refresh]);
+    const state = readDeliveryListState();
+    setStatus(state.status);
+    setEvent(state.event);
+    setSince(state.since);
+    setUntil(state.until);
+    setPageIndex(state.page);
+    setListRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (event.trim()) params.set("event", event.trim());
+    if (since) params.set("since", since);
+    if (until) params.set("until", until);
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, status, event, since, until, pageIndex]);
+
+  useEffect(() => {
+    if (allowed && listRestored) void refresh();
+  }, [allowed, listRestored, refresh]);
 
   /** 快捷区间：本地自然日、含今天，两端齐备后由 refresh 依赖自动重查。 */
   function applyQuickRange(days: number) {

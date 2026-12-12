@@ -364,6 +364,7 @@ docs/changelog/
 | [CR-20261210-219](2026/CR-20261210-219-product-list-filters.md) | 2026-12-10 | v0.178.0 → v0.179.0 | feat | 产品审查列表筛选与翻页修复：`GET /product-reviews` 新增可选 `status`（pending/running/completed/failed 正则、非法 422）与 `keyword`（标题 ilike，≤100）；`list_products` 计数与查询同条件；前端筛选条（状态下拉即时生效、关键词按钮/Enter、查询/重置、筛选回第 1 页、过滤空态）；修复 `loadList` 依赖 `offset` 导致翻页被拉回第 1 页的缺陷（改用 `offsetRef`，轮询/复核/重试刷新沿用当前页）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-220](2026/CR-20261210-220-incident-stats.md) | 2026-12-10 | v0.179.0 → v0.180.0 | feat | 事件响应统计看板：`incidents.stats`（总数、状态/严重度固定键计数、应通知/已上报监管、待上报逾期按 72h 口径、近 7 个 UTC 自然日登记趋势缺日补 0）+ `GET /incidents/stats`（`workflow:read`，声明在 `/{incident_id}` 之前，新读模型 `IncidentStatsRead`）；事件页新增看板条（高严重度/逾期标红、状态分布、7 天迷你趋势柱，随列表与登记/更新刷新、失败静默）；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261210-221](2026/CR-20261210-221-delivery-quick-ranges.md) | 2026-12-10 | v0.180.0 → v0.181.0 | feat | 通知投递页日期快捷区间：筛选条新增「近 7 天 / 近 30 天 / 近 90 天 / 清除」，按本地自然日（含今天）回填既有起止日期输入，列表与统计随现有依赖自动重查；90 天与统计接口跨度上限对齐，清除后统计回落近 7 天；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261212-222](2026/CR-20261212-222-delivery-list-url-state.md) | 2026-12-12 | v0.181.0 → v0.182.0 | feat | 通知投递页状态/事件/日期筛选与页码写入地址栏：非默认值才写、非法值回落、越界页钳到最后一页，刷新与分享可还原；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
