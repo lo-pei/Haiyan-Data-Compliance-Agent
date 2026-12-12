@@ -151,6 +151,41 @@ function formatTime(value: string): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后检索条件可还原。 */
+function readAuditListState(): { filters: Filters; page: number } {
+  if (typeof window === "undefined") {
+    return { filters: EMPTY_FILTERS, page: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const event = (params.get("event") ?? "").trim();
+  const date = (value: string | null): string => {
+    const text = (value ?? "").trim();
+    if (!DATE_PATTERN.test(text)) return "";
+    const parsed = new Date(`${text}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return "";
+    const normalized = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(
+      2,
+      "0",
+    )}-${String(parsed.getDate()).padStart(2, "0")}`;
+    return normalized === text ? text : "";
+  };
+  return {
+    page,
+    filters: {
+      event: EVENT_OPTIONS.some((option) => option.value === event) ? event : "",
+      actorEmail: (params.get("actor") ?? "").trim().slice(0, 255),
+      ip: (params.get("ip") ?? "").trim().slice(0, 64),
+      traceId: (params.get("trace") ?? "").trim().slice(0, 64),
+      since: date(params.get("since")),
+      until: date(params.get("until")),
+    },
+  };
+}
+
 function summarize(detail: Record<string, unknown>): string {
   const entries = Object.entries(detail ?? {});
   if (entries.length === 0) return "—";
@@ -167,6 +202,8 @@ export default function AuditPage() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  // 地址栏恢复完成前不发请求，避免先拉默认视图再纠正
+  const [listRestored, setListRestored] = useState(false);
 
   useEffect(() => {
     const user = getUser();
@@ -193,6 +230,9 @@ export default function AuditPage() {
       setItems(page.items);
       setTotal(page.total);
       setError("");
+      // 地址栏带来的页码可能越界：钳制到最后一页（无记录时回第 1 页）
+      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         setAllowed(false);
@@ -205,8 +245,34 @@ export default function AuditPage() {
   }, [filters, pageIndex]);
 
   useEffect(() => {
-    if (allowed) void refresh();
-  }, [allowed, refresh]);
+    const state = readAuditListState();
+    setDraft(state.filters);
+    setFilters(state.filters);
+    setPageIndex(state.page);
+    setListRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (filters.event) params.set("event", filters.event);
+    if (filters.actorEmail.trim()) params.set("actor", filters.actorEmail.trim());
+    if (filters.ip.trim()) params.set("ip", filters.ip.trim());
+    if (filters.traceId.trim()) params.set("trace", filters.traceId.trim());
+    if (filters.since) params.set("since", filters.since);
+    if (filters.until) params.set("until", filters.until);
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, filters, pageIndex]);
+
+  useEffect(() => {
+    if (allowed && listRestored) void refresh();
+  }, [allowed, listRestored, refresh]);
 
   function applyFilters() {
     setPageIndex(0);
