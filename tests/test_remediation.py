@@ -1,3 +1,4 @@
+import io
 from datetime import UTC, datetime, timedelta
 
 from conftest import TENANT_A, auth_header
@@ -68,6 +69,50 @@ async def test_export_tasks_csv_with_filters(client, tokens, session):
     )
     assert total >= 2
     assert any(row.detail["count"] >= 2 for row in rows)
+
+
+async def test_export_tasks_as_excel(client, tokens, session):
+    """Excel 导出：与 CSV 同表头、可解析，筛选生效，审计记录格式。"""
+    from openpyxl import load_workbook
+
+    created = await client.post(
+        TASK_PATH, json=_payload(title="Excel-甲"), headers=auth_header(tokens["reviewer"])
+    )
+    assert created.status_code == 201, created.text
+
+    response = await client.get(
+        f"{TASK_PATH}/export?format=xlsx", headers=auth_header(tokens["reviewer"])
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert ".xlsx" in response.headers["content-disposition"]
+
+    sheet = load_workbook(io.BytesIO(response.content)).active
+    assert sheet.title == "整改任务"
+    assert [cell.value for cell in sheet[1]][0] == "任务编号"
+    titles = [row[1] for row in sheet.iter_rows(min_row=2, values_only=True)]
+    assert "Excel-甲" in titles
+
+    # 筛选与 CSV 同口径：closed 下无任务，只剩表头
+    empty = await client.get(
+        f"{TASK_PATH}/export?format=xlsx&status=closed",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert empty.status_code == 200
+    assert load_workbook(io.BytesIO(empty.content)).active.max_row == 1
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="remediation_tasks_exported", limit=5
+    )
+    assert total >= 2
+    assert any(row.detail.get("format") == "xlsx" for row in rows)
+
+    bad_format = await client.get(
+        f"{TASK_PATH}/export?format=pdf", headers=auth_header(tokens["reviewer"])
+    )
+    assert bad_format.status_code == 422
 
 
 async def test_approvers_auto_filled_by_severity(client, tokens, monkeypatch):

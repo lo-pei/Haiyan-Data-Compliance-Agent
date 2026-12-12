@@ -64,29 +64,60 @@ def _csv_time(value) -> str:
     return value.isoformat(sep=" ", timespec="seconds") if value else ""
 
 
+def _task_row(item: RemediationTask) -> list:
+    """导出行：CSV 与 Excel 共用同列同序，避免两种格式口径漂移。"""
+    return [
+        item.id,
+        item.title,
+        item.source,
+        item.source_id or "",
+        item.severity,
+        item.status,
+        item.owner_email or "",
+        len(item.approvers or []),
+        item.approval_threshold or 1,
+        item.reopen_count or 0,
+        _csv_time(item.due_at),
+        _csv_time(item.created_at),
+    ]
+
+
 def _to_csv(items: list[RemediationTask]) -> str:
     """带 BOM 的 UTF-8 CSV，Excel 直接打开不乱码。"""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(EXPORT_HEADER)
     for item in items:
-        writer.writerow(
-            [
-                item.id,
-                item.title,
-                item.source,
-                item.source_id or "",
-                item.severity,
-                item.status,
-                item.owner_email or "",
-                len(item.approvers or []),
-                item.approval_threshold or 1,
-                item.reopen_count or 0,
-                _csv_time(item.due_at),
-                _csv_time(item.created_at),
-            ]
-        )
+        writer.writerow(_task_row(item))
     return "\ufeff" + buffer.getvalue()
+
+
+def _to_xlsx(items: list[RemediationTask]) -> bytes:
+    """与 CSV 同列同序的 Excel：首行加粗冻结，列宽按内容估算并封顶。"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "整改任务"
+    sheet.append(EXPORT_HEADER)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    widths = [len(title) for title in EXPORT_HEADER]
+    for item in items:
+        row = _task_row(item)
+        sheet.append(row)
+        for index, value in enumerate(row):
+            widths[index] = max(widths[index], len(str(value)))
+    sheet.freeze_panes = "A2"
+    for index, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = min(
+            max(width + 2, 10), 48
+        )
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
 logger = logging.getLogger(__name__)
 
 
@@ -251,8 +282,9 @@ async def export_tasks(
     owner_email: str | None = None,
     overdue: bool = False,
     reopen_pending: bool = False,
+    export_format: Annotated[str, Query(alias="format", pattern="^(csv|xlsx)$")] = "csv",
 ) -> Response:
-    """按当前筛选导出 CSV（最多 5000 条），排序与任务列表一致。"""
+    """按当前筛选导出任务（最多 5000 条，CSV / Excel），排序与任务列表一致。"""
     items, _ = await service.list_tasks(
         session,
         user.tenant_id,
@@ -275,13 +307,24 @@ async def export_tasks(
             "owner_email": owner_email or "",
             "overdue": overdue,
             "reopen_pending": reopen_pending,
+            "format": export_format,
             "count": len(items),
         },
     )
-    filename = quote("整改任务.csv")
+    if export_format == "xlsx":
+        content: bytes | str = _to_xlsx(items)
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        filename_text = "整改任务.xlsx"
+    else:
+        content = _to_csv(items)
+        media_type = "text/csv; charset=utf-8"
+        filename_text = "整改任务.csv"
+    filename = quote(filename_text)
     return Response(
-        content=_to_csv(items),
-        media_type="text/csv; charset=utf-8",
+        content=content,
+        media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )
 

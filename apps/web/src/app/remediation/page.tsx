@@ -113,7 +113,7 @@ export default function RemediationPage() {
   const [stats, setStats] = useState<RemediationStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
 
   const [title, setTitle] = useState("");
   const [source, setSource] = useState<"manual" | "review" | "dpia" | "incident">("manual");
@@ -404,19 +404,20 @@ export default function RemediationPage() {
     }
   }
 
-  async function exportTasks() {
-    setExporting(true);
+  async function exportTasks(format: "csv" | "xlsx") {
+    setExporting(format);
     setError("");
     try {
       await exportRemediationTasks({
         status: status || undefined,
         overdue: overdueOnly || undefined,
         reopenPending: reopenPendingOnly || undefined,
+        format,
       });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导出整改任务失败");
     } finally {
-      setExporting(false);
+      setExporting("");
     }
   }
 
@@ -974,11 +975,19 @@ export default function RemediationPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => void exportTasks()}
-                  disabled={exporting}
+                  onClick={() => void exportTasks("csv")}
+                  disabled={exporting !== ""}
                   className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
                 >
-                  {exporting ? "导出中…" : "导出 CSV"}
+                  {exporting === "csv" ? "导出中…" : "导出 CSV"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportTasks("xlsx")}
+                  disabled={exporting !== ""}
+                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                >
+                  {exporting === "xlsx" ? "导出中…" : "导出 Excel"}
                 </button>
               </div>
             </div>

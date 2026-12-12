@@ -1471,12 +1471,14 @@ export async function exportRemediationTasks(params: {
   ownerEmail?: string;
   overdue?: boolean;
   reopenPending?: boolean;
+  format?: "csv" | "xlsx";
 }): Promise<void> {
   const query = new URLSearchParams();
   if (params.status) query.set("status", params.status);
   if (params.ownerEmail) query.set("owner_email", params.ownerEmail);
   if (params.overdue) query.set("overdue", "true");
   if (params.reopenPending) query.set("reopen_pending", "true");
+  if (params.format === "xlsx") query.set("format", "xlsx");
   const url = `${baseUrl()}/api/v1/remediation/tasks/export?${query.toString()}`;
   let response = await fetch(url, { credentials: "include" });
   if (response.status === 401 && (await refreshSession())) {
@@ -1489,7 +1491,7 @@ export async function exportRemediationTasks(params: {
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = "整改任务.csv";
+  link.download = params.format === "xlsx" ? "整改任务.xlsx" : "整改任务.csv";
   document.body.appendChild(link);
   link.click();
   link.remove();
