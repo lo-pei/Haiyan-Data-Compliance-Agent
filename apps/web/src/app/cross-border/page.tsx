@@ -19,6 +19,7 @@ import type {
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+const PAGE_SIZES = [10, 20, 50];
 
 const STATUS_LABEL: Record<string, string> = {
   done: "已完成",
@@ -55,24 +56,27 @@ const ROUTE_VALUES = [
   "boundary",
 ];
 
-/** 从地址栏读取状态/路径筛选与页码；非法值回落默认，刷新与分享可还原。 */
+/** 从地址栏读取状态/路径筛选、页码与页大小；非法值回落默认，刷新与分享可还原。 */
 function readCrossBorderListState(): {
   status: string;
   route: string;
-  offset: number;
+  pageIndex: number;
+  pageSize: number;
 } {
   if (typeof window === "undefined") {
-    return { status: "", route: "", offset: 0 };
+    return { status: "", route: "", pageIndex: 0, pageSize: PAGE_SIZE };
   }
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status") ?? "";
   const route = params.get("route") ?? "";
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   return {
     status: STATUS_VALUES.includes(status) ? status : "",
     route: ROUTE_VALUES.includes(route) ? route : "",
-    offset: page * PAGE_SIZE,
+    pageIndex: page,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
   };
 }
 
@@ -83,6 +87,7 @@ export default function CrossBorderPage() {
   const [items, setItems] = useState<CrossBorderAssessment[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState("");
   const [routeFilter, setRouteFilter] = useState("");
   // 地址栏恢复完成前不发列表请求，避免先拉默认视图再纠正
@@ -104,12 +109,12 @@ export default function CrossBorderPage() {
           status: statusFilter || undefined,
           route: routeFilter || undefined,
         };
-        const page = await listCrossBorder(PAGE_SIZE, nextOffset, filters);
+        const page = await listCrossBorder(pageSize, nextOffset, filters);
         // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
         const lastOffset =
-          Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1) * PAGE_SIZE;
+          Math.max(0, Math.ceil(page.total / pageSize) - 1) * pageSize;
         if (nextOffset > lastOffset) {
-          const last = await listCrossBorder(PAGE_SIZE, lastOffset, filters);
+          const last = await listCrossBorder(pageSize, lastOffset, filters);
           setItems(last.items);
           setTotal(last.total);
           setOffset(lastOffset);
@@ -125,7 +130,7 @@ export default function CrossBorderPage() {
         setListLoading(false);
       }
     },
-    [statusFilter, routeFilter],
+    [statusFilter, routeFilter, pageSize],
   );
 
   useEffect(() => {
@@ -146,12 +151,13 @@ export default function CrossBorderPage() {
     })();
   }, []);
 
-  // 挂载后先恢复地址栏筛选与页码，再发首次列表请求
+  // 挂载后先恢复地址栏筛选、页码与页大小，再发首次列表请求
   useEffect(() => {
     const state = readCrossBorderListState();
     setStatusFilter(state.status);
     setRouteFilter(state.route);
-    restoredOffsetRef.current = state.offset;
+    setPageSize(state.pageSize);
+    restoredOffsetRef.current = state.pageIndex * state.pageSize;
     setListRestored(true);
   }, []);
 
@@ -168,14 +174,15 @@ export default function CrossBorderPage() {
     const params = new URLSearchParams();
     if (statusFilter) params.set("status", statusFilter);
     if (routeFilter) params.set("route", routeFilter);
-    if (offset > 0) params.set("page", String(offset / PAGE_SIZE + 1));
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
+    if (offset > 0) params.set("page", String(offset / pageSize + 1));
     const query = params.toString();
     window.history.replaceState(
       null,
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, statusFilter, routeFilter, offset]);
+  }, [listRestored, statusFilter, routeFilter, offset, pageSize]);
 
   function setSingle(questionId: string, value: string) {
     setAnswers((current) => ({ ...current, [questionId]: value }));
@@ -514,26 +521,44 @@ export default function CrossBorderPage() {
         )}
         {items.length > 0 ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
-            <span className="font-mono">
-              共 {total} 条 · 每页 {PAGE_SIZE} 条
+            <span className="flex items-center gap-2 font-mono">
+              共 {total} 条
+              <label className="flex items-center gap-1 font-sans">
+                每页
+                <select
+                  value={pageSize}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setOffset(0);
+                  }}
+                  className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                >
+                  {PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+                条
+              </label>
             </span>
             <div className="flex items-center gap-4">
               <button
                 type="button"
-                onClick={() => void loadList(Math.max(0, offset - PAGE_SIZE))}
+                onClick={() => void loadList(Math.max(0, offset - pageSize))}
                 disabled={offset === 0}
                 className="h-9 border border-line px-3 disabled:opacity-40"
               >
                 上一页
               </button>
               <span className="font-mono">
-                第 {Math.floor(offset / PAGE_SIZE) + 1} /{" "}
-                {Math.max(1, Math.ceil(total / PAGE_SIZE))} 页
+                第 {Math.floor(offset / pageSize) + 1} /{" "}
+                {Math.max(1, Math.ceil(total / pageSize))} 页
               </span>
               <button
                 type="button"
-                onClick={() => void loadList(offset + PAGE_SIZE)}
-                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => void loadList(offset + pageSize)}
+                disabled={offset + pageSize >= total}
                 className="h-9 border border-line px-3 disabled:opacity-40"
               >
                 下一页
