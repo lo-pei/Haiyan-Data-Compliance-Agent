@@ -213,6 +213,29 @@ async def test_stats_trend_window_is_configurable(client, tokens, session):
         assert rejected.status_code == 422, rejected.text
 
 
+async def test_stats_by_category_counts_multi_category(client, tokens):
+    """类别分布按事件所含类别计次：一条多类别各计一次，无类别不产生空键。"""
+    before = (await _stats(client, tokens["reviewer"]))["by_category"]
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "看板-类别",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["账号信息", "医疗健康"],
+            "affected_count": 0,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert created.status_code == 201, created.text
+    after = (await _stats(client, tokens["reviewer"]))["by_category"]
+    assert after.get("账号信息", 0) == before.get("账号信息", 0) + 1
+    assert after.get("医疗健康", 0) == before.get("医疗健康", 0) + 1
+    assert "" not in after
+    counts = list(after.values())
+    assert counts == sorted(counts, reverse=True)
+
+
 async def test_incident_report_contains_duty_and_deadline(client, tokens):
     created = await client.post(
         INCIDENT_PATH,

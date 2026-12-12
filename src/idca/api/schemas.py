@@ -1492,11 +1492,12 @@ class IncidentTrendPoint(BaseModel):
 
 
 class IncidentStatsRead(BaseModel):
-    """事件看板：状态/严重度计数、通知义务履行与近 7 天登记趋势。"""
+    """事件看板：状态/严重度/类别计数、通知义务履行与近 N 天登记趋势。"""
 
     total: int
     by_status: dict[str, int]
     by_severity: dict[str, int]
+    by_category: dict[str, int] = Field(default_factory=dict)
     notify_required: int
     notified_regulator: int
     overdue_regulator: int

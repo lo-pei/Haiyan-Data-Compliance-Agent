@@ -1223,6 +1223,7 @@ export type IncidentStats = {
   total: number;
   by_status: Record<string, number>;
   by_severity: Record<string, number>;
+  by_category: Record<string, number>;
   notify_required: number;
   notified_regulator: number;
   overdue_regulator: number;

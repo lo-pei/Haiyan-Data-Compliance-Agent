@@ -520,6 +520,17 @@ export default function IncidentsPage() {
                       {STATUS_LABEL.closed} {stats.by_status.closed ?? 0}
                     </p>
                   </div>
+                  <div>
+                    <p className="text-[11px] text-ink-muted">类别分布</p>
+                    <p className="mt-1 max-w-[28ch] truncate font-mono text-xs text-ink-muted">
+                      {Object.keys(stats.by_category).length > 0
+                        ? Object.entries(stats.by_category)
+                            .slice(0, 5)
+                            .map(([name, count]) => `${name} ${count}`)
+                            .join(" · ")
+                        : "—"}
+                    </p>
+                  </div>
                   <div className="ml-auto">
                     <div className="flex items-center justify-end gap-3">
                       <p className="text-[11px] text-ink-muted">近 {statsDays} 天登记</p>

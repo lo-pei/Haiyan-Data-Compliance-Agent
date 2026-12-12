@@ -173,6 +173,7 @@ async def stats(
     )
     by_status = {name: 0 for name in STATUSES}
     by_severity = {name: 0 for name in SEVERITIES}
+    by_category: dict[str, int] = {}
     notify_required = 0
     notified_regulator = 0
     overdue_regulator = 0
@@ -185,6 +186,11 @@ async def stats(
             by_status[item.status] += 1
         if item.severity in by_severity:
             by_severity[item.severity] += 1
+        # 一条事件可含多个类别：按出现次数计，空类别不入统计
+        for category in item.categories or []:
+            key = str(category).strip()
+            if key:
+                by_category[key] = by_category.get(key, 0) + 1
         if item.notify_regulator or item.notify_individuals:
             notify_required += 1
         if item.notified_regulator_at is not None:
@@ -198,6 +204,9 @@ async def stats(
         "total": len(rows),
         "by_status": by_status,
         "by_severity": by_severity,
+        "by_category": dict(
+            sorted(by_category.items(), key=lambda entry: (-entry[1], entry[0]))
+        ),
         "notify_required": notify_required,
         "notified_regulator": notified_regulator,
         "overdue_regulator": overdue_regulator,
