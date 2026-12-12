@@ -16,6 +16,7 @@ import {
 import type { Incident, IncidentStats } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+const PAGE_SIZES = [10, 20, 50];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const CATEGORIES = [
   "账号信息",
@@ -58,26 +59,36 @@ function formatTime(value: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
-/** 从地址栏读取状态/类别/趋势窗口/详情与页码；非法值回落默认，刷新与分享可还原。 */
+/** 从地址栏读取状态/类别/趋势窗口/详情、页码与页大小；非法值回落默认，刷新与分享可还原。 */
 function readIncidentListState(): {
   status: string;
   category: string;
-  page: number;
+  pageIndex: number;
+  pageSize: number;
   days: number;
   incidentId: string;
 } {
   if (typeof window === "undefined") {
-    return { status: "", category: "", page: 0, days: 7, incidentId: "" };
+    return {
+      status: "",
+      category: "",
+      pageIndex: 0,
+      pageSize: PAGE_SIZE,
+      days: 7,
+      incidentId: "",
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status") ?? "";
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
   const rawDays = Number.parseInt(params.get("days") ?? "7", 10);
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   return {
     status: status in STATUS_LABEL ? status : "",
     category: (params.get("category") ?? "").trim().slice(0, 100),
-    page,
+    pageIndex: page,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
     days: [7, 30, 90].includes(rawDays) ? rawDays : 7,
     incidentId: (params.get("incident") ?? "").trim().slice(0, 64),
   };
@@ -96,6 +107,7 @@ export default function IncidentsPage() {
   const [stats, setStats] = useState<IncidentStats | null>(null);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [status, setStatus] = useState("");
   // 类别下钻：点击看板类别后筛选列表，空串表示全部
   const [category, setCategory] = useState("");
@@ -139,21 +151,21 @@ export default function IncidentsPage() {
       const page = await listIncidents({
         status: status || undefined,
         category: category || undefined,
-        limit: PAGE_SIZE,
-        offset: pageIndex * PAGE_SIZE,
+        limit: pageSize,
+        offset: pageIndex * pageSize,
       });
       setItems(page.items);
       setTotal(page.total);
       setError("");
       // 地址栏带来的页码可能越界：钳制到最后一页（无记录回第 1 页）
-      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      const lastPage = Math.max(0, Math.ceil(page.total / pageSize) - 1);
       if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载事件列表失败");
     } finally {
       setLoading(false);
     }
-  }, [status, category, pageIndex]);
+  }, [status, category, pageIndex, pageSize]);
 
   // 看板是辅助信息：加载失败静默，不影响列表；窗口切换只重查看板
   const loadStats = useCallback(() => {
@@ -164,7 +176,8 @@ export default function IncidentsPage() {
     const state = readIncidentListState();
     setStatus(state.status);
     setCategory(state.category);
-    setPageIndex(state.page);
+    setPageIndex(state.pageIndex);
+    setPageSize(state.pageSize);
     setStatsDays(state.days);
     if (state.incidentId) {
       setRestoredIncidentId(state.incidentId);
@@ -204,6 +217,7 @@ export default function IncidentsPage() {
     if (category) params.set("category", category);
     if (statsDays !== 7) params.set("days", String(statsDays));
     if (selected?.id) params.set("incident", selected.id);
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -211,7 +225,7 @@ export default function IncidentsPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, detailRestoring, status, category, pageIndex, statsDays, selected]);
+  }, [listRestored, detailRestoring, status, category, pageIndex, statsDays, selected, pageSize]);
 
   useEffect(() => {
     if (allowed && listRestored) void refresh();
@@ -306,7 +320,7 @@ export default function IncidentsPage() {
     }
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <AppShell active="incidents">
@@ -771,13 +785,31 @@ export default function IncidentsPage() {
                 >
                   上一页
                 </button>
-                <span className="font-mono">
+                <span className="flex items-center gap-2 font-mono">
                   第 {pageIndex + 1} / {pageCount} 页
+                  <label className="flex items-center gap-1 font-sans">
+                    每页
+                    <select
+                      value={pageSize}
+                      onChange={(event) => {
+                        setPageSize(Number(event.target.value));
+                        setPageIndex(0);
+                      }}
+                      className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                    >
+                      {PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                    条
+                  </label>
                 </span>
                 <button
                   type="button"
                   onClick={() => setPageIndex((index) => index + 1)}
-                  disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                  disabled={(pageIndex + 1) * pageSize >= total}
                   className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
                 >
                   下一页
