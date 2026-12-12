@@ -155,6 +155,14 @@ function formatTime(value: string): string {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/** 日期输入控件的值：按本地时区格式化为 YYYY-MM-DD。 */
+function dateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 /** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后检索条件可还原。 */
 function readAuditListState(): { filters: Filters; page: number } {
   if (typeof window === "undefined") {
@@ -287,6 +295,25 @@ export default function AuditPage() {
     setFilters(EMPTY_FILTERS);
   }
 
+  /** 日期快捷区间：按本地自然日（含今天）填入草稿，点「查询」后生效。 */
+  function applyQuickRange(days: number) {
+    const today = new Date();
+    const start = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - (days - 1),
+    );
+    setDraft((current) => ({
+      ...current,
+      since: dateInputValue(start),
+      until: dateInputValue(today),
+    }));
+  }
+
+  function clearDateRange() {
+    setDraft((current) => ({ ...current, since: "", until: "" }));
+  }
+
   async function exportCsv() {
     setExporting(true);
     setError("");
@@ -393,6 +420,31 @@ export default function AuditPage() {
                 className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
+            <div className="flex items-center gap-3 pb-2 text-xs">
+              {[
+                { days: 7, label: "近 7 天" },
+                { days: 30, label: "近 30 天" },
+                { days: 90, label: "近 90 天" },
+              ].map((option) => (
+                <button
+                  key={option.days}
+                  type="button"
+                  onClick={() => applyQuickRange(option.days)}
+                  title="填入起始与截止日期草稿，点「查询」后生效"
+                  className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  {option.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={clearDateRange}
+                title="仅清除日期草稿，点「查询」后生效"
+                className="text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                清除日期
+              </button>
+            </div>
             <div className="flex items-center gap-3 pb-0.5">
               <button
                 type="button"

@@ -386,6 +386,7 @@ docs/changelog/
 | [CR-20261213-241](2026/CR-20261213-241-delivery-reason-drilldown.md) | 2026-12-13 | v0.200.0 → v0.201.0 | feat | 投递统计的失败原因分布改为可点击下钻：点击写入 reason 并回第 1 页、再次点击清除，下钻与原因下拉均联动状态为「失败」；非固定桶保持纯文本；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-242](2026/CR-20261213-242-remediation-page-size.md) | 2026-12-13 | v0.201.0 → v0.202.0 | feat | 整改任务列表新增 10/20/50 页大小切换：请求与越界钳制按页大小计算、切换回第 1 页并清空勾选，`size` 非默认写入地址栏并与页码一并恢复；无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-243](2026/CR-20261213-243-decision-history-filter.md) | 2026-12-13 | v0.202.0 → v0.203.0 | feat | 复核历史支持按结论筛选：`GET /reviews/{id}/decisions?decision=`（accepted/rejected、非法 422、total 同条件），审查详情加结论下拉（切换回第 1 页、清空勾选、空态区分）；补 `test_decision_history_filter`；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261213-244](2026/CR-20261213-244-audit-date-quick-range.md) | 2026-12-13 | v0.203.0 → v0.204.0 | feat | 审计筛选条新增近 7/30/90 天与「清除日期」快捷区间：只回填日期草稿、点「查询」才应用与写地址栏；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
