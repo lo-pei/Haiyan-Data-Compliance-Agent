@@ -235,3 +235,55 @@ async def test_permissions_and_tenant_isolation(client, tokens):
 
     template_ok = await client.get(f"{CROSS}/template", headers=auth_header(tokens["auditor"]))
     assert template_ok.status_code == 200
+
+
+async def test_list_filters(client, tokens):
+    headers = auth_header(tokens["reviewer"])
+    completed = await client.post(
+        CROSS, json={"title": "筛选-完成", "answers": answers()}, headers=headers
+    )
+    assert completed.status_code == 201, completed.text
+    completed_id = completed.json()["data"]["id"]
+    draft = await client.post(
+        CROSS,
+        json={"title": "筛选-草稿", "answers": answers(destination="")},
+        headers=headers,
+    )
+    assert draft.status_code == 201, draft.text
+    draft_id = draft.json()["data"]["id"]
+
+    # 状态筛选：只返回草稿，统计与列表同条件
+    only_draft = await client.get(f"{CROSS}?status=draft", headers=headers)
+    assert only_draft.status_code == 200, only_draft.text
+    draft_page = only_draft.json()["data"]
+    draft_ids = [item["id"] for item in draft_page["items"]]
+    assert draft_id in draft_ids
+    assert completed_id not in draft_ids
+    assert draft_page["total"] == len(draft_ids)
+    assert all(item["status"] == "draft" for item in draft_page["items"])
+
+    # 路径筛选：默认答案判为 exempt，草稿不进结果
+    only_exempt = await client.get(f"{CROSS}?route=exempt", headers=headers)
+    assert only_exempt.status_code == 200, only_exempt.text
+    exempt_page = only_exempt.json()["data"]
+    exempt_ids = [item["id"] for item in exempt_page["items"]]
+    assert completed_id in exempt_ids
+    assert draft_id not in exempt_ids
+    assert all(item["route"] == "exempt" for item in exempt_page["items"])
+
+    # 状态 + 路径组合，且分页与筛选同条件
+    combined = await client.get(
+        f"{CROSS}?status=completed&route=exempt&limit=1&offset=0", headers=headers
+    )
+    assert combined.status_code == 200, combined.text
+    combined_page = combined.json()["data"]
+    assert len(combined_page["items"]) <= 1
+    assert combined_page["total"] >= len(combined_page["items"])
+    assert all(item["status"] == "completed" for item in combined_page["items"])
+    assert all(item["route"] == "exempt" for item in combined_page["items"])
+
+    # 非法枚举值由查询参数校验拦下
+    bad_status = await client.get(f"{CROSS}?status=done", headers=headers)
+    assert bad_status.status_code == 422
+    bad_route = await client.get(f"{CROSS}?route=unknown", headers=headers)
+    assert bad_route.status_code == 422

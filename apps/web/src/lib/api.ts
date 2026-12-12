@@ -1275,10 +1275,18 @@ export function createCrossBorder(payload: {
   });
 }
 
-export function listCrossBorder(limit = 10, offset = 0): Promise<CrossBorderPage> {
-  return request<CrossBorderPage>(
-    `/api/v1/cross-border?limit=${limit}&offset=${offset}`,
-  );
+export function listCrossBorder(
+  limit = 10,
+  offset = 0,
+  filters: { status?: string; route?: string } = {},
+): Promise<CrossBorderPage> {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (filters.status) params.set("status", filters.status);
+  if (filters.route) params.set("route", filters.route);
+  return request<CrossBorderPage>(`/api/v1/cross-border?${params.toString()}`);
 }
 
 export function getCrossBorder(assessmentId: string): Promise<CrossBorderAssessment> {

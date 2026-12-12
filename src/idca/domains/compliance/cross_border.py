@@ -474,9 +474,18 @@ async def create_assessment(
 
 
 async def list_assessments(
-    session: AsyncSession, tenant_id: str, limit: int = 20, offset: int = 0
+    session: AsyncSession,
+    tenant_id: str,
+    limit: int = 20,
+    offset: int = 0,
+    status: str | None = None,
+    route: str | None = None,
 ) -> tuple[list[CrossBorderAssessment], int]:
     conditions = [CrossBorderAssessment.tenant_id == tenant_id]
+    if status:
+        conditions.append(CrossBorderAssessment.status == status)
+    if route:
+        conditions.append(CrossBorderAssessment.route == route)
     total = await session.scalar(
         select(func.count()).select_from(CrossBorderAssessment).where(*conditions)
     )

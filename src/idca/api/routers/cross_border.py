@@ -93,9 +93,24 @@ async def list_assessments(
     user: WorkflowReadUser,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    status: Annotated[str | None, Query(pattern="^(completed|draft)$")] = None,
+    route: Annotated[
+        str | None,
+        Query(
+            pattern=(
+                "^(security_assessment|standard_contract_or_certification"
+                "|exempt|boundary)$"
+            )
+        ),
+    ] = None,
 ) -> ApiResponse[CrossBorderPage]:
     items, total = await service.list_assessments(
-        session, user.tenant_id, limit=limit, offset=offset
+        session,
+        user.tenant_id,
+        limit=limit,
+        offset=offset,
+        status=status,
+        route=route,
     )
     return ApiResponse(
         data=CrossBorderPage(

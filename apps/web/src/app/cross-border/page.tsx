@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
@@ -47,6 +47,35 @@ function obligationStatusLabel(item: CrossBorderObligation): string {
   return STATUS_LABEL[item.status] ?? item.status;
 }
 
+const STATUS_VALUES = ["completed", "draft"];
+const ROUTE_VALUES = [
+  "security_assessment",
+  "standard_contract_or_certification",
+  "exempt",
+  "boundary",
+];
+
+/** 从地址栏读取状态/路径筛选与页码；非法值回落默认，刷新与分享可还原。 */
+function readCrossBorderListState(): {
+  status: string;
+  route: string;
+  offset: number;
+} {
+  if (typeof window === "undefined") {
+    return { status: "", route: "", offset: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get("status") ?? "";
+  const route = params.get("route") ?? "";
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  return {
+    status: STATUS_VALUES.includes(status) ? status : "",
+    route: ROUTE_VALUES.includes(route) ? route : "",
+    offset: page * PAGE_SIZE,
+  };
+}
+
 export default function CrossBorderPage() {
   const [template, setTemplate] = useState<CrossBorderTemplate | null>(null);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
@@ -54,6 +83,13 @@ export default function CrossBorderPage() {
   const [items, setItems] = useState<CrossBorderAssessment[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [routeFilter, setRouteFilter] = useState("");
+  // 地址栏恢复完成前不发列表请求，避免先拉默认视图再纠正
+  const [listRestored, setListRestored] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
+  const restoredOffsetRef = useRef(0);
+  const restoredOnceRef = useRef(false);
   const [selected, setSelected] = useState<CrossBorderAssessment | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -61,33 +97,47 @@ export default function CrossBorderPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadList = useCallback(async (nextOffset = offset) => {
-    try {
-      const page = await listCrossBorder(PAGE_SIZE, nextOffset);
-      setItems(page.items);
-      setTotal(page.total);
-      setOffset(nextOffset);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "读取出境评估列表失败");
-    }
-  }, [offset]);
+  const loadList = useCallback(
+    async (nextOffset: number) => {
+      try {
+        const filters = {
+          status: statusFilter || undefined,
+          route: routeFilter || undefined,
+        };
+        const page = await listCrossBorder(PAGE_SIZE, nextOffset, filters);
+        // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
+        const lastOffset =
+          Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1) * PAGE_SIZE;
+        if (nextOffset > lastOffset) {
+          const last = await listCrossBorder(PAGE_SIZE, lastOffset, filters);
+          setItems(last.items);
+          setTotal(last.total);
+          setOffset(lastOffset);
+          return;
+        }
+        setItems(page.items);
+        setTotal(page.total);
+        setOffset(nextOffset);
+        setError("");
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "读取出境评估列表失败");
+      } finally {
+        setListLoading(false);
+      }
+    },
+    [statusFilter, routeFilter],
+  );
 
   useEffect(() => {
     void (async () => {
       try {
-        const [tpl, page] = await Promise.all([
-          getCrossBorderTemplate(),
-          listCrossBorder(PAGE_SIZE, 0),
-        ]);
+        const tpl = await getCrossBorderTemplate();
         setTemplate(tpl);
         const initial: Record<string, string | string[]> = {};
         for (const question of tpl.questions) {
           initial[question.id] = question.type === "multi" ? [] : "";
         }
         setAnswers(initial);
-        setItems(page.items);
-        setTotal(page.total);
-        setOffset(0);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "加载问卷失败");
       } finally {
@@ -95,6 +145,37 @@ export default function CrossBorderPage() {
       }
     })();
   }, []);
+
+  // 挂载后先恢复地址栏筛选与页码，再发首次列表请求
+  useEffect(() => {
+    const state = readCrossBorderListState();
+    setStatusFilter(state.status);
+    setRouteFilter(state.route);
+    restoredOffsetRef.current = state.offset;
+    setListRestored(true);
+  }, []);
+
+  // 恢复的页码只在首次加载使用；此后筛选变化回第 1 页重查
+  useEffect(() => {
+    if (!listRestored) return;
+    const nextOffset = restoredOnceRef.current ? 0 : restoredOffsetRef.current;
+    restoredOnceRef.current = true;
+    void loadList(nextOffset);
+  }, [listRestored, loadList]);
+
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (statusFilter) params.set("status", statusFilter);
+    if (routeFilter) params.set("route", routeFilter);
+    if (offset > 0) params.set("page", String(offset / PAGE_SIZE + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, statusFilter, routeFilter, offset]);
 
   function setSingle(questionId: string, value: string) {
     setAnswers((current) => ({ ...current, [questionId]: value }));
@@ -325,17 +406,59 @@ export default function CrossBorderPage() {
       ) : null}
 
       <section className="mt-8">
-        <div className="flex items-center justify-between border-b border-line pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2">
           <h2 className="text-sm text-ink">评估记录</h2>
-          <span className="text-xs text-ink-muted">按创建时间倒序</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-xs text-ink-muted">
+              状态
+              <select
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  setOffset(0);
+                }}
+                className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              >
+                <option value="">全部</option>
+                <option value="completed">已完成</option>
+                <option value="draft">草稿</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink-muted">
+              判定路径
+              <select
+                value={routeFilter}
+                onChange={(event) => {
+                  setRouteFilter(event.target.value);
+                  setOffset(0);
+                }}
+                className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              >
+                <option value="">全部</option>
+                <option value="security_assessment">安全评估</option>
+                <option value="standard_contract_or_certification">
+                  标准合同/认证
+                </option>
+                <option value="exempt">豁免</option>
+                <option value="boundary">边界情形</option>
+              </select>
+            </label>
+            <span className="text-xs text-ink-muted">按创建时间倒序</span>
+          </div>
         </div>
-        {loading ? (
+        {loading || listLoading ? (
           <p className="py-10 text-xs text-ink-muted">正在加载…</p>
         ) : items.length === 0 ? (
           <div className="py-12 text-center">
-            <p className="text-sm text-ink">还没有出境评估记录</p>
+            <p className="text-sm text-ink">
+              {statusFilter || routeFilter
+                ? "没有符合筛选条件的评估"
+                : "还没有出境评估记录"}
+            </p>
             <p className="mt-2 text-xs text-ink-muted">
-              填写上方问卷并提交后，判定路径、义务清单与报告会出现在这里。
+              {statusFilter || routeFilter
+                ? "调整状态或判定路径后重试，或把筛选改回「全部」。"
+                : "填写上方问卷并提交后，判定路径、义务清单与报告会出现在这里。"}
             </p>
           </div>
         ) : (
