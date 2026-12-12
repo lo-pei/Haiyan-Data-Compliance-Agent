@@ -49,8 +49,9 @@ import type {
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
-// 问答记录每页条数：明细列表保持紧凑，页码与总数另算
-const QA_PAGE_SIZE = 5;
+// 问答记录每页条数：默认紧凑，可在 5/10/20 之间切换
+const QA_PAGE_SIZES = [5, 10, 20];
+const QA_PAGE_SIZE = QA_PAGE_SIZES[0];
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -358,6 +359,7 @@ export default function LawPage() {
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
   const [qaRecordPage, setQaRecordPage] = useState(0);
+  const [qaPageSize, setQaPageSize] = useState(QA_PAGE_SIZE);
   const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
   // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史）
   const [feedbackSince, setFeedbackSince] = useState("");
@@ -472,8 +474,8 @@ export default function LawPage() {
       const window = dateWindow(qaFilters.since, qaFilters.until);
       const [page, stats] = await Promise.all([
         listLawQaRecords({
-          limit: QA_PAGE_SIZE,
-          offset: qaRecordPage * QA_PAGE_SIZE,
+          limit: qaPageSize,
+          offset: qaRecordPage * qaPageSize,
           status: qaFilters.status || undefined,
           lawCode: qaFilters.lawCode.trim() || undefined,
           keyword: qaFilters.keyword.trim() || undefined,
@@ -486,12 +488,12 @@ export default function LawPage() {
       setQaRecordTotal(page.total);
       setQaFeedbackStats(stats);
       // 记录被删除或留存清理后页码可能越界：钳到最后一页
-      const lastPage = Math.max(0, Math.ceil(page.total / QA_PAGE_SIZE) - 1);
+      const lastPage = Math.max(0, Math.ceil(page.total / qaPageSize) - 1);
       if (qaRecordPage > lastPage) setQaRecordPage(lastPage);
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "加载问答记录失败");
     }
-  }, [qaFilters, qaRecordPage, feedbackSince, feedbackUntil]);
+  }, [qaFilters, qaRecordPage, qaPageSize, feedbackSince, feedbackUntil]);
 
   useEffect(() => {
     if (allowed) void loadQaRecords();
@@ -505,6 +507,12 @@ export default function LawPage() {
   function resetQaFilters() {
     setQaDraft(EMPTY_QA_FILTERS);
     setQaFilters(EMPTY_QA_FILTERS);
+    setQaRecordPage(0);
+  }
+
+  /** 切换每页条数：页码归零，避免用旧页码落在新页大小之外。 */
+  function switchQaPageSize(size: number) {
+    setQaPageSize(size);
     setQaRecordPage(0);
   }
 
@@ -1088,7 +1096,7 @@ export default function LawPage() {
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const qaPageCount = Math.max(1, Math.ceil(qaRecordTotal / QA_PAGE_SIZE));
+  const qaPageCount = Math.max(1, Math.ceil(qaRecordTotal / qaPageSize));
   return (
     <AppShell active="law">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -1512,25 +1520,41 @@ export default function LawPage() {
                   </li>
                 ))}
               </ul>
-              <div className="mt-4 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setQaRecordPage((page) => Math.max(0, page - 1))}
-                  disabled={qaRecordPage === 0}
-                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
-                >
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setQaRecordPage((page) => Math.min(qaPageCount - 1, page + 1))
-                  }
-                  disabled={qaRecordPage >= qaPageCount - 1}
-                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
-                >
-                  下一页
-                </button>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs text-ink-muted">
+                  每页
+                  <select
+                    value={qaPageSize}
+                    onChange={(event) => switchQaPageSize(Number(event.target.value))}
+                    className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  >
+                    {QA_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size} 条
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setQaRecordPage((page) => Math.max(0, page - 1))}
+                    disabled={qaRecordPage === 0}
+                    className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQaRecordPage((page) => Math.min(qaPageCount - 1, page + 1))
+                    }
+                    disabled={qaRecordPage >= qaPageCount - 1}
+                    className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                  >
+                    下一页
+                  </button>
+                </div>
               </div>
               </>
             )}
