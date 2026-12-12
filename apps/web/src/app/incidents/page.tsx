@@ -58,23 +58,28 @@ function formatTime(value: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
-/** 从地址栏读取状态/类别筛选与页码；非法值回落默认，刷新与分享可还原。 */
+/** 从地址栏读取状态/类别/趋势窗口/详情与页码；非法值回落默认，刷新与分享可还原。 */
 function readIncidentListState(): {
   status: string;
   category: string;
   page: number;
+  days: number;
+  incidentId: string;
 } {
   if (typeof window === "undefined") {
-    return { status: "", category: "", page: 0 };
+    return { status: "", category: "", page: 0, days: 7, incidentId: "" };
   }
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status") ?? "";
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawDays = Number.parseInt(params.get("days") ?? "7", 10);
   return {
     status: status in STATUS_LABEL ? status : "",
     category: (params.get("category") ?? "").trim().slice(0, 100),
     page,
+    days: [7, 30, 90].includes(rawDays) ? rawDays : 7,
+    incidentId: (params.get("incident") ?? "").trim().slice(0, 64),
   };
 }
 
@@ -97,6 +102,9 @@ export default function IncidentsPage() {
   const [statsDays, setStatsDays] = useState(7);
   // 地址栏恢复完成前不发请求，避免先拉默认列表再纠正
   const [listRestored, setListRestored] = useState(false);
+  // 地址栏详情恢复期间暂停回写，避免参数在详情返回前被清掉
+  const [restoredIncidentId, setRestoredIncidentId] = useState("");
+  const [detailRestoring, setDetailRestoring] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -157,14 +165,45 @@ export default function IncidentsPage() {
     setStatus(state.status);
     setCategory(state.category);
     setPageIndex(state.page);
+    setStatsDays(state.days);
+    if (state.incidentId) {
+      setRestoredIncidentId(state.incidentId);
+      setDetailRestoring(true);
+    }
     setListRestored(true);
   }, []);
 
+  // 恢复地址栏详情：事件不存在、已删除或无权限时静默放弃，不阻塞列表
   useEffect(() => {
-    if (!listRestored) return;
+    if (allowed === false) {
+      setRestoredIncidentId("");
+      setDetailRestoring(false);
+      return;
+    }
+    if (!allowed || !restoredIncidentId) return;
+    const incidentId = restoredIncidentId;
+    setRestoredIncidentId("");
+    void (async () => {
+      try {
+        const detail = await getIncident(incidentId);
+        setSelected(detail);
+        setStatusDraft(detail.status);
+        setMeasuresDraft(detail.measures);
+      } catch {
+        // 地址栏指向的事件不可读：忽略该参数
+      } finally {
+        setDetailRestoring(false);
+      }
+    })();
+  }, [allowed, restoredIncidentId]);
+
+  useEffect(() => {
+    if (!listRestored || detailRestoring) return;
     const params = new URLSearchParams();
     if (status) params.set("status", status);
     if (category) params.set("category", category);
+    if (statsDays !== 7) params.set("days", String(statsDays));
+    if (selected?.id) params.set("incident", selected.id);
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -172,7 +211,7 @@ export default function IncidentsPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, status, category, pageIndex]);
+  }, [listRestored, detailRestoring, status, category, pageIndex, statsDays, selected]);
 
   useEffect(() => {
     if (allowed && listRestored) void refresh();
