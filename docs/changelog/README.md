@@ -383,6 +383,7 @@ docs/changelog/
 | [CR-20261213-238](2026/CR-20261213-238-asset-ledger-url-state.md) | 2026-12-13 | v0.197.0 → v0.198.0 | feat | 分级台账数据源/资产/分级与页码写入地址栏：数据源按 id 匹配否则回落首个、资产仅在 source 匹配时恢复一次、非默认才写、越界页钳到最后一页；页码归零改事件内显式触发；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-239](2026/CR-20261213-239-incident-view-url-state.md) | 2026-12-13 | v0.198.0 → v0.199.0 | feat | 事件看板趋势窗口（7/30/90）与选中详情写入地址栏：非法值回落、详情不可读静默丢弃、恢复期间暂停回写避免参数被清；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-240](2026/CR-20261213-240-cross-border-list-filters.md) | 2026-12-13 | v0.199.0 → v0.200.0 | feat | 数据出境评估列表新增状态/路径筛选（`GET /cross-border?status=&route=`，白名单、非法 422、total 同条件）与页面下拉、URL 状态和越界钳制；补 `test_list_filters`；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261213-241](2026/CR-20261213-241-delivery-reason-drilldown.md) | 2026-12-13 | v0.200.0 → v0.201.0 | feat | 投递统计的失败原因分布改为可点击下钻：点击写入 reason 并回第 1 页、再次点击清除，下钻与原因下拉均联动状态为「失败」；非固定桶保持纯文本；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

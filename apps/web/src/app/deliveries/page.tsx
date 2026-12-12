@@ -347,11 +347,36 @@ export default function DeliveriesPage() {
               </span>
             ) : null}
             {stats.by_reason.length > 0 ? (
-              <span>
+              <span className="flex flex-wrap items-center gap-x-1">
                 失败原因：
-                {stats.by_reason
-                  .map((entry) => `${entry.reason}（${entry.count}）`)
-                  .join("、")}
+                {stats.by_reason.map((entry, index) => (
+                  <span key={entry.reason} className="inline-flex items-center gap-x-1">
+                    {index > 0 ? <span aria-hidden>、</span> : null}
+                    {REASON_OPTIONS.includes(entry.reason) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = reason === entry.reason ? "" : entry.reason;
+                          setReason(next);
+                          // 失败原因只存在于失败记录：下钻时同步把状态切到「失败」
+                          if (next) setStatus("failed");
+                          setPageIndex(0);
+                        }}
+                        className={`underline-offset-4 hover:text-ink ${
+                          reason === entry.reason
+                            ? "text-ink underline"
+                            : "hover:underline"
+                        }`}
+                      >
+                        {entry.reason}（{entry.count}）
+                      </button>
+                    ) : (
+                      <span>
+                        {entry.reason}（{entry.count}）
+                      </span>
+                    )}
+                  </span>
+                ))}
               </span>
             ) : null}
             {stats.by_channel.length > 0 ? (
@@ -428,6 +453,8 @@ export default function DeliveriesPage() {
                   value={reason}
                   onChange={(input) => {
                     setReason(input.target.value);
+                    // 原因筛选只对失败记录生效，选中原因时把状态一并切到「失败」
+                    if (input.target.value) setStatus("failed");
                     setPageIndex(0);
                   }}
                   className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
