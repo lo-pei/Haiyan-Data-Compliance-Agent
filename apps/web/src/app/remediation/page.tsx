@@ -24,6 +24,7 @@ import {
 import type { ApprovalGroup, RemediationStats, RemediationTask } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+const PAGE_SIZES = [10, 20, 50];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const STATUS_LABEL: Record<string, string> = {
   open: "待处理",
@@ -102,25 +103,34 @@ function isoToLocalInput(value: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-/** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后列表可还原。 */
+/** 从地址栏读取筛选、页码与页大小；非法值回落默认，保证分享/刷新后列表可还原。 */
 function readRemediationListState(): {
   status: string;
   overdueOnly: boolean;
   reopenPendingOnly: boolean;
   pageIndex: number;
+  pageSize: number;
 } {
   if (typeof window === "undefined") {
-    return { status: "", overdueOnly: false, reopenPendingOnly: false, pageIndex: 0 };
+    return {
+      status: "",
+      overdueOnly: false,
+      reopenPendingOnly: false,
+      pageIndex: 0,
+      pageSize: PAGE_SIZE,
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status") ?? "";
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   return {
     status: STATUS_VALUES.includes(status) ? status : "",
     overdueOnly: params.get("overdue") === "1",
     reopenPendingOnly: params.get("reopen") === "1",
     pageIndex: page,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
   };
 }
 
@@ -129,6 +139,7 @@ export default function RemediationPage() {
   const [items, setItems] = useState<RemediationTask[]>([]);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [status, setStatus] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [reopenPendingOnly, setReopenPendingOnly] = useState(false);
@@ -190,8 +201,8 @@ export default function RemediationPage() {
           status: status || undefined,
           overdue: overdueOnly,
           reopenPending: reopenPendingOnly,
-          limit: PAGE_SIZE,
-          offset: pageIndex * PAGE_SIZE,
+          limit: pageSize,
+          offset: pageIndex * pageSize,
         }),
         getRemediationStats(),
       ]);
@@ -200,7 +211,7 @@ export default function RemediationPage() {
       setStats(summary);
       setError("");
       // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
-      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      const lastPage = Math.max(0, Math.ceil(page.total / pageSize) - 1);
       if (pageIndex > lastPage) {
         setPageIndex(lastPage);
         return;
@@ -210,7 +221,7 @@ export default function RemediationPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, overdueOnly, reopenPendingOnly, pageIndex]);
+  }, [status, overdueOnly, reopenPendingOnly, pageIndex, pageSize]);
 
   // 挂载后先恢复地址栏筛选与页码，再发第一次列表请求
   useEffect(() => {
@@ -219,6 +230,7 @@ export default function RemediationPage() {
     setOverdueOnly(state.overdueOnly);
     setReopenPendingOnly(state.reopenPendingOnly);
     setPageIndex(state.pageIndex);
+    setPageSize(state.pageSize);
     setListRestored(true);
   }, []);
 
@@ -233,6 +245,7 @@ export default function RemediationPage() {
     if (status) params.set("status", status);
     if (overdueOnly) params.set("overdue", "1");
     if (reopenPendingOnly) params.set("reopen", "1");
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -240,13 +253,13 @@ export default function RemediationPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, status, overdueOnly, reopenPendingOnly, pageIndex]);
+  }, [listRestored, status, overdueOnly, reopenPendingOnly, pageIndex, pageSize]);
 
   // 翻页或切换筛选后，本页勾选不再对应可见任务，直接清空
   useEffect(() => {
     setBatchSelected([]);
     setBatchNotice("");
-  }, [status, overdueOnly, reopenPendingOnly, pageIndex]);
+  }, [status, overdueOnly, reopenPendingOnly, pageIndex, pageSize]);
 
   async function submit() {
     if (title.trim().length === 0) {
@@ -478,7 +491,7 @@ export default function RemediationPage() {
     }
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   // 已复验/已关闭的任务不可转派，不参与本页勾选
   const selectableIds = items
     .filter((item) => item.status !== "verified" && item.status !== "closed")
@@ -1150,13 +1163,31 @@ export default function RemediationPage() {
                 >
                   上一页
                 </button>
-                <span className="font-mono">
+                <span className="flex items-center gap-2 font-mono">
                   第 {pageIndex + 1} / {pageCount} 页
+                  <label className="flex items-center gap-1 font-sans">
+                    每页
+                    <select
+                      value={pageSize}
+                      onChange={(event) => {
+                        setPageSize(Number(event.target.value));
+                        setPageIndex(0);
+                      }}
+                      className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                    >
+                      {PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                    条
+                  </label>
                 </span>
                 <button
                   type="button"
                   onClick={() => setPageIndex((index) => index + 1)}
-                  disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                  disabled={(pageIndex + 1) * pageSize >= total}
                   className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
                 >
                   下一页

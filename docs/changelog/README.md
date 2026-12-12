@@ -384,6 +384,7 @@ docs/changelog/
 | [CR-20261213-239](2026/CR-20261213-239-incident-view-url-state.md) | 2026-12-13 | v0.198.0 → v0.199.0 | feat | 事件看板趋势窗口（7/30/90）与选中详情写入地址栏：非法值回落、详情不可读静默丢弃、恢复期间暂停回写避免参数被清；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-240](2026/CR-20261213-240-cross-border-list-filters.md) | 2026-12-13 | v0.199.0 → v0.200.0 | feat | 数据出境评估列表新增状态/路径筛选（`GET /cross-border?status=&route=`，白名单、非法 422、total 同条件）与页面下拉、URL 状态和越界钳制；补 `test_list_filters`；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-241](2026/CR-20261213-241-delivery-reason-drilldown.md) | 2026-12-13 | v0.200.0 → v0.201.0 | feat | 投递统计的失败原因分布改为可点击下钻：点击写入 reason 并回第 1 页、再次点击清除，下钻与原因下拉均联动状态为「失败」；非固定桶保持纯文本；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-242](2026/CR-20261213-242-remediation-page-size.md) | 2026-12-13 | v0.201.0 → v0.202.0 | feat | 整改任务列表新增 10/20/50 页大小切换：请求与越界钳制按页大小计算、切换回第 1 页并清空勾选，`size` 非默认写入地址栏并与页码一并恢复；无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
