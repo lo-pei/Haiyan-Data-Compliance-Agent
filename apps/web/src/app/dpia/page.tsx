@@ -15,6 +15,7 @@ import {
 import type { DpiaAssessment, DpiaTemplate } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+const PAGE_SIZES = [10, 20, 50];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const RISK_LABEL: Record<string, string> = { high: "高风险", medium: "中风险", low: "低风险" };
 const RISK_COLOR: Record<string, string> = {
@@ -29,6 +30,18 @@ function formatTime(value: string): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+/** 从地址栏读取页码与页大小；非法值回落默认，刷新与分享可还原。 */
+function readDpiaListState(): { pageIndex: number; pageSize: number } {
+  if (typeof window === "undefined") return { pageIndex: 0, pageSize: PAGE_SIZE };
+  const params = new URLSearchParams(window.location.search);
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
+  return {
+    pageIndex: Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
+  };
+}
+
 export default function DpiaPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [template, setTemplate] = useState<DpiaTemplate | null>(null);
@@ -41,7 +54,10 @@ export default function DpiaPage() {
   const [items, setItems] = useState<DpiaAssessment[]>([]);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [loading, setLoading] = useState(true);
+  // 地址栏恢复完成前不发列表请求，避免先拉默认视图再纠正
+  const [listRestored, setListRestored] = useState(false);
   const [selected, setSelected] = useState<DpiaAssessment | null>(null);
   const [reporting, setReporting] = useState(false);
 
@@ -70,19 +86,44 @@ export default function DpiaPage() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const page = await listDpia(PAGE_SIZE, pageIndex * PAGE_SIZE);
+      const page = await listDpia(pageSize, pageIndex * pageSize);
       setItems(page.items);
       setTotal(page.total);
+      // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
+      const lastPage = Math.max(0, Math.ceil(page.total / pageSize) - 1);
+      if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载评估记录失败");
     } finally {
       setLoading(false);
     }
-  }, [pageIndex]);
+  }, [pageIndex, pageSize]);
+
+  // 挂载后先恢复地址栏页码与页大小，再放行首次请求
+  useEffect(() => {
+    const state = readDpiaListState();
+    setPageIndex(state.pageIndex);
+    setPageSize(state.pageSize);
+    setListRestored(true);
+  }, []);
 
   useEffect(() => {
-    if (allowed) void refresh();
-  }, [allowed, refresh]);
+    if (allowed && listRestored) void refresh();
+  }, [allowed, listRestored, refresh]);
+
+  // 页码与页大小非默认才写入地址栏，replaceState 不产生历史栈
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, pageSize, pageIndex]);
 
   const questions = useMemo(() => {
     if (!template) return [];
@@ -140,7 +181,7 @@ export default function DpiaPage() {
     }
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <AppShell active="dpia">
@@ -379,13 +420,31 @@ export default function DpiaPage() {
                 >
                   上一页
                 </button>
-                <span className="font-mono">
+                <span className="flex items-center gap-2 font-mono">
                   第 {pageIndex + 1} / {pageCount} 页
+                  <label className="flex items-center gap-1 font-sans">
+                    每页
+                    <select
+                      value={pageSize}
+                      onChange={(event) => {
+                        setPageSize(Number(event.target.value));
+                        setPageIndex(0);
+                      }}
+                      className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                    >
+                      {PAGE_SIZES.map((size) => (
+                        <option key={size} value={size}>
+                          {size}
+                        </option>
+                      ))}
+                    </select>
+                    条
+                  </label>
                 </span>
                 <button
                   type="button"
                   onClick={() => setPageIndex((index) => index + 1)}
-                  disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                  disabled={(pageIndex + 1) * pageSize >= total}
                   className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
                 >
                   下一页
