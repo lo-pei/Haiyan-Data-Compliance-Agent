@@ -204,6 +204,8 @@ export default function ReviewPage() {
   const [decisionTotal, setDecisionTotal] = useState(0);
   // 初始页码直接取存储：回写 effect 在挂载后立即执行，若先用 0 会把已存页码冲掉
   const [decisionPage, setDecisionPage] = useState(() => readHistoryPage(reviewId));
+  // 复核记录结论筛选：本地状态，切换后回第 1 页重查
+  const [historyDecision, setHistoryDecision] = useState("");
   const [decisionError, setDecisionError] = useState("");
   const [restoringId, setRestoringId] = useState("");
   // 复核记录勾选：翻页 / 重新加载后清空，避免跨页残留
@@ -231,9 +233,15 @@ export default function ReviewPage() {
     return saved ?? items.find((item) => !item.is_gap) ?? items[0];
   }
 
-  async function loadHistory(page = 0) {
+  async function loadHistory(page = 0, decisionOverride?: string) {
+    const decision = decisionOverride ?? historyDecision;
     try {
-      const data = await listFindingDecisions(reviewId, HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE);
+      const data = await listFindingDecisions(
+        reviewId,
+        HISTORY_PAGE_SIZE,
+        page * HISTORY_PAGE_SIZE,
+        decision,
+      );
       setDecisions(data.items);
       setDecisionTotal(data.total);
       setDecisionPage(page);
@@ -242,7 +250,7 @@ export default function ReviewPage() {
       if (page > 0 && data.items.length === 0) {
         // 记录变少后页码越界：钳制到最后一页
         const lastPage = Math.max(0, Math.ceil(data.total / HISTORY_PAGE_SIZE) - 1);
-        if (lastPage !== page) void loadHistory(lastPage);
+        if (lastPage !== page) void loadHistory(lastPage, decision);
       }
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
@@ -1166,6 +1174,23 @@ export default function ReviewPage() {
                   </button>
                 </>
               ) : null}
+              <label className="flex items-center gap-2 font-sans text-xs">
+                结论
+                <select
+                  value={historyDecision}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setHistoryDecision(next);
+                    setHistoryChecked([]);
+                    void loadHistory(0, next);
+                  }}
+                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="">全部</option>
+                  <option value="accepted">采纳</option>
+                  <option value="rejected">驳回</option>
+                </select>
+              </label>
               <span>
                 共 {decisionTotal} 条 · 每页 {HISTORY_PAGE_SIZE} 条 · 最近在前
               </span>
@@ -1178,7 +1203,9 @@ export default function ReviewPage() {
           ) : null}
           {decisions.length === 0 ? (
             <p className="mt-3 text-xs text-ink-muted">
-              尚无复核记录；采纳或驳回后在此留档，重跑审查也不覆盖。
+              {historyDecision
+                ? "当前结论筛选下没有复核记录。"
+                : "尚无复核记录；采纳或驳回后在此留档，重跑审查也不覆盖。"}
             </p>
           ) : (
             <>

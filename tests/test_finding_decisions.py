@@ -64,6 +64,50 @@ async def test_single_decision_appends_history(client, tokens):
     assert latest["created_at"]
 
 
+async def test_decision_history_filter(client, tokens):
+    review = await _completed_review(client, tokens["reviewer"])
+    finding = review["findings"][0]
+    path = f"/api/v1/findings/{finding['id']}/decisions"
+    for decision in ("accepted", "rejected", "accepted"):
+        response = await client.post(
+            path,
+            json={"decision": decision, "note": decision},
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert response.status_code == 200, response.text
+
+    history_path = f"/api/v1/reviews/{review['id']}/decisions"
+    accepted = await client.get(
+        f"{history_path}?decision=accepted", headers=auth_header(tokens["reviewer"])
+    )
+    assert accepted.status_code == 200, accepted.text
+    accepted_data = accepted.json()["data"]
+    assert accepted_data["total"] == 2
+    assert all(item["decision"] == "accepted" for item in accepted_data["items"])
+
+    rejected = await client.get(
+        f"{history_path}?decision=rejected", headers=auth_header(tokens["reviewer"])
+    )
+    rejected_data = rejected.json()["data"]
+    assert rejected_data["total"] == 1
+    assert [item["decision"] for item in rejected_data["items"]] == ["rejected"]
+
+    # 筛选与分页同条件：total 仍是筛选后的总数
+    paged = await client.get(
+        f"{history_path}?decision=accepted&limit=1&offset=1",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    paged_data = paged.json()["data"]
+    assert paged_data["total"] == 2
+    assert len(paged_data["items"]) == 1
+    assert paged_data["items"][0]["decision"] == "accepted"
+
+    bad = await client.get(
+        f"{history_path}?decision=maybe", headers=auth_header(tokens["reviewer"])
+    )
+    assert bad.status_code == 422
+
+
 async def test_batch_decision_appends_one_row_per_finding(client, tokens):
     review = await _completed_review(client, tokens["reviewer"])
     finding_ids = [item["id"] for item in review["findings"][:2]]

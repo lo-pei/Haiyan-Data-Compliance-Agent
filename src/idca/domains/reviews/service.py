@@ -613,7 +613,13 @@ class ReviewService:
         return await self._load(tenant_id, review.id)
 
     async def list_decisions(
-        self, tenant_id: str, review_id: str, *, limit: int = 50, offset: int = 0
+        self,
+        tenant_id: str,
+        review_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        decision: str | None = None,
     ) -> tuple[list[FindingDecision], int]:
         """按审查查复核历史，时间倒序；审查不存在或跨租户直接 404。"""
         owned = await self.session.scalar(
@@ -623,10 +629,12 @@ class ReviewService:
         )
         if owned is None:
             raise NotFoundError("审查任务不存在")
-        conditions = (
+        conditions = [
             FindingDecision.tenant_id == tenant_id,
             FindingDecision.review_id == review_id,
-        )
+        ]
+        if decision:
+            conditions.append(FindingDecision.decision == decision)
         total = await self.session.scalar(
             select(func.count()).select_from(FindingDecision).where(*conditions)
         )

@@ -236,9 +236,15 @@ export function listFindingDecisions(
   reviewId: string,
   limit = 10,
   offset = 0,
+  decision = "",
 ): Promise<FindingDecisionPage> {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (decision) params.set("decision", decision);
   return request<FindingDecisionPage>(
-    `/api/v1/reviews/${reviewId}/decisions?limit=${limit}&offset=${offset}`,
+    `/api/v1/reviews/${reviewId}/decisions?${params.toString()}`,
   );
 }
 

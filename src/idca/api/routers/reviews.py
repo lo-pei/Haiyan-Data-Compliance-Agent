@@ -269,10 +269,11 @@ async def list_review_decisions(
     review_id: str,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    decision: Annotated[str | None, Query(pattern="^(accepted|rejected)$")] = None,
 ) -> ApiResponse[FindingDecisionPage]:
     """复核历史：每次采纳/驳回一行，时间倒序，用于追溯谁在什么时候改了什么。"""
     items, total = await ReviewService(session).list_decisions(
-        user.tenant_id, review_id, limit=limit, offset=offset
+        user.tenant_id, review_id, limit=limit, offset=offset, decision=decision
     )
     return ApiResponse(
         data=FindingDecisionPage(
