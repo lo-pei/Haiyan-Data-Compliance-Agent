@@ -368,6 +368,7 @@ docs/changelog/
 | [CR-20261212-223](2026/CR-20261212-223-incident-stats-window.md) | 2026-12-12 | v0.182.0 → v0.183.0 | feat | 事件看板趋势窗口可选：`GET /incidents/stats` 新增 `days`（1~90，默认 7），页面 7/30/90 切换与自适应柱宽；看板与列表解耦加载；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261212-224](2026/CR-20261212-224-product-list-url-state.md) | 2026-12-12 | v0.183.0 → v0.184.0 | feat | 产品审查列表状态/标题筛选与页码写入地址栏：恢复后再首查、筛选变化仍回第 1 页、非默认值才写、越界页钳到最后一页；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261212-225](2026/CR-20261212-225-incident-category-stats.md) | 2026-12-12 | v0.184.0 → v0.185.0 | feat | 事件看板类别分布：`stats` 新增 `by_category`（多类别各计一次、空类别忽略、次数降序），页面展示前 5 类；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261212-226](2026/CR-20261212-226-alert-delivery-retry-jitter.md) | 2026-12-12 | v0.185.0 → v0.186.0 | feat | 通知投递重试加入确定性抖动：`retry_delay_seconds` 支持种子偏移，首次与后续重试均按记录打散；新配置默认 0.1、0 关闭；无迁移 | src/idca、tests、.env.example、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

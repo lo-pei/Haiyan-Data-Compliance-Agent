@@ -171,6 +171,11 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     smtp_timeout_seconds: float = 10.0
 
+    # 通知投递失败重试抖动比例（0~1/3，越界启动报错）：按记录确定性偏移，0 关闭
+    alert_delivery_retry_jitter_ratio: float = Field(
+        default=0.1, ge=0, le=MAX_BACKOFF_JITTER_RATIO
+    )
+
     # 审计留存：超过该天数的流水由 scripts/purge_audit_logs.py 清理，0 表示不清理
     audit_retention_days: int = 180
     # 审计归档目录：清理前把过期流水写成 NDJSON，归档失败则不删除；

@@ -20,6 +20,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform import email as email_channel
+from idca.platform.config import MAX_BACKOFF_JITTER_RATIO, get_settings
 from idca.platform.models import AlertDelivery
 
 logger = logging.getLogger(__name__)
@@ -217,11 +218,29 @@ async def delivery_stats(
 Sender = Callable[[str, dict], Awaitable[tuple[bool, str]]]
 
 
-def retry_delay_seconds(attempts: int) -> int:
-    """失败 attempts 次后的等待秒数：300 × 2^(n-1)，封顶 1 天。"""
+def _jitter_factor(seed: str, ratio: float) -> float:
+    """确定性抖动系数：同一条记录同一尝试次数总得到同一系数，便于对账。"""
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+    unit = int.from_bytes(digest[:8], "big") / float(1 << 64)
+    return 1.0 + ratio * (2 * unit - 1)
+
+
+def retry_delay_seconds(
+    attempts: int, *, jitter_ratio: float = 0.0, seed: str = ""
+) -> int:
+    """失败 attempts 次后的等待秒数：300 × 2^(n-1)，封顶 1 天。
+
+    `jitter_ratio` 大于 0 时按 `seed` 在上下浮动区间内偏移，把同时失败的多条
+    投递的重试时刻打散；偏移后仍为正数且不超过封顶。未失败时固定返回 0。
+    """
     if attempts <= 0:
         return 0
-    return min(RETRY_BASE_SECONDS * 2 ** (attempts - 1), RETRY_MAX_SECONDS)
+    base = min(RETRY_BASE_SECONDS * 2 ** (attempts - 1), RETRY_MAX_SECONDS)
+    ratio = min(max(jitter_ratio, 0.0), MAX_BACKOFF_JITTER_RATIO)
+    if ratio <= 0:
+        return base
+    delay = int(round(base * _jitter_factor(seed, ratio)))
+    return min(max(1, delay), RETRY_MAX_SECONDS)
 
 
 def payload_digest(payload: dict) -> str:
@@ -251,8 +270,14 @@ async def record_delivery(
     channel: str = CHANNEL_WEBHOOK,
     now: datetime | None = None,
 ) -> AlertDelivery:
-    """发送后落一条投递记录：失败写首次退避时间，成功清空。"""
+    """发送后落一条投递记录：失败写首次退避时间（含确定性抖动），成功清空。"""
     now = now or datetime.now(UTC)
+    delay = retry_delay_seconds(
+        1,
+        jitter_ratio=get_settings().alert_delivery_retry_jitter_ratio,
+        # 落库前还没有记录 ID，用事件 + 目标 + 通道派生种子
+        seed=f"{event}:{target}:{channel}",
+    )
     item = AlertDelivery(
         tenant_id=tenant_id or "",
         channel=channel,
@@ -264,9 +289,7 @@ async def record_delivery(
         attempts=1,
         last_error="" if delivered else (error or "推送失败")[:1000],
         related_id=related_id,
-        next_attempt_at=(
-            None if delivered else now + timedelta(seconds=retry_delay_seconds(1))
-        ),
+        next_attempt_at=None if delivered else now + timedelta(seconds=delay),
         created_at=now,
     )
     session.add(item)
@@ -320,7 +343,11 @@ async def mark_attempt(
         item.next_attempt_at = None
     else:
         item.next_attempt_at = now + timedelta(
-            seconds=retry_delay_seconds(item.attempts)
+            seconds=retry_delay_seconds(
+                item.attempts,
+                jitter_ratio=get_settings().alert_delivery_retry_jitter_ratio,
+                seed=f"{item.id or item.related_id}:{item.attempts}",
+            )
         )
     await session.commit()
     await session.refresh(item)

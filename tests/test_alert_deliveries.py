@@ -40,7 +40,54 @@ def test_retry_delay_doubles_and_caps():
     assert retry_delay_seconds(20) == RETRY_MAX_SECONDS
 
 
-async def test_record_delivery_success_and_failure(session):
+def test_retry_delay_jitter_is_deterministic_and_bounded():
+    for seed in ("a", "b", "c"):
+        first = retry_delay_seconds(2, jitter_ratio=0.1, seed=seed)
+        again = retry_delay_seconds(2, jitter_ratio=0.1, seed=seed)
+        assert first == again
+        assert 540 <= first <= 660
+
+    # 未失败不抖动；抖动后仍为正数且不突破封顶
+    assert retry_delay_seconds(0, jitter_ratio=0.3, seed="x") == 0
+    capped = retry_delay_seconds(20, jitter_ratio=0.3, seed="x")
+    assert 0 < capped <= RETRY_MAX_SECONDS
+
+    # 不同记录得到不同的重试时刻，避免同一时刻集中重投
+    spread = {
+        retry_delay_seconds(1, jitter_ratio=0.1, seed=f"src-{i}") for i in range(8)
+    }
+    assert len(spread) > 1
+
+
+async def test_record_delivery_jitter_applied_to_next_attempt(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "alert_delivery_retry_jitter_ratio", 0.1)
+    now = datetime(2099, 12, 4, 12, 0, tzinfo=UTC)
+    row = await record_delivery(
+        session,
+        tenant_id=TENANT_A,
+        event="unit_jitter",
+        target="https://hook.example.com/jitter",
+        payload={"event": "unit_jitter"},
+        delivered=False,
+        related_id="unit-jitter",
+        now=now,
+    )
+    next_at = row.next_attempt_at
+    if next_at.tzinfo is None:
+        next_at = next_at.replace(tzinfo=UTC)
+    assert 270 <= (next_at - now).total_seconds() <= 330
+
+    await mark_attempt(session, row, delivered=False, error="仍然失败", now=now)
+    await session.refresh(row)
+    assert row.attempts == 2
+    retry_at = row.next_attempt_at
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=UTC)
+    assert 540 <= (retry_at - now).total_seconds() <= 660
+
+
+async def test_record_delivery_success_and_failure(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "alert_delivery_retry_jitter_ratio", 0.0)
     # 固定远期时间：失败行的 next_attempt_at = now + 300s 永不因真实时间流逝变成
     # 「到期」行，避免污染同进程共享测试库里的 list_due/retry_due 用例
     now = datetime(2099, 12, 4, 12, 0, tzinfo=UTC)
