@@ -332,7 +332,13 @@ const EMPTY_FILTERS = { q: "", law: "", article: "" };
 
 type Filters = typeof EMPTY_FILTERS;
 
-const EMPTY_QA_FILTERS = { status: "", lawCode: "", keyword: "" };
+const EMPTY_QA_FILTERS = {
+  status: "",
+  lawCode: "",
+  keyword: "",
+  since: "",
+  until: "",
+};
 
 type QaFilters = typeof EMPTY_QA_FILTERS;
 
@@ -460,12 +466,15 @@ export default function LawPage() {
   const loadQaRecords = useCallback(async () => {
     setQaHistoryError("");
     try {
+      const window = dateWindow(qaFilters.since, qaFilters.until);
       const [page, stats] = await Promise.all([
         listLawQaRecords({
           limit: 5,
           status: qaFilters.status || undefined,
           lawCode: qaFilters.lawCode.trim() || undefined,
           keyword: qaFilters.keyword.trim() || undefined,
+          since: window.since,
+          until: window.until,
         }),
         getLawQaFeedbackStats(dateWindow(feedbackSince, feedbackUntil)),
       ]);
@@ -1331,6 +1340,30 @@ export default function LawPage() {
                   className="h-9 w-[220px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                提问起始
+                <input
+                  type="date"
+                  value={qaDraft.since}
+                  max={qaDraft.until || undefined}
+                  onChange={(event) =>
+                    setQaDraft({ ...qaDraft, since: event.target.value })
+                  }
+                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                提问截止
+                <input
+                  type="date"
+                  value={qaDraft.until}
+                  min={qaDraft.since || undefined}
+                  onChange={(event) =>
+                    setQaDraft({ ...qaDraft, until: event.target.value })
+                  }
+                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
               <div className="flex items-center gap-3 pb-0.5">
                 <button
                   type="button"
@@ -1354,7 +1387,11 @@ export default function LawPage() {
               </p>
             ) : qaRecords.length === 0 ? (
               <p className="py-6 text-xs text-ink-muted">
-                {qaFilters.status || qaFilters.lawCode || qaFilters.keyword
+                {qaFilters.status ||
+                qaFilters.lawCode ||
+                qaFilters.keyword ||
+                qaFilters.since ||
+                qaFilters.until
                   ? "没有符合筛选条件的问答记录，可调整条件或重置。"
                   : "暂无问答记录；提问成功或拒答后自动留档。"}
               </p>

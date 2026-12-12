@@ -345,6 +345,52 @@ async def test_qa_history_filters(client, tokens, monkeypatch):
     assert bad.status_code == 422
 
 
+async def test_qa_history_filters_by_time_window(client, tokens, session, monkeypatch):
+    """按提问时间过滤：窗口外不含、窗口内含，倒置区间 422。"""
+    _use_client(monkeypatch, _payload())
+    created = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    record_id = created.json()["data"]["record_id"]
+    assert record_id
+
+    old = datetime.now(UTC) - timedelta(days=10)
+    await session.execute(
+        update(LawQaRecord).where(LawQaRecord.id == record_id).values(created_at=old)
+    )
+    await session.commit()
+
+    def _iso(value: datetime) -> str:
+        return value.isoformat().replace("+00:00", "Z")
+
+    async def _ids(query: str) -> list[str]:
+        response = await client.get(
+            f"{HISTORY_PATH}?limit=100&{query}",
+            headers=auth_header(tokens["reviewer"]),
+        )
+        assert response.status_code == 200, response.text
+        return [item["id"] for item in response.json()["data"]["items"]]
+
+    recent_since = _iso(datetime.now(UTC) - timedelta(days=7))
+    assert record_id not in await _ids(f"since={recent_since}")
+
+    month_since = _iso(datetime.now(UTC) - timedelta(days=30))
+    assert record_id in await _ids(f"since={month_since}")
+
+    before_until = _iso(old - timedelta(days=1))
+    assert record_id not in await _ids(f"until={before_until}")
+
+    rejected = await client.get(
+        f"{HISTORY_PATH}?since={_iso(datetime.now(UTC))}"
+        f"&until={_iso(datetime.now(UTC) - timedelta(days=1))}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert rejected.status_code == 422
+    assert "开始时间不能晚于结束时间" in rejected.json()["message"]
+
+
 async def test_purge_drops_expired_records(client, tokens, session, monkeypatch):
     _use_client(monkeypatch, _payload())
     answered = await client.post(

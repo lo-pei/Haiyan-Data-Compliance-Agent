@@ -909,6 +909,8 @@ export function listLawQaRecords(
     status?: string;
     lawCode?: string;
     keyword?: string;
+    since?: string;
+    until?: string;
   } = {},
 ): Promise<LawQaRecordPage> {
   const search = new URLSearchParams();
@@ -918,6 +920,8 @@ export function listLawQaRecords(
   if (params.lawCode) search.set("law_code", params.lawCode);
   const keyword = params.keyword?.trim();
   if (keyword) search.set("keyword", keyword);
+  if (params.since) search.set("since", params.since);
+  if (params.until) search.set("until", params.until);
   return request<LawQaRecordPage>(`/api/v1/law/qa-records?${search}`);
 }
 

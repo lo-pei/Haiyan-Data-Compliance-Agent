@@ -259,14 +259,22 @@ async def list_qa_records(
     status: Annotated[str | None, Query(pattern="^(answered|refused)$")] = None,
     law_code: str | None = None,
     keyword: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> ApiResponse[LawQaRecordPage]:
-    """租户内的问答记录，时间倒序；支持按状态、法规与问题关键词筛选。"""
+    """租户内的问答记录，时间倒序；支持按状态、法规、关键词与提问时间筛选。"""
+    since = _as_utc(since)
+    until = _as_utc(until)
+    if since and until and since > until:
+        raise InvalidPayloadError("开始时间不能晚于结束时间")
     items, total = await qa_history.list_records(
         session,
         user.tenant_id,
         status=status,
         law_code=law_code,
         keyword=keyword,
+        since=since,
+        until=until,
         limit=limit,
         offset=offset,
     )

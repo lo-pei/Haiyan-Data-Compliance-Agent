@@ -59,6 +59,8 @@ async def list_records(
     status: str | None = None,
     law_code: str | None = None,
     keyword: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[LawQaRecord], int]:
@@ -70,6 +72,10 @@ async def list_records(
     text = (keyword or "").strip()
     if text:
         conditions.append(LawQaRecord.question.contains(text))
+    if since is not None:
+        conditions.append(LawQaRecord.created_at >= since)
+    if until is not None:
+        conditions.append(LawQaRecord.created_at <= until)
 
     total = await session.scalar(
         select(func.count()).select_from(LawQaRecord).where(*conditions)
