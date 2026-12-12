@@ -370,6 +370,7 @@ docs/changelog/
 | [CR-20261212-225](2026/CR-20261212-225-incident-category-stats.md) | 2026-12-12 | v0.184.0 → v0.185.0 | feat | 事件看板类别分布：`stats` 新增 `by_category`（多类别各计一次、空类别忽略、次数降序），页面展示前 5 类；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261212-226](2026/CR-20261212-226-alert-delivery-retry-jitter.md) | 2026-12-12 | v0.185.0 → v0.186.0 | feat | 通知投递重试加入确定性抖动：`retry_delay_seconds` 支持种子偏移，首次与后续重试均按记录打散；新配置默认 0.1、0 关闭；无迁移 | src/idca、tests、.env.example、docs | A | 生效 |
 | [CR-20261212-227](2026/CR-20261212-227-qa-history-time-filter.md) | 2026-12-12 | v0.186.0 → v0.187.0 | feat | 法规问答记录按提问时间筛选：`list_records` 与 `GET /law/qa-records` 新增 `since` / `until`（闭区间、倒置 422），/law 页面加提问起止日期；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261212-228](2026/CR-20261212-228-qa-history-pagination.md) | 2026-12-12 | v0.187.0 → v0.188.0 | feat | 法规问答记录分页：每页 5 条、上一页/下一页与页码总数，筛选/提问回第 1 页、删除末条回上一页、越界钳制；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

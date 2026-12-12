@@ -49,6 +49,8 @@ import type {
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
+// 问答记录每页条数：明细列表保持紧凑，页码与总数另算
+const QA_PAGE_SIZE = 5;
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -355,6 +357,7 @@ export default function LawPage() {
   const [askError, setAskError] = useState("");
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
+  const [qaRecordPage, setQaRecordPage] = useState(0);
   const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
   // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史）
   const [feedbackSince, setFeedbackSince] = useState("");
@@ -469,7 +472,8 @@ export default function LawPage() {
       const window = dateWindow(qaFilters.since, qaFilters.until);
       const [page, stats] = await Promise.all([
         listLawQaRecords({
-          limit: 5,
+          limit: QA_PAGE_SIZE,
+          offset: qaRecordPage * QA_PAGE_SIZE,
           status: qaFilters.status || undefined,
           lawCode: qaFilters.lawCode.trim() || undefined,
           keyword: qaFilters.keyword.trim() || undefined,
@@ -481,10 +485,13 @@ export default function LawPage() {
       setQaRecords(page.items);
       setQaRecordTotal(page.total);
       setQaFeedbackStats(stats);
+      // 记录被删除或留存清理后页码可能越界：钳到最后一页
+      const lastPage = Math.max(0, Math.ceil(page.total / QA_PAGE_SIZE) - 1);
+      if (qaRecordPage > lastPage) setQaRecordPage(lastPage);
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "加载问答记录失败");
     }
-  }, [qaFilters, feedbackSince, feedbackUntil]);
+  }, [qaFilters, qaRecordPage, feedbackSince, feedbackUntil]);
 
   useEffect(() => {
     if (allowed) void loadQaRecords();
@@ -492,11 +499,13 @@ export default function LawPage() {
 
   function applyQaFilters() {
     setQaFilters(qaDraft);
+    setQaRecordPage(0);
   }
 
   function resetQaFilters() {
     setQaDraft(EMPTY_QA_FILTERS);
     setQaFilters(EMPTY_QA_FILTERS);
+    setQaRecordPage(0);
   }
 
   async function submitQuestion() {
@@ -511,7 +520,9 @@ export default function LawPage() {
     try {
       const result = await askLaw({ question: text, law: askLawCode, topK });
       setAnswer(result);
-      void loadQaRecords();
+      // 新记录排在最前：回到第 1 页；已在第 1 页时直接刷新
+      if (qaRecordPage === 0) void loadQaRecords();
+      else setQaRecordPage(0);
     } catch (err) {
       if (err instanceof ApiError && err.status === 503) {
         setAskError("后端尚未配置语义模型，问答暂不可用；可先用下方条文检索核对依据。");
@@ -580,7 +591,12 @@ export default function LawPage() {
     setQaHistoryError("");
     try {
       await deleteLawQaRecord(recordId);
-      await loadQaRecords();
+      // 删除的是本页最后一条且不在首页：回上一页，由加载 effect 重查
+      if (qaRecords.length === 1 && qaRecordPage > 0) {
+        setQaRecordPage(qaRecordPage - 1);
+      } else {
+        void loadQaRecords();
+      }
     } catch (err) {
       setQaHistoryError(err instanceof ApiError ? err.message : "删除问答记录失败");
     } finally {
@@ -1072,6 +1088,7 @@ export default function LawPage() {
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const qaPageCount = Math.max(1, Math.ceil(qaRecordTotal / QA_PAGE_SIZE));
   return (
     <AppShell active="law">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -1281,7 +1298,7 @@ export default function LawPage() {
                   />
                 </label>
                 <span>
-                  最近 {qaRecords.length} / 共 {qaRecordTotal} 条
+                  共 {qaRecordTotal} 条 · 第 {qaRecordPage + 1} / {qaPageCount} 页
                 </span>
               </div>
             </div>
@@ -1396,6 +1413,7 @@ export default function LawPage() {
                   : "暂无问答记录；提问成功或拒答后自动留档。"}
               </p>
             ) : (
+              <>
               <ul className="divide-y divide-line">
                 {qaRecords.map((record) => (
                   <li
@@ -1494,6 +1512,27 @@ export default function LawPage() {
                   </li>
                 ))}
               </ul>
+              <div className="mt-4 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setQaRecordPage((page) => Math.max(0, page - 1))}
+                  disabled={qaRecordPage === 0}
+                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQaRecordPage((page) => Math.min(qaPageCount - 1, page + 1))
+                  }
+                  disabled={qaRecordPage >= qaPageCount - 1}
+                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </div>
+              </>
             )}
           </section>
 
