@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-12 · 对应版本 `v0.183.0` · 对应 CR [CR-20261212-223](2026/CR-20261212-223-incident-stats-window.md)
+> 最后更新：2026-12-12 · 对应版本 `v0.184.0` · 对应 CR [CR-20261212-224](2026/CR-20261212-224-product-list-url-state.md)
 
 ---
 
@@ -11,8 +11,8 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.183.0` |
-| 当前里程碑 | M1 内测（进行中；版本号已进入 0.183.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
+| 当前版本 | `v0.184.0` |
+| 当前里程碑 | M1 内测（进行中；版本号已进入 0.184.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
 | 前端 | Next.js 15.5 + React 19 + Tailwind v4（`apps/web`） |
@@ -183,6 +183,7 @@
 | 产品审查列表筛选与翻页修复 | `GET /product-reviews` 新增可选 `status`（pending/running/completed/failed 正则、非法 422）与 `keyword`（标题 ilike、≤100 字符）；`list_products` 状态精确匹配 + 标题模糊，计数与查询同条件；前端列表筛选条（状态下拉即时生效、关键词按钮/Enter 提交、查询/重置、筛选回第 1 页、过滤空态区分）；顺带修复翻页缺陷——`loadList` 曾依赖 `offset`，点下一页后挂号 effect 立即以 0 偏移重查把页面拉回首页，改为 `offsetRef` 记忆当前页、回调只依赖筛选条件（轮询/复核/重试刷新沿用当前页）；无迁移（CR-219） |
 | 事件响应统计看板 | `incidents.stats`：租户内一次拉取聚合——总数、`by_status`（四状态固定键）、`by_severity`（三档固定键）、`notify_required`、`notified_regulator`、`overdue_regulator`（应通知监管、未上报且过 72h，与详情页 `sla` 同口径）、`trend`（近 7 个 UTC 自然日缺日补 0、升序）；`GET /incidents/stats`（`workflow:read`，声明在 `/{incident_id}` 之前，新读模型 `IncidentStatsRead` / `IncidentTrendPoint`）；事件页看板条（总数、高严重度与待上报逾期标红、应通知/已上报、状态分布、7 天迷你趋势柱），随列表与登记/更新刷新、失败静默；无迁移（CR-220） |
 | 事件看板趋势窗口 | `incidents.stats` 新增 `days`（默认 7，1~90，越界 `ValueError`），趋势按 `range(days-1..0)` 生成；`GET /incidents/stats?days=`（`Query(ge=1, le=90)`，越界 422），其余计数仍全量；事件页趋势区新增 7/30/90 切换、标题随窗口变化、柱宽自适应（7/30/90 三档收窄），看板加载与列表加载解耦（切窗口只重查看板），登记/更新后两者都刷新；无迁移（CR-223） |
+| 产品审查列表 URL 状态 | `readProductListState` 读取 `status`（running/completed/failed，与下拉一致）/`q`（≤100 字）/`page`（≥1），非法值回落；挂载后先恢复再发首查，恢复页码只用于首屏（`restoredOnceRef`），后续筛选变化仍回第 1 页；非默认值才写回地址栏（`replaceState`），列表返回后偏移越界钳到最后一页、无记录回第 1 页；刷新与分享可还原，纯前端、无后端改动（CR-224） |
 | 通知投递页快捷区间 | 筛选条新增「近 7 天 / 近 30 天 / 近 90 天 / 清除」：按本地自然日（含今天）回填既有起止日期输入，列表与统计随现有 `refresh` 依赖自动重查；90 天对齐统计接口跨度上限，清除后统计回落近 7 天；纯前端，无后端与测试改动（CR-221） |
 | 通知投递页 URL 状态 | 状态/事件/日期筛选与页码写入地址栏：`readDeliveryListState` 读取 `status`（sent/failed）/`event`（≤100 字）/`since`/`until`（YYYY-MM-DD 且回写一致）/`page`（≥1），非法值回落；恢复完成后再发首次请求，非默认值才写回（`replaceState` 不产生历史栈）；列表返回后页码越界钳到最后一页、无记录回第 1 页；刷新与分享可还原，纯前端、无后端改动（CR-222） |
 | 产品审查失败重试 | `ProductService.retry`（仅 failed）：取证管线抽取为 `_collect_evidence/_assign_evidence/_sync_observations/_ingest_and_enqueue`（创建与重试共用，观测**先删后插**）；原文档 parsed 且可用 → 只重建审查挂同一文档，否则有 `input_url` → 重新取证重建观测与审查，皆无 → 422「请重新发起」；`POST /product-reviews/{id}/retry`（`review:write`，审计 `product_review_retried` 记 id/状态/新审查）；前端失败态「重试审查」按钮；粘贴正文不落库故粘贴型失败仍需重新发起；3 项重试测试（重新取证/重建审查/守卫与权限）（CR-202） |
@@ -445,7 +446,7 @@ docker compose up -d --build
 
 - 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。
 
-- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；失败原单重试已支持（文档可复用则重建审查、否则按存储 URL 重新取证；粘贴正文不落库，粘贴型失败仍需重新发起；重试新建文档/审查行、旧行由审查留存处理，CR-202）；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表已支持状态与标题关键词筛选、上一页/下一页可用（CR-219：筛选走服务端、回第 1 页，顺带修复翻页被拉回首页的缺陷；筛选不写入 URL、仍无页码跳转与页大小切换、无结论/取证状态维度筛选）；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
+- 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；失败原单重试已支持（文档可复用则重建审查、否则按存储 URL 重新取证；粘贴正文不落库，粘贴型失败仍需重新发起；重试新建文档/审查行、旧行由审查留存处理，CR-202）；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表已支持状态与标题关键词筛选、上一页/下一页可用（CR-219：筛选走服务端、回第 1 页，顺带修复翻页被拉回首页的缺陷；筛选与页码已写入地址栏（非默认才写、非法值回落、越界页钳到最后一页，CR-224），仍无页码跳转与页大小切换、无结论/取证状态维度筛选）；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
 
 - 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见已按 run 折叠展示（最近展开、历史折叠）并支持单条「已处理」标记（acknowledged_at/by、幂等、审计 note_acknowledged，CR-200），仍无「忽略」与批量标记、run 间对比，折叠展开状态不持久化；报告已包含意见处理状态（已处理 x/y 与逐条操作者/时间，导出快照不自动回填，CR-203）；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 

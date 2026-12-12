@@ -43,6 +43,25 @@ const VERDICT_COLOR: Record<string, string> = {
   no_issue: "text-ok",
 };
 
+// 与下拉选项一致；接口还接受 pending，但页面不提供该筛选
+const PRODUCT_STATUS_VALUES = ["running", "completed", "failed"];
+
+/** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后列表可还原。 */
+function readProductListState(): { status: string; keyword: string; offset: number } {
+  if (typeof window === "undefined") {
+    return { status: "", keyword: "", offset: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get("status") ?? "";
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  return {
+    status: PRODUCT_STATUS_VALUES.includes(status) ? status : "",
+    keyword: (params.get("q") ?? "").trim().slice(0, 100),
+    offset: page * PAGE_SIZE,
+  };
+}
+
 const OBS_STATUS_LABEL: Record<string, string> = {
   present: "已观察到",
   absent: "未观察到",
@@ -138,6 +157,10 @@ export default function ProductReviewPage() {
   const [keywordFilter, setKeywordFilter] = useState("");
   // 轮询刷新要沿用当前页码，但不能让「页码变化」触发换页 effect：用 ref 记住偏移
   const offsetRef = useRef(0);
+  // 地址栏恢复完成前不发请求；恢复的页码只在首次加载使用，之后筛选变化回第 1 页
+  const [listRestored, setListRestored] = useState(false);
+  const restoredOffsetRef = useRef(0);
+  const restoredOnceRef = useRef(false);
   const [selected, setSelected] = useState<ProductReviewDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -159,6 +182,13 @@ export default function ProductReviewPage() {
         setTotal(page.total);
         setOffset(nextOffset);
         offsetRef.current = nextOffset;
+        // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
+        const lastOffset =
+          Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1) * PAGE_SIZE;
+        if (nextOffset > lastOffset) {
+          void loadList(lastOffset);
+          return;
+        }
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "读取产品审查列表失败");
       } finally {
@@ -168,10 +198,39 @@ export default function ProductReviewPage() {
     [statusFilter, keywordFilter],
   );
 
-  // 状态或关键词变化后回到第 1 页重查；翻页不改变本回调，不会被拉回首页
+  // 挂载后先恢复地址栏筛选与页码，再发第一次列表请求
   useEffect(() => {
-    void loadList(0);
-  }, [loadList]);
+    const state = readProductListState();
+    setStatusFilter(state.status);
+    setKeywordDraft(state.keyword);
+    setKeywordFilter(state.keyword);
+    restoredOffsetRef.current = state.offset;
+    offsetRef.current = state.offset;
+    setOffset(state.offset);
+    setListRestored(true);
+  }, []);
+
+  // 恢复后用地址栏页码；此后状态或关键词变化回第 1 页重查，翻页不改变本回调
+  useEffect(() => {
+    if (!listRestored) return;
+    const nextOffset = restoredOnceRef.current ? 0 : restoredOffsetRef.current;
+    restoredOnceRef.current = true;
+    void loadList(nextOffset);
+  }, [listRestored, loadList]);
+
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (statusFilter) params.set("status", statusFilter);
+    if (keywordFilter) params.set("q", keywordFilter);
+    if (offset > 0) params.set("page", String(Math.floor(offset / PAGE_SIZE) + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, statusFilter, keywordFilter, offset]);
 
   function applyFilters() {
     setKeywordFilter(keywordDraft.trim());
