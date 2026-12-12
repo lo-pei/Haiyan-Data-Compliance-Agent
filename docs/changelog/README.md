@@ -372,6 +372,7 @@ docs/changelog/
 | [CR-20261212-227](2026/CR-20261212-227-qa-history-time-filter.md) | 2026-12-12 | v0.186.0 → v0.187.0 | feat | 法规问答记录按提问时间筛选：`list_records` 与 `GET /law/qa-records` 新增 `since` / `until`（闭区间、倒置 422），/law 页面加提问起止日期；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261212-228](2026/CR-20261212-228-qa-history-pagination.md) | 2026-12-12 | v0.187.0 → v0.188.0 | feat | 法规问答记录分页：每页 5 条、上一页/下一页与页码总数，筛选/提问回第 1 页、删除末条回上一页、越界钳制；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261212-229](2026/CR-20261212-229-audit-list-url-state.md) | 2026-12-12 | v0.188.0 → v0.189.0 | feat | 审计日志筛选（事件/操作者/IP/追踪 ID/时间）与页码写入地址栏：非默认才写、非法值回落、越界页钳到最后一页；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261212-230](2026/CR-20261212-230-incident-category-filter.md) | 2026-12-12 | v0.189.0 → v0.190.0 | feat | 事件列表按类别筛选与看板下钻：`GET /incidents` 新增 `category`（读时过滤 JSON 列），看板类别可点击、再次点击或「×」清除；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

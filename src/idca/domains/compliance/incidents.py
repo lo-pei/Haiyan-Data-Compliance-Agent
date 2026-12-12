@@ -123,23 +123,36 @@ async def list_incidents(
     tenant_id: str,
     *,
     status: str | None = None,
+    category: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[DataIncident], int]:
     conditions = [DataIncident.tenant_id == tenant_id]
     if status:
         conditions.append(DataIncident.status == status)
-    total = await session.scalar(
-        select(func.count()).select_from(DataIncident).where(*conditions)
+    wanted = (category or "").strip()
+    if not wanted:
+        total = await session.scalar(
+            select(func.count()).select_from(DataIncident).where(*conditions)
+        )
+        rows = await session.scalars(
+            select(DataIncident)
+            .where(*conditions)
+            .order_by(DataIncident.discovered_at.desc(), DataIncident.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows), int(total or 0)
+    # 类别存在 JSON 列，SQLite / PostgreSQL 的包含查询语法不同：读时过滤后再分页
+    rows = list(
+        await session.scalars(
+            select(DataIncident)
+            .where(*conditions)
+            .order_by(DataIncident.discovered_at.desc(), DataIncident.id.desc())
+        )
     )
-    rows = await session.scalars(
-        select(DataIncident)
-        .where(*conditions)
-        .order_by(DataIncident.discovered_at.desc(), DataIncident.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
-    return list(rows), int(total or 0)
+    matched = [item for item in rows if wanted in (item.categories or [])]
+    return matched[offset : offset + limit], len(matched)
 
 
 async def get_incident(

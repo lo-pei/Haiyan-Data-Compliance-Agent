@@ -236,6 +236,58 @@ async def test_stats_by_category_counts_multi_category(client, tokens):
     assert counts == sorted(counts, reverse=True)
 
 
+async def test_list_filters_by_category(client, tokens):
+    """类别筛选：命中事件含该类别、未命中不含；与状态组合生效；空参数不过滤。"""
+    hit = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "类别命中",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["账号信息", "医疗健康"],
+            "affected_count": 0,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    miss = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "类别未命中",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["金融账户"],
+            "affected_count": 0,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert hit.status_code == 201, hit.text
+    assert miss.status_code == 201, miss.text
+    hit_id = hit.json()["data"]["id"]
+    miss_id = miss.json()["data"]["id"]
+
+    async def _ids(query: str) -> set[str]:
+        response = await client.get(
+            f"{INCIDENT_PATH}?{query}", headers=auth_header(tokens["reviewer"])
+        )
+        assert response.status_code == 200, response.text
+        return {item["id"] for item in response.json()["data"]["items"]}
+
+    by_category = await _ids("category=账号信息&limit=100")
+    assert hit_id in by_category
+    assert miss_id not in by_category
+
+    combined = await _ids("category=账号信息&status=reported&limit=100")
+    assert hit_id in combined
+    assert miss_id not in combined
+
+    other_status = await _ids("category=账号信息&status=closed&limit=100")
+    assert hit_id not in other_status
+
+    blank = await _ids("category=&limit=100")
+    assert hit_id in blank
+    assert miss_id in blank
+
+
 async def test_incident_report_contains_duty_and_deadline(client, tokens):
     created = await client.post(
         INCIDENT_PATH,

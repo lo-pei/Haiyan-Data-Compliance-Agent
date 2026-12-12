@@ -72,6 +72,8 @@ export default function IncidentsPage() {
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
   const [status, setStatus] = useState("");
+  // 类别下钻：点击看板类别后筛选列表，空串表示全部
+  const [category, setCategory] = useState("");
   const [statsDays, setStatsDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -106,6 +108,7 @@ export default function IncidentsPage() {
     try {
       const page = await listIncidents({
         status: status || undefined,
+        category: category || undefined,
         limit: PAGE_SIZE,
         offset: pageIndex * PAGE_SIZE,
       });
@@ -117,7 +120,7 @@ export default function IncidentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [status, pageIndex]);
+  }, [status, category, pageIndex]);
 
   // 看板是辅助信息：加载失败静默，不影响列表；窗口切换只重查看板
   const loadStats = useCallback(() => {
@@ -522,13 +525,30 @@ export default function IncidentsPage() {
                   </div>
                   <div>
                     <p className="text-[11px] text-ink-muted">类别分布</p>
-                    <p className="mt-1 max-w-[28ch] truncate font-mono text-xs text-ink-muted">
-                      {Object.keys(stats.by_category).length > 0
-                        ? Object.entries(stats.by_category)
-                            .slice(0, 5)
-                            .map(([name, count]) => `${name} ${count}`)
-                            .join(" · ")
-                        : "—"}
+                    <p className="mt-1 flex max-w-[28ch] flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-ink-muted">
+                      {Object.keys(stats.by_category).length > 0 ? (
+                        Object.entries(stats.by_category)
+                          .slice(0, 5)
+                          .map(([name, count]) => (
+                            <button
+                              key={name}
+                              type="button"
+                              onClick={() => {
+                                setCategory(category === name ? "" : name);
+                                setPageIndex(0);
+                              }}
+                              className={`underline-offset-4 hover:text-ink ${
+                                category === name
+                                  ? "text-ink underline"
+                                  : "hover:underline"
+                              }`}
+                            >
+                              {name} {count}
+                            </button>
+                          ))
+                      ) : (
+                        <span>—</span>
+                      )}
                     </p>
                   </div>
                   <div className="ml-auto">
@@ -583,6 +603,18 @@ export default function IncidentsPage() {
 
             <div className={`${selected ? "mt-6" : ""} ${stats ? "mt-6" : ""} flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2`}>
               <h2 className="font-serif text-lg text-ink">事件列表</h2>
+              {category ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategory("");
+                    setPageIndex(0);
+                  }}
+                  className="h-9 border border-line px-3 text-xs text-ink"
+                >
+                  类别：{category} ×
+                </button>
+              ) : null}
               <label className="flex items-center gap-2 text-xs text-ink-muted">
                 状态
                 <select
@@ -609,7 +641,7 @@ export default function IncidentsPage() {
               <div className="py-12 text-center">
                 <p className="text-sm text-ink">没有符合条件的事件</p>
                 <p className="mt-2 text-xs text-ink-muted">
-                  调整状态筛选，或在左侧登记一起新事件。
+                  调整状态或类别筛选，或在左侧登记一起新事件。
                 </p>
               </div>
             ) : (

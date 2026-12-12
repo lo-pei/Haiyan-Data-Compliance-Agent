@@ -1297,11 +1297,13 @@ export function downloadCrossBorderReport(
 
 export function listIncidents(params: {
   status?: string;
+  category?: string;
   limit?: number;
   offset?: number;
 }): Promise<IncidentPage> {
   const query = new URLSearchParams();
   if (params.status) query.set("status", params.status);
+  if (params.category) query.set("category", params.category);
   query.set("limit", String(params.limit ?? 10));
   query.set("offset", String(params.offset ?? 0));
   return request<IncidentPage>(`/api/v1/incidents?${query.toString()}`);

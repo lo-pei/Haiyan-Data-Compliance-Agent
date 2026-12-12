@@ -73,11 +73,17 @@ async def list_incidents(
     session: SessionDep,
     user: WorkflowReadUser,
     status: str | None = None,
+    category: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[IncidentPage]:
     items, total = await service.list_incidents(
-        session, user.tenant_id, status=status, limit=limit, offset=offset
+        session,
+        user.tenant_id,
+        status=status,
+        category=category,
+        limit=limit,
+        offset=offset,
     )
     return ApiResponse(
         data=IncidentPage(
