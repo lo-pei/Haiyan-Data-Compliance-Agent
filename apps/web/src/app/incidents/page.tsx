@@ -58,6 +58,26 @@ function formatTime(value: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+/** 从地址栏读取状态/类别筛选与页码；非法值回落默认，刷新与分享可还原。 */
+function readIncidentListState(): {
+  status: string;
+  category: string;
+  page: number;
+} {
+  if (typeof window === "undefined") {
+    return { status: "", category: "", page: 0 };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get("status") ?? "";
+  const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  return {
+    status: status in STATUS_LABEL ? status : "",
+    category: (params.get("category") ?? "").trim().slice(0, 100),
+    page,
+  };
+}
+
 function slaText(item: Incident): string {
   const hours = Math.round(item.sla.hours_left);
   if (item.sla.regulator_notified) return "已上报";
@@ -75,6 +95,8 @@ export default function IncidentsPage() {
   // 类别下钻：点击看板类别后筛选列表，空串表示全部
   const [category, setCategory] = useState("");
   const [statsDays, setStatsDays] = useState(7);
+  // 地址栏恢复完成前不发请求，避免先拉默认列表再纠正
+  const [listRestored, setListRestored] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -115,6 +137,9 @@ export default function IncidentsPage() {
       setItems(page.items);
       setTotal(page.total);
       setError("");
+      // 地址栏带来的页码可能越界：钳制到最后一页（无记录回第 1 页）
+      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载事件列表失败");
     } finally {
@@ -128,8 +153,30 @@ export default function IncidentsPage() {
   }, [statsDays]);
 
   useEffect(() => {
-    if (allowed) void refresh();
-  }, [allowed, refresh]);
+    const state = readIncidentListState();
+    setStatus(state.status);
+    setCategory(state.category);
+    setPageIndex(state.page);
+    setListRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!listRestored) return;
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (category) params.set("category", category);
+    if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [listRestored, status, category, pageIndex]);
+
+  useEffect(() => {
+    if (allowed && listRestored) void refresh();
+  }, [allowed, listRestored, refresh]);
 
   useEffect(() => {
     if (allowed) loadStats();
