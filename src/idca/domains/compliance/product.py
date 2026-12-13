@@ -790,6 +790,41 @@ class ProductService:
         await self.session.commit()
         return updated
 
+    async def ignore_notes(
+        self,
+        tenant_id: str,
+        product_id: str,
+        note_ids: list[str],
+        *,
+        actor_email: str,
+    ) -> list[ProductReviewerNote]:
+        """批量标记复核意见为「忽略」：整批校验后一次提交，已忽略的幂等跳过。"""
+        wanted = list(dict.fromkeys(note_ids))
+        if not wanted:
+            raise ValueError("至少选择一条复核意见")
+        rows = list(
+            await self.session.scalars(
+                select(ProductReviewerNote).where(
+                    ProductReviewerNote.id.in_(wanted),
+                    ProductReviewerNote.tenant_id == tenant_id,
+                    ProductReviewerNote.product_review_id == product_id,
+                )
+            )
+        )
+        by_id = {item.id: item for item in rows}
+        if len(by_id) != len(wanted):
+            raise NotFoundError("复核意见不存在")
+        now = datetime.now(UTC)
+        updated: list[ProductReviewerNote] = []
+        for note_id in wanted:
+            note = by_id[note_id]
+            if note.ignored_at is None:
+                note.ignored_at = now
+                note.ignored_by = (actor_email or "")[:120]
+            updated.append(note)
+        await self.session.commit()
+        return updated
+
 
 # ---------- 报告生成 ----------
 
@@ -897,15 +932,26 @@ def _reviewer_section_lines(detail: ProductDetail) -> list[str]:
     product = detail.product
     model = product.reviewer_model or "—"
     prompt_version = product.reviewer_prompt_version or "—"
-    acked_count = sum(1 for note in detail.reviewer_notes if note.acknowledged_at)
+    acked_count = sum(
+        1
+        for note in detail.reviewer_notes
+        if note.acknowledged_at and not note.ignored_at
+    )
+    ignored_count = sum(1 for note in detail.reviewer_notes if note.ignored_at)
     lines = [
         f"复核模型：{model}（Prompt {prompt_version}）",
         "复核意见由 AI 生成，仅供参考，不改变主结论；最终裁决人为合规人员。",
-        f"意见处理：已处理 {acked_count} / {len(detail.reviewer_notes)} 条。",
+        f"意见处理：已处理 {acked_count} / 已忽略 {ignored_count} / "
+        f"共 {len(detail.reviewer_notes)} 条。",
         "",
     ]
     for note in detail.reviewer_notes:
-        if note.acknowledged_at:
+        if note.ignored_at:
+            handled = (
+                f"已忽略 · {note.ignored_by or '—'} · "
+                f"{note.ignored_at.strftime('%Y-%m-%d %H:%M UTC')}"
+            )
+        elif note.acknowledged_at:
             handled = (
                 f"已处理 · {note.acknowledged_by or '—'} · "
                 f"{note.acknowledged_at.strftime('%Y-%m-%d %H:%M UTC')}"

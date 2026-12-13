@@ -843,7 +843,7 @@ async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
         f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
     )
     early_text = early_report.content.decode()
-    assert "意见处理：已处理 0 / 1 条" in early_text
+    assert "意见处理：已处理 0 / 已忽略 0 / 共 1 条" in early_text
     assert "（未处理）" in early_text
 
     ack_url = (
@@ -860,7 +860,7 @@ async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
         f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
     )
     late_text = late_report.content.decode()
-    assert "意见处理：已处理 1 / 1 条" in late_text
+    assert "意见处理：已处理 1 / 已忽略 0 / 共 1 条" in late_text
     assert "已处理 · reviewer@idca.local" in late_text
 
     def _as_dt(value: str) -> datetime:
@@ -991,6 +991,87 @@ async def test_reviewer_notes_batch_acknowledge(client, session, tokens, monkeyp
     )
     assert events
     assert events[-1].detail["count"] == 2
+
+
+async def test_reviewer_notes_batch_ignore(client, session, tokens, monkeypatch):
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog
+
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    _patch_reviewer(
+        monkeypatch,
+        {
+            "notes": [
+                {
+                    "target_type": "conclusion",
+                    "target_key": "verdict",
+                    "stance": "question",
+                    "comment": "政策入口需人工确认是否由 JS 注入。",
+                }
+            ]
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "忽略标记演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    run = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    note = run.json()["data"]["notes"][0]
+    assert note["ignored_at"] is None
+
+    ignore_url = f"/api/v1/product-reviews/{data['id']}/reviewer-notes/ignore-batch"
+    first = await client.post(
+        ignore_url, json={"note_ids": [note["id"]]}, headers=headers
+    )
+    assert first.status_code == 200, first.text
+    ignored = first.json()["data"][0]
+    assert ignored["ignored_at"]
+    assert ignored["ignored_by"] == "reviewer@idca.local"
+
+    def _as_dt(value: str) -> datetime:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+    # 幂等：重复忽略不改首次时间
+    again = await client.post(
+        ignore_url, json={"note_ids": [note["id"]]}, headers=headers
+    )
+    assert again.status_code == 200
+    assert _as_dt(again.json()["data"][0]["ignored_at"]) == _as_dt(
+        ignored["ignored_at"]
+    )
+
+    # 空列表 422；含未知 ID 整批 404
+    empty = await client.post(ignore_url, json={"note_ids": []}, headers=headers)
+    assert empty.status_code == 422
+    rejected = await client.post(
+        ignore_url, json={"note_ids": [note["id"], "no-such-note"]}, headers=headers
+    )
+    assert rejected.status_code == 404
+
+    # 报告展示忽略计数与状态，且不再计入已处理
+    report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    text = report.content.decode()
+    assert "已处理 0 / 已忽略 1 / 共 1 条" in text
+    assert "已忽略 · reviewer@idca.local" in text
+
+    events = list(
+        await session.scalars(
+            select(AuditLog).where(
+                AuditLog.event == "product_reviewer_notes_ignored"
+            )
+        )
+    )
+    assert events
+    assert events[-1].detail["count"] == 1
 
 
 async def test_run_reviewer_requires_completed_status(session):

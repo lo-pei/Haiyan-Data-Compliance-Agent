@@ -11,6 +11,7 @@ import {
   createProductReview,
   downloadProductReviewReport,
   getProductReview,
+  ignoreProductReviewerNotes,
   listProductReviews,
   retryProductReview,
   triggerProductReviewer,
@@ -245,6 +246,8 @@ export default function ProductReviewPage() {
   const [ackBusy, setAckBusy] = useState("");
   // 批量标记按 run 记录忙状态，避免同一时间重复提交
   const [ackRunBusy, setAckRunBusy] = useState("");
+  // 「忽略」按 run 记录忙状态，与已处理互斥禁用
+  const [ignoreRunBusy, setIgnoreRunBusy] = useState("");
   const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -483,6 +486,20 @@ export default function ProductReviewPage() {
       setError(err instanceof ApiError ? err.message : "批量标记复核意见失败");
     } finally {
       setAckRunBusy("");
+    }
+  }
+
+  async function ignoreRunNotes(runId: string, noteIds: string[]) {
+    if (!selected || noteIds.length === 0) return;
+    setIgnoreRunBusy(runId);
+    setError("");
+    try {
+      await ignoreProductReviewerNotes(selected.id, noteIds);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量忽略复核意见失败");
+    } finally {
+      setIgnoreRunBusy("");
     }
   }
 
@@ -1063,16 +1080,24 @@ export default function ProductReviewPage() {
                       {group.model || "—"} · Prompt {group.promptVersion || "—"} ·{" "}
                       {formatTime(group.createdAt)} · {group.notes.length} 条
                     </summary>
-                    {group.notes.some((note) => !note.acknowledged_at) ? (
-                      <div className="mt-2 flex justify-end">
+                    {group.notes.some(
+                      (note) => !note.acknowledged_at && !note.ignored_at,
+                    ) ? (
+                      <div className="mt-2 flex flex-wrap justify-end gap-3">
                         <button
                           type="button"
-                          disabled={Boolean(ackRunBusy) || Boolean(ackBusy)}
+                          disabled={
+                            Boolean(ackRunBusy) ||
+                            Boolean(ignoreRunBusy) ||
+                            Boolean(ackBusy)
+                          }
                           onClick={() =>
                             void acknowledgeRunNotes(
                               group.runId,
                               group.notes
-                                .filter((note) => !note.acknowledged_at)
+                                .filter(
+                                  (note) => !note.acknowledged_at && !note.ignored_at,
+                                )
                                 .map((note) => note.id),
                             )
                           }
@@ -1081,7 +1106,36 @@ export default function ProductReviewPage() {
                           {ackRunBusy === group.runId
                             ? "处理中…"
                             : `本 run 全部标记已处理（${
-                                group.notes.filter((note) => !note.acknowledged_at).length
+                                group.notes.filter(
+                                  (note) => !note.acknowledged_at && !note.ignored_at,
+                                ).length
+                              }）`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            Boolean(ignoreRunBusy) ||
+                            Boolean(ackRunBusy) ||
+                            Boolean(ackBusy)
+                          }
+                          onClick={() =>
+                            void ignoreRunNotes(
+                              group.runId,
+                              group.notes
+                                .filter(
+                                  (note) => !note.acknowledged_at && !note.ignored_at,
+                                )
+                                .map((note) => note.id),
+                            )
+                          }
+                          className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                        >
+                          {ignoreRunBusy === group.runId
+                            ? "处理中…"
+                            : `本 run 全部忽略（${
+                                group.notes.filter(
+                                  (note) => !note.acknowledged_at && !note.ignored_at,
+                                ).length
                               }）`}
                         </button>
                       </div>
@@ -1107,17 +1161,34 @@ export default function ProductReviewPage() {
                           </p>
                           <p className="mt-1 leading-6 text-ink">{note.comment}</p>
                           <p className="mt-1 text-[11px] text-ink-muted">
-                            {note.acknowledged_at ? (
+                            {note.ignored_at ? (
+                              `已忽略 · ${note.ignored_by || "—"} · ${formatTime(note.ignored_at)}`
+                            ) : note.acknowledged_at ? (
                               `已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}`
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => void acknowledgeNote(note.id)}
-                                disabled={ackBusy === note.id}
-                                className="text-accent underline underline-offset-4 disabled:opacity-40"
-                              >
-                                {ackBusy === note.id ? "处理中…" : "标记已处理"}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void acknowledgeNote(note.id)}
+                                  disabled={ackBusy === note.id || Boolean(ignoreRunBusy)}
+                                  className="text-accent underline underline-offset-4 disabled:opacity-40"
+                                >
+                                  {ackBusy === note.id ? "处理中…" : "标记已处理"}
+                                </button>
+                                <span className="px-2">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void ignoreRunNotes(group.runId, [note.id])}
+                                  disabled={
+                                    Boolean(ignoreRunBusy) ||
+                                    Boolean(ackRunBusy) ||
+                                    ackBusy === note.id
+                                  }
+                                  className="text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                                >
+                                  {ignoreRunBusy === group.runId ? "处理中…" : "忽略"}
+                                </button>
+                              </>
                             )}
                           </p>
                         </li>
