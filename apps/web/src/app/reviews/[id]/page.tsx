@@ -40,6 +40,7 @@ const DECISION_LABEL: Record<string, string> = {
 };
 
 const HISTORY_PAGE_SIZE = 10;
+const HISTORY_PAGE_SIZES = [10, 20, 50];
 
 function formatHistoryTime(value: string): string {
   const date = new Date(value);
@@ -52,6 +53,7 @@ const STATUS_VALUES = ["pending", "accepted", "rejected"];
 const SELECTION_STORAGE_PREFIX = "idca.review-selection.";
 const SELECTED_FINDING_STORAGE_PREFIX = "idca.review-selected-finding.";
 const HISTORY_PAGE_STORAGE_PREFIX = "idca.review-history-page.";
+const HISTORY_SIZE_STORAGE_PREFIX = "idca.review-history-size.";
 const TEMPLATE_STORAGE_KEY = "idca.report-template";
 const TEMPLATE_VALUES = ["standard", "executive", "audit"];
 const NOTE_DRAFT_STORAGE_PREFIX = "idca.review-note-drafts.";
@@ -106,6 +108,18 @@ function readHistoryPage(reviewId: string): number {
     return Number.isInteger(page) && page >= 0 ? page : 0;
   } catch {
     return 0;
+  }
+}
+
+/** 读取本标签页内该审查上次的复核记录页大小；非法值回落默认。 */
+function readHistorySize(reviewId: string): number {
+  if (typeof window === "undefined") return HISTORY_PAGE_SIZE;
+  try {
+    const raw = window.sessionStorage.getItem(`${HISTORY_SIZE_STORAGE_PREFIX}${reviewId}`);
+    const size = Number.parseInt(raw ?? "", 10);
+    return HISTORY_PAGE_SIZES.includes(size) ? size : HISTORY_PAGE_SIZE;
+  } catch {
+    return HISTORY_PAGE_SIZE;
   }
 }
 
@@ -204,6 +218,8 @@ export default function ReviewPage() {
   const [decisionTotal, setDecisionTotal] = useState(0);
   // 初始页码直接取存储：回写 effect 在挂载后立即执行，若先用 0 会把已存页码冲掉
   const [decisionPage, setDecisionPage] = useState(() => readHistoryPage(reviewId));
+  // 复核记录页大小：随页码一起按审查持久化到 sessionStorage
+  const [historyPageSize, setHistoryPageSize] = useState(() => readHistorySize(reviewId));
   // 复核记录结论筛选：本地状态，切换后回第 1 页重查
   const [historyDecision, setHistoryDecision] = useState("");
   const [decisionError, setDecisionError] = useState("");
@@ -233,13 +249,14 @@ export default function ReviewPage() {
     return saved ?? items.find((item) => !item.is_gap) ?? items[0];
   }
 
-  async function loadHistory(page = 0, decisionOverride?: string) {
+  async function loadHistory(page = 0, decisionOverride?: string, sizeOverride?: number) {
     const decision = decisionOverride ?? historyDecision;
+    const size = sizeOverride ?? historyPageSize;
     try {
       const data = await listFindingDecisions(
         reviewId,
-        HISTORY_PAGE_SIZE,
-        page * HISTORY_PAGE_SIZE,
+        size,
+        page * size,
         decision,
       );
       setDecisions(data.items);
@@ -249,8 +266,8 @@ export default function ReviewPage() {
       setDecisionError("");
       if (page > 0 && data.items.length === 0) {
         // 记录变少后页码越界：钳制到最后一页
-        const lastPage = Math.max(0, Math.ceil(data.total / HISTORY_PAGE_SIZE) - 1);
-        if (lastPage !== page) void loadHistory(lastPage, decision);
+        const lastPage = Math.max(0, Math.ceil(data.total / size) - 1);
+        if (lastPage !== page) void loadHistory(lastPage, decision, size);
       }
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
@@ -490,6 +507,21 @@ export default function ReviewPage() {
       // 隐私模式或配额耗尽时放弃持久化
     }
   }, [viewRestored, reviewId, decisionPage]);
+
+  // 复核记录页大小按审查持久化（默认 10 不落键）
+  useEffect(() => {
+    if (!viewRestored) return;
+    const key = `${HISTORY_SIZE_STORAGE_PREFIX}${reviewId}`;
+    try {
+      if (historyPageSize === HISTORY_PAGE_SIZE) {
+        window.sessionStorage.removeItem(key);
+      } else {
+        window.sessionStorage.setItem(key, String(historyPageSize));
+      }
+    } catch {
+      // 隐私模式或配额耗尽时放弃持久化
+    }
+  }, [viewRestored, reviewId, historyPageSize]);
 
   // 草稿表里可能残留已被重跑替换的旧风险项，剔除已不存在的 id（批量意见保留）
   useEffect(() => {
@@ -1191,8 +1223,27 @@ export default function ReviewPage() {
                   <option value="rejected">驳回</option>
                 </select>
               </label>
-              <span>
-                共 {decisionTotal} 条 · 每页 {HISTORY_PAGE_SIZE} 条 · 最近在前
+              <span className="flex flex-wrap items-center gap-2">
+                共 {decisionTotal} 条 · 最近在前
+                <label className="flex items-center gap-1 font-sans">
+                  每页
+                  <select
+                    value={historyPageSize}
+                    onChange={(event) => {
+                      const size = Number(event.target.value);
+                      setHistoryPageSize(size);
+                      void loadHistory(0, historyDecision, size);
+                    }}
+                    className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                  >
+                    {HISTORY_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                  条
+                </label>
               </span>
             </div>
           </div>
@@ -1330,7 +1381,7 @@ export default function ReviewPage() {
             </table>
             </>
           )}
-          {decisionTotal > HISTORY_PAGE_SIZE ? (
+          {decisionTotal > historyPageSize ? (
             <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-ink-muted">
               <button
                 type="button"
@@ -1341,11 +1392,11 @@ export default function ReviewPage() {
                 上一页
               </button>
               <span>
-                第 {decisionPage + 1} / {Math.ceil(decisionTotal / HISTORY_PAGE_SIZE)} 页
+                第 {decisionPage + 1} / {Math.ceil(decisionTotal / historyPageSize)} 页
               </span>
               <button
                 type="button"
-                disabled={(decisionPage + 1) * HISTORY_PAGE_SIZE >= decisionTotal}
+                disabled={(decisionPage + 1) * historyPageSize >= decisionTotal}
                 onClick={() => void loadHistory(decisionPage + 1)}
                 className="h-8 border border-line px-3 disabled:opacity-40"
               >
