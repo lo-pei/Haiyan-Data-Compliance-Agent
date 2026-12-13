@@ -983,14 +983,35 @@ export default function OpenApiPage() {
 
             <div className="mt-4 flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
-                Key ID
-                <input
-                  type="text"
-                  value={logDraft.keyId}
-                  onChange={(event) => setLogDraft({ ...logDraft, keyId: event.target.value })}
-                  placeholder="可选，Key 的 ID"
-                  className="h-9 w-[230px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
-                />
+                Key
+                {keys.length > 0 ? (
+                  // 能列出 Key 时用下拉下钻：显示名称与前缀，值仍是 Key ID
+                  <select
+                    value={logDraft.keyId}
+                    onChange={(event) =>
+                      setLogDraft({ ...logDraft, keyId: event.target.value })
+                    }
+                    className="h-9 w-[230px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  >
+                    <option value="">全部 Key</option>
+                    {keys.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name || item.key_prefix || item.id}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  // 审计员等无 Key 管理权限时退回手填 Key ID
+                  <input
+                    type="text"
+                    value={logDraft.keyId}
+                    onChange={(event) =>
+                      setLogDraft({ ...logDraft, keyId: event.target.value })
+                    }
+                    placeholder="可选，Key 的 ID"
+                    className="h-9 w-[230px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                )}
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 状态码
