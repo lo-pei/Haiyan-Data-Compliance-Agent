@@ -15,6 +15,7 @@ import {
 import type { AlertDelivery, AlertDeliveryDetail, AlertDeliveryStats } from "@/lib/types";
 
 const PAGE_SIZE = 15;
+const PAGE_SIZES = [15, 30, 50];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const STATUS_LABEL: Record<string, string> = { sent: "已送达", failed: "失败" };
 const STATUS_COLOR: Record<string, string> = {
@@ -64,9 +65,10 @@ const REASON_OPTIONS = [
   "无错误信息",
 ];
 
-/** 从地址栏读取筛选与页码；非法值回落默认，保证分享/刷新后视图可还原。 */
+/** 从地址栏读取筛选、页码与页大小；非法值回落默认，保证分享/刷新后视图可还原。 */
 function readDeliveryListState(): {
   page: number;
+  pageSize: number;
   status: string;
   event: string;
   reason: string;
@@ -74,11 +76,20 @@ function readDeliveryListState(): {
   until: string;
 } {
   if (typeof window === "undefined") {
-    return { page: 0, status: "", event: "", reason: "", since: "", until: "" };
+    return {
+      page: 0,
+      pageSize: PAGE_SIZE,
+      status: "",
+      event: "",
+      reason: "",
+      since: "",
+      until: "",
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   const rawStatus = params.get("status") ?? "";
   const date = (value: string | null): string => {
     const text = (value ?? "").trim();
@@ -91,6 +102,7 @@ function readDeliveryListState(): {
   const rawReason = params.get("reason") ?? "";
   return {
     page,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
     status: STATUS_VALUES.includes(rawStatus) ? rawStatus : "",
     event: (params.get("event") ?? "").trim().slice(0, 100),
     reason: REASON_OPTIONS.includes(rawReason) ? rawReason : "",
@@ -104,6 +116,7 @@ export default function DeliveriesPage() {
   const [items, setItems] = useState<AlertDelivery[]>([]);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [status, setStatus] = useState("");
   const [event, setEvent] = useState("");
   const [reason, setReason] = useState("");
@@ -143,8 +156,8 @@ export default function DeliveriesPage() {
           reason: reason || undefined,
           since: dayStart(since),
           until: dayEnd(until),
-          limit: PAGE_SIZE,
-          offset: pageIndex * PAGE_SIZE,
+          limit: pageSize,
+          offset: pageIndex * pageSize,
         }),
         getAlertDeliveryStats({
           days: 7,
@@ -158,7 +171,7 @@ export default function DeliveriesPage() {
       setStats(overview);
       setSelected([]);
       // 地址栏带来的页码可能越界：钳制到最后一页（无记录时回第 1 页）
-      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      const lastPage = Math.max(0, Math.ceil(page.total / pageSize) - 1);
       if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
@@ -169,7 +182,7 @@ export default function DeliveriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [pageIndex, status, event, reason, since, until]);
+  }, [pageIndex, status, event, reason, since, until, pageSize]);
 
   useEffect(() => {
     const state = readDeliveryListState();
@@ -179,6 +192,7 @@ export default function DeliveriesPage() {
     setSince(state.since);
     setUntil(state.until);
     setPageIndex(state.page);
+    setPageSize(state.pageSize);
     setListRestored(true);
   }, []);
 
@@ -190,6 +204,7 @@ export default function DeliveriesPage() {
     if (reason) params.set("reason", reason);
     if (since) params.set("since", since);
     if (until) params.set("until", until);
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -197,7 +212,7 @@ export default function DeliveriesPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, status, event, reason, since, until, pageIndex]);
+  }, [listRestored, status, event, reason, since, until, pageIndex, pageSize]);
 
   useEffect(() => {
     if (allowed && listRestored) void refresh();
@@ -290,7 +305,7 @@ export default function DeliveriesPage() {
     setSelected(allFailedSelected ? [] : failedIds);
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const dailyMax = Math.max(1, ...(stats?.daily ?? []).map((point) => point.total));
   const rangeLabel =
     since && until ? `${since} ~ ${until}` : `近 ${stats?.window_days ?? 7} 天`;
@@ -654,6 +669,27 @@ export default function DeliveriesPage() {
               >
                 上一页
               </button>
+              <span className="flex items-center gap-2 font-mono text-xs text-ink-muted">
+                第 {pageIndex + 1} / {pageCount} 页
+                <label className="flex items-center gap-1 font-sans">
+                  每页
+                  <select
+                    value={pageSize}
+                    onChange={(event) => {
+                      setPageSize(Number(event.target.value));
+                      setPageIndex(0);
+                    }}
+                    className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                  >
+                    {PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                  条
+                </label>
+              </span>
               <button
                 type="button"
                 onClick={() =>
