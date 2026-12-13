@@ -220,6 +220,8 @@ export default function ReviewPage() {
   const [decisionPage, setDecisionPage] = useState(() => readHistoryPage(reviewId));
   // 复核记录页大小：随页码一起按审查持久化到 sessionStorage
   const [historyPageSize, setHistoryPageSize] = useState(() => readHistorySize(reviewId));
+  // 复核记录页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [historyJumpDraft, setHistoryJumpDraft] = useState("");
   // 复核记录结论筛选：本地状态，切换后回第 1 页重查
   const [historyDecision, setHistoryDecision] = useState("");
   // 复核记录操作者/时间筛选：草稿 + 已应用，点「查询」才生效
@@ -292,6 +294,15 @@ export default function ReviewPage() {
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
     }
+  }
+
+  /** 复核记录页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页。 */
+  function jumpHistoryPage() {
+    const target = Number.parseInt(historyJumpDraft, 10);
+    if (Number.isNaN(target)) return;
+    const pageCount = Math.max(1, Math.ceil(decisionTotal / historyPageSize));
+    void loadHistory(Math.min(Math.max(target, 1), pageCount) - 1);
+    setHistoryJumpDraft("");
   }
 
   /** 应用操作者/时间筛选：同时更新草稿与已应用值，回第 1 页重查。 */
@@ -1478,8 +1489,29 @@ export default function ReviewPage() {
               >
                 上一页
               </button>
-              <span>
+              <span className="flex items-center gap-2">
                 第 {decisionPage + 1} / {Math.ceil(decisionTotal / historyPageSize)} 页
+                <span className="flex items-center gap-1 font-sans">
+                  跳至
+                  <input
+                    value={historyJumpDraft}
+                    onChange={(event) => setHistoryJumpDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") jumpHistoryPage();
+                    }}
+                    inputMode="numeric"
+                    placeholder={String(decisionPage + 1)}
+                    aria-label="跳转复核记录页码"
+                    className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                  />
+                  <button
+                    type="button"
+                    onClick={jumpHistoryPage}
+                    className="text-ink underline underline-offset-4"
+                  >
+                    跳转
+                  </button>
+                </span>
               </span>
               <button
                 type="button"
