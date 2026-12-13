@@ -182,6 +182,8 @@ export default function ProductReviewPage() {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  // 页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [pageJumpDraft, setPageJumpDraft] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   // 结论/取证/复核状态：下拉即时生效，随其他筛选一起入地址栏
   const [verdictFilter, setVerdictFilter] = useState("");
@@ -289,6 +291,15 @@ export default function ProductReviewPage() {
 
   function applyFilters() {
     setKeywordFilter(keywordDraft.trim());
+  }
+
+  /** 页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页，跳转后清空输入。 */
+  function jumpToPage() {
+    const target = Number.parseInt(pageJumpDraft, 10);
+    if (Number.isNaN(target)) return;
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    void loadList((Math.min(Math.max(target, 1), pageCount) - 1) * pageSize);
+    setPageJumpDraft("");
   }
 
   function resetFilters() {
@@ -711,6 +722,27 @@ export default function ProductReviewPage() {
                 第 {Math.floor(offset / pageSize) + 1} /{" "}
                 {Math.max(1, Math.ceil(total / pageSize))} 页
               </span>
+              <label className="flex items-center gap-1">
+                跳至
+                <input
+                  value={pageJumpDraft}
+                  onChange={(event) => setPageJumpDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") jumpToPage();
+                  }}
+                  inputMode="numeric"
+                  placeholder={String(Math.floor(offset / pageSize) + 1)}
+                  aria-label="跳转页码"
+                  className="h-9 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+                <button
+                  type="button"
+                  onClick={jumpToPage}
+                  className="text-ink underline underline-offset-4"
+                >
+                  跳转
+                </button>
+              </label>
               <button
                 type="button"
                 onClick={() => void loadList(offset + pageSize)}
