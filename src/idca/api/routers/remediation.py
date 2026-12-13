@@ -58,6 +58,8 @@ EXPORT_HEADER = [
     "截止时间",
     "创建时间",
 ]
+# 整改任务来源：与 schema Literal 保持一致，供列表/导出筛选校验
+SERVICE_SOURCES = ("manual", "review", "dpia", "incident")
 
 
 def _csv_time(value) -> str:
@@ -239,16 +241,22 @@ async def list_tasks(
     user: WorkflowReadUser,
     status: str | None = None,
     owner_email: str | None = None,
+    source: str | None = None,
+    source_id: Annotated[str | None, Query(max_length=36)] = None,
     overdue: bool = False,
     reopen_pending: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[RemediationPage]:
+    if source and source not in SERVICE_SOURCES:
+        raise InvalidPayloadError("来源不在可选范围")
     items, total = await service.list_tasks(
         session,
         user.tenant_id,
         status=status,
         owner_email=owner_email,
+        source=source or None,
+        source_id=(source_id or "").strip() or None,
         overdue=overdue,
         reopen_pending=reopen_pending,
         limit=limit,
@@ -280,16 +288,22 @@ async def export_tasks(
     user: WorkflowReadUser,
     status: str | None = None,
     owner_email: str | None = None,
+    source: str | None = None,
+    source_id: Annotated[str | None, Query(max_length=36)] = None,
     overdue: bool = False,
     reopen_pending: bool = False,
     export_format: Annotated[str, Query(alias="format", pattern="^(csv|xlsx)$")] = "csv",
 ) -> Response:
     """按当前筛选导出任务（最多 5000 条，CSV / Excel），排序与任务列表一致。"""
+    if source and source not in SERVICE_SOURCES:
+        raise InvalidPayloadError("来源不在可选范围")
     items, _ = await service.list_tasks(
         session,
         user.tenant_id,
         status=status,
         owner_email=owner_email,
+        source=source or None,
+        source_id=(source_id or "").strip() or None,
         overdue=overdue,
         reopen_pending=reopen_pending,
         limit=EXPORT_LIMIT,
@@ -305,6 +319,8 @@ async def export_tasks(
         detail={
             "status": status or "",
             "owner_email": owner_email or "",
+            "source": source or "",
+            "source_id": (source_id or "").strip(),
             "overdue": overdue,
             "reopen_pending": reopen_pending,
             "format": export_format,

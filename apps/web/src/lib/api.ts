@@ -1550,6 +1550,8 @@ export async function exportOpenApiRequestLogs(params: {
 export function listRemediationTasks(params: {
   status?: string;
   ownerEmail?: string;
+  source?: string;
+  sourceId?: string;
   overdue?: boolean;
   reopenPending?: boolean;
   limit?: number;
@@ -1558,6 +1560,8 @@ export function listRemediationTasks(params: {
   const query = new URLSearchParams();
   if (params.status) query.set("status", params.status);
   if (params.ownerEmail) query.set("owner_email", params.ownerEmail);
+  if (params.source) query.set("source", params.source);
+  if (params.sourceId) query.set("source_id", params.sourceId);
   if (params.overdue) query.set("overdue", "true");
   if (params.reopenPending) query.set("reopen_pending", "true");
   query.set("limit", String(params.limit ?? 10));

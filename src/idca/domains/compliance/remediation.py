@@ -330,6 +330,8 @@ async def list_tasks(
     *,
     status: str | None = None,
     owner_email: str | None = None,
+    source: str | None = None,
+    source_id: str | None = None,
     overdue: bool = False,
     reopen_pending: bool = False,
     limit: int = 20,
@@ -340,6 +342,10 @@ async def list_tasks(
         conditions.append(RemediationTask.status == status)
     if owner_email:
         conditions.append(RemediationTask.owner_email == owner_email)
+    if source:
+        conditions.append(RemediationTask.source == source)
+    if source_id:
+        conditions.append(RemediationTask.source_id == source_id)
     if reopen_pending:
         conditions.append(
             RemediationTask.id.in_(

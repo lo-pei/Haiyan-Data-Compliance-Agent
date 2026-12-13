@@ -437,6 +437,7 @@ docs/changelog/
 | [CR-20261213-292](2026/CR-20261213-292-alert-delivery-related-filter.md) | 2026-12-13 | v0.251.0 → v0.252.0 | feat | 通知投递记录新增 `related_id` 筛选（≤64、精确匹配），事件详情内嵌最近 5 条通知记录（发送后自动刷新、失败静默）；补关联筛选与无命中用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-293](2026/CR-20261213-293-incident-to-remediation.md) | 2026-12-13 | v0.252.0 → v0.253.0 | feat | 事件详情新增「转整改任务」：复用整改创建接口，自动带入标题/严重程度/描述并写 `source=incident` + `source_id`，整改详情显示「来源事件」回链 `/incidents?incident=`；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-294](2026/CR-20261213-294-delivery-related-ui.md) | 2026-12-13 | v0.253.0 → v0.254.0 | feat | `/deliveries` 筛选条新增「关联对象」输入并写入地址栏 `related`（≤64、非空才写、输入回第 1 页），复用 `related_id` 后端筛选；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-295](2026/CR-20261213-295-remediation-source-filter.md) | 2026-12-13 | v0.254.0 → v0.255.0 | feat | 整改任务列表与导出新增 `source` / `source_id` 筛选（非法来源 422、导出入审计），事件详情新增「关联整改任务」列表（按来源 + ID 取 5 条，转整改后自动刷新）；补来源筛选用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

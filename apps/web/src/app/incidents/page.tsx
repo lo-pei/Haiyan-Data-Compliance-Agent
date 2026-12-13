@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
@@ -13,10 +14,16 @@ import {
   getUser,
   listAlertDeliveries,
   listIncidents,
+  listRemediationTasks,
   notifyIncident,
   updateIncident,
 } from "@/lib/api";
-import type { AlertDelivery, Incident, IncidentStats } from "@/lib/types";
+import type {
+  AlertDelivery,
+  Incident,
+  IncidentStats,
+  RemediationTask,
+} from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const PAGE_SIZES = [10, 20, 50];
@@ -42,6 +49,13 @@ const STATUS_LABEL: Record<string, string> = {
   reported: "已登记",
   assessing: "评估中",
   notifying: "通知中",
+  closed: "已关闭",
+};
+const REMEDIATION_STATUS_LABEL: Record<string, string> = {
+  open: "待处理",
+  in_progress: "整改中",
+  pending_review: "待复验",
+  verified: "已复验",
   closed: "已关闭",
 };
 
@@ -148,6 +162,8 @@ export default function IncidentsPage() {
   const [notice, setNotice] = useState("");
   // 当前事件的最近通知投递记录：发送后自动刷新
   const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
+  // 当前事件关联的整改任务：转整改后自动刷新
+  const [linkedTasks, setLinkedTasks] = useState<RemediationTask[]>([]);
 
   useEffect(() => {
     const user = getUser();
@@ -238,13 +254,29 @@ export default function IncidentsPage() {
     }
   }, []);
 
+  // 当前事件关联的整改任务：按 source + source_id 精确过滤
+  const loadLinkedTasks = useCallback(async (incidentId: string) => {
+    try {
+      const page = await listRemediationTasks({
+        source: "incident",
+        sourceId: incidentId,
+        limit: 5,
+      });
+      setLinkedTasks(page.items);
+    } catch {
+      setLinkedTasks([]);
+    }
+  }, []);
+
   useEffect(() => {
     if (!selected) {
       setDeliveries([]);
+      setLinkedTasks([]);
       return;
     }
     void loadDeliveries(selected.id);
-  }, [selected, loadDeliveries]);
+    void loadLinkedTasks(selected.id);
+  }, [selected, loadDeliveries, loadLinkedTasks]);
 
   useEffect(() => {
     if (!listRestored || detailRestoring) return;
@@ -408,6 +440,7 @@ export default function IncidentsPage() {
         description: lines.join("\n").slice(0, 4000),
       });
       setNotice(`已创建整改任务：${task.title}`);
+      void loadLinkedTasks(selected.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "创建整改任务失败");
     } finally {
@@ -723,6 +756,39 @@ export default function IncidentsPage() {
                                 {item.last_error.slice(0, 60)}
                               </span>
                             ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="border-t border-line pt-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-ink-muted">关联整改任务</p>
+                      <Link
+                        href="/remediation"
+                        className="text-[11px] text-accent underline underline-offset-4"
+                      >
+                        整改工作台
+                      </Link>
+                    </div>
+                    {linkedTasks.length === 0 ? (
+                      <p className="mt-1 text-[11px] text-ink-muted">
+                        尚未创建整改任务。
+                      </p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 text-[11px] text-ink-muted">
+                        {linkedTasks.map((task) => (
+                          <li key={task.id} className="flex flex-wrap gap-x-3">
+                            <span className="text-ink">{task.title}</span>
+                            <span>
+                              {REMEDIATION_STATUS_LABEL[task.status] ?? task.status}
+                            </span>
+                            <span className="font-mono">
+                              责任人 {task.owner_email || "未指定"}
+                            </span>
+                            <span className={task.overdue ? "text-danger" : "font-mono"}>
+                              {task.due_at ? `截止 ${formatTime(task.due_at)}` : "无期限"}
+                            </span>
                           </li>
                         ))}
                       </ul>

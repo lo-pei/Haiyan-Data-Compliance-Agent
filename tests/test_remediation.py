@@ -274,12 +274,37 @@ async def test_list_filters_and_permissions(client, tokens):
     await client.post(
         TASK_PATH, json=_payload(title="筛选任务"), headers=auth_header(tokens["reviewer"])
     )
+    incident_created = await client.post(
+        TASK_PATH,
+        json=_payload(title="事件来源任务", source="incident", source_id="incident-123"),
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert incident_created.status_code == 201, incident_created.text
+    incident_task_id = incident_created.json()["data"]["id"]
+
     listing = await client.get(
         f"{TASK_PATH}?status=open",
         headers=auth_header(tokens["reviewer"]),
     )
     assert listing.status_code == 200
     assert all(item["status"] == "open" for item in listing.json()["data"]["items"])
+
+    by_source = await client.get(
+        f"{TASK_PATH}?source=incident&source_id=incident-123",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert by_source.status_code == 200, by_source.text
+    source_items = by_source.json()["data"]["items"]
+    assert incident_task_id in {item["id"] for item in source_items}
+    assert all(
+        item["source"] == "incident" and item["source_id"] == "incident-123"
+        for item in source_items
+    )
+
+    bad_source = await client.get(
+        f"{TASK_PATH}?source=unknown", headers=auth_header(tokens["reviewer"])
+    )
+    assert bad_source.status_code == 422
 
     forbidden = await client.post(
         TASK_PATH, json=_payload(), headers=auth_header(tokens["auditor"])
