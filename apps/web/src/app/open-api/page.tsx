@@ -26,6 +26,8 @@ import type {
 
 const PAGE_SIZE = 20;
 const PAGE_SIZES = [20, 50, 100];
+// 与后端流水导出上限保持一致：超出部分会被截断
+const EXPORT_LIMIT = 5000;
 const AUTO_REFRESH_MS = 15_000;
 const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 const MANAGE_ROLES = ["platform_admin", "tenant_admin"];
@@ -176,6 +178,7 @@ export default function OpenApiPage() {
   const [logFilters, setLogFilters] = useState<LogFilters>(EMPTY_LOG_FILTERS);
   const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState("");
+  const [logsNotice, setLogsNotice] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [exporting, setExporting] = useState(false);
   // 地址栏恢复完成前不发请求，避免先拉默认视图再纠正
@@ -356,6 +359,7 @@ export default function OpenApiPage() {
 
   async function exportLogs() {
     setExporting(true);
+    setLogsNotice("");
     try {
       await exportOpenApiRequestLogs({
         apiKeyId: logFilters.keyId.trim() || undefined,
@@ -364,6 +368,11 @@ export default function OpenApiPage() {
         until: logFilters.until ? `${logFilters.until}T23:59:59` : undefined,
       });
       setLogsError("");
+      if (total > EXPORT_LIMIT) {
+        setLogsNotice(
+          `当前筛选共 ${total} 条，CSV 仅包含最近 ${EXPORT_LIMIT} 条；请缩小时间范围后分批导出。`,
+        );
+      }
     } catch (err) {
       setLogsError(err instanceof ApiError ? err.message : "导出请求流水失败");
     } finally {
@@ -483,11 +492,13 @@ export default function OpenApiPage() {
   }
 
   function applyFilters() {
+    setLogsNotice("");
     setPageIndex(0);
     setLogFilters(logDraft);
   }
 
   function resetFilters() {
+    setLogsNotice("");
     setLogDraft(EMPTY_LOG_FILTERS);
     setPageIndex(0);
     setLogFilters(EMPTY_LOG_FILTERS);
@@ -1025,6 +1036,11 @@ export default function OpenApiPage() {
             {logsError ? (
               <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
                 {logsError}
+              </p>
+            ) : null}
+            {logsNotice ? (
+              <p role="status" className="mt-2 border-l-2 border-warn pl-3 text-xs text-warn">
+                {logsNotice}
               </p>
             ) : null}
 
