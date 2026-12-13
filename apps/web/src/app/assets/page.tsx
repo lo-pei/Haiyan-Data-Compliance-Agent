@@ -62,6 +62,7 @@ const LEVEL_BG: Record<string, string> = Object.fromEntries(
 );
 
 const PAGE_SIZE = 20;
+const PAGE_SIZES = [20, 50, 100];
 
 const KIND_LABEL: Record<string, string> = {
   csv: "CSV 导入",
@@ -112,19 +113,21 @@ function LevelBar({ counts }: { counts: Record<string, number> }) {
   );
 }
 
-/** 从地址栏读取数据源、资产、分级与页码；非法值回落默认，保证分享/刷新后台账可还原。 */
+/** 从地址栏读取数据源、资产、分级、页码与页大小；非法值回落默认，保证分享/刷新后台账可还原。 */
 function readAssetListState(): {
   sourceId: string;
   assetId: string;
   level: "" | ClassificationLevel;
   pageIndex: number;
+  pageSize: number;
 } {
   if (typeof window === "undefined") {
-    return { sourceId: "", assetId: "", level: "", pageIndex: 0 };
+    return { sourceId: "", assetId: "", level: "", pageIndex: 0, pageSize: PAGE_SIZE };
   }
   const params = new URLSearchParams(window.location.search);
   const level = params.get("level") ?? "";
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   return {
     sourceId: (params.get("source") ?? "").trim().slice(0, 64),
     assetId: (params.get("asset") ?? "").trim().slice(0, 64),
@@ -132,6 +135,7 @@ function readAssetListState(): {
       ? (level as ClassificationLevel)
       : "",
     pageIndex: Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
   };
 }
 
@@ -145,6 +149,7 @@ export default function AssetsPage() {
   const [pageItems, setPageItems] = useState<AssetField[]>([]);
   const [pageTotal, setPageTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [fieldsLoading, setFieldsLoading] = useState(false);
   const [canWrite, setCanWrite] = useState(false);
   const [name, setName] = useState("");
@@ -247,14 +252,14 @@ export default function AssetsPage() {
         level: levelFilter || undefined,
         sourceId: activeId,
         assetId: assetFilter || undefined,
-        limit: PAGE_SIZE,
-        offset: pageIndex * PAGE_SIZE,
+        limit: pageSize,
+        offset: pageIndex * pageSize,
       });
       setPageItems(page.items);
       setPageTotal(page.total);
       setError("");
       // 地址栏页码越界时钳到最后一页（无记录回第 1 页）
-      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      const lastPage = Math.max(0, Math.ceil(page.total / pageSize) - 1);
       if (pageIndex > lastPage) {
         setPageIndex(lastPage);
         return;
@@ -264,7 +269,7 @@ export default function AssetsPage() {
     } finally {
       setFieldsLoading(false);
     }
-  }, [activeId, levelFilter, assetFilter, pageIndex]);
+  }, [activeId, levelFilter, assetFilter, pageIndex, pageSize]);
 
   // 挂载后先读取地址栏；数据源需等概览返回后再匹配
   useEffect(() => {
@@ -272,6 +277,7 @@ export default function AssetsPage() {
     restoredRef.current = state;
     setLevelFilter(state.level);
     setPageIndex(state.pageIndex);
+    setPageSize(state.pageSize);
     setListRestored(true);
   }, []);
 
@@ -302,6 +308,7 @@ export default function AssetsPage() {
     if (activeId && activeId !== firstSourceId) params.set("source", activeId);
     if (activeId && assetFilter) params.set("asset", assetFilter);
     if (levelFilter) params.set("level", levelFilter);
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (activeId && pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -309,11 +316,11 @@ export default function AssetsPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, loading, activeId, sources, assetFilter, levelFilter, pageIndex]);
+  }, [listRestored, loading, activeId, sources, assetFilter, levelFilter, pageIndex, pageSize]);
 
   const activeSource = sources.find((item) => item.id === activeId) ?? null;
   const fields = pageItems;
-  const pageCount = Math.max(1, Math.ceil(pageTotal / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(pageTotal / pageSize));
 
   useEffect(() => {
     setSelectedIds([]);
@@ -1203,8 +1210,26 @@ export default function AssetsPage() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-ink-muted">
-          <span>
+          <span className="flex flex-wrap items-center gap-2">
             共 {pageTotal} 条 · 第 {pageIndex + 1}/{pageCount} 页
+            <label className="flex items-center gap-1 font-sans text-xs">
+              每页
+              <select
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setPageIndex(0);
+                }}
+                className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+              >
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              条
+            </label>
             {fieldsLoading ? " · 读取中…" : ""}
           </span>
           <div className="flex gap-2">
