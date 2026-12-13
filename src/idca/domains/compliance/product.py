@@ -755,6 +755,41 @@ class ProductService:
             await self.session.commit()
         return note
 
+    async def acknowledge_notes(
+        self,
+        tenant_id: str,
+        product_id: str,
+        note_ids: list[str],
+        *,
+        actor_email: str,
+    ) -> list[ProductReviewerNote]:
+        """批量标记复核意见为「已处理」：整批校验后一次提交，已处理的按幂等跳过。"""
+        wanted = list(dict.fromkeys(note_ids))
+        if not wanted:
+            raise ValueError("至少选择一条复核意见")
+        rows = list(
+            await self.session.scalars(
+                select(ProductReviewerNote).where(
+                    ProductReviewerNote.id.in_(wanted),
+                    ProductReviewerNote.tenant_id == tenant_id,
+                    ProductReviewerNote.product_review_id == product_id,
+                )
+            )
+        )
+        by_id = {item.id: item for item in rows}
+        if len(by_id) != len(wanted):
+            raise NotFoundError("复核意见不存在")
+        now = datetime.now(UTC)
+        updated: list[ProductReviewerNote] = []
+        for note_id in wanted:
+            note = by_id[note_id]
+            if note.acknowledged_at is None:
+                note.acknowledged_at = now
+                note.acknowledged_by = (actor_email or "")[:120]
+            updated.append(note)
+        await self.session.commit()
+        return updated
+
 
 # ---------- 报告生成 ----------
 

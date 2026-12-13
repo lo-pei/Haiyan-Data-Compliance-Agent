@@ -892,6 +892,107 @@ async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
     assert events
 
 
+async def test_reviewer_notes_batch_acknowledge(client, session, tokens, monkeypatch):
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog
+
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    _patch_reviewer(
+        monkeypatch,
+        {
+            "notes": [
+                {
+                    "target_type": "conclusion",
+                    "target_key": "verdict",
+                    "stance": "question",
+                    "comment": "意见一",
+                },
+                {
+                    "target_type": "report",
+                    "target_key": "draft",
+                    "stance": "supplement",
+                    "comment": "意见二",
+                },
+            ]
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "批量标记演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    run = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    notes = run.json()["data"]["notes"]
+    assert len(notes) == 2
+    ids = [note["id"] for note in notes]
+
+    batch_url = f"/api/v1/product-reviews/{data['id']}/reviewer-notes/acknowledge-batch"
+    first = await client.post(
+        batch_url, json={"note_ids": ids + [ids[0]]}, headers=headers
+    )
+    assert first.status_code == 200, first.text
+    acked = first.json()["data"]
+    assert len(acked) == 2
+    assert all(note["acknowledged_at"] for note in acked)
+    assert all(note["acknowledged_by"] == "reviewer@idca.local" for note in acked)
+
+    # 幂等：重复批量标记不改变首次时间
+    again = await client.post(batch_url, json={"note_ids": ids}, headers=headers)
+    assert again.status_code == 200
+
+    def _as_dt(value: str) -> datetime:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+    assert [_as_dt(note["acknowledged_at"]) for note in again.json()["data"]] == [
+        _as_dt(note["acknowledged_at"]) for note in acked
+    ]
+
+    # 空列表 422
+    empty = await client.post(batch_url, json={"note_ids": []}, headers=headers)
+    assert empty.status_code == 422
+
+    # 含未知 ID 整批 404，且合法记录不被修改
+    second_created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "批量标记隔离演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    second = second_created.json()["data"]
+    second_run = await client.post(
+        f"/api/v1/product-reviews/{second['id']}/reviewer-notes", headers=headers
+    )
+    second_note = second_run.json()["data"]["notes"][0]
+    rejected = await client.post(
+        f"/api/v1/product-reviews/{second['id']}/reviewer-notes/acknowledge-batch",
+        json={"note_ids": [second_note["id"], "no-such-note"]},
+        headers=headers,
+    )
+    assert rejected.status_code == 404
+    detail = await client.get(
+        f"/api/v1/product-reviews/{second['id']}", headers=headers
+    )
+    assert all(
+        note["acknowledged_at"] is None
+        for note in detail.json()["data"]["reviewer_notes"]
+    )
+
+    events = list(
+        await session.scalars(
+            select(AuditLog).where(
+                AuditLog.event == "product_reviewer_notes_acknowledged"
+            )
+        )
+    )
+    assert events
+    assert events[-1].detail["count"] == 2
+
+
 async def test_run_reviewer_requires_completed_status(session):
     import pytest
     from conftest import TENANT_A

@@ -1301,6 +1301,16 @@ export function acknowledgeProductReviewerNote(
   );
 }
 
+export function acknowledgeProductReviewerNotes(
+  productId: string,
+  noteIds: string[],
+): Promise<ProductReviewerNote[]> {
+  return request<ProductReviewerNote[]>(
+    `/api/v1/product-reviews/${productId}/reviewer-notes/acknowledge-batch`,
+    { method: "POST", body: JSON.stringify({ note_ids: noteIds }) },
+  );
+}
+
 export function downloadProductReviewReport(
   productId: string,
   title: string,

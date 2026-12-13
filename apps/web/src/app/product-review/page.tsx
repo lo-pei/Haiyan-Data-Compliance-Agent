@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   acknowledgeProductReviewerNote,
+  acknowledgeProductReviewerNotes,
   ApiError,
   createProductReview,
   downloadProductReviewReport,
@@ -242,6 +243,8 @@ export default function ProductReviewPage() {
   const [busy, setBusy] = useState(false);
   const [reviewerBusy, setReviewerBusy] = useState(false);
   const [ackBusy, setAckBusy] = useState("");
+  // 批量标记按 run 记录忙状态，避免同一时间重复提交
+  const [ackRunBusy, setAckRunBusy] = useState("");
   const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -466,6 +469,20 @@ export default function ProductReviewPage() {
       setError(err instanceof ApiError ? err.message : "标记复核意见失败");
     } finally {
       setAckBusy("");
+    }
+  }
+
+  async function acknowledgeRunNotes(runId: string, noteIds: string[]) {
+    if (!selected || noteIds.length === 0) return;
+    setAckRunBusy(runId);
+    setError("");
+    try {
+      await acknowledgeProductReviewerNotes(selected.id, noteIds);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量标记复核意见失败");
+    } finally {
+      setAckRunBusy("");
     }
   }
 
@@ -1046,6 +1063,29 @@ export default function ProductReviewPage() {
                       {group.model || "—"} · Prompt {group.promptVersion || "—"} ·{" "}
                       {formatTime(group.createdAt)} · {group.notes.length} 条
                     </summary>
+                    {group.notes.some((note) => !note.acknowledged_at) ? (
+                      <div className="mt-2 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={Boolean(ackRunBusy) || Boolean(ackBusy)}
+                          onClick={() =>
+                            void acknowledgeRunNotes(
+                              group.runId,
+                              group.notes
+                                .filter((note) => !note.acknowledged_at)
+                                .map((note) => note.id),
+                            )
+                          }
+                          className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
+                        >
+                          {ackRunBusy === group.runId
+                            ? "处理中…"
+                            : `本 run 全部标记已处理（${
+                                group.notes.filter((note) => !note.acknowledged_at).length
+                              }）`}
+                        </button>
+                      </div>
+                    ) : null}
                     <ul className="mt-2 space-y-2">
                       {group.notes.map((note) => (
                         <li key={note.id} className="border-l-2 border-line pl-3 text-[13px]">

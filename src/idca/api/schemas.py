@@ -1953,6 +1953,10 @@ class ProductReviewerRunRead(BaseModel):
     notes: list[ProductReviewerNoteRead] = []
 
 
+class ProductReviewerNoteAckBatchRequest(BaseModel):
+    note_ids: list[str] = Field(min_length=1, max_length=100)
+
+
 class CrossBorderQuestionOption(BaseModel):
     key: str
     label: str
