@@ -140,6 +140,7 @@ async def list_product_reviews(
         str | None, Query(pattern="^(high_risk|attention|no_issue|pending)$")
     ] = None,
     fetch_status: Annotated[str | None, Query(pattern="^(ok|failed|skipped)$")] = None,
+    reviewer_status: Annotated[str | None, Query(pattern="^(none|ok|failed)$")] = None,
 ) -> ApiResponse[ProductReviewPage]:
     # pending 表示结论未定稿（verdict 为空串），供页面筛出未完成/失败记录
     verdict_value = "" if verdict == "pending" else verdict
@@ -149,6 +150,7 @@ async def list_product_reviews(
         keyword=keyword,
         verdict=verdict_value,
         fetch_status=fetch_status,
+        reviewer_status=reviewer_status,
         limit=limit,
         offset=offset,
     )

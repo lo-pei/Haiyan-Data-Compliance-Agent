@@ -549,6 +549,7 @@ class ProductService:
         keyword: str | None = None,
         verdict: str | None = None,
         fetch_status: str | None = None,
+        reviewer_status: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[ProductReview], int]:
@@ -563,6 +564,8 @@ class ProductService:
             conditions.append(ProductReview.verdict == verdict)
         if fetch_status:
             conditions.append(ProductReview.fetch_status == fetch_status)
+        if reviewer_status:
+            conditions.append(ProductReview.reviewer_status == reviewer_status)
         total = await self.session.scalar(
             select(func.count()).select_from(ProductReview).where(*conditions)
         )

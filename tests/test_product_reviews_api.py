@@ -607,6 +607,66 @@ async def test_list_filters_by_verdict_and_fetch(client, session, tokens):
     assert bad_fetch.status_code == 422
 
 
+async def test_list_filters_by_reviewer_status(client, session, tokens):
+    """列表筛选：复核状态（none/ok/failed）单维、与结论组合、非法值 422。"""
+    from conftest import TENANT_A
+
+    from idca.platform.models import ProductReview
+
+    marker = uuid.uuid4().hex[:8]
+
+    def row(suffix: str, verdict: str, reviewer_status: str) -> ProductReview:
+        return ProductReview(
+            tenant_id=TENANT_A,
+            title=f"复核筛选{suffix}-{marker}",
+            status="completed",
+            verdict=verdict,
+            verdict_basis={},
+            fetch_status="ok",
+            reviewer_status=reviewer_status,
+        )
+
+    done = row("完成", "high_risk", "ok")
+    failed = row("失败", "attention", "failed")
+    none = row("未复核", "no_issue", "none")
+    session.add_all([done, failed, none])
+    await session.commit()
+
+    headers = auth_header(tokens["reviewer"])
+
+    async def query(**params):
+        response = await client.get(
+            "/api/v1/product-reviews",
+            params={"keyword": marker, **params},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    ok_data = await query(reviewer_status="ok")
+    assert ok_data["total"] == 1
+    assert ok_data["items"][0]["id"] == done.id
+
+    failed_data = await query(reviewer_status="failed")
+    assert failed_data["total"] == 1
+    assert failed_data["items"][0]["id"] == failed.id
+
+    none_data = await query(reviewer_status="none")
+    assert none_data["total"] == 1
+    assert none_data["items"][0]["id"] == none.id
+
+    combined = await query(reviewer_status="failed", verdict="attention")
+    assert combined["total"] == 1
+    assert combined["items"][0]["id"] == failed.id
+
+    bad = await client.get(
+        "/api/v1/product-reviews",
+        params={"reviewer_status": "bogus"},
+        headers=headers,
+    )
+    assert bad.status_code == 422
+
+
 async def test_product_retry_refetch_branch(client, session, tokens, monkeypatch):
     from conftest import TENANT_A
     from sqlalchemy import select
