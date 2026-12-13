@@ -32,6 +32,7 @@ from idca.platform.storage import LocalStorage, sha256_of
 logger = logging.getLogger(__name__)
 
 STATUSES = ("open", "in_progress", "pending_review", "verified", "closed")
+SOURCES = ("manual", "review", "dpia", "incident")
 # action -> (允许的起始状态, 目标状态)
 TRANSITIONS: dict[str, tuple[str, str]] = {
     "start": ("open", "in_progress"),
@@ -747,6 +748,14 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
             RemediationReopenRequest.status == "pending",
         )
     )
+    source_rows = await session.execute(
+        select(RemediationTask.source, func.count(RemediationTask.id))
+        .where(RemediationTask.tenant_id == tenant_id)
+        .group_by(RemediationTask.source)
+    )
+    by_source = {source: 0 for source in SOURCES}
+    for source, count in source_rows:
+        by_source[source or "manual"] = int(count)
     return {
         **counts,
         "overdue": int(overdue or 0),
@@ -755,6 +764,7 @@ async def stats(session: AsyncSession, tenant_id: str) -> dict:
         "reopened": int(reopened or 0),
         "reopen_total": int(reopen_total or 0),
         "reopen_pending": int(reopen_pending or 0),
+        "by_source": by_source,
     }
 
 

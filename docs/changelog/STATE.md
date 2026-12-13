@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-14 · 对应版本 `v0.257.0` · 对应 CR [CR-20261214-297](2026/CR-20261214-297-delivery-retry-inline.md)
+> 最后更新：2026-12-14 · 对应版本 `v0.258.0` · 对应 CR [CR-20261214-298](2026/CR-20261214-298-remediation-source-stats.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.257.0` |
+| 当前版本 | `v0.258.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -260,6 +260,7 @@
 | 整改来源筛选与事件关联列表 | `GET /remediation/tasks` 与 `/tasks/export` 新增 `source`（manual/review/dpia/incident，非法 422）/ `source_id`（≤36）筛选，导出审计同步记录；`/incidents` 详情新增「关联整改任务」（按 `source=incident` + `source_id` 取 5 条，展示标题/状态/责任人/期限/逾期，转整改后自动刷新，读取失败静默）；补来源筛选与非法值用例（CR-295） |
 | 整改详情通知记录 | `/remediation` 详情在「流转记录」上方新增「通知记录」：按 `related_id=<任务 ID>` 取最近 5 条提醒/升级/转派投递，展示时间、事件（中文映射）、通道、状态与失败摘要，任务详情刷新后自动重载，读取失败静默；纯前端、无后端改动（CR-296） |
 | 通知记录内嵌重投 | 事件详情的「最近通知记录」与整改详情的「通知记录」中，失败记录新增「重投」按钮：复用 `POST /alert-deliveries/{id}/retry`，成功后事件页刷新记录并提示、整改页重拉任务详情触发刷新，失败展示接口错误；纯前端、无后端改动（CR-297） |
+| 整改来源统计 | `stats` 新增 `by_source`（manual/review/dpia/incident 固定四键、缺省 0、历史空来源归 manual），`RemediationStatsRead` 只增字段；工作台指标条展示「事件来源 N」；来源筛选校验改用领域层 `SOURCES` 常量；补统计用例；无迁移（CR-298） |
 
 ## 3. 接口清单
 
@@ -375,7 +376,7 @@
 | POST | `/api/v1/remediation/tasks` | `workflow:write`，创建整改任务（初始 open），可选 `approvers`（≤10）与 `approval_threshold`；未填会签人时按严重程度自动带出（配置缺失则单人复验）；审计 `remediation_task_created` |
 | GET | `/api/v1/remediation/tasks` | `workflow:read`，分页，支持 `status` / `owner_email` / `source`（manual/review/dpia/incident，非法 422）/ `source_id`（≤36）/ `overdue` / `reopen_pending`（仅看待审重开），每行带 `pending_reopen` 标记（来源筛选见 CR-295） |
 | GET | `/api/v1/remediation/tasks/export` | `workflow:read`，按列表同款筛选（含 `source` / `source_id`）与排序导出（上限 5000、同列表字段），`format=csv|xlsx`（默认 CSV、UTF-8 BOM；Excel 同列同序、首行加粗冻结，其它值 422），写审计 `remediation_tasks_exported`（含 `format` 与来源筛选，CR-231 / CR-236 / CR-295） |
-| GET | `/api/v1/remediation/tasks/stats` | `workflow:read`，各状态数量、逾期数、24 小时内到期数（`due_soon`）、已升级数（`escalated`）、发生过重开的任务数（`reopened`）、累计重开次数（`reopen_total`）与待审批重开申请数（`reopen_pending`） |
+| GET | `/api/v1/remediation/tasks/stats` | `workflow:read`，各状态数量、逾期数、24 小时内到期数（`due_soon`）、已升级数（`escalated`）、发生过重开的任务数（`reopened`）、累计重开次数（`reopen_total`）、待审批重开申请数（`reopen_pending`）与按来源计数 `by_source`（manual/review/dpia/incident，CR-298） |
 | GET | `/api/v1/remediation/attachments/usage` | `workflow:read`，租户附件用量与生效上限：`attachment_count` / `used_bytes` / `quota_mb` / `quota_bytes`（不限制为 null）/ `limit` / `usage_ratio`（不限制为 null，4 位小数）（CR-214） |
 | GET | `/api/v1/remediation/tasks/{id}` | `workflow:read`，详情（含 `reopen_count` 累计重开次数、`pending_reopen` 标记与 `pending_reopen_request` 待审批申请：申请人/理由/状态/决策）+ 流转记录 + 会签行（`approvals`）与提醒/升级时间，跨租户 404 |
 | POST | `/api/v1/remediation/tasks/{id}/transition` | `workflow:write`，按状态机流转（start/submit/approve/reject/close/reopen）；有会签人时通过/驳回仅限名单内用户（否则 403），未达阈值写 `countersign`；驳回与重开必须填写理由；重开超过生效上限（租户覆盖优先、全局默认 0 不限制）返回 422「重开次数已达上限 N 次」；开启重开审批时 reopen 只登记待审批申请（任务保持 closed、不计数、事件 `reopen_request`），已有待审申请再申请 422；非法流转 422；审计 `remediation_task_transitioned` |

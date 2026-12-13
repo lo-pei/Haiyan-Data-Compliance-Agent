@@ -306,6 +306,12 @@ async def test_list_filters_and_permissions(client, tokens):
     )
     assert bad_source.status_code == 422
 
+    stats = await client.get(
+        f"{TASK_PATH}/stats", headers=auth_header(tokens["reviewer"])
+    )
+    assert stats.status_code == 200
+    assert stats.json()["data"]["by_source"]["incident"] >= 1
+
     forbidden = await client.post(
         TASK_PATH, json=_payload(), headers=auth_header(tokens["auditor"])
     )

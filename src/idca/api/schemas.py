@@ -1811,6 +1811,8 @@ class RemediationStatsRead(BaseModel):
     reopened: int = 0
     reopen_total: int = 0
     reopen_pending: int = 0
+    # 按来源计数（manual/review/dpia/incident），读时聚合
+    by_source: dict[str, int] = Field(default_factory=dict)
 
 
 class ApiKeyCreate(BaseModel):

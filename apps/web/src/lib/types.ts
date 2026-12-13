@@ -1495,4 +1495,5 @@ export type RemediationStats = {
   reopened: number;
   reopen_total: number;
   reopen_pending: number;
+  by_source: Record<string, number>;
 };

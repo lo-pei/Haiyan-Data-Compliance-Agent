@@ -58,8 +58,8 @@ EXPORT_HEADER = [
     "截止时间",
     "创建时间",
 ]
-# 整改任务来源：与 schema Literal 保持一致，供列表/导出筛选校验
-SERVICE_SOURCES = ("manual", "review", "dpia", "incident")
+# 整改任务来源与领域层 SOURCES 保持一致，供列表/导出筛选校验
+SERVICE_SOURCES = service.SOURCES
 
 
 def _csv_time(value) -> str:

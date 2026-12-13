@@ -440,6 +440,7 @@ docs/changelog/
 | [CR-20261213-295](2026/CR-20261213-295-remediation-source-filter.md) | 2026-12-13 | v0.254.0 → v0.255.0 | feat | 整改任务列表与导出新增 `source` / `source_id` 筛选（非法来源 422、导出入审计），事件详情新增「关联整改任务」列表（按来源 + ID 取 5 条，转整改后自动刷新）；补来源筛选用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-296](2026/CR-20261213-296-remediation-delivery-history.md) | 2026-12-13 | v0.255.0 → v0.256.0 | feat | 整改详情新增「通知记录」：按 `related_id` 取最近 5 条提醒/升级/转派投递，展示事件/通道/状态/失败摘要，任务刷新后自动重载，读取失败静默；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261214-297](2026/CR-20261214-297-delivery-retry-inline.md) | 2026-12-14 | v0.256.0 → v0.257.0 | feat | 事件与整改详情的通知记录支持失败记录一键重投：复用 `POST /alert-deliveries/{id}/retry`，成功后刷新记录/任务详情，失败展示错误；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261214-298](2026/CR-20261214-298-remediation-source-stats.md) | 2026-12-14 | v0.257.0 → v0.258.0 | feat | 整改统计新增 `by_source`（manual/review/dpia/incident，缺省 0、空来源归 manual），工作台指标条展示「事件来源 N」；来源筛选校验改用领域层常量；补统计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

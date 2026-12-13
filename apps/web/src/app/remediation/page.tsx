@@ -581,6 +581,7 @@ export default function RemediationPage() {
             <span className={stats.reopen_pending > 0 ? "text-warn" : ""}>
               重开待审 {stats.reopen_pending}
             </span>
+            <span>事件来源 {stats.by_source.incident ?? 0}</span>
           </div>
         ) : null}
       </div>
