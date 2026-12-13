@@ -403,6 +403,7 @@ docs/changelog/
 | [CR-20261213-258](2026/CR-20261213-258-product-review-verdict-fetch-filter.md) | 2026-12-13 | v0.217.0 → v0.218.0 | feat | 产品审查列表新增结论与取证状态筛选：`GET /product-reviews?verdict=&fetch_status=`（枚举白名单、`pending` 映射 `verdict=""`、非法值 422、total 同条件），页面加「结论/取证」下拉并入地址栏；补 `test_list_filters_by_verdict_and_fetch`；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-259](2026/CR-20261213-259-law-qa-page-jump.md) | 2026-12-13 | v0.218.0 → v0.219.0 | feat | 法规问答记录新增页码跳转：分页区「跳至 __ 页 + 跳转」，支持回车，空/非数字不动作，越界钳到首/末页，跳转后清空输入；页码仍经地址栏回写与加载后钳制；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-260](2026/CR-20261213-260-law-qa-feedback-window-url.md) | 2026-12-13 | v0.219.0 → v0.220.0 | feat | 法规问答反馈统计时间窗口写入地址栏（`fbSince` / `fbUntil`）：复用 `readQueryDate` 校验、非空才写、与记录筛选/页码/页大小互不影响；统计即时生效语义不变；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-261](2026/CR-20261213-261-remediation-page-jump.md) | 2026-12-13 | v0.220.0 → v0.221.0 | feat | 整改任务列表新增页码跳转：「跳至 __ 页 + 跳转」，支持回车，空/非数字不动作，越界钳到首/末页，跳转后清空输入；页码仍经地址栏回写与加载后钳制；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
