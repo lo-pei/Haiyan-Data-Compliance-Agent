@@ -418,6 +418,7 @@ docs/changelog/
 | [CR-20261213-273](2026/CR-20261213-273-law-search-url-and-page-jump.md) | 2026-12-13 | v0.232.0 → v0.233.0 | feat | 法规条文检索筛选与页码写入地址栏（`searchQ`/`searchLaw`/`searchArticle`/`searchPage`）：草稿与已应用同步恢复、非默认才写；补越界页钳制；新增页码跳转；与问答区参数互不覆盖；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-274](2026/CR-20261213-274-open-api-key-dropdown.md) | 2026-12-13 | v0.233.0 → v0.234.0 | feat | 开放接口流水的 Key 筛选改为下拉下钻：能列出 Key 时显示「全部 Key」+ 名称/前缀选项（值仍为 Key ID），审计员等无权限时保留手填；选择后点查询生效；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-275](2026/CR-20261213-275-workbench-review-doc-filter.md) | 2026-12-13 | v0.234.0 → v0.235.0 | feat | 工作台审查记录新增「文档」下拉筛选（选项来自最近文档当前页）：复用后端 `document_id`，`rdoc` 非空写入地址栏并可与状态/关键词/页码共存；已选文档不在当前页时用记录文件名回显；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-276](2026/CR-20261213-276-law-change-history-page-jump.md) | 2026-12-13 | v0.235.0 → v0.236.0 | feat | 法规来源变化历史新增页码跳转：「跳至 __ 页 + 跳转」，按来源独立草稿、支持回车、非数字不动作、越界钳到首/末页；跳转复用既有 loadSourceChanges 保留筛选与时间窗；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

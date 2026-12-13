@@ -498,6 +498,8 @@ export default function LawPage() {
   // 变化历史分页：当前页码与筛选后的总条数按来源分别保存
   const [changePages, setChangePages] = useState<Record<string, number>>({});
   const [changeTotals, setChangeTotals] = useState<Record<string, number>>({});
+  // 变化历史页码跳转输入草稿：按来源分别保存，跳转后清空
+  const [changeJumps, setChangeJumps] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const user = getUser();
@@ -1167,6 +1169,20 @@ export default function LawPage() {
     // 时间窗变化即回到第一页，避免停留在越界页码
     setChangePages((prev) => ({ ...prev, [item.id]: 0 }));
     void loadSourceChanges(item, changeFilters[item.id] ?? "all", since, until, 0);
+  }
+
+  /** 变化历史页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页。 */
+  function jumpChangePage(item: LawSource, filter: ChangeFilter, pageCount: number) {
+    const target = Number.parseInt(changeJumps[item.id] ?? "", 10);
+    if (Number.isNaN(target)) return;
+    setChangeJumps((prev) => ({ ...prev, [item.id]: "" }));
+    void loadSourceChanges(
+      item,
+      filter,
+      undefined,
+      undefined,
+      Math.min(Math.max(target, 1), pageCount) - 1,
+    );
   }
 
   function toggleChangeSelected(item: LawSource, changeId: string) {
@@ -2673,8 +2689,38 @@ export default function LawPage() {
                                 >
                                   上一页
                                 </button>
-                                <span className="font-mono">
+                                <span className="flex items-center gap-2 font-mono">
                                   第 {changePage + 1} / {changePageCount} 页 · 共 {changeTotal} 条
+                                  <span className="flex items-center gap-1 font-sans">
+                                    跳至
+                                    <input
+                                      value={changeJumps[item.id] ?? ""}
+                                      onChange={(event) =>
+                                        setChangeJumps((prev) => ({
+                                          ...prev,
+                                          [item.id]: event.target.value,
+                                        }))
+                                      }
+                                      onKeyDown={(event) => {
+                                        if (event.key === "Enter") {
+                                          jumpChangePage(item, activeFilter, changePageCount);
+                                        }
+                                      }}
+                                      inputMode="numeric"
+                                      placeholder={String(changePage + 1)}
+                                      aria-label="跳转变化历史页码"
+                                      className="h-7 w-12 border border-line bg-surface px-1 text-center font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        jumpChangePage(item, activeFilter, changePageCount)
+                                      }
+                                      className="underline underline-offset-4 hover:text-ink"
+                                    >
+                                      跳转
+                                    </button>
+                                  </span>
                                 </span>
                                 <button
                                   type="button"
