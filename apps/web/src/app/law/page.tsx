@@ -52,6 +52,8 @@ const PAGE_SIZE = 10;
 // 问答记录每页条数：默认紧凑，可在 5/10/20 之间切换
 const QA_PAGE_SIZES = [5, 10, 20];
 const QA_PAGE_SIZE = QA_PAGE_SIZES[0];
+const QA_PAGE_QUERY = "qaPage";
+const QA_SIZE_QUERY = "qaSize";
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -345,6 +347,18 @@ const EMPTY_QA_FILTERS = {
 
 type QaFilters = typeof EMPTY_QA_FILTERS;
 
+/** 从地址栏读取问答记录页码与页大小；非法值回落默认，页码越界由首次加载后钳制。 */
+function readQaListState(): { page: number; size: number } {
+  if (typeof window === "undefined") return { page: 0, size: QA_PAGE_SIZE };
+  const params = new URLSearchParams(window.location.search);
+  const page = Number.parseInt(params.get(QA_PAGE_QUERY) ?? "", 10);
+  const size = Number.parseInt(params.get(QA_SIZE_QUERY) ?? "", 10);
+  return {
+    page: Number.isInteger(page) && page >= 0 ? page : 0,
+    size: QA_PAGE_SIZES.includes(size) ? size : QA_PAGE_SIZE,
+  };
+}
+
 export default function LawPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [laws, setLaws] = useState<LawCatalogItem[]>([]);
@@ -358,8 +372,10 @@ export default function LawPage() {
   const [askError, setAskError] = useState("");
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
-  const [qaRecordPage, setQaRecordPage] = useState(0);
-  const [qaPageSize, setQaPageSize] = useState(QA_PAGE_SIZE);
+  // 页码与页大小直接从地址栏初始化，避免首查用默认值再回写把参数冲掉
+  const [qaUrlState] = useState(readQaListState);
+  const [qaRecordPage, setQaRecordPage] = useState(qaUrlState.page);
+  const [qaPageSize, setQaPageSize] = useState(qaUrlState.size);
   const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
   // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史）
   const [feedbackSince, setFeedbackSince] = useState("");
@@ -498,6 +514,20 @@ export default function LawPage() {
   useEffect(() => {
     if (allowed) void loadQaRecords();
   }, [allowed, loadQaRecords]);
+
+  // 问答记录页码与页大小写入地址栏（非默认才写、其余参数原样保留），刷新与分享可恢复
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (qaRecordPage > 0) params.set(QA_PAGE_QUERY, String(qaRecordPage));
+    else params.delete(QA_PAGE_QUERY);
+    if (qaPageSize !== QA_PAGE_SIZE) params.set(QA_SIZE_QUERY, String(qaPageSize));
+    else params.delete(QA_SIZE_QUERY);
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const search = params.toString();
+    const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+    if (next !== current) window.history.replaceState(null, "", next);
+  }, [qaRecordPage, qaPageSize]);
 
   function applyQaFilters() {
     setQaFilters(qaDraft);
