@@ -174,6 +174,46 @@ function groupNotesByRun(notes: ProductReviewerNote[]): ReviewerRunGroup[] {
   return groups;
 }
 
+type ReviewerRunDiff = {
+  added: string[];
+  resolved: string[];
+  changed: string[];
+  same: string[];
+};
+
+/** 对比两次复核：按「目标类型:目标键」归类新增、不再提出、立场变化与延续。 */
+function diffReviewerRuns(
+  latest: ReviewerRunGroup,
+  previous: ReviewerRunGroup,
+): ReviewerRunDiff {
+  const stanceMap = (group: ReviewerRunGroup) => {
+    const map = new Map<string, string[]>();
+    for (const note of group.notes) {
+      const key = `${note.target_type}:${note.target_key}`;
+      map.set(key, [...(map.get(key) ?? []), note.stance]);
+    }
+    return new Map(
+      [...map.entries()].map(([key, stances]) => [key, [...stances].sort().join("/")]),
+    );
+  };
+  const before = stanceMap(previous);
+  const after = stanceMap(latest);
+  const diff: ReviewerRunDiff = { added: [], resolved: [], changed: [], same: [] };
+  for (const [key, stance] of after) {
+    if (!before.has(key)) {
+      diff.added.push(key);
+    } else if (before.get(key) !== stance) {
+      diff.changed.push(`${key}（${before.get(key)} → ${stance}）`);
+    } else {
+      diff.same.push(key);
+    }
+  }
+  for (const key of before.keys()) {
+    if (!after.has(key)) diff.resolved.push(key);
+  }
+  return diff;
+}
+
 export default function ProductReviewPage() {
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
@@ -445,6 +485,10 @@ export default function ProductReviewPage() {
   const observationsByKey: ProductObservation[] = selected?.observations ?? [];
   const notes: ProductReviewerNote[] = selected?.reviewer_notes ?? [];
   const noteGroups = groupNotesByRun(notes);
+  const latestRun = noteGroups[0];
+  const previousRun = noteGroups[1];
+  const runDiff =
+    latestRun && previousRun ? diffReviewerRuns(latestRun, previousRun) : null;
 
   return (
     <AppShell active="product-review">
@@ -942,6 +986,49 @@ export default function ProductReviewPage() {
                 复核由独立 AI 角色完成：只出意见（支持/质疑/补充），不改变主结论、不否决报告；最终裁决人为合规人员。
                 需在服务端开启 IDCA_REVIEWER_ENABLED。
               </p>
+              {latestRun && previousRun && runDiff ? (
+                <details
+                  key={`${selected.id}-${latestRun.runId}-${previousRun.runId}`}
+                  className="mt-2 border border-line px-3 py-2"
+                >
+                  <summary className="cursor-pointer text-xs text-ink-muted">
+                    对比最近两次复核：{formatTime(previousRun.createdAt)} →{" "}
+                    {formatTime(latestRun.createdAt)}
+                  </summary>
+                  <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+                    上次 {previousRun.notes.length} 条（{previousRun.model || "—"}）→ 本次{" "}
+                    {latestRun.notes.length} 条（{latestRun.model || "—"}）；新增{" "}
+                    {runDiff.added.length}、不再提出 {runDiff.resolved.length}、立场变化{" "}
+                    {runDiff.changed.length}、延续 {runDiff.same.length}。
+                  </p>
+                  <ul className="mt-1 space-y-1 text-[11px] leading-5">
+                    {runDiff.added.length ? (
+                      <li className="text-warn">新增：{runDiff.added.join("、")}</li>
+                    ) : null}
+                    {runDiff.resolved.length ? (
+                      <li className="text-ok">
+                        不再提出：{runDiff.resolved.join("、")}
+                      </li>
+                    ) : null}
+                    {runDiff.changed.length ? (
+                      <li className="text-accent">
+                        立场变化：{runDiff.changed.join("、")}
+                      </li>
+                    ) : null}
+                    {runDiff.same.length ? (
+                      <li className="text-ink-muted">延续：{runDiff.same.join("、")}</li>
+                    ) : null}
+                  </ul>
+                  {runDiff.added.length +
+                    runDiff.resolved.length +
+                    runDiff.changed.length ===
+                  0 ? (
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      两次复核的目标与立场一致。
+                    </p>
+                  ) : null}
+                </details>
+              ) : null}
               {selected.reviewer_error ? (
                 <p className="mt-2 text-xs text-danger">{selected.reviewer_error}</p>
               ) : null}
