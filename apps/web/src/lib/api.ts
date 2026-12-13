@@ -806,8 +806,14 @@ export async function exportAssetFields(params: {
   URL.revokeObjectURL(objectUrl);
 }
 
-export async function exportAssetMap(format: "csv" | "xlsx" = "csv"): Promise<void> {
-  const url = `${baseUrl()}/api/v1/assets/map/export?format=${format}`;
+export async function exportAssetMap(
+  format: "csv" | "xlsx" = "csv",
+  options: { granularity?: "asset" | "field"; keyword?: string } = {},
+): Promise<void> {
+  const params = new URLSearchParams({ format });
+  if (options.granularity === "field") params.set("granularity", "field");
+  if (options.keyword) params.set("keyword", options.keyword);
+  const url = `${baseUrl()}/api/v1/assets/map/export?${params.toString()}`;
   let response = await fetch(url, { credentials: "include" });
   if (response.status === 401 && (await refreshSession())) {
     response = await fetch(url, { credentials: "include" });
@@ -820,7 +826,10 @@ export async function exportAssetMap(format: "csv" | "xlsx" = "csv"): Promise<vo
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = `数据地图.${format}`;
+  link.download =
+    options.granularity === "field"
+      ? `数据地图字段明细.${format}`
+      : `数据地图.${format}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

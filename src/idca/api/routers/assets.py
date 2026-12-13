@@ -160,28 +160,47 @@ async def export_map(
     session: SessionDep,
     user: AssetReadUser,
     format: Annotated[str, Query(pattern="^(csv|xlsx)$")] = "csv",
+    granularity: Annotated[str, Query(pattern="^(asset|field)$")] = "asset",
+    keyword: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Response:
-    """导出数据地图：按资产一行，含各级别字段数与敏感占比。"""
-    data = await AssetService(session).data_map(user.tenant_id)
-    sources = data["sources"]
-    values: list[list[str]] = []
-    for source in sources:
-        for asset in source["assets"]:
-            levels = asset["by_level"]
-            values.append(
-                [
-                    source["name"],
-                    KIND_LABELS.get(source["kind"], source["kind"]),
-                    asset["name"],
-                    str(asset["field_count"]),
-                    str(levels.get("public", 0)),
-                    str(levels.get("internal", 0)),
-                    str(levels.get("personal", 0)),
-                    str(levels.get("sensitive", 0)),
-                    str(levels.get("unknown", 0)),
-                    f"{asset['sensitive_ratio']:.3f}",
-                ]
-            )
+    """导出数据地图：资产汇总一行一资产，或字段明细一行一字段（可按字段名筛选）。"""
+    service = AssetService(session)
+    if granularity == "field":
+        rows = await service.export_fields(
+            user.tenant_id, keyword=keyword, limit=EXPORT_LIMIT
+        )
+        values = _export_values(rows)
+        header = EXPORT_HEADER
+        sheet_title = "数据地图字段明细"
+        widths = [18, 18, 20, 12, 24, 28, 16, 14, 16, 14, 12, 10, 12, 10, 22, 18]
+        source_count = len({row["source_name"] for row in rows})
+        filename_prefix = "数据地图字段明细"
+    else:
+        data = await service.data_map(user.tenant_id)
+        sources = data["sources"]
+        values = []
+        for source in sources:
+            for asset in source["assets"]:
+                levels = asset["by_level"]
+                values.append(
+                    [
+                        source["name"],
+                        KIND_LABELS.get(source["kind"], source["kind"]),
+                        asset["name"],
+                        str(asset["field_count"]),
+                        str(levels.get("public", 0)),
+                        str(levels.get("internal", 0)),
+                        str(levels.get("personal", 0)),
+                        str(levels.get("sensitive", 0)),
+                        str(levels.get("unknown", 0)),
+                        f"{asset['sensitive_ratio']:.3f}",
+                    ]
+                )
+        header = MAP_EXPORT_HEADER
+        sheet_title = "数据地图"
+        widths = [22, 12, 24, 10, 8, 8, 8, 8, 8, 10]
+        source_count = len(sources)
+        filename_prefix = "数据地图"
 
     if format == "xlsx":
         from openpyxl import Workbook
@@ -189,13 +208,12 @@ async def export_map(
 
         workbook = Workbook()
         sheet = workbook.active
-        sheet.title = "数据地图"
-        sheet.append(MAP_EXPORT_HEADER)
+        sheet.title = sheet_title
+        sheet.append(header)
         for line in values:
             sheet.append(line)
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
-        widths = [22, 12, 24, 10, 8, 8, 8, 8, 8, 10]
         for index, width in enumerate(widths, start=1):
             sheet.column_dimensions[get_column_letter(index)].width = width
         buffer = io.BytesIO()
@@ -208,7 +226,7 @@ async def export_map(
     else:
         text_buffer = io.StringIO()
         writer = csv.writer(text_buffer)
-        writer.writerow(MAP_EXPORT_HEADER)
+        writer.writerow(header)
         writer.writerows(values)
         content = ("\ufeff" + text_buffer.getvalue()).encode("utf-8")
         media_type = "text/csv; charset=utf-8"
@@ -221,9 +239,16 @@ async def export_map(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={"format": format, "sources": len(sources), "assets": len(values)},
+        detail={
+            "format": format,
+            "granularity": granularity,
+            "sources": source_count,
+            "assets": len(values) if granularity == "asset" else 0,
+            "fields": len(values) if granularity == "field" else 0,
+            "keyword": keyword or "",
+        },
     )
-    filename = quote(f"数据地图.{suffix}")
+    filename = quote(f"{filename_prefix}.{suffix}")
     return Response(
         content=content,
         media_type=media_type,

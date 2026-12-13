@@ -710,11 +710,44 @@ async def test_export_data_map(client, tokens, session):
         "敏感占比",
     ]
 
+    field_export = await client.get(
+        "/api/v1/assets/map/export",
+        params={"granularity": "field", "keyword": "phone"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert field_export.status_code == 200, field_export.text
+    field_lines = field_export.text.lstrip("\ufeff").splitlines()
+    assert field_lines[0].startswith("数据源,资产,字段,类型")
+    assert len(field_lines) >= 2
+    assert any("地图导出库" in line and "phone" in line for line in field_lines[1:])
+    # 字段明细只导出名称命中关键字的字段
+    assert all("phone" in line for line in field_lines[1:])
+
+    field_excel = await client.get(
+        "/api/v1/assets/map/export",
+        params={"granularity": "field", "format": "xlsx", "keyword": "phone"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert field_excel.status_code == 200
+    field_sheet = load_workbook(io.BytesIO(field_excel.content))["数据地图字段明细"]
+    assert field_sheet.max_row >= 2
+    assert field_sheet.cell(row=1, column=1).value == "数据源"
+    assert all(
+        "phone" in str(field_sheet.cell(row=index, column=3).value)
+        for index in range(2, field_sheet.max_row + 1)
+    )
+
     rows, total = await list_audit_logs(
         session, TENANT_A, event="data_map_exported", limit=10
     )
-    assert total >= 2
+    assert total >= 4
     assert {row.detail["format"] for row in rows} >= {"csv", "xlsx"}
+    assert any(
+        row.detail.get("granularity") == "field"
+        and row.detail.get("keyword") == "phone"
+        and row.detail.get("fields", 0) >= 1
+        for row in rows
+    )
 
 
 async def test_export_fields_excel(client, tokens):

@@ -993,6 +993,7 @@ class AssetService:
         status: str | None = None,
         source_id: str | None = None,
         asset_id: str | None = None,
+        keyword: str | None = None,
         limit: int = 10000,
     ) -> list[dict]:
         """分级台账明细：含数据源名与分级依据，按数据源/资产/字段排序。"""
@@ -1005,6 +1006,8 @@ class AssetService:
             condition.append(DataAsset.source_id == source_id)
         if asset_id:
             condition.append(DataField.asset_id == asset_id)
+        if keyword:
+            condition.append(DataField.name.ilike(f"%{keyword}%"))
         rows = (
             await self.session.execute(
                 select(DataField, DataAsset.name, DataSource.name, Classification)

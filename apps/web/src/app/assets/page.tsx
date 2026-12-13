@@ -145,6 +145,8 @@ export default function AssetsPage() {
   const [dataMap, setDataMap] = useState<DataMap | null>(null);
   // 数据地图字段名筛选：只看含匹配字段的资产，匹配范围受热力快照上限约束
   const [mapFieldQuery, setMapFieldQuery] = useState("");
+  // 地图导出粒度：资产汇总（一行一资产）或字段明细（一行一字段，可带字段名筛选）
+  const [mapGranularity, setMapGranularity] = useState<"asset" | "field">("asset");
   const [activeId, setActiveId] = useState("");
   const [assetFilter, setAssetFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState<"" | ClassificationLevel>("");
@@ -396,8 +398,15 @@ export default function AssetsPage() {
     setMapExporting(format);
     setNotice("");
     try {
-      await exportAssetMap(format);
-      setNotice(`数据地图已导出（${format.toUpperCase()}）`);
+      await exportAssetMap(format, {
+        granularity: mapGranularity,
+        keyword: mapGranularity === "field" ? mapFieldQuery.trim() : undefined,
+      });
+      setNotice(
+        mapGranularity === "field"
+          ? `字段明细已导出（${format.toUpperCase()}）`
+          : `数据地图已导出（${format.toUpperCase()}）`,
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导出数据地图失败");
     } finally {
@@ -684,6 +693,7 @@ export default function AssetsPage() {
             <p className="text-[11px] text-ink-muted">
               颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
               {dataMap?.fields_truncated ? " · 字段过多，热力仅展示前 2000 个" : ""}
+              {mapGranularity === "field" ? " · 字段明细最多 1 万条，按当前字段名筛选导出" : ""}
             </p>
             <input
               value={mapFieldQuery}
@@ -692,6 +702,19 @@ export default function AssetsPage() {
               aria-label="按字段名筛选数据地图"
               className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             />
+            <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+              导出粒度
+              <select
+                value={mapGranularity}
+                onChange={(event) =>
+                  setMapGranularity(event.target.value === "field" ? "field" : "asset")
+                }
+                className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+              >
+                <option value="asset">资产汇总</option>
+                <option value="field">字段明细</option>
+              </select>
+            </label>
             <button
               type="button"
               onClick={() => void submitMapExport("csv")}
