@@ -7,6 +7,8 @@ import { ApiError, exportAuditLogs, getUser, listAuditLogs } from "@/lib/api";
 import type { AuditLogItem } from "@/lib/types";
 
 const PAGE_SIZE = 20;
+// 与后端 audit 导出上限保持一致：超出部分会被截断
+const EXPORT_LIMIT = 5000;
 
 const EVENT_OPTIONS = [
   { value: "", label: "全部事件" },
@@ -212,6 +214,7 @@ export default function AuditPage() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   // 地址栏恢复完成前不发请求，避免先拉默认视图再纠正
   const [listRestored, setListRestored] = useState(false);
 
@@ -285,11 +288,13 @@ export default function AuditPage() {
   }, [allowed, listRestored, refresh]);
 
   function applyFilters() {
+    setNotice("");
     setPageIndex(0);
     setFilters(draft);
   }
 
   function resetFilters() {
+    setNotice("");
     setDraft(EMPTY_FILTERS);
     setPageIndex(0);
     setFilters(EMPTY_FILTERS);
@@ -317,6 +322,7 @@ export default function AuditPage() {
   async function exportCsv() {
     setExporting(true);
     setError("");
+    setNotice("");
     try {
       await exportAuditLogs({
         event: filters.event || undefined,
@@ -326,6 +332,11 @@ export default function AuditPage() {
         since: filters.since ? `${filters.since}T00:00:00` : undefined,
         until: filters.until ? `${filters.until}T23:59:59` : undefined,
       });
+      if (total > EXPORT_LIMIT) {
+        setNotice(
+          `当前筛选共 ${total} 条，CSV 仅包含最近 ${EXPORT_LIMIT} 条；请缩小时间范围后分批导出。`,
+        );
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "导出失败，请稍后重试");
     } finally {
@@ -474,6 +485,11 @@ export default function AuditPage() {
           {error ? (
             <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
               {error}
+            </p>
+          ) : null}
+          {notice ? (
+            <p role="status" className="mt-2 border-l-2 border-warn pl-3 text-xs text-warn">
+              {notice}
             </p>
           ) : null}
 
