@@ -7,14 +7,17 @@ from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit
 from idca.api.schemas import (
     ApiResponse,
     IncidentCreate,
+    IncidentNotifyChannelRead,
+    IncidentNotifyRead,
     IncidentPage,
     IncidentRead,
     IncidentStatsRead,
     IncidentUpdate,
 )
+from idca.domains.compliance import incident_alerts
 from idca.domains.compliance import incidents as service
 from idca.platform.audit import record_audit
-from idca.platform.errors import NotFoundError
+from idca.platform.errors import InvalidPayloadError, NotFoundError
 from idca.platform.models import DataIncident
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
@@ -160,6 +163,44 @@ async def update_incident(
         },
     )
     return ApiResponse(data=_read(item), trace_id=getattr(request.state, "trace_id", ""))
+
+
+@router.post("/{incident_id}/notify", response_model=ApiResponse[IncidentNotifyRead])
+async def notify_incident(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowWriteUser,
+    incident_id: str,
+) -> ApiResponse[IncidentNotifyRead]:
+    """按配置向 Webhook / 邮件接收人发送事件通知，并逐通道记录投递结果。"""
+    item = await service.get_incident(session, user.tenant_id, incident_id)
+    if item is None:
+        raise NotFoundError("事件不存在")
+    try:
+        results = await incident_alerts.notify_incident(session, item)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="incident_notified",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "incident_id": item.id,
+            "channels": [
+                {"channel": result["channel"], "delivered": result["delivered"]}
+                for result in results
+            ],
+        },
+    )
+    return ApiResponse(
+        data=IncidentNotifyRead(
+            channels=[IncidentNotifyChannelRead(**result) for result in results]
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
 
 
 @router.get("/{incident_id}/report")

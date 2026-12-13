@@ -11,6 +11,7 @@ import {
   getIncidentStats,
   getUser,
   listIncidents,
+  notifyIncident,
   updateIncident,
 } from "@/lib/api";
 import type { Incident, IncidentStats } from "@/lib/types";
@@ -138,6 +139,9 @@ export default function IncidentsPage() {
   const [measuresDraft, setMeasuresDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [notifying, setNotifying] = useState(false);
+  // 通知通道结果：成功时展示各通道送达情况，失败走 error
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const user = getUser();
@@ -286,6 +290,7 @@ export default function IncidentsPage() {
       setSelected(detail);
       setStatusDraft(detail.status);
       setMeasuresDraft(detail.measures);
+      setNotice("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载事件详情失败");
     }
@@ -321,6 +326,29 @@ export default function IncidentsPage() {
       setError(err instanceof ApiError ? err.message : "导出报告失败");
     } finally {
       setReporting(false);
+    }
+  }
+
+  /** 发送事件通知：逐通道展示送达结果，未配置通道由后端返回 422 并展示原因。 */
+  async function notifySelected() {
+    if (!selected) return;
+    setNotifying(true);
+    setNotice("");
+    setError("");
+    try {
+      const result = await notifyIncident(selected.id);
+      const text = result.channels
+        .map((channel) => {
+          const name = channel.channel === "webhook" ? "Webhook" : "邮件";
+          if (channel.delivered) return `${name}已送达`;
+          return `${name}未送达${channel.error ? `（${channel.error}）` : ""}`;
+        })
+        .join("；");
+      setNotice(text);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "发送通知失败");
+    } finally {
+      setNotifying(false);
     }
   }
 
@@ -588,7 +616,20 @@ export default function IncidentsPage() {
                     >
                       {reporting ? "正在导出…" : "导出报送草稿"}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => void notifySelected()}
+                      disabled={notifying}
+                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                    >
+                      {notifying ? "正在发送…" : "发送通知"}
+                    </button>
                   </div>
+                  {notice ? (
+                    <p role="status" className="text-xs text-ink-muted">
+                      {notice}
+                    </p>
+                  ) : null}
                 </div>
               </article>
             ) : null}

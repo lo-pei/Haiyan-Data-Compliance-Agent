@@ -431,6 +431,7 @@ docs/changelog/
 | [CR-20261213-286](2026/CR-20261213-286-delivery-channel-filter.md) | 2026-12-13 | v0.245.0 → v0.246.0 | feat | 通知投递记录新增通道筛选：`GET /alert-deliveries?channel=webhook\|email`（非法 422），`/deliveries` 筛选条加「通道」下拉并写入地址栏；补通道筛选用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-287](2026/CR-20261213-287-incident-category-expand.md) | 2026-12-13 | v0.246.0 → v0.247.0 | feat | 事件看板「类别分布」新增「展开全部（N）/ 收起」：默认仍前 5 类，展开后显示全部类别并可点击下钻筛选列表；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-288](2026/CR-20261213-288-product-reviewer-batch-ack.md) | 2026-12-13 | v0.247.0 → v0.248.0 | feat | 产品复核意见支持按 run 批量标记已处理：`POST /product-reviews/{id}/reviewer-notes/acknowledge-batch`（1–100、去重、整批校验、幂等、审计），前端每个 run 增加「全部标记已处理」；补批量用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261213-289](2026/CR-20261213-289-incident-notify-channels.md) | 2026-12-13 | v0.248.0 → v0.249.0 | feat | 事件响应新增 Webhook 与邮件通知：`POST /incidents/{id}/notify` 按配置逐通道发送并落 `alert_deliveries`（`incident_notification`），未配置通道 422，审计 `incident_notified`；`/incidents` 详情新增「发送通知」与通道结果提示；补双通道用例；无迁移 | src/idca、tests、apps/web、.env.example、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

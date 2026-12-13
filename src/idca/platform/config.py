@@ -154,6 +154,10 @@ class Settings(BaseSettings):
     remediation_alert_webhook_timeout_seconds: float = 5.0
     # 通知接收人（逗号分隔），仅随载荷下发，由接收方决定路由
     remediation_alert_recipients: str = ""
+    # 安全事件通知：Webhook 留空则该通道不发送；接收人逗号/分号分隔，留空则不发邮件
+    incident_alert_webhook_url: str = ""
+    incident_alert_webhook_timeout_seconds: float = 5.0
+    incident_alert_recipients: str = ""
     # 按严重程度自动带出的会签人（JSON：{"high": ["a@x"], "medium": [...]}），
     # 创建任务未填会签人时生效；留空或非法 JSON 均视为不启用
     remediation_approvers_by_severity: str = ""

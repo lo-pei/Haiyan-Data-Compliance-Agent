@@ -48,6 +48,88 @@ async def test_create_incident_and_sla(client, tokens):
     assert 70 <= data["sla"]["hours_left"] <= 71
 
 
+async def test_notify_incident_webhook_and_email(client, tokens, session, monkeypatch):
+    from sqlalchemy import select
+
+    from conftest import TENANT_A
+
+    from idca.platform.audit import list_audit_logs
+    from idca.platform.config import get_settings
+    from idca.platform.models import AlertDelivery
+
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "通知通道演示",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["账号信息"],
+            "affected_count": 150,
+            "severity": "medium",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    incident_id = created.json()["data"]["id"]
+
+    settings = get_settings()
+    monkeypatch.setattr(
+        settings, "incident_alert_webhook_url", "https://hook.example.com/incident"
+    )
+    monkeypatch.setattr(settings, "incident_alert_recipients", "ops@example.com; sec@example.com")
+
+    async def ok_webhook(payload: dict) -> tuple[bool, str]:
+        assert payload["incident_id"] == incident_id
+        return True, ""
+
+    async def ok_email(targets, subject, body):
+        assert targets == ["ops@example.com", "sec@example.com"]
+        assert "安全事件通知" in subject
+        assert "通知通道演示" in body
+        return True, ""
+
+    monkeypatch.setattr(
+        "idca.domains.compliance.incident_alerts._send_webhook", ok_webhook
+    )
+    monkeypatch.setattr("idca.platform.email.send_email", ok_email)
+
+    response = await client.post(
+        f"{INCIDENT_PATH}/{incident_id}/notify",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+    channels = {item["channel"]: item for item in response.json()["data"]["channels"]}
+    assert channels["webhook"]["delivered"] is True
+    assert channels["email"]["delivered"] is True
+
+    rows = list(
+        await session.scalars(
+            select(AlertDelivery).where(AlertDelivery.related_id == incident_id)
+        )
+    )
+    assert {row.channel for row in rows} == {"webhook", "email"}
+    assert all(row.event == "incident_notification" for row in rows)
+    email_row = next(row for row in rows if row.channel == "email")
+    assert email_row.target == "ops@example.com,sec@example.com"
+
+    events, total = await list_audit_logs(
+        session, TENANT_A, event="incident_notified", limit=5
+    )
+    assert total >= 1
+    assert {item["channel"] for item in events[0].detail["channels"]} == {
+        "webhook",
+        "email",
+    }
+
+    # 未配置任何通道：接口 422，且不再落投递记录
+    monkeypatch.setattr(settings, "incident_alert_webhook_url", "")
+    monkeypatch.setattr(settings, "incident_alert_recipients", "")
+    unconfigured = await client.post(
+        f"{INCIDENT_PATH}/{incident_id}/notify",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert unconfigured.status_code == 422
+    assert "未配置事件通知通道" in unconfigured.json()["message"]
+
+
 async def test_overdue_when_not_reported_in_72h(client, tokens):
     discovered = datetime.now(UTC) - timedelta(hours=100)
     created = await client.post(

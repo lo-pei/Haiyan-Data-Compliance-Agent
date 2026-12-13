@@ -1531,6 +1531,18 @@ class IncidentPage(BaseModel):
     offset: int
 
 
+class IncidentNotifyChannelRead(BaseModel):
+    channel: str
+    delivered: bool
+    error: str = ""
+
+
+class IncidentNotifyRead(BaseModel):
+    """事件通知结果：逐通道返回是否送达与错误摘要。"""
+
+    channels: list[IncidentNotifyChannelRead] = Field(default_factory=list)
+
+
 class IncidentTrendPoint(BaseModel):
     """事件登记趋势的一天：UTC 日期与当日登记数。"""
 

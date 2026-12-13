@@ -1300,6 +1300,16 @@ export type IncidentStats = {
   trend: { date: string; count: number }[];
 };
 
+export type IncidentNotifyChannel = {
+  channel: string;
+  delivered: boolean;
+  error: string;
+};
+
+export type IncidentNotifyResult = {
+  channels: IncidentNotifyChannel[];
+};
+
 export type RemediationEvent = {
   id: string;
   action: string;

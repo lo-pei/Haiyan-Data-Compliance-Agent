@@ -39,6 +39,7 @@ import type {
   Finding,
   FindingDecisionPage,
   Incident,
+  IncidentNotifyResult,
   IncidentPage,
   IncidentStats,
   LawApprovers,
@@ -1428,6 +1429,12 @@ export function updateIncident(
   return request<Incident>(`/api/v1/incidents/${incidentId}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+}
+
+export function notifyIncident(incidentId: string): Promise<IncidentNotifyResult> {
+  return request<IncidentNotifyResult>(`/api/v1/incidents/${incidentId}/notify`, {
+    method: "POST",
   });
 }
 
