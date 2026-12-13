@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
@@ -713,7 +714,16 @@ export default function RemediationPage() {
                   <span className="font-mono text-ink-muted">
                     责任人 {selected.owner_email || "未指定"}
                   </span>
-                  <span className="font-mono text-ink-muted">来源 {selected.source}</span>
+                  {selected.source === "incident" && selected.source_id ? (
+                    <Link
+                      href={`/incidents?incident=${encodeURIComponent(selected.source_id)}`}
+                      className="font-mono text-accent underline underline-offset-4"
+                    >
+                      来源事件 {selected.source_id.slice(0, 8)}
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-ink-muted">来源 {selected.source}</span>
+                  )}
                   {selected.approvers.length > 0 ? (
                     <span className="font-mono text-ink-muted">
                       {`会签 ${

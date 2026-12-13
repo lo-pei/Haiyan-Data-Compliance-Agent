@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   createIncident,
+  createRemediationTask,
   downloadIncidentReport,
   getIncident,
   getIncidentStats,
@@ -141,6 +142,8 @@ export default function IncidentsPage() {
   const [saving, setSaving] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [notifying, setNotifying] = useState(false);
+  // 转整改任务：以当前事件为来源创建任务，避免重复点击
+  const [remediating, setRemediating] = useState(false);
   // 通知通道结果：成功时展示各通道送达情况，失败走 error
   const [notice, setNotice] = useState("");
   // 当前事件的最近通知投递记录：发送后自动刷新
@@ -375,6 +378,40 @@ export default function IncidentsPage() {
       setError(err instanceof ApiError ? err.message : "发送通知失败");
     } finally {
       setNotifying(false);
+    }
+  }
+
+  /** 转整改任务：以当前事件为来源建任务，责任人为当前用户，来源 ID 供整改详情回链。 */
+  async function createRemediationFromIncident() {
+    if (!selected) return;
+    const user = getUser();
+    setRemediating(true);
+    setNotice("");
+    setError("");
+    const lines = [
+      `来源安全事件：${selected.title}`,
+      `严重程度：${SEVERITY_LABEL[selected.severity]}危`,
+      `影响人数：${selected.affected_count}`,
+      `数据类别：${selected.categories.join("、") || "—"}`,
+      `发现时间：${formatTime(selected.discovered_at)}`,
+    ];
+    if (selected.description) lines.push(`事件描述：${selected.description}`);
+    if (selected.measures) lines.push(`已采取措施：${selected.measures}`);
+    try {
+      const task = await createRemediationTask({
+        title: `事件整改：${selected.title}`.slice(0, 200),
+        source: "incident",
+        source_id: selected.id,
+        severity: selected.severity,
+        owner_email: user?.email ?? "",
+        due_at: null,
+        description: lines.join("\n").slice(0, 4000),
+      });
+      setNotice(`已创建整改任务：${task.title}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "创建整改任务失败");
+    } finally {
+      setRemediating(false);
     }
   }
 
@@ -649,6 +686,14 @@ export default function IncidentsPage() {
                       className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
                     >
                       {notifying ? "正在发送…" : "发送通知"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void createRemediationFromIncident()}
+                      disabled={remediating}
+                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                    >
+                      {remediating ? "正在创建…" : "转整改任务"}
                     </button>
                   </div>
                   {notice ? (
