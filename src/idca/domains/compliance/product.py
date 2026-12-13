@@ -547,6 +547,8 @@ class ProductService:
         *,
         status: str | None = None,
         keyword: str | None = None,
+        verdict: str | None = None,
+        fetch_status: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[ProductReview], int]:
@@ -556,6 +558,11 @@ class ProductService:
         text = (keyword or "").strip()
         if text:
             conditions.append(ProductReview.title.ilike(f"%{text}%"))
+        # verdict 用 is not None 判断：空串代表「结论未定稿」，需要精确命中
+        if verdict is not None:
+            conditions.append(ProductReview.verdict == verdict)
+        if fetch_status:
+            conditions.append(ProductReview.fetch_status == fetch_status)
         total = await self.session.scalar(
             select(func.count()).select_from(ProductReview).where(*conditions)
         )

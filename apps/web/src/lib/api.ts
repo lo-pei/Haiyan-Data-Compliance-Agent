@@ -1210,13 +1210,15 @@ export function downloadDpiaReport(
 export function listProductReviews(
   limit = 10,
   offset = 0,
-  filters: { status?: string; keyword?: string } = {},
+  filters: { status?: string; keyword?: string; verdict?: string; fetchStatus?: string } = {},
 ): Promise<ProductReviewPage> {
   const search = new URLSearchParams();
   search.set("limit", String(limit));
   search.set("offset", String(offset));
   if (filters.status) search.set("status", filters.status);
   if (filters.keyword?.trim()) search.set("keyword", filters.keyword.trim());
+  if (filters.verdict) search.set("verdict", filters.verdict);
+  if (filters.fetchStatus) search.set("fetch_status", filters.fetchStatus);
   return request<ProductReviewPage>(`/api/v1/product-reviews?${search}`);
 }
 

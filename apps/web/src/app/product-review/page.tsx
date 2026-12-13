@@ -46,24 +46,40 @@ const VERDICT_COLOR: Record<string, string> = {
 
 // 与下拉选项一致；接口还接受 pending，但页面不提供该筛选
 const PRODUCT_STATUS_VALUES = ["running", "completed", "failed"];
+// 结论筛选：pending 是接口约定值，代表 verdict 为空（未定稿）
+const PRODUCT_VERDICT_VALUES = ["high_risk", "attention", "no_issue", "pending"];
+const PRODUCT_FETCH_VALUES = ["ok", "failed", "skipped"];
 
 /** 从地址栏读取筛选、页码与页大小；非法值回落默认，保证分享/刷新后列表可还原。 */
 function readProductListState(): {
   status: string;
+  verdict: string;
+  fetchStatus: string;
   keyword: string;
   pageIndex: number;
   pageSize: number;
 } {
   if (typeof window === "undefined") {
-    return { status: "", keyword: "", pageIndex: 0, pageSize: PAGE_SIZE };
+    return {
+      status: "",
+      verdict: "",
+      fetchStatus: "",
+      keyword: "",
+      pageIndex: 0,
+      pageSize: PAGE_SIZE,
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status") ?? "";
+  const verdict = params.get("verdict") ?? "";
+  const fetchStatus = params.get("fetch") ?? "";
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
   const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   return {
     status: PRODUCT_STATUS_VALUES.includes(status) ? status : "",
+    verdict: PRODUCT_VERDICT_VALUES.includes(verdict) ? verdict : "",
+    fetchStatus: PRODUCT_FETCH_VALUES.includes(fetchStatus) ? fetchStatus : "",
     keyword: (params.get("q") ?? "").trim().slice(0, 100),
     pageIndex: page,
     pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
@@ -162,6 +178,9 @@ export default function ProductReviewPage() {
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState("");
+  // 结论与取证状态：下拉即时生效，随其他筛选一起入地址栏
+  const [verdictFilter, setVerdictFilter] = useState("");
+  const [fetchFilter, setFetchFilter] = useState("");
   const [keywordDraft, setKeywordDraft] = useState("");
   const [keywordFilter, setKeywordFilter] = useState("");
   // 轮询刷新要沿用当前页码，但不能让「页码变化」触发换页 effect：用 ref 记住偏移
@@ -185,6 +204,8 @@ export default function ProductReviewPage() {
       try {
         const page = await listProductReviews(pageSize, nextOffset, {
           status: statusFilter || undefined,
+          verdict: verdictFilter || undefined,
+          fetchStatus: fetchFilter || undefined,
           keyword: keywordFilter || undefined,
         });
         setItems(page.items);
@@ -204,7 +225,7 @@ export default function ProductReviewPage() {
         setLoading(false);
       }
     },
-    [statusFilter, keywordFilter, pageSize],
+    [statusFilter, verdictFilter, fetchFilter, keywordFilter, pageSize],
   );
 
   // 挂载后先恢复地址栏筛选、页码与页大小，再发第一次列表请求
@@ -212,6 +233,8 @@ export default function ProductReviewPage() {
     const state = readProductListState();
     const restoredOffset = state.pageIndex * state.pageSize;
     setStatusFilter(state.status);
+    setVerdictFilter(state.verdict);
+    setFetchFilter(state.fetchStatus);
     setKeywordDraft(state.keyword);
     setKeywordFilter(state.keyword);
     setPageSize(state.pageSize);
@@ -233,6 +256,8 @@ export default function ProductReviewPage() {
     if (!listRestored) return;
     const params = new URLSearchParams();
     if (statusFilter) params.set("status", statusFilter);
+    if (verdictFilter) params.set("verdict", verdictFilter);
+    if (fetchFilter) params.set("fetch", fetchFilter);
     if (keywordFilter) params.set("q", keywordFilter);
     if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (offset > 0) params.set("page", String(Math.floor(offset / pageSize) + 1));
@@ -242,7 +267,7 @@ export default function ProductReviewPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, statusFilter, keywordFilter, offset, pageSize]);
+  }, [listRestored, statusFilter, verdictFilter, fetchFilter, keywordFilter, offset, pageSize]);
 
   function applyFilters() {
     setKeywordFilter(keywordDraft.trim());
@@ -250,6 +275,8 @@ export default function ProductReviewPage() {
 
   function resetFilters() {
     setStatusFilter("");
+    setVerdictFilter("");
+    setFetchFilter("");
     setKeywordDraft("");
     setKeywordFilter("");
   }
@@ -489,6 +516,33 @@ export default function ProductReviewPage() {
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            结论
+            <select
+              value={verdictFilter}
+              onChange={(event) => setVerdictFilter(event.target.value)}
+              className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              <option value="">全部</option>
+              <option value="high_risk">发现高风险项</option>
+              <option value="attention">发现需关注项</option>
+              <option value="no_issue">未发现明显问题</option>
+              <option value="pending">未定稿</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            取证
+            <select
+              value={fetchFilter}
+              onChange={(event) => setFetchFilter(event.target.value)}
+              className="h-9 min-w-[110px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              <option value="">全部</option>
+              <option value="ok">抓取成功</option>
+              <option value="failed">抓取失败</option>
+              <option value="skipped">未抓取</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
             产品名称
             <input
               value={keywordDraft}
@@ -520,13 +574,13 @@ export default function ProductReviewPage() {
         ) : items.length === 0 ? (
           <div className="py-12 text-center">
             <p className="text-sm text-ink">
-              {statusFilter || keywordFilter
+              {statusFilter || verdictFilter || fetchFilter || keywordFilter
                 ? "没有符合筛选条件的记录"
                 : "还没有产品审查记录"}
             </p>
             <p className="mt-2 text-xs text-ink-muted">
-              {statusFilter || keywordFilter
-                ? "可调整状态或产品名称后重试，或重置筛选。"
+              {statusFilter || verdictFilter || fetchFilter || keywordFilter
+                ? "可调整状态、结论、取证或产品名称后重试，或重置筛选。"
                 : "在上方输入产品网址或粘贴正文后发起审查，页面观测与隐私政策结论会出现在这里。"}
             </p>
           </div>

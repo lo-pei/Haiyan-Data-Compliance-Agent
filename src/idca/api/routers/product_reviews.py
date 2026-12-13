@@ -136,9 +136,21 @@ async def list_product_reviews(
         str | None, Query(pattern="^(pending|running|completed|failed)$")
     ] = None,
     keyword: Annotated[str | None, Query(max_length=100)] = None,
+    verdict: Annotated[
+        str | None, Query(pattern="^(high_risk|attention|no_issue|pending)$")
+    ] = None,
+    fetch_status: Annotated[str | None, Query(pattern="^(ok|failed|skipped)$")] = None,
 ) -> ApiResponse[ProductReviewPage]:
+    # pending 表示结论未定稿（verdict 为空串），供页面筛出未完成/失败记录
+    verdict_value = "" if verdict == "pending" else verdict
     rows, total = await service.ProductService(session).list_products(
-        user.tenant_id, status=status, keyword=keyword, limit=limit, offset=offset
+        user.tenant_id,
+        status=status,
+        keyword=keyword,
+        verdict=verdict_value,
+        fetch_status=fetch_status,
+        limit=limit,
+        offset=offset,
     )
     return ApiResponse(
         data=ProductReviewPage(

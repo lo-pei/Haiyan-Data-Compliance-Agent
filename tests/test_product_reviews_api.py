@@ -532,6 +532,81 @@ async def test_list_filters_by_status_and_title(client, tokens, monkeypatch):
     assert invalid.status_code == 422
 
 
+async def test_list_filters_by_verdict_and_fetch(client, session, tokens):
+    """列表筛选：结论（含 pending=未定稿）与取证状态，total 同条件、非法值 422。"""
+    from conftest import TENANT_A
+
+    from idca.platform.models import ProductReview
+
+    marker = uuid.uuid4().hex[:8]
+    high = ProductReview(
+        tenant_id=TENANT_A,
+        title=f"结论筛选高风险-{marker}",
+        status="completed",
+        verdict="high_risk",
+        verdict_basis={},
+        fetch_status="ok",
+    )
+    attention = ProductReview(
+        tenant_id=TENANT_A,
+        title=f"结论筛选需关注-{marker}",
+        status="completed",
+        verdict="attention",
+        verdict_basis={},
+        fetch_status="ok",
+    )
+    failed = ProductReview(
+        tenant_id=TENANT_A,
+        title=f"结论筛选未定稿-{marker}",
+        status="failed",
+        verdict="",
+        verdict_basis={},
+        fetch_status="failed",
+        fetch_error="抓取失败",
+    )
+    session.add_all([high, attention, failed])
+    await session.commit()
+
+    headers = auth_header(tokens["reviewer"])
+
+    async def query(**params):
+        response = await client.get(
+            "/api/v1/product-reviews",
+            params={"keyword": marker, **params},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    high_risk = await query(verdict="high_risk")
+    assert high_risk["total"] == 1
+    assert high_risk["items"][0]["verdict"] == "high_risk"
+
+    pending = await query(verdict="pending")
+    assert pending["total"] == 1
+    assert pending["items"][0]["id"] == failed.id
+
+    failed_fetch = await query(fetch_status="failed")
+    assert failed_fetch["total"] == 1
+    assert failed_fetch["items"][0]["id"] == failed.id
+
+    combined = await query(verdict="attention", fetch_status="ok")
+    assert combined["total"] == 1
+    assert combined["items"][0]["id"] == attention.id
+
+    missing = await query(verdict="no_issue")
+    assert missing["total"] == 0
+
+    bad_verdict = await client.get(
+        "/api/v1/product-reviews", params={"verdict": "bogus"}, headers=headers
+    )
+    assert bad_verdict.status_code == 422
+    bad_fetch = await client.get(
+        "/api/v1/product-reviews", params={"fetch_status": "bogus"}, headers=headers
+    )
+    assert bad_fetch.status_code == 422
+
+
 async def test_product_retry_refetch_branch(client, session, tokens, monkeypatch):
     from conftest import TENANT_A
     from sqlalchemy import select
