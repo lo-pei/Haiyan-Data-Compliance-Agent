@@ -25,6 +25,7 @@ import type {
 } from "@/lib/types";
 
 const PAGE_SIZE = 20;
+const PAGE_SIZES = [20, 50, 100];
 const AUTO_REFRESH_MS = 15_000;
 const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 const MANAGE_ROLES = ["platform_admin", "tenant_admin"];
@@ -105,14 +106,15 @@ function dateInputValue(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-/** 从地址栏读取请求流水筛选与页码；非法值回落默认，保证分享/刷新后视图可还原。 */
-function readLogListState(): LogFilters & { page: number } {
+/** 从地址栏读取请求流水筛选、页码与页大小；非法值回落默认，保证分享/刷新后视图可还原。 */
+function readLogListState(): LogFilters & { page: number; pageSize: number } {
   if (typeof window === "undefined") {
-    return { ...EMPTY_LOG_FILTERS, page: 0 };
+    return { ...EMPTY_LOG_FILTERS, page: 0, pageSize: PAGE_SIZE };
   }
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage - 1 : 0;
+  const rawSize = Number.parseInt(params.get("size") ?? String(PAGE_SIZE), 10);
   const rawStatus = params.get("status") ?? "";
   const date = (value: string | null): string => {
     const text = (value ?? "").trim();
@@ -124,6 +126,7 @@ function readLogListState(): LogFilters & { page: number } {
   };
   return {
     page,
+    pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
     keyId: (params.get("key") ?? "").trim().slice(0, 64),
     statusCode: STATUS_VALUES.includes(rawStatus) ? rawStatus : "",
     since: date(params.get("since")),
@@ -168,6 +171,7 @@ export default function OpenApiPage() {
   const [items, setItems] = useState<OpenApiRequestLogItem[]>([]);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [logDraft, setLogDraft] = useState<LogFilters>(EMPTY_LOG_FILTERS);
   const [logFilters, setLogFilters] = useState<LogFilters>(EMPTY_LOG_FILTERS);
   const [logsLoading, setLogsLoading] = useState(true);
@@ -247,14 +251,14 @@ export default function OpenApiPage() {
           statusCode: logFilters.statusCode ? Number(logFilters.statusCode) : undefined,
           since: logFilters.since ? `${logFilters.since}T00:00:00` : undefined,
           until: logFilters.until ? `${logFilters.until}T23:59:59` : undefined,
-          limit: PAGE_SIZE,
-          offset: pageIndex * PAGE_SIZE,
+          limit: pageSize,
+          offset: pageIndex * pageSize,
         });
         setItems(page.items);
         setTotal(page.total);
         setLogsError("");
         // 地址栏带来的页码可能越界：钳制到最后一页（无记录时回第 1 页）
-        const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+        const lastPage = Math.max(0, Math.ceil(page.total / pageSize) - 1);
         if (pageIndex > lastPage) setPageIndex(lastPage);
       } catch (err) {
         if (err instanceof ApiError && err.status === 403) {
@@ -266,7 +270,7 @@ export default function OpenApiPage() {
         if (!silent) setLogsLoading(false);
       }
     },
-    [logFilters, pageIndex],
+    [logFilters, pageIndex, pageSize],
   );
 
   useEffect(() => {
@@ -281,6 +285,7 @@ export default function OpenApiPage() {
     setLogDraft(filters);
     setLogFilters(filters);
     setPageIndex(state.page);
+    setPageSize(state.pageSize);
     setLogRestored(true);
   }, []);
 
@@ -291,6 +296,7 @@ export default function OpenApiPage() {
     if (logFilters.statusCode) params.set("status", logFilters.statusCode);
     if (logFilters.since) params.set("since", logFilters.since);
     if (logFilters.until) params.set("until", logFilters.until);
+    if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
     const query = params.toString();
     window.history.replaceState(
@@ -298,7 +304,7 @@ export default function OpenApiPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [logRestored, logFilters, pageIndex]);
+  }, [logRestored, logFilters, pageIndex, pageSize]);
 
   useEffect(() => {
     if (allowed && logRestored) void refreshLogs();
@@ -487,7 +493,7 @@ export default function OpenApiPage() {
     setLogFilters(EMPTY_LOG_FILTERS);
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const subsetUrl = meta ? meta.docs.replace(/\/docs$/, "/open/v1/openapi.json") : "#";
 
   return (
@@ -1086,8 +1092,26 @@ export default function OpenApiPage() {
 
               {items.length > 0 ? (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
-                  <span className="font-mono">
-                    共 {total} 条 · 每页 {PAGE_SIZE} 条
+                  <span className="flex flex-wrap items-center gap-2 font-mono">
+                    共 {total} 条
+                    <label className="flex items-center gap-1 font-sans">
+                      每页
+                      <select
+                        value={pageSize}
+                        onChange={(event) => {
+                          setPageSize(Number(event.target.value));
+                          setPageIndex(0);
+                        }}
+                        className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                      >
+                        {PAGE_SIZES.map((size) => (
+                          <option key={size} value={size}>
+                            {size}
+                          </option>
+                        ))}
+                      </select>
+                      条
+                    </label>
                   </span>
                   <div className="flex items-center gap-4">
                     <button
@@ -1104,7 +1128,7 @@ export default function OpenApiPage() {
                     <button
                       type="button"
                       onClick={() => setPageIndex((index) => index + 1)}
-                      disabled={(pageIndex + 1) * PAGE_SIZE >= total}
+                      disabled={(pageIndex + 1) * pageSize >= total}
                       className="text-ink underline underline-offset-4 disabled:text-ink-muted/40 disabled:no-underline"
                     >
                       下一页
