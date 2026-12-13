@@ -16,13 +16,19 @@ import {
   getRemediationStats,
   getRemediationTask,
   getUser,
+  listAlertDeliveries,
   listRemediationTasks,
   rejectRemediationReopenRequest,
   transitionRemediationTask,
   updateRemediationTask,
   uploadRemediationAttachment,
 } from "@/lib/api";
-import type { ApprovalGroup, RemediationStats, RemediationTask } from "@/lib/types";
+import type {
+  AlertDelivery,
+  ApprovalGroup,
+  RemediationStats,
+  RemediationTask,
+} from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const PAGE_SIZES = [10, 20, 50];
@@ -47,6 +53,11 @@ const SEVERITY_COLOR: Record<string, string> = {
   high: "text-danger",
   medium: "text-warn",
   low: "text-ink-muted",
+};
+const DELIVERY_EVENT_LABEL: Record<string, string> = {
+  remediation_task_reminded: "到期提醒",
+  remediation_task_escalated: "逾期升级",
+  remediation_task_transferred: "转派通知",
 };
 const ACTION_LABEL: Record<string, string> = {
   create: "创建任务",
@@ -177,6 +188,26 @@ export default function RemediationPage() {
   const [batchOwner, setBatchOwner] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchNotice, setBatchNotice] = useState("");
+  // 当前任务的通知投递记录：提醒/升级/转派，最近 5 条
+  const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
+
+  useEffect(() => {
+    if (!selected) {
+      setDeliveries([]);
+      return;
+    }
+    let active = true;
+    void listAlertDeliveries({ related_id: selected.id, limit: 5 })
+      .then((page) => {
+        if (active) setDeliveries(page.items);
+      })
+      .catch(() => {
+        if (active) setDeliveries([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selected]);
 
   useEffect(() => {
     const user = getUser();
@@ -990,6 +1021,37 @@ export default function RemediationPage() {
                       </>
                     ) : null}
                   </div>
+                </div>
+
+                <div className="mt-4 border-t border-line pt-4">
+                  <h3 className="text-xs tracking-wider text-ink-muted">通知记录</h3>
+                  {deliveries.length === 0 ? (
+                    <p className="mt-2 text-xs text-ink-muted">
+                      暂无提醒/升级/转派通知记录，或记录不可读。
+                    </p>
+                  ) : (
+                    <ul className="mt-2 space-y-1 text-[11px] text-ink-muted">
+                      {deliveries.map((item) => (
+                        <li key={item.id} className="flex flex-wrap gap-x-3">
+                          <span className="font-mono">{formatTime(item.created_at)}</span>
+                          <span>
+                            {DELIVERY_EVENT_LABEL[item.event] ?? item.event}
+                          </span>
+                          <span>{item.channel === "email" ? "邮件" : "Webhook"}</span>
+                          <span
+                            className={item.status === "sent" ? "text-ok" : "text-danger"}
+                          >
+                            {item.status === "sent" ? "已送达" : "失败"}
+                          </span>
+                          {item.status === "failed" && item.last_error ? (
+                            <span className="text-danger">
+                              {item.last_error.slice(0, 60)}
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 <div className="mt-4 border-t border-line pt-4">
