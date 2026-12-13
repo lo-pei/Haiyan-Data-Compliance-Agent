@@ -113,6 +113,8 @@ export default function IncidentsPage() {
   const [status, setStatus] = useState("");
   // 类别下钻：点击看板类别后筛选列表，空串表示全部
   const [category, setCategory] = useState("");
+  // 类别分布默认只展示前 5 类，可展开全部
+  const [showAllCategories, setShowAllCategories] = useState(false);
   const [statsDays, setStatsDays] = useState(7);
   // 地址栏恢复完成前不发请求，避免先拉默认列表再纠正
   const [listRestored, setListRestored] = useState(false);
@@ -637,25 +639,38 @@ export default function IncidentsPage() {
                     <p className="text-[11px] text-ink-muted">类别分布</p>
                     <p className="mt-1 flex max-w-[28ch] flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-ink-muted">
                       {Object.keys(stats.by_category).length > 0 ? (
-                        Object.entries(stats.by_category)
-                          .slice(0, 5)
-                          .map(([name, count]) => (
+                        <>
+                          {Object.entries(stats.by_category)
+                            .slice(0, showAllCategories ? undefined : 5)
+                            .map(([name, count]) => (
+                              <button
+                                key={name}
+                                type="button"
+                                onClick={() => {
+                                  setCategory(category === name ? "" : name);
+                                  setPageIndex(0);
+                                }}
+                                className={`underline-offset-4 hover:text-ink ${
+                                  category === name
+                                    ? "text-ink underline"
+                                    : "hover:underline"
+                                }`}
+                              >
+                                {name} {count}
+                              </button>
+                            ))}
+                          {Object.keys(stats.by_category).length > 5 ? (
                             <button
-                              key={name}
                               type="button"
-                              onClick={() => {
-                                setCategory(category === name ? "" : name);
-                                setPageIndex(0);
-                              }}
-                              className={`underline-offset-4 hover:text-ink ${
-                                category === name
-                                  ? "text-ink underline"
-                                  : "hover:underline"
-                              }`}
+                              onClick={() => setShowAllCategories((value) => !value)}
+                              className="text-ink-muted underline underline-offset-4 hover:text-ink"
                             >
-                              {name} {count}
+                              {showAllCategories
+                                ? "收起"
+                                : `展开全部（${Object.keys(stats.by_category).length}）`}
                             </button>
-                          ))
+                          ) : null}
+                        </>
                       ) : (
                         <span>—</span>
                       )}
