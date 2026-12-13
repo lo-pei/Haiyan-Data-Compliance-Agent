@@ -209,6 +209,8 @@ export default function AuditPage() {
   const [items, setItems] = useState<AuditLogItem[]>([]);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  // 页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [pageJumpDraft, setPageJumpDraft] = useState("");
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
@@ -345,6 +347,14 @@ export default function AuditPage() {
   }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  /** 页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页，跳转后清空输入。 */
+  function jumpToPage() {
+    const target = Number.parseInt(pageJumpDraft, 10);
+    if (Number.isNaN(target)) return;
+    setPageIndex(Math.min(Math.max(target, 1), pageCount) - 1);
+    setPageJumpDraft("");
+  }
 
   return (
     <AppShell active="audit">
@@ -574,8 +584,29 @@ export default function AuditPage() {
                   >
                     上一页
                   </button>
-                  <span className="font-mono">
+                  <span className="flex items-center gap-2 font-mono">
                     第 {pageIndex + 1} / {pageCount} 页
+                    <span className="flex items-center gap-1 font-sans">
+                      跳至
+                      <input
+                        value={pageJumpDraft}
+                        onChange={(event) => setPageJumpDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") jumpToPage();
+                        }}
+                        inputMode="numeric"
+                        placeholder={String(pageIndex + 1)}
+                        aria-label="跳转页码"
+                        className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={jumpToPage}
+                        className="text-ink underline underline-offset-4"
+                      >
+                        跳转
+                      </button>
+                    </span>
                   </span>
                   <button
                     type="button"
