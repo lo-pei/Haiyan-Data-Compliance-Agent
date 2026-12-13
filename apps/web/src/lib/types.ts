@@ -1205,6 +1205,8 @@ export type CrossBorderAssessment = {
   boundary_notes: string[];
   conclusion: string;
   status: "completed" | "draft";
+  previous_id: string | null;
+  version: number;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -1215,6 +1217,31 @@ export type CrossBorderPage = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type CrossBorderVersionBrief = {
+  id: string;
+  title: string;
+  version: number;
+  route: string;
+  route_label: string;
+  status: "completed" | "draft";
+  created_at: string;
+};
+
+export type CrossBorderAnswerChange = {
+  id: string;
+  text: string;
+  base_value: string;
+  target_value: string;
+};
+
+export type CrossBorderCompare = {
+  base: CrossBorderVersionBrief;
+  target: CrossBorderVersionBrief;
+  route_changed: boolean;
+  changes: CrossBorderAnswerChange[];
+  unchanged: number;
 };
 
 export type IncidentSla = {

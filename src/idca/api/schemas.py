@@ -1972,6 +1972,32 @@ class CrossBorderTemplateRead(BaseModel):
 class CrossBorderCreate(BaseModel):
     title: str
     answers: dict[str, str | list[str]] = {}
+    previous_id: str | None = Field(default=None, max_length=36)
+
+
+class CrossBorderVersionBrief(BaseModel):
+    id: str
+    title: str
+    version: int
+    route: str
+    route_label: str
+    status: str
+    created_at: datetime
+
+
+class CrossBorderAnswerChange(BaseModel):
+    id: str
+    text: str
+    base_value: str
+    target_value: str
+
+
+class CrossBorderCompareRead(BaseModel):
+    base: CrossBorderVersionBrief
+    target: CrossBorderVersionBrief
+    route_changed: bool
+    changes: list[CrossBorderAnswerChange]
+    unchanged: int
 
 
 class CrossBorderRead(BaseModel):
@@ -1990,6 +2016,8 @@ class CrossBorderRead(BaseModel):
     boundary_notes: list
     conclusion: str
     status: str
+    previous_id: str | None = None
+    version: int = 1
     created_by: str
     created_at: datetime
     updated_at: datetime

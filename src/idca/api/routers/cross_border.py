@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request, Response
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
     ApiResponse,
+    CrossBorderCompareRead,
     CrossBorderCreate,
     CrossBorderExemptionRead,
     CrossBorderPage,
@@ -53,7 +54,7 @@ async def create_assessment(
     user: WorkflowWriteUser,
     payload: CrossBorderCreate,
 ) -> ApiResponse[CrossBorderRead]:
-    """提交出境评估：严格校验答案，按规则表判定路径并列出义务与缺项。"""
+    """提交出境评估：严格校验答案，按规则表判定路径并列出义务与缺项；可基于上一次评估再评估。"""
     try:
         item = await service.create_assessment(
             session,
@@ -61,7 +62,10 @@ async def create_assessment(
             created_by=user.email,
             title=payload.title,
             answers=payload.answers,
+            previous_id=payload.previous_id,
         )
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
 
@@ -81,6 +85,8 @@ async def create_assessment(
             "exemptions": len(exemptions) if isinstance(exemptions, list) else 0,
             "non_sensitive_volume": payload.answers.get("non_sensitive_volume", ""),
             "has_important_data": payload.answers.get("has_important_data", ""),
+            "version": item.version,
+            "previous_id": item.previous_id,
         },
     )
     return ApiResponse(data=CrossBorderRead.model_validate(item), trace_id=_trace(request))
@@ -134,6 +140,28 @@ async def get_assessment(
     if item is None:
         raise NotFoundError("出境评估不存在")
     return ApiResponse(data=CrossBorderRead.model_validate(item), trace_id=_trace(request))
+
+
+@router.get("/{assessment_id}/compare", response_model=ApiResponse[CrossBorderCompareRead])
+async def compare_assessment(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    assessment_id: str,
+    with_id: Annotated[str, Query(alias="with", min_length=1, max_length=36)],
+) -> ApiResponse[CrossBorderCompareRead]:
+    """版本对比：逐题答案差异与路径变化，基准为路径中的评估。"""
+    try:
+        data = await service.compare_assessments(
+            session, user.tenant_id, assessment_id, with_id
+        )
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(
+        data=CrossBorderCompareRead(**data), trace_id=_trace(request)
+    )
 
 
 @router.get("/{assessment_id}/report")

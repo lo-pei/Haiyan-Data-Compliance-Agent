@@ -444,12 +444,28 @@ async def create_assessment(
     created_by: str,
     title: str,
     answers: dict,
+    previous_id: str | None = None,
 ) -> CrossBorderAssessment:
     title = (title or "").strip()
     if not title:
         raise ValueError("评估标题不能为空")
     if len(title) > MAX_TITLE:
         raise ValueError(f"评估标题不能超过 {MAX_TITLE} 字")
+    previous = None
+    if previous_id:
+        previous = await get_assessment(session, tenant_id, previous_id)
+        if previous is None:
+            raise LookupError("上一次评估不存在")
+        successor = await session.scalar(
+            select(func.count())
+            .select_from(CrossBorderAssessment)
+            .where(
+                CrossBorderAssessment.tenant_id == tenant_id,
+                CrossBorderAssessment.previous_id == previous.id,
+            )
+        )
+        if successor:
+            raise ValueError("该评估已有后续版本，请基于最新版本再评估")
     result = evaluate(answers)
     item = CrossBorderAssessment(
         tenant_id=tenant_id,
@@ -465,6 +481,8 @@ async def create_assessment(
         boundary_notes=result["boundary_notes"],
         conclusion=result["conclusion"],
         status=result["status"],
+        previous_id=previous.id if previous else None,
+        version=previous.version + 1 if previous else 1,
         created_by=(created_by or "")[:120],
     )
     session.add(item)
@@ -508,6 +526,88 @@ async def get_assessment(
     if item is None or item.tenant_id != tenant_id:
         return None
     return item
+
+
+def _brief(item: CrossBorderAssessment) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "version": item.version,
+        "route": item.route,
+        "route_label": item.route_label,
+        "status": item.status,
+        "created_at": item.created_at,
+    }
+
+
+def _answer_display(question: dict, value) -> str:
+    """把答案转成展示文本；自填文本超长截断，避免对比面板被撑开。"""
+    if value in (None, "", []):
+        return "未填写"
+    if question["type"] == "multi":
+        selected = set(value if isinstance(value, list) else [])
+        labels = [
+            option["label"]
+            for option in question.get("options", [])
+            if option["key"] in selected
+        ]
+        return "；".join(labels) if labels else "未填写"
+    if question["type"] == "single":
+        return _option_label(question, str(value))
+    text = str(value).strip()
+    if not text:
+        return "未填写"
+    return text if len(text) <= 80 else f"{text[:80]}…"
+
+
+def _answers_same(question: dict, base_value, target_value) -> bool:
+    if question["type"] == "multi":
+        base_list = base_value if isinstance(base_value, list) else []
+        target_list = target_value if isinstance(target_value, list) else []
+        return sorted(str(item) for item in base_list) == sorted(
+            str(item) for item in target_list
+        )
+    return str(base_value or "").strip() == str(target_value or "").strip()
+
+
+async def compare_assessments(
+    session: AsyncSession,
+    tenant_id: str,
+    base_id: str,
+    target_id: str,
+) -> dict:
+    """版本对比：逐题对比两次评估的答案，并给出路径是否变化。"""
+    if base_id == target_id:
+        raise ValueError("不能与自身对比")
+    base = await get_assessment(session, tenant_id, base_id)
+    target = await get_assessment(session, tenant_id, target_id)
+    if base is None or target is None:
+        raise LookupError("出境评估不存在")
+    base_answers = base.answers or {}
+    target_answers = target.answers or {}
+    changes: list[dict] = []
+    unchanged = 0
+    for question in kb.QUESTIONS:
+        before_raw = base_answers.get(question["id"])
+        after_raw = target_answers.get(question["id"])
+        if _answers_same(question, before_raw, after_raw):
+            unchanged += 1
+            continue
+        changes.append(
+            {
+                "id": question["id"],
+                "text": question["text"],
+                "base_value": _answer_display(question, before_raw),
+                "target_value": _answer_display(question, after_raw),
+            }
+        )
+    return {
+        "base": _brief(base),
+        "target": _brief(target),
+        "route_changed": base.route != target.route,
+        "changes": changes,
+        "unchanged": unchanged,
+    }
 
 
 # ---------- 报告 ----------

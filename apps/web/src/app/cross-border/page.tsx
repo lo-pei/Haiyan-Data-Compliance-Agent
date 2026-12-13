@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  compareCrossBorder,
   createCrossBorder,
   downloadCrossBorderReport,
   getCrossBorder,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/api";
 import type {
   CrossBorderAssessment,
+  CrossBorderCompare,
   CrossBorderObligation,
   CrossBorderQuestion,
   CrossBorderTemplate,
@@ -98,6 +100,11 @@ export default function CrossBorderPage() {
   const restoredOffsetRef = useRef(0);
   const restoredOnceRef = useRef(false);
   const [selected, setSelected] = useState<CrossBorderAssessment | null>(null);
+  // 再评估：以某次历史评估为上一版本，提交时带 previous_id
+  const [reevaluateOf, setReevaluateOf] = useState<CrossBorderAssessment | null>(null);
+  // 版本对比：当前评估 vs 上一版本（基准在前）
+  const [comparison, setComparison] = useState<CrossBorderCompare | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState("");
@@ -233,8 +240,11 @@ export default function CrossBorderPage() {
       const result = await createCrossBorder({
         title: title.trim(),
         answers: payloadAnswers,
+        previous_id: reevaluateOf?.id,
       });
       setSelected(result);
+      setComparison(null);
+      setReevaluateOf(null);
       await loadList(0);
       setNotice(
         result.status === "completed"
@@ -253,8 +263,46 @@ export default function CrossBorderPage() {
     setNotice("");
     try {
       setSelected(await getCrossBorder(assessmentId));
+      setComparison(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "读取评估失败");
+    }
+  }
+
+  /** 以某次评估为上一版本：回填标题与答案，提交时带 previous_id。 */
+  function startReevaluate(item: CrossBorderAssessment) {
+    setReevaluateOf(item);
+    setTitle(item.title);
+    if (template) {
+      const next: Record<string, string | string[]> = {};
+      for (const question of template.questions) {
+        const value = item.answers[question.id];
+        next[question.id] =
+          question.type === "multi"
+            ? Array.isArray(value)
+              ? [...value]
+              : []
+            : typeof value === "string"
+              ? value
+              : "";
+      }
+      setAnswers(next);
+    }
+    setComparison(null);
+    setError("");
+    setNotice("");
+  }
+
+  /** 加载当前评估与上一版本的差异对比（基准为上一版本）。 */
+  async function loadComparison(item: CrossBorderAssessment) {
+    if (!item.previous_id) return;
+    setComparing(true);
+    try {
+      setComparison(await compareCrossBorder(item.previous_id, item.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载版本对比失败");
+    } finally {
+      setComparing(false);
     }
   }
 
@@ -376,6 +424,21 @@ export default function CrossBorderPage() {
 
       <section className="mt-6 border border-line bg-surface px-6 py-6">
         <h2 className="text-sm text-ink">场景问卷</h2>
+        {reevaluateOf ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line px-3 py-2">
+            <p className="text-xs leading-5 text-ink-muted">
+              以「{reevaluateOf.title}」v{reevaluateOf.version} 为上一版本，提交后生成
+              v{reevaluateOf.version + 1}；答案已回填，可修改后重新判定。
+            </p>
+            <button
+              type="button"
+              onClick={() => setReevaluateOf(null)}
+              className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+            >
+              取消再评估
+            </button>
+          </div>
+        ) : null}
         {loading || !template ? (
           <p className="py-8 text-xs text-ink-muted">正在加载问卷…</p>
         ) : (
@@ -405,7 +468,7 @@ export default function CrossBorderPage() {
                 disabled={busy}
                 className="h-11 border border-ink px-5 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
               >
-                {busy ? "判定中…" : "提交评估"}
+                {busy ? "判定中…" : reevaluateOf ? "生成再评估" : "提交评估"}
               </button>
             </div>
           </>
@@ -498,7 +561,7 @@ export default function CrossBorderPage() {
                       {item.title}
                     </span>
                     <span className="font-mono text-[11px] text-ink-muted">
-                      规则 {item.rule_version}
+                      规则 {item.rule_version} · v{item.version}
                     </span>
                   </td>
                   <td className="hidden py-3 pr-4 text-xs text-ink sm:table-cell">
@@ -607,7 +670,8 @@ export default function CrossBorderPage() {
               <h2 className="font-serif text-xl text-ink">{selected.title}</h2>
               <p className="mt-1 text-sm text-ink">{selected.route_label || "待补充必答项"}</p>
               <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                问卷 {selected.questionnaire_version} · 规则 {selected.rule_version} ·{" "}
+                v{selected.version} · 问卷 {selected.questionnaire_version} · 规则{" "}
+                {selected.rule_version} ·{" "}
                 {selected.status === "completed" ? "已完成" : "草稿"}
               </p>
             </div>
@@ -636,8 +700,92 @@ export default function CrossBorderPage() {
               >
                 {exporting === "pdf" ? "导出中…" : "导出 PDF"}
               </button>
+              {selected.previous_id ? (
+                <button
+                  type="button"
+                  onClick={() => void loadComparison(selected)}
+                  disabled={comparing}
+                  className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                >
+                  {comparing ? "正在对比…" : "与上一版本对比"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => startReevaluate(selected)}
+                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink"
+              >
+                基于此版本再评估
+              </button>
             </div>
           </div>
+
+          {selected && comparison && comparison.target.id === selected.id ? (
+            <div className="mt-4 border border-line bg-surface px-4 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-xs text-ink-muted">
+                    版本对比 v{comparison.base.version} → v{comparison.target.version}
+                  </p>
+                  <p className="mt-1 text-sm text-ink">
+                    {comparison.route_changed
+                      ? `判定路径 ${comparison.base.route_label || "待补充"} → ${
+                          comparison.target.route_label || "待补充"
+                        }`
+                      : `判定路径不变（${comparison.target.route_label || "待补充"}）`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setComparison(null)}
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  收起
+                </button>
+              </div>
+              {comparison.changes.length === 0 ? (
+                <p className="mt-3 border-t border-line pt-3 text-xs text-ink-muted">
+                  答案与上一版本一致（共 {comparison.unchanged} 题）。
+                </p>
+              ) : (
+                <>
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full border-collapse border-t border-line text-left text-[13px]">
+                      <thead>
+                        <tr className="text-xs text-ink-muted">
+                          <th className="py-2 pr-3 font-normal">问题</th>
+                          <th className="py-2 pr-3 font-normal">
+                            v{comparison.base.version}
+                          </th>
+                          <th className="py-2 font-normal">
+                            v{comparison.target.version}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparison.changes.map((change) => (
+                          <tr key={change.id} className="border-t border-line align-top">
+                            <td className="py-2 pr-3 leading-5 text-ink">
+                              {change.text}
+                            </td>
+                            <td className="py-2 pr-3 leading-5 text-ink-muted">
+                              {change.base_value}
+                            </td>
+                            <td className="py-2 leading-5 text-ink">
+                              {change.target_value}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-2 text-[11px] text-ink-muted">
+                    另有 {comparison.unchanged} 题未变化；自填文本超过 80 字只显示前 80 字。
+                  </p>
+                </>
+              )}
+            </div>
+          ) : null}
 
           {selected.missing.length > 0 ? (
             <div className="mt-4 border-l-2 border-warn pl-3">

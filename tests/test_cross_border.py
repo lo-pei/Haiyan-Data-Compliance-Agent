@@ -287,3 +287,97 @@ async def test_list_filters(client, tokens):
     assert bad_status.status_code == 422
     bad_route = await client.get(f"{CROSS}?route=unknown", headers=headers)
     assert bad_route.status_code == 422
+
+
+async def test_reevaluate_and_compare(client, tokens, session):
+    """再评估：版本链、禁止从旧版本分叉、版本对比与审计字段。"""
+    from conftest import TENANT_A
+
+    from idca.platform.audit import list_audit_logs
+
+    headers = auth_header(tokens["reviewer"])
+    first_response = await client.post(
+        CROSS,
+        json={"title": "出境版本链-初评", "answers": answers()},
+        headers=headers,
+    )
+    assert first_response.status_code == 201, first_response.text
+    first = first_response.json()["data"]
+    assert first["version"] == 1
+    assert first["previous_id"] is None
+    assert first["route"] == "exempt"
+
+    second_response = await client.post(
+        CROSS,
+        json={
+            "title": "出境版本链-再评",
+            "answers": answers(
+                non_sensitive_volume="10w_100w", purpose="跨境售后支持"
+            ),
+            "previous_id": first["id"],
+        },
+        headers=headers,
+    )
+    assert second_response.status_code == 201, second_response.text
+    second = second_response.json()["data"]
+    assert second["version"] == 2
+    assert second["previous_id"] == first["id"]
+    assert second["route"] == "standard_contract_or_certification"
+
+    comparison = await client.get(
+        f"{CROSS}/{first['id']}/compare",
+        params={"with": second["id"]},
+        headers=headers,
+    )
+    assert comparison.status_code == 200, comparison.text
+    data = comparison.json()["data"]
+    assert data["base"]["id"] == first["id"]
+    assert data["target"]["id"] == second["id"]
+    assert data["route_changed"] is True
+    changed = {item["id"]: item for item in data["changes"]}
+    assert "non_sensitive_volume" in changed
+    assert changed["purpose"]["target_value"] == "跨境售后支持"
+
+    # 已有后续版本后不允许从旧版本分叉
+    branch = await client.post(
+        CROSS,
+        json={
+            "title": "出境版本链-分叉",
+            "answers": answers(),
+            "previous_id": first["id"],
+        },
+        headers=headers,
+    )
+    assert branch.status_code == 422
+    assert "后续版本" in branch.json()["message"]
+
+    missing = await client.post(
+        CROSS,
+        json={
+            "title": "出境版本链-缺失",
+            "answers": answers(),
+            "previous_id": "no-such-assessment",
+        },
+        headers=headers,
+    )
+    assert missing.status_code == 404
+
+    same = await client.get(
+        f"{CROSS}/{first['id']}/compare",
+        params={"with": first["id"]},
+        headers=headers,
+    )
+    assert same.status_code == 422
+
+    outsider = await client.get(
+        f"{CROSS}/{second['id']}/compare",
+        params={"with": first["id"]},
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert outsider.status_code == 404
+
+    rows, _ = await list_audit_logs(
+        session, TENANT_A, event="cross_border_created", limit=5
+    )
+    assert rows[0].detail["version"] == 2
+    assert rows[0].detail["previous_id"] == first["id"]

@@ -23,6 +23,7 @@ import type {
   ClassificationRuleVersionPage,
   ClassificationSettings,
   CrossBorderAssessment,
+  CrossBorderCompare,
   CrossBorderPage,
   CrossBorderTemplate,
   DataMap,
@@ -1308,11 +1309,21 @@ export function getCrossBorderTemplate(): Promise<CrossBorderTemplate> {
 export function createCrossBorder(payload: {
   title: string;
   answers: Record<string, string | string[]>;
+  previous_id?: string;
 }): Promise<CrossBorderAssessment> {
   return request<CrossBorderAssessment>("/api/v1/cross-border", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function compareCrossBorder(
+  assessmentId: string,
+  withId: string,
+): Promise<CrossBorderCompare> {
+  return request<CrossBorderCompare>(
+    `/api/v1/cross-border/${assessmentId}/compare?with=${encodeURIComponent(withId)}`,
+  );
 }
 
 export function listCrossBorder(
