@@ -61,6 +61,9 @@ const QA_LAW_QUERY = "qaLaw";
 const QA_KEYWORD_QUERY = "qaKeyword";
 const QA_SINCE_QUERY = "qaSince";
 const QA_UNTIL_QUERY = "qaUntil";
+// 反馈统计时间窗口单独入地址栏：只影响统计看板，不影响记录列表
+const FEEDBACK_SINCE_QUERY = "fbSince";
+const FEEDBACK_UNTIL_QUERY = "fbUntil";
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -360,9 +363,21 @@ function readQueryDate(value: string | null): string {
   return Number.isNaN(new Date(`${value}T00:00:00`).getTime()) ? "" : value;
 }
 
-/** 从地址栏读取问答记录页码、页大小与筛选；非法值回落默认，页码越界由首次加载后钳制。 */
-function readQaListState(): { page: number; size: number; filters: QaFilters } {
-  const empty = { page: 0, size: QA_PAGE_SIZE, filters: { ...EMPTY_QA_FILTERS } };
+/** 从地址栏读取问答记录页码、页大小、筛选与反馈统计窗口；非法值回落默认，页码越界由首次加载后钳制。 */
+function readQaListState(): {
+  page: number;
+  size: number;
+  filters: QaFilters;
+  feedbackSince: string;
+  feedbackUntil: string;
+} {
+  const empty = {
+    page: 0,
+    size: QA_PAGE_SIZE,
+    filters: { ...EMPTY_QA_FILTERS },
+    feedbackSince: "",
+    feedbackUntil: "",
+  };
   if (typeof window === "undefined") return empty;
   const params = new URLSearchParams(window.location.search);
   const page = Number.parseInt(params.get(QA_PAGE_QUERY) ?? "", 10);
@@ -378,6 +393,8 @@ function readQaListState(): { page: number; size: number; filters: QaFilters } {
       since: readQueryDate(params.get(QA_SINCE_QUERY)),
       until: readQueryDate(params.get(QA_UNTIL_QUERY)),
     },
+    feedbackSince: readQueryDate(params.get(FEEDBACK_SINCE_QUERY)),
+    feedbackUntil: readQueryDate(params.get(FEEDBACK_UNTIL_QUERY)),
   };
 }
 
@@ -401,9 +418,9 @@ export default function LawPage() {
   // 页码跳转输入草稿：跳转后清空，占位符显示当前页
   const [qaPageDraft, setQaPageDraft] = useState("");
   const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
-  // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史）
-  const [feedbackSince, setFeedbackSince] = useState("");
-  const [feedbackUntil, setFeedbackUntil] = useState("");
+  // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史），随地址栏恢复
+  const [feedbackSince, setFeedbackSince] = useState(qaUrlState.feedbackSince);
+  const [feedbackUntil, setFeedbackUntil] = useState(qaUrlState.feedbackUntil);
   const [qaHistoryError, setQaHistoryError] = useState("");
   // 已应用的筛选与草稿都从地址栏恢复：恢复后草稿与生效条件一致，避免显示与结果不符
   const [qaDraft, setQaDraft] = useState<QaFilters>(() => ({ ...qaUrlState.filters }));
@@ -540,7 +557,7 @@ export default function LawPage() {
     if (allowed) void loadQaRecords();
   }, [allowed, loadQaRecords]);
 
-  // 问答记录页码、页大小与已应用筛选写入地址栏（非默认才写、其余参数原样保留），刷新与分享可恢复
+  // 问答记录页码、页大小、已应用筛选与反馈统计窗口写入地址栏（非默认才写、其余参数原样保留），刷新与分享可恢复
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -559,11 +576,20 @@ export default function LawPage() {
       if (value) params.set(key, value);
       else params.delete(key);
     }
+    // 反馈统计窗口只影响统计看板，与记录筛选分开入地址栏
+    const feedbackParams: [string, string][] = [
+      [FEEDBACK_SINCE_QUERY, feedbackSince],
+      [FEEDBACK_UNTIL_QUERY, feedbackUntil],
+    ];
+    for (const [key, value] of feedbackParams) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const search = params.toString();
     const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
     if (next !== current) window.history.replaceState(null, "", next);
-  }, [qaFilters, qaRecordPage, qaPageSize]);
+  }, [qaFilters, qaRecordPage, qaPageSize, feedbackSince, feedbackUntil]);
 
   function applyQaFilters() {
     setQaFilters(qaDraft);
