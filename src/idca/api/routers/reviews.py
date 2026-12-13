@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -36,7 +37,7 @@ from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown, b
 from idca.domains.reviews.service import ReviewService
 from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
-from idca.platform.errors import AppError
+from idca.platform.errors import AppError, InvalidPayloadError
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
@@ -270,10 +271,22 @@ async def list_review_decisions(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     decision: Annotated[str | None, Query(pattern="^(accepted|rejected)$")] = None,
+    actor: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> ApiResponse[FindingDecisionPage]:
     """复核历史：每次采纳/驳回一行，时间倒序，用于追溯谁在什么时候改了什么。"""
+    if since and until and since > until:
+        raise InvalidPayloadError("开始时间不能晚于结束时间")
     items, total = await ReviewService(session).list_decisions(
-        user.tenant_id, review_id, limit=limit, offset=offset, decision=decision
+        user.tenant_id,
+        review_id,
+        limit=limit,
+        offset=offset,
+        decision=decision,
+        actor=(actor or "").strip()[:255] or None,
+        since=since,
+        until=until,
     )
     return ApiResponse(
         data=FindingDecisionPage(

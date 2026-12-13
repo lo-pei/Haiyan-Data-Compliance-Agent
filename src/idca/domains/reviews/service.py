@@ -620,6 +620,9 @@ class ReviewService:
         limit: int = 50,
         offset: int = 0,
         decision: str | None = None,
+        actor: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
     ) -> tuple[list[FindingDecision], int]:
         """按审查查复核历史，时间倒序；审查不存在或跨租户直接 404。"""
         owned = await self.session.scalar(
@@ -635,6 +638,12 @@ class ReviewService:
         ]
         if decision:
             conditions.append(FindingDecision.decision == decision)
+        if actor:
+            conditions.append(FindingDecision.actor_email == actor)
+        if since is not None:
+            conditions.append(FindingDecision.created_at >= since)
+        if until is not None:
+            conditions.append(FindingDecision.created_at <= until)
         total = await self.session.scalar(
             select(func.count()).select_from(FindingDecision).where(*conditions)
         )

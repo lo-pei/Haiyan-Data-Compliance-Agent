@@ -236,13 +236,16 @@ export function listFindingDecisions(
   reviewId: string,
   limit = 10,
   offset = 0,
-  decision = "",
+  filters: { decision?: string; actor?: string; since?: string; until?: string } = {},
 ): Promise<FindingDecisionPage> {
   const params = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
   });
-  if (decision) params.set("decision", decision);
+  if (filters.decision) params.set("decision", filters.decision);
+  if (filters.actor) params.set("actor", filters.actor);
+  if (filters.since) params.set("since", `${filters.since}T00:00:00`);
+  if (filters.until) params.set("until", `${filters.until}T23:59:59`);
   return request<FindingDecisionPage>(
     `/api/v1/reviews/${reviewId}/decisions?${params.toString()}`,
   );

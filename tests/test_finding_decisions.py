@@ -108,6 +108,56 @@ async def test_decision_history_filter(client, tokens):
     assert bad.status_code == 422
 
 
+async def test_decision_history_actor_and_time_filter(client, tokens):
+    review = await _completed_review(client, tokens["reviewer"])
+    finding = review["findings"][0]
+    path = f"/api/v1/findings/{finding['id']}/decisions"
+    for token, decision in (("reviewer", "accepted"), ("admin", "rejected")):
+        response = await client.post(
+            path,
+            json={"decision": decision, "note": decision},
+            headers=auth_header(tokens[token]),
+        )
+        assert response.status_code == 200, response.text
+
+    history_path = f"/api/v1/reviews/{review['id']}/decisions"
+    by_reviewer = await client.get(
+        f"{history_path}?actor=reviewer@idca.local",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert by_reviewer.status_code == 200, by_reviewer.text
+    reviewer_data = by_reviewer.json()["data"]
+    assert reviewer_data["total"] == 1
+    assert reviewer_data["items"][0]["actor_email"] == "reviewer@idca.local"
+    assert reviewer_data["items"][0]["decision"] == "accepted"
+
+    by_admin = await client.get(
+        f"{history_path}?actor=admin@idca.local",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    admin_data = by_admin.json()["data"]
+    assert admin_data["total"] == 1
+    assert admin_data["items"][0]["actor_email"] == "admin@idca.local"
+
+    # 时间范围：未来起点无命中；过去起点 + 未来终点命中全部
+    none = await client.get(
+        f"{history_path}?since=2999-01-01T00:00:00",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert none.json()["data"]["total"] == 0
+    all_rows = await client.get(
+        f"{history_path}?since=2000-01-01T00:00:00&until=2999-01-01T00:00:00",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert all_rows.json()["data"]["total"] == 2
+
+    inverted = await client.get(
+        f"{history_path}?since=2999-01-01T00:00:00&until=2000-01-01T00:00:00",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert inverted.status_code == 422
+
+
 async def test_batch_decision_appends_one_row_per_finding(client, tokens):
     review = await _completed_review(client, tokens["reviewer"])
     finding_ids = [item["id"] for item in review["findings"][:2]]

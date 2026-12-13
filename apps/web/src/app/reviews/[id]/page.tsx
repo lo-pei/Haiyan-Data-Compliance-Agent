@@ -222,6 +222,13 @@ export default function ReviewPage() {
   const [historyPageSize, setHistoryPageSize] = useState(() => readHistorySize(reviewId));
   // 复核记录结论筛选：本地状态，切换后回第 1 页重查
   const [historyDecision, setHistoryDecision] = useState("");
+  // 复核记录操作者/时间筛选：草稿 + 已应用，点「查询」才生效
+  const [historyActorDraft, setHistoryActorDraft] = useState("");
+  const [historySinceDraft, setHistorySinceDraft] = useState("");
+  const [historyUntilDraft, setHistoryUntilDraft] = useState("");
+  const [historyActor, setHistoryActor] = useState("");
+  const [historySince, setHistorySince] = useState("");
+  const [historyUntil, setHistoryUntil] = useState("");
   const [decisionError, setDecisionError] = useState("");
   const [restoringId, setRestoringId] = useState("");
   // 复核记录勾选：翻页 / 重新加载后清空，避免跨页残留
@@ -249,15 +256,28 @@ export default function ReviewPage() {
     return saved ?? items.find((item) => !item.is_gap) ?? items[0];
   }
 
-  async function loadHistory(page = 0, decisionOverride?: string, sizeOverride?: number) {
-    const decision = decisionOverride ?? historyDecision;
-    const size = sizeOverride ?? historyPageSize;
+  async function loadHistory(
+    page = 0,
+    options?: {
+      decision?: string;
+      size?: number;
+      actor?: string;
+      since?: string;
+      until?: string;
+    },
+  ) {
+    const decision = options?.decision ?? historyDecision;
+    const size = options?.size ?? historyPageSize;
+    const actor = options?.actor ?? historyActor;
+    const since = options?.since ?? historySince;
+    const until = options?.until ?? historyUntil;
+    const applied = { decision, size, actor, since, until };
     try {
       const data = await listFindingDecisions(
         reviewId,
         size,
         page * size,
-        decision,
+        { decision, actor, since, until },
       );
       setDecisions(data.items);
       setDecisionTotal(data.total);
@@ -267,11 +287,32 @@ export default function ReviewPage() {
       if (page > 0 && data.items.length === 0) {
         // 记录变少后页码越界：钳制到最后一页
         const lastPage = Math.max(0, Math.ceil(data.total / size) - 1);
-        if (lastPage !== page) void loadHistory(lastPage, decision, size);
+        if (lastPage !== page) void loadHistory(lastPage, applied);
       }
     } catch (err) {
       setDecisionError(err instanceof ApiError ? err.message : "读取复核记录失败");
     }
+  }
+
+  /** 应用操作者/时间筛选：同时更新草稿与已应用值，回第 1 页重查。 */
+  function applyHistoryFilters() {
+    const actor = historyActorDraft.trim();
+    const since = historySinceDraft;
+    const until = historyUntilDraft;
+    setHistoryActor(actor);
+    setHistorySince(since);
+    setHistoryUntil(until);
+    void loadHistory(0, { actor, since, until });
+  }
+
+  function clearHistoryFilters() {
+    setHistoryActorDraft("");
+    setHistorySinceDraft("");
+    setHistoryUntilDraft("");
+    setHistoryActor("");
+    setHistorySince("");
+    setHistoryUntil("");
+    void loadHistory(0, { actor: "", since: "", until: "" });
   }
 
   function toggleHistoryCheck(decisionId: string) {
@@ -1214,7 +1255,7 @@ export default function ReviewPage() {
                     const next = event.target.value;
                     setHistoryDecision(next);
                     setHistoryChecked([]);
-                    void loadHistory(0, next);
+                    void loadHistory(0, { decision: next });
                   }}
                   className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
@@ -1232,7 +1273,7 @@ export default function ReviewPage() {
                     onChange={(event) => {
                       const size = Number(event.target.value);
                       setHistoryPageSize(size);
-                      void loadHistory(0, historyDecision, size);
+                      void loadHistory(0, { size });
                     }}
                     className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                   >
@@ -1247,6 +1288,52 @@ export default function ReviewPage() {
               </span>
             </div>
           </div>
+          <div className="mt-2 flex flex-wrap items-end gap-2 text-xs">
+            <label className="flex flex-col gap-1 text-ink-muted">
+              操作者邮箱
+              <input
+                value={historyActorDraft}
+                onChange={(event) => setHistoryActorDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") applyHistoryFilters();
+                }}
+                placeholder="完整邮箱"
+                className="h-8 w-[200px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-ink-muted">
+              起始日期
+              <input
+                type="date"
+                value={historySinceDraft}
+                onChange={(event) => setHistorySinceDraft(event.target.value)}
+                className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-ink-muted">
+              截止日期
+              <input
+                type="date"
+                value={historyUntilDraft}
+                onChange={(event) => setHistoryUntilDraft(event.target.value)}
+                className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={applyHistoryFilters}
+              className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+            >
+              查询
+            </button>
+            <button
+              type="button"
+              onClick={clearHistoryFilters}
+              className="h-8 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+            >
+              清除条件
+            </button>
+          </div>
           {decisionError ? (
             <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
               {decisionError}
@@ -1254,8 +1341,8 @@ export default function ReviewPage() {
           ) : null}
           {decisions.length === 0 ? (
             <p className="mt-3 text-xs text-ink-muted">
-              {historyDecision
-                ? "当前结论筛选下没有复核记录。"
+              {historyDecision || historyActor || historySince || historyUntil
+                ? "当前筛选下没有复核记录。"
                 : "尚无复核记录；采纳或驳回后在此留档，重跑审查也不覆盖。"}
             </p>
           ) : (
