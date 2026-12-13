@@ -31,6 +31,7 @@ import type {
   DataSourceSyncResult,
   DocumentItem,
   DpiaAssessment,
+  DpiaCompare,
   DpiaPage,
   DpiaTemplate,
   Finding,
@@ -1190,11 +1191,21 @@ export function createDpia(payload: {
   title: string;
   scenario: string;
   answers: Record<string, string>;
+  previous_id?: string;
 }): Promise<DpiaAssessment> {
   return request<DpiaAssessment>("/api/v1/dpia", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function compareDpia(
+  assessmentId: string,
+  withId: string,
+): Promise<DpiaCompare> {
+  return request<DpiaCompare>(
+    `/api/v1/dpia/${assessmentId}/compare?with=${encodeURIComponent(withId)}`,
+  );
 }
 
 export function downloadDpiaReport(

@@ -171,6 +171,96 @@ async def test_dpia_create_list_and_report(client, tokens, session):
     assert rows[0].detail["scenario"] == "sensitive"
 
 
+async def test_dpia_reevaluate_and_compare(client, tokens, session):
+    """再评估：版本链、场景校验、禁止从旧版本分叉、与上一版本对比。"""
+    headers = auth_header(tokens["reviewer"])
+    base_answers = {
+        "q-purpose": "specific",
+        "q-necessity": "documented",
+        "q-retention": "explicit",
+        "q-rights": "channel",
+        "q-security": "partial",
+        "q-thirdparty": "none",
+        "q-impact": "draft",
+        "q-sensitive": "partial",
+    }
+
+    async def create(suffix: str, previous_id: str | None, scenario: str = "sensitive"):
+        answers = dict(base_answers)
+        if suffix == "再评":
+            answers["q-security"] = "full"
+            answers["q-thirdparty"] = "compliant"
+        payload: dict = {
+            "title": f"版本链评估-{suffix}",
+            "scenario": scenario,
+            "answers": answers,
+        }
+        if previous_id:
+            payload["previous_id"] = previous_id
+        return await client.post(DPIA_PATH, json=payload, headers=headers)
+
+    first_response = await create("初评", None)
+    assert first_response.status_code == 201, first_response.text
+    first = first_response.json()["data"]
+    assert first["version"] == 1
+    assert first["previous_id"] is None
+    assert first["risk_level"] == "high"
+
+    second_response = await create("再评", first["id"])
+    assert second_response.status_code == 201, second_response.text
+    second = second_response.json()["data"]
+    assert second["version"] == 2
+    assert second["previous_id"] == first["id"]
+    assert second["score"] == first["score"] - 40
+    assert second["risk_level"] == "medium"
+
+    comparison = await client.get(
+        f"{DPIA_PATH}/{first['id']}/compare",
+        params={"with": second["id"]},
+        headers=headers,
+    )
+    assert comparison.status_code == 200, comparison.text
+    data = comparison.json()["data"]
+    assert data["base"]["id"] == first["id"]
+    assert data["target"]["id"] == second["id"]
+    assert data["score_delta"] == -40
+    assert data["risk_changed"] is True
+    assert data["risk_direction"] == "down"
+    changed = {item["id"]: item for item in data["changes"]}
+    assert changed["q-security"]["base_label"] != changed["q-security"]["target_label"]
+    assert "q-thirdparty" in changed
+
+    # 场景必须与原评估一致
+    mismatch = await create("再评", second["id"], scenario="general")
+    assert mismatch.status_code == 422
+
+    # 已有后续版本后不允许从旧版本分叉
+    branch = await create("再评", first["id"])
+    assert branch.status_code == 422
+    assert "后续版本" in branch.json()["message"]
+
+    missing = await create("再评", "no-such-assessment")
+    assert missing.status_code == 404
+
+    same = await client.get(
+        f"{DPIA_PATH}/{first['id']}/compare",
+        params={"with": first["id"]},
+        headers=headers,
+    )
+    assert same.status_code == 422
+
+    outsider = await client.get(
+        f"{DPIA_PATH}/{second['id']}/compare",
+        params={"with": first["id"]},
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert outsider.status_code == 404
+
+    rows, _ = await list_audit_logs(session, TENANT_A, event="dpia_created", limit=5)
+    assert rows[0].detail["version"] == 2
+    assert rows[0].detail["previous_id"] == first["id"]
+
+
 async def test_dpia_template_and_permissions(client, tokens):
     template = await client.get(
         f"{DPIA_PATH}/template", headers=auth_header(tokens["reviewer"])

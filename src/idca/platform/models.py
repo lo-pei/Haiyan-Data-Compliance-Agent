@@ -994,6 +994,9 @@ class DpiaAssessment(Base):
     conclusion: Mapped[str] = mapped_column(Text, default="")
     # draft（必答项未填完）/ completed
     status: Mapped[str] = mapped_column(String(20), default="completed")
+    # 再评估链：指向上一次评估（同租户），version 从 1 起递增
+    previous_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

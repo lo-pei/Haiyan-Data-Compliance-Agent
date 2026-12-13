@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  compareDpia,
   createDpia,
   downloadDpiaReport,
   getDpia,
@@ -12,7 +13,7 @@ import {
   listDpia,
   getDpiaTemplate,
 } from "@/lib/api";
-import type { DpiaAssessment, DpiaTemplate } from "@/lib/types";
+import type { DpiaAssessment, DpiaCompare, DpiaTemplate } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const PAGE_SIZES = [10, 20, 50];
@@ -62,6 +63,11 @@ export default function DpiaPage() {
   const [listRestored, setListRestored] = useState(false);
   const [selected, setSelected] = useState<DpiaAssessment | null>(null);
   const [reporting, setReporting] = useState(false);
+  // 再评估：以某次历史评估为上一版本，提交时带 previous_id
+  const [reevaluateOf, setReevaluateOf] = useState<DpiaAssessment | null>(null);
+  // 版本对比：当前评估 vs 上一版本（基准在前）
+  const [comparison, setComparison] = useState<DpiaCompare | null>(null);
+  const [comparing, setComparing] = useState(false);
 
   useEffect(() => {
     const user = getUser();
@@ -153,8 +159,15 @@ export default function DpiaPage() {
     setSubmitting(true);
     setError("");
     try {
-      const created = await createDpia({ title: title.trim(), scenario, answers });
+      const created = await createDpia({
+        title: title.trim(),
+        scenario,
+        answers,
+        previous_id: reevaluateOf?.id,
+      });
       setSelected(created);
+      setComparison(null);
+      setReevaluateOf(null);
       setPageIndex(0);
       await refresh();
     } catch (err) {
@@ -167,8 +180,31 @@ export default function DpiaPage() {
   async function openDetail(assessmentId: string) {
     try {
       setSelected(await getDpia(assessmentId));
+      setComparison(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载评估详情失败");
+    }
+  }
+
+  /** 以某次评估为上一版本：回填标题、场景与答案，提交时带 previous_id。 */
+  function startReevaluate(item: DpiaAssessment) {
+    setReevaluateOf(item);
+    setTitle(item.title);
+    setScenario(item.scenario);
+    setAnswers({ ...item.answers });
+    setError("");
+  }
+
+  /** 加载当前评估与上一版本的差异对比（基准为上一版本）。 */
+  async function loadComparison(item: DpiaAssessment) {
+    if (!item.previous_id) return;
+    setComparing(true);
+    try {
+      setComparison(await compareDpia(item.previous_id, item.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载版本对比失败");
+    } finally {
+      setComparing(false);
     }
   }
 
@@ -218,9 +254,26 @@ export default function DpiaPage() {
         <div className="mt-8 grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
           <section className="border border-line bg-surface px-5 py-5">
             <div className="flex items-center justify-between border-b border-line pb-2">
-              <h2 className="font-serif text-lg text-ink">新建评估</h2>
+              <h2 className="font-serif text-lg text-ink">
+                {reevaluateOf ? `再评估（基于 v${reevaluateOf.version}）` : "新建评估"}
+              </h2>
               <span className="text-xs text-ink-muted">必答项缺失可先存为草稿</span>
             </div>
+            {reevaluateOf ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line px-3 py-2">
+                <p className="text-xs leading-5 text-ink-muted">
+                  以「{reevaluateOf.title}」v{reevaluateOf.version} 为上一版本；场景需保持一致，提交后生成
+                  v{reevaluateOf.version + 1}。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setReevaluateOf(null)}
+                  className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+                >
+                  取消再评估
+                </button>
+              </div>
+            ) : null}
 
             <div className="mt-4 flex flex-col gap-4">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -307,7 +360,7 @@ export default function DpiaPage() {
                 disabled={submitting || !template}
                 className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
               >
-                {submitting ? "正在生成…" : "生成评估"}
+                {submitting ? "正在生成…" : reevaluateOf ? "生成再评估" : "生成评估"}
               </button>
               <button
                 type="button"
@@ -315,6 +368,7 @@ export default function DpiaPage() {
                   setAnswers({});
                   setTitle("");
                   setError("");
+                  setReevaluateOf(null);
                 }}
                 className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
               >
@@ -329,7 +383,8 @@ export default function DpiaPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-mono text-xs text-ink-muted">
-                      {selected.scenario_name} · {formatTime(selected.created_at)}
+                      {selected.scenario_name} · v{selected.version} ·{" "}
+                      {formatTime(selected.created_at)}
                     </p>
                     <h2 className="mt-1 font-serif text-lg text-ink">{selected.title}</h2>
                   </div>
@@ -378,8 +433,97 @@ export default function DpiaPage() {
                   >
                     导出 PDF
                   </button>
+                  {selected.previous_id ? (
+                    <button
+                      type="button"
+                      onClick={() => void loadComparison(selected)}
+                      disabled={comparing}
+                      className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                    >
+                      {comparing ? "正在对比…" : "与上一版本对比"}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => startReevaluate(selected)}
+                    className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+                  >
+                    基于此版本再评估
+                  </button>
                 </div>
               </article>
+            ) : null}
+
+            {selected && comparison && comparison.target.id === selected.id ? (
+              <div className="mt-4 border border-line bg-surface px-5 py-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-xs text-ink-muted">
+                      版本对比 v{comparison.base.version} → v{comparison.target.version}
+                    </p>
+                    <p className="mt-1 text-sm text-ink">
+                      得分 {comparison.base.score} → {comparison.target.score}
+                      <span className="ml-2 font-mono text-xs text-ink-muted">
+                        （{comparison.score_delta > 0 ? "+" : ""}
+                        {comparison.score_delta}）
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setComparison(null)}
+                    className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                  >
+                    收起
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-ink-muted">
+                  {comparison.risk_changed
+                    ? `风险等级 ${RISK_LABEL[comparison.base.risk_level]} → ${
+                        RISK_LABEL[comparison.target.risk_level]
+                      }（${comparison.risk_direction === "up" ? "上升" : "下降"}）`
+                    : `风险等级不变（${RISK_LABEL[comparison.target.risk_level]}）`}
+                </p>
+                {comparison.changes.length === 0 ? (
+                  <p className="mt-3 border-t border-line pt-3 text-xs text-ink-muted">
+                    答项与上一版本一致（共 {comparison.unchanged} 项），得分未变化。
+                  </p>
+                ) : (
+                  <>
+                    <table className="mt-3 w-full border-t border-line text-left text-xs">
+                      <thead>
+                        <tr className="text-ink-muted">
+                          <th className="py-2 pr-3 font-normal">问题</th>
+                          <th className="py-2 pr-3 font-normal">v{comparison.base.version}</th>
+                          <th className="py-2 font-normal">v{comparison.target.version}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparison.changes.map((change) => (
+                          <tr key={change.id} className="border-t border-line align-top">
+                            <td className="py-2 pr-3 leading-5 text-ink">{change.text}</td>
+                            <td className="py-2 pr-3 leading-5 text-ink-muted">
+                              {change.base_label}
+                              <span className="ml-1 font-mono text-[11px]">
+                                +{change.base_score}
+                              </span>
+                            </td>
+                            <td className="py-2 leading-5 text-ink">
+                              {change.target_label}
+                              <span className="ml-1 font-mono text-[11px] text-ink-muted">
+                                +{change.target_score}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="mt-2 text-[11px] text-ink-muted">
+                      另有 {comparison.unchanged} 项未变化。
+                    </p>
+                  </>
+                )}
+              </div>
             ) : null}
 
             <div className={`${selected ? "mt-6" : ""} flex items-center justify-between border-b border-line pb-2`}>
@@ -407,6 +551,9 @@ export default function DpiaPage() {
                     >
                       <span className="text-sm text-ink">{item.title}</span>
                       <span className="flex items-center gap-3">
+                        <span className="font-mono text-[11px] text-ink-muted">
+                          v{item.version}
+                        </span>
                         <span className={`text-xs ${RISK_COLOR[item.risk_level]}`}>
                           {RISK_LABEL[item.risk_level]}
                         </span>

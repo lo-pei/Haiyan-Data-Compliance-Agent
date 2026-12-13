@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request, Response
 from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
 from idca.api.schemas import (
     ApiResponse,
+    DpiaCompareRead,
     DpiaCreate,
     DpiaPage,
     DpiaRead,
@@ -38,7 +39,7 @@ async def create_assessment(
     user: WorkflowWriteUser,
     payload: DpiaCreate,
 ) -> ApiResponse[DpiaRead]:
-    """提交评估：按场景校验答案、计算风险等级并生成结论。"""
+    """提交评估：按场景校验答案、计算风险等级并生成结论；可基于上一次评估再评估。"""
     try:
         item = await service.create_assessment(
             session,
@@ -47,7 +48,10 @@ async def create_assessment(
             title=payload.title,
             scenario=payload.scenario,
             answers=payload.answers,
+            previous_id=payload.previous_id,
         )
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
 
@@ -65,6 +69,8 @@ async def create_assessment(
             "risk_level": item.risk_level,
             "status": item.status,
             "missing": len(item.mandatory_missing or []),
+            "version": item.version,
+            "previous_id": item.previous_id,
         },
     )
     return ApiResponse(
@@ -103,6 +109,28 @@ async def get_assessment(
         raise NotFoundError("评估不存在")
     return ApiResponse(
         data=DpiaRead.model_validate(item), trace_id=getattr(request.state, "trace_id", "")
+    )
+
+
+@router.get("/{assessment_id}/compare", response_model=ApiResponse[DpiaCompareRead])
+async def compare_assessment(
+    request: Request,
+    session: SessionDep,
+    user: WorkflowReadUser,
+    assessment_id: str,
+    with_id: Annotated[str, Query(alias="with", min_length=1, max_length=36)],
+) -> ApiResponse[DpiaCompareRead]:
+    """版本对比：答案差异、得分差与风险方向，基准为路径中的评估。"""
+    try:
+        data = await service.compare_assessments(
+            session, user.tenant_id, assessment_id, with_id
+        )
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(
+        data=DpiaCompareRead(**data), trace_id=getattr(request.state, "trace_id", "")
     )
 
 

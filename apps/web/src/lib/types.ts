@@ -997,6 +997,8 @@ export type DpiaAssessment = {
   mandatory_missing: { id: string; text: string }[];
   conclusion: string;
   status: "draft" | "completed";
+  previous_id: string | null;
+  version: number;
   created_by: string;
   created_at: string;
 };
@@ -1006,6 +1008,37 @@ export type DpiaPage = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type DpiaVersionBrief = {
+  id: string;
+  title: string;
+  version: number;
+  score: number;
+  risk_level: "high" | "medium" | "low";
+  status: "draft" | "completed";
+  created_at: string;
+};
+
+export type DpiaAnswerChange = {
+  id: string;
+  text: string;
+  base_key: string;
+  base_label: string;
+  target_key: string;
+  target_label: string;
+  base_score: number;
+  target_score: number;
+};
+
+export type DpiaCompare = {
+  base: DpiaVersionBrief;
+  target: DpiaVersionBrief;
+  score_delta: number;
+  risk_changed: boolean;
+  risk_direction: "up" | "down" | "same";
+  changes: DpiaAnswerChange[];
+  unchanged: number;
 };
 
 export type ProductObservation = {

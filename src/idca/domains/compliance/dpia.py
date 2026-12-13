@@ -137,8 +137,28 @@ async def create_assessment(
     title: str,
     scenario: str,
     answers: dict[str, str],
+    previous_id: str | None = None,
     template: dict | None = None,
 ) -> DpiaAssessment:
+    version = 1
+    if previous_id:
+        previous = await get_assessment(session, tenant_id, previous_id)
+        if previous is None:
+            raise LookupError("上一次评估不存在")
+        if previous.scenario != scenario:
+            raise ValueError("再评估需保持与原评估相同的场景")
+        successors = await session.scalar(
+            select(func.count())
+            .select_from(DpiaAssessment)
+            .where(
+                DpiaAssessment.tenant_id == tenant_id,
+                DpiaAssessment.previous_id == previous.id,
+            )
+        )
+        if int(successors or 0) > 0:
+            raise ValueError("该评估已有后续版本，请基于最新版本再评估")
+        version = int(previous.version or 1) + 1
+
     payload = evaluate(template or load_template(), scenario, answers)
     item = DpiaAssessment(
         tenant_id=tenant_id,
@@ -151,6 +171,8 @@ async def create_assessment(
         mandatory_missing=payload["mandatory_missing"],
         conclusion=payload["conclusion"],
         status=payload["status"],
+        previous_id=previous_id,
+        version=version,
         created_by=created_by,
     )
     session.add(item)
@@ -183,6 +205,89 @@ async def get_assessment(
     if item is None or item.tenant_id != tenant_id:
         return None
     return item
+
+
+def _brief(item: DpiaAssessment) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "version": int(item.version or 1),
+        "score": item.score,
+        "risk_level": item.risk_level,
+        "status": item.status,
+        "created_at": item.created_at,
+    }
+
+
+def _answer_label(questions: dict, qid: str, key: str) -> tuple[str, str, int]:
+    """返回问题文本、选项标签与分值；空答案按未填处理。"""
+    question = questions.get(qid, {})
+    text = question.get("text", qid)
+    if not key:
+        return text, "未填写", 0
+    option = next(
+        (item for item in question.get("options", []) if item.get("key") == key), None
+    )
+    if option is None:
+        return text, key, 0
+    return text, option.get("label", key), int(option.get("score") or 0)
+
+
+async def compare_assessments(
+    session: AsyncSession, tenant_id: str, base_id: str, target_id: str
+) -> dict:
+    """对比两次评估：答案差异、得分差与风险方向。
+
+    只做展示口径，不重算分值；标签取当前模板，历史自定义选项可能已改名。
+    """
+    base = await get_assessment(session, tenant_id, base_id)
+    if base is None:
+        raise LookupError("基准评估不存在")
+    target = await get_assessment(session, tenant_id, target_id)
+    if target is None:
+        raise LookupError("对比评估不存在")
+    if base.id == target.id:
+        raise ValueError("不能与自身对比")
+
+    questions = {item["id"]: item for item in load_template().get("questions", [])}
+    base_answers = base.answers or {}
+    target_answers = target.answers or {}
+    changes: list[dict] = []
+    unchanged = 0
+    for qid in sorted(set(base_answers) | set(target_answers)):
+        base_key = str(base_answers.get(qid) or "")
+        target_key = str(target_answers.get(qid) or "")
+        if base_key == target_key:
+            unchanged += 1
+            continue
+        text, base_label, base_score = _answer_label(questions, qid, base_key)
+        _, target_label, target_score = _answer_label(questions, qid, target_key)
+        changes.append(
+            {
+                "id": qid,
+                "text": text,
+                "base_key": base_key,
+                "base_label": base_label,
+                "target_key": target_key,
+                "target_label": target_label,
+                "base_score": base_score,
+                "target_score": target_score,
+            }
+        )
+
+    order = {"low": 0, "medium": 1, "high": 2}
+    base_rank = order.get(base.risk_level, 0)
+    target_rank = order.get(target.risk_level, 0)
+    direction = "up" if target_rank > base_rank else "down" if target_rank < base_rank else "same"
+    return {
+        "base": _brief(base),
+        "target": _brief(target),
+        "score_delta": int(target.score) - int(base.score),
+        "risk_changed": base.risk_level != target.risk_level,
+        "risk_direction": direction,
+        "changes": changes,
+        "unchanged": unchanged,
+    }
 
 
 def report_markdown(item: DpiaAssessment) -> str:
