@@ -399,6 +399,7 @@ docs/changelog/
 | [CR-20261213-254](2026/CR-20261213-254-review-history-page-size.md) | 2026-12-13 | v0.213.0 → v0.214.0 | feat | 复核历史新增 10/20/50 页大小切换：请求与越界钳制按页大小计算、切换回第 1 页，页大小与页码一起按审查存 sessionStorage；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-255](2026/CR-20261213-255-decision-history-actor-time-filter.md) | 2026-12-13 | v0.214.0 → v0.215.0 | feat | 复核历史新增按操作者（精确邮箱）与时间范围筛选：`GET /reviews/{id}/decisions?actor=&since=&until=`（倒置 422、total 同条件），历史区加草稿+查询筛选行；补 `test_decision_history_actor_and_time_filter`；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-256](2026/CR-20261213-256-law-qa-pagination-url.md) | 2026-12-13 | v0.215.0 → v0.216.0 | feat | 法规问答记录页码与页大小写入地址栏（`qaPage` / `qaSize`）：非默认才写、非法值回落、越界页钳到最后一页、其余参数与 hash 保留；惰性初始化避免首查回写冲掉参数；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-257](2026/CR-20261213-257-law-qa-filters-url.md) | 2026-12-13 | v0.216.0 → v0.217.0 | feat | 法规问答记录筛选（状态/法规代号/关键词/起止日期）写入地址栏（`qaStatus`/`qaLaw`/`qaKeyword`/`qaSince`/`qaUntil`）：状态白名单、日期可解析校验、非法回落并在回写中清理；已应用筛选与草稿同步恢复；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

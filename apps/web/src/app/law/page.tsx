@@ -54,6 +54,13 @@ const QA_PAGE_SIZES = [5, 10, 20];
 const QA_PAGE_SIZE = QA_PAGE_SIZES[0];
 const QA_PAGE_QUERY = "qaPage";
 const QA_SIZE_QUERY = "qaSize";
+// 问答筛选入地址栏的参数名；状态只接受与下拉一致的取值
+const QA_STATUS_VALUES = ["answered", "refused"];
+const QA_STATUS_QUERY = "qaStatus";
+const QA_LAW_QUERY = "qaLaw";
+const QA_KEYWORD_QUERY = "qaKeyword";
+const QA_SINCE_QUERY = "qaSince";
+const QA_UNTIL_QUERY = "qaUntil";
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -347,15 +354,30 @@ const EMPTY_QA_FILTERS = {
 
 type QaFilters = typeof EMPTY_QA_FILTERS;
 
-/** 从地址栏读取问答记录页码与页大小；非法值回落默认，页码越界由首次加载后钳制。 */
-function readQaListState(): { page: number; size: number } {
-  if (typeof window === "undefined") return { page: 0, size: QA_PAGE_SIZE };
+/** 地址栏日期只接受能解析的 YYYY-MM-DD；其余（含不可能的月份）视为未填。 */
+function readQueryDate(value: string | null): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+  return Number.isNaN(new Date(`${value}T00:00:00`).getTime()) ? "" : value;
+}
+
+/** 从地址栏读取问答记录页码、页大小与筛选；非法值回落默认，页码越界由首次加载后钳制。 */
+function readQaListState(): { page: number; size: number; filters: QaFilters } {
+  const empty = { page: 0, size: QA_PAGE_SIZE, filters: { ...EMPTY_QA_FILTERS } };
+  if (typeof window === "undefined") return empty;
   const params = new URLSearchParams(window.location.search);
   const page = Number.parseInt(params.get(QA_PAGE_QUERY) ?? "", 10);
   const size = Number.parseInt(params.get(QA_SIZE_QUERY) ?? "", 10);
+  const status = params.get(QA_STATUS_QUERY) ?? "";
   return {
     page: Number.isInteger(page) && page >= 0 ? page : 0,
     size: QA_PAGE_SIZES.includes(size) ? size : QA_PAGE_SIZE,
+    filters: {
+      status: QA_STATUS_VALUES.includes(status) ? status : "",
+      lawCode: params.get(QA_LAW_QUERY) ?? "",
+      keyword: params.get(QA_KEYWORD_QUERY) ?? "",
+      since: readQueryDate(params.get(QA_SINCE_QUERY)),
+      until: readQueryDate(params.get(QA_UNTIL_QUERY)),
+    },
   };
 }
 
@@ -381,8 +403,9 @@ export default function LawPage() {
   const [feedbackSince, setFeedbackSince] = useState("");
   const [feedbackUntil, setFeedbackUntil] = useState("");
   const [qaHistoryError, setQaHistoryError] = useState("");
-  const [qaDraft, setQaDraft] = useState<QaFilters>(EMPTY_QA_FILTERS);
-  const [qaFilters, setQaFilters] = useState<QaFilters>(EMPTY_QA_FILTERS);
+  // 已应用的筛选与草稿都从地址栏恢复：恢复后草稿与生效条件一致，避免显示与结果不符
+  const [qaDraft, setQaDraft] = useState<QaFilters>(() => ({ ...qaUrlState.filters }));
+  const [qaFilters, setQaFilters] = useState<QaFilters>(qaUrlState.filters);
   const [deletingQaId, setDeletingQaId] = useState("");
 
   // 检索区
@@ -515,7 +538,7 @@ export default function LawPage() {
     if (allowed) void loadQaRecords();
   }, [allowed, loadQaRecords]);
 
-  // 问答记录页码与页大小写入地址栏（非默认才写、其余参数原样保留），刷新与分享可恢复
+  // 问答记录页码、页大小与已应用筛选写入地址栏（非默认才写、其余参数原样保留），刷新与分享可恢复
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -523,11 +546,22 @@ export default function LawPage() {
     else params.delete(QA_PAGE_QUERY);
     if (qaPageSize !== QA_PAGE_SIZE) params.set(QA_SIZE_QUERY, String(qaPageSize));
     else params.delete(QA_SIZE_QUERY);
+    const filterParams: [string, string][] = [
+      [QA_STATUS_QUERY, qaFilters.status],
+      [QA_LAW_QUERY, qaFilters.lawCode],
+      [QA_KEYWORD_QUERY, qaFilters.keyword],
+      [QA_SINCE_QUERY, qaFilters.since],
+      [QA_UNTIL_QUERY, qaFilters.until],
+    ];
+    for (const [key, value] of filterParams) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const search = params.toString();
     const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
     if (next !== current) window.history.replaceState(null, "", next);
-  }, [qaRecordPage, qaPageSize]);
+  }, [qaFilters, qaRecordPage, qaPageSize]);
 
   function applyQaFilters() {
     setQaFilters(qaDraft);
