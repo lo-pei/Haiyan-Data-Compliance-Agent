@@ -903,6 +903,7 @@ export function listAlertDeliveries(params: {
   event?: string;
   reason?: string;
   channel?: string;
+  related_id?: string;
   since?: string;
   until?: string;
   limit?: number;
@@ -913,6 +914,7 @@ export function listAlertDeliveries(params: {
   if (params.event) search.set("event", params.event);
   if (params.reason) search.set("reason", params.reason);
   if (params.channel) search.set("channel", params.channel);
+  if (params.related_id) search.set("related_id", params.related_id);
   if (params.since) search.set("since", params.since);
   if (params.until) search.set("until", params.until);
   search.set("limit", String(params.limit ?? 15));

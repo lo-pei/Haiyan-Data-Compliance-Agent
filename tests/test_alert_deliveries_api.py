@@ -73,6 +73,26 @@ async def test_lists_and_filters(client, tokens, session):
     )
     assert bad_channel.status_code == 422
 
+    incident = await _record(
+        session,
+        event="incident_notification",
+        related_id="incident-1",
+        delivered=True,
+    )
+    by_related = await client.get(
+        f"{PATH}?event=incident_notification&related_id=incident-1",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    related_data = by_related.json()["data"]
+    assert [item["id"] for item in related_data["items"]] == [incident.id]
+    assert related_data["total"] == 1
+    no_related = await client.get(
+        f"{PATH}?related_id=no-such-object",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert no_related.json()["data"]["items"] == []
+    assert no_related.json()["data"]["total"] == 0
+
 
 async def test_tenant_isolation(client, tokens, session):
     item = await _record(session)

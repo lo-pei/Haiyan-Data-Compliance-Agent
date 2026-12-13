@@ -10,11 +10,12 @@ import {
   getIncident,
   getIncidentStats,
   getUser,
+  listAlertDeliveries,
   listIncidents,
   notifyIncident,
   updateIncident,
 } from "@/lib/api";
-import type { Incident, IncidentStats } from "@/lib/types";
+import type { AlertDelivery, Incident, IncidentStats } from "@/lib/types";
 
 const PAGE_SIZE = 10;
 const PAGE_SIZES = [10, 20, 50];
@@ -142,6 +143,8 @@ export default function IncidentsPage() {
   const [notifying, setNotifying] = useState(false);
   // 通知通道结果：成功时展示各通道送达情况，失败走 error
   const [notice, setNotice] = useState("");
+  // 当前事件的最近通知投递记录：发送后自动刷新
+  const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
 
   useEffect(() => {
     const user = getUser();
@@ -217,6 +220,28 @@ export default function IncidentsPage() {
       }
     })();
   }, [allowed, restoredIncidentId]);
+
+  // 当前事件的通知投递记录：详情切换或发送通知后刷新
+  const loadDeliveries = useCallback(async (incidentId: string) => {
+    try {
+      const page = await listAlertDeliveries({
+        event: "incident_notification",
+        related_id: incidentId,
+        limit: 5,
+      });
+      setDeliveries(page.items);
+    } catch {
+      setDeliveries([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selected) {
+      setDeliveries([]);
+      return;
+    }
+    void loadDeliveries(selected.id);
+  }, [selected, loadDeliveries]);
 
   useEffect(() => {
     if (!listRestored || detailRestoring) return;
@@ -345,6 +370,7 @@ export default function IncidentsPage() {
         })
         .join("；");
       setNotice(text);
+      void loadDeliveries(selected.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "发送通知失败");
     } finally {
@@ -630,6 +656,33 @@ export default function IncidentsPage() {
                       {notice}
                     </p>
                   ) : null}
+                  <div className="border-t border-line pt-3">
+                    <p className="text-xs text-ink-muted">最近通知记录</p>
+                    {deliveries.length === 0 ? (
+                      <p className="mt-1 text-[11px] text-ink-muted">
+                        尚未发送通知，或通知记录不可读。
+                      </p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 text-[11px] text-ink-muted">
+                        {deliveries.map((item) => (
+                          <li key={item.id} className="flex flex-wrap gap-x-3">
+                            <span className="font-mono">{formatTime(item.created_at)}</span>
+                            <span>{item.channel === "email" ? "邮件" : "Webhook"}</span>
+                            <span
+                              className={item.status === "sent" ? "text-ok" : "text-danger"}
+                            >
+                              {item.status === "sent" ? "已送达" : "失败"}
+                            </span>
+                            {item.status === "failed" && item.last_error ? (
+                              <span className="text-danger">
+                                {item.last_error.slice(0, 60)}
+                              </span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
               </article>
             ) : null}

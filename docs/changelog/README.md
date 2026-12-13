@@ -434,6 +434,7 @@ docs/changelog/
 | [CR-20261213-289](2026/CR-20261213-289-incident-notify-channels.md) | 2026-12-13 | v0.248.0 → v0.249.0 | feat | 事件响应新增 Webhook 与邮件通知：`POST /incidents/{id}/notify` 按配置逐通道发送并落 `alert_deliveries`（`incident_notification`），未配置通道 422，审计 `incident_notified`；`/incidents` 详情新增「发送通知」与通道结果提示；补双通道用例；无迁移 | src/idca、tests、apps/web、.env.example、docs | A | 生效 |
 | [CR-20261213-290](2026/CR-20261213-290-audit-event-options.md) | 2026-12-13 | v0.249.0 → v0.250.0 | feat | `/audit` 事件筛选补齐 33 个既有审计事件（产品审查、出境、事件通知、整改附件、法规问答反馈、Key 管理、留存清理等）并补颜色，`settings_updated` 文案改为「平台设置更新」；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-291](2026/CR-20261213-291-product-reviewer-note-ignore.md) | 2026-12-13 | v0.250.0 → v0.251.0 | feat | 产品复核意见新增「忽略」标记：迁移 0068 加 `ignored_at`/`ignored_by`，`POST /product-reviews/{id}/reviewer-notes/ignore-batch`（1–100、去重、整批校验、幂等、审计），报告改为「已处理/已忽略/共 N 条」且忽略优先展示；`/product-review` 单条与按 run 增加忽略入口；补忽略用例 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
+| [CR-20261213-292](2026/CR-20261213-292-alert-delivery-related-filter.md) | 2026-12-13 | v0.251.0 → v0.252.0 | feat | 通知投递记录新增 `related_id` 筛选（≤64、精确匹配），事件详情内嵌最近 5 条通知记录（发送后自动刷新、失败静默）；补关联筛选与无命中用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
