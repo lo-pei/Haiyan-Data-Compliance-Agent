@@ -74,6 +74,7 @@ function readDeliveryListState(): {
   event: string;
   reason: string;
   channel: string;
+  related: string;
   since: string;
   until: string;
 } {
@@ -85,6 +86,7 @@ function readDeliveryListState(): {
       event: "",
       reason: "",
       channel: "",
+      related: "",
       since: "",
       until: "",
     };
@@ -111,6 +113,7 @@ function readDeliveryListState(): {
     event: (params.get("event") ?? "").trim().slice(0, 100),
     reason: REASON_OPTIONS.includes(rawReason) ? rawReason : "",
     channel: CHANNEL_VALUES.includes(rawChannel) ? rawChannel : "",
+    related: (params.get("related") ?? "").trim().slice(0, 64),
     since: date(params.get("since")),
     until: date(params.get("until")),
   };
@@ -128,6 +131,8 @@ export default function DeliveriesPage() {
   const [event, setEvent] = useState("");
   const [reason, setReason] = useState("");
   const [channel, setChannel] = useState("");
+  // 关联对象：按 related_id 精确定位某条事件/任务/数据源的投递记录
+  const [related, setRelated] = useState("");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
   const [loading, setLoading] = useState(true);
@@ -163,6 +168,7 @@ export default function DeliveriesPage() {
           event: event.trim() || undefined,
           reason: reason || undefined,
           channel: channel || undefined,
+          related_id: related.trim() || undefined,
           since: dayStart(since),
           until: dayEnd(until),
           limit: pageSize,
@@ -191,7 +197,7 @@ export default function DeliveriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [pageIndex, status, event, reason, channel, since, until, pageSize]);
+  }, [pageIndex, status, event, reason, channel, related, since, until, pageSize]);
 
   useEffect(() => {
     const state = readDeliveryListState();
@@ -199,6 +205,7 @@ export default function DeliveriesPage() {
     setEvent(state.event);
     setReason(state.reason);
     setChannel(state.channel);
+    setRelated(state.related);
     setSince(state.since);
     setUntil(state.until);
     setPageIndex(state.page);
@@ -213,6 +220,7 @@ export default function DeliveriesPage() {
     if (event.trim()) params.set("event", event.trim());
     if (reason) params.set("reason", reason);
     if (channel) params.set("channel", channel);
+    if (related.trim()) params.set("related", related.trim());
     if (since) params.set("since", since);
     if (until) params.set("until", until);
     if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
@@ -223,7 +231,7 @@ export default function DeliveriesPage() {
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, status, event, reason, since, until, pageIndex, pageSize]);
+  }, [listRestored, status, event, reason, related, since, until, pageIndex, pageSize]);
 
   useEffect(() => {
     if (allowed && listRestored) void refresh();
@@ -527,6 +535,19 @@ export default function DeliveriesPage() {
                   }}
                   placeholder="如 remediation_task_escalated"
                   className="h-9 w-72 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                关联对象
+                <input
+                  value={related}
+                  onChange={(input) => {
+                    setRelated(input.target.value);
+                    setPageIndex(0);
+                  }}
+                  maxLength={64}
+                  placeholder="事件/整改任务/数据源 ID"
+                  className="h-9 w-64 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
