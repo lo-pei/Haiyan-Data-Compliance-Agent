@@ -143,6 +143,8 @@ export default function AssetsPage() {
   const [stats, setStats] = useState<AssetStats | null>(null);
   const [sources, setSources] = useState<DataSourceItem[]>([]);
   const [dataMap, setDataMap] = useState<DataMap | null>(null);
+  // 数据地图字段名筛选：只看含匹配字段的资产，匹配范围受热力快照上限约束
+  const [mapFieldQuery, setMapFieldQuery] = useState("");
   const [activeId, setActiveId] = useState("");
   const [assetFilter, setAssetFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState<"" | ClassificationLevel>("");
@@ -567,6 +569,21 @@ export default function AssetsPage() {
   }
 
   const activeMap = dataMap?.sources.find((item) => item.id === activeId) ?? null;
+  const mapQuery = mapFieldQuery.trim().toLowerCase();
+  // 字段名筛选：按资产过滤热力方块；匹配范围是地图快照内的字段（可能被 2000 上限截断）
+  const mapSources = (dataMap?.sources ?? [])
+    .map((source) => ({
+      source,
+      assets: source.assets
+        .map((asset) => ({
+          asset,
+          fields: mapQuery
+            ? asset.fields.filter((field) => field.name.toLowerCase().includes(mapQuery))
+            : asset.fields,
+        }))
+        .filter((row) => !mapQuery || row.fields.length > 0),
+    }))
+    .filter((row) => !mapQuery || row.assets.length > 0);
 
   return (
     <AppShell active="assets">
@@ -668,6 +685,13 @@ export default function AssetsPage() {
               颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
               {dataMap?.fields_truncated ? " · 字段过多，热力仅展示前 2000 个" : ""}
             </p>
+            <input
+              value={mapFieldQuery}
+              onChange={(event) => setMapFieldQuery(event.target.value)}
+              placeholder="按字段名筛选热力"
+              aria-label="按字段名筛选数据地图"
+              className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            />
             <button
               type="button"
               onClick={() => void submitMapExport("csv")}
@@ -685,7 +709,7 @@ export default function AssetsPage() {
           </div>
         </div>
         <div className="mt-4 space-y-5">
-          {(dataMap?.sources ?? []).map((source) => (
+          {mapSources.map(({ source, assets }) => (
             <div key={source.id} className="border border-line bg-surface px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -724,7 +748,7 @@ export default function AssetsPage() {
                 <LevelBar counts={source.by_level} />
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {source.assets.map((asset) => {
+                {assets.map(({ asset, fields: matchedFields }) => {
                   const risky = asset.sensitive_ratio >= 0.3;
                   const warn = asset.sensitive_ratio > 0 && !risky;
                   return (
@@ -745,18 +769,23 @@ export default function AssetsPage() {
                         {asset.field_count} 字段 · 敏感 {asset.by_level.sensitive ?? 0} ·
                         个人信息 {asset.by_level.personal ?? 0}
                       </p>
-                      {asset.fields.length > 0 ? (
+                      {mapQuery ? (
+                        <p className="mt-0.5 text-[10px] text-accent">
+                          匹配 {matchedFields.length} 个字段
+                        </p>
+                      ) : null}
+                      {matchedFields.length > 0 ? (
                         <span className="mt-1.5 flex flex-wrap items-center gap-0.5">
-                          {asset.fields.slice(0, 80).map((item) => (
+                          {matchedFields.slice(0, 80).map((item) => (
                             <span
                               key={item.id}
                               title={`${item.name} · ${LEVEL_LABEL[item.level] ?? item.level}`}
                               className={`h-2 w-2 ${LEVEL_BG[item.level] ?? "bg-line"}`}
                             />
                           ))}
-                          {asset.fields.length > 80 ? (
+                          {matchedFields.length > 80 ? (
                             <span className="text-[10px] text-ink-muted">
-                              +{asset.fields.length - 80}
+                              +{matchedFields.length - 80}
                             </span>
                           ) : null}
                         </span>
@@ -764,7 +793,7 @@ export default function AssetsPage() {
                     </button>
                   );
                 })}
-                {source.assets.length === 0 ? (
+                {assets.length === 0 ? (
                   <p className="text-[11px] text-ink-muted">
                     尚无资产，导入 CSV 或同步连接器后展示。
                   </p>
@@ -779,6 +808,11 @@ export default function AssetsPage() {
           ))}
           {(dataMap?.sources ?? []).length === 0 ? (
             <p className="text-xs text-ink-muted">尚无数据源，先创建一个再导入或同步。</p>
+          ) : null}
+          {mapQuery && mapSources.length === 0 ? (
+            <p className="text-xs text-ink-muted">
+              没有字段名匹配「{mapFieldQuery.trim()}」的资产；热力只覆盖快照内的前 2000 个字段。
+            </p>
           ) : null}
         </div>
       </section>
