@@ -16,6 +16,7 @@ import {
   listIncidents,
   listRemediationTasks,
   notifyIncident,
+  retryAlertDelivery,
   updateIncident,
 } from "@/lib/api";
 import type {
@@ -164,6 +165,8 @@ export default function IncidentsPage() {
   const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
   // 当前事件关联的整改任务：转整改后自动刷新
   const [linkedTasks, setLinkedTasks] = useState<RemediationTask[]>([]);
+  // 失败通知记录的重投忙状态
+  const [retryingDelivery, setRetryingDelivery] = useState("");
 
   useEffect(() => {
     const user = getUser();
@@ -410,6 +413,22 @@ export default function IncidentsPage() {
       setError(err instanceof ApiError ? err.message : "发送通知失败");
     } finally {
       setNotifying(false);
+    }
+  }
+
+  /** 重投失败的通知记录：成功后刷新最近通知列表。 */
+  async function retryDelivery(deliveryId: string) {
+    if (!selected) return;
+    setRetryingDelivery(deliveryId);
+    setError("");
+    try {
+      await retryAlertDelivery(deliveryId);
+      await loadDeliveries(selected.id);
+      setNotice("已重新投递，结果已刷新。");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "重投失败");
+    } finally {
+      setRetryingDelivery("");
     }
   }
 
@@ -755,6 +774,16 @@ export default function IncidentsPage() {
                               <span className="text-danger">
                                 {item.last_error.slice(0, 60)}
                               </span>
+                            ) : null}
+                            {item.status === "failed" ? (
+                              <button
+                                type="button"
+                                onClick={() => void retryDelivery(item.id)}
+                                disabled={retryingDelivery === item.id}
+                                className="text-accent underline underline-offset-4 disabled:opacity-40"
+                              >
+                                {retryingDelivery === item.id ? "重投中…" : "重投"}
+                              </button>
                             ) : null}
                           </li>
                         ))}
