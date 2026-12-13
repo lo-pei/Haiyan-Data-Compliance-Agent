@@ -19,6 +19,7 @@ import {
   getReportSettings,
   getReportWordLayout,
   listClassificationRuleVersions,
+  previewClassificationRuleVersion,
   restoreClassificationRuleVersion,
   testClassificationRule,
   updateApprovalGroups,
@@ -42,6 +43,7 @@ import type {
   ClassificationLevel,
   ClassificationRuleTestResult,
   ClassificationRuleVersion,
+  ClassificationRestorePreview,
   ClassificationSettings,
   LawApprovers,
   RemediationAlertRecipients,
@@ -337,6 +339,10 @@ export default function ReportSettingsPage() {
   const [rulesNotice, setRulesNotice] = useState("");
   const [rulesError, setRulesError] = useState("");
   const [restoringVersion, setRestoringVersion] = useState(0);
+  // 恢复预览：确认前展示当前规则与目标快照的差异
+  const [restorePreview, setRestorePreview] =
+    useState<ClassificationRestorePreview | null>(null);
+  const [previewingVersion, setPreviewingVersion] = useState(0);
   const [testName, setTestName] = useState("");
   const [testComment, setTestComment] = useState("");
   const [testSample, setTestSample] = useState("");
@@ -1045,6 +1051,20 @@ export default function ReportSettingsPage() {
     }
   }
 
+  async function previewRuleVersion(version: number) {
+    setPreviewingVersion(version);
+    setRulesError("");
+    setRulesNotice("");
+    try {
+      setRestorePreview(await previewClassificationRuleVersion(version));
+    } catch (err) {
+      setRestorePreview(null);
+      setRulesError(err instanceof ApiError ? err.message : "加载恢复预览失败");
+    } finally {
+      setPreviewingVersion(0);
+    }
+  }
+
   async function restoreRuleVersion(version: number) {
     setRestoringVersion(version);
     setRulesNotice("");
@@ -1053,6 +1073,7 @@ export default function ReportSettingsPage() {
       const data = await restoreClassificationRuleVersion(version);
       setMatrixData(data);
       setRules((data.custom_rules ?? []).map(ruleToForm));
+      setRestorePreview(null);
       setRulesNotice(`已恢复到第 ${version} 版；本次恢复会作为新的一版记入历史`);
       await loadHistory(0);
     } catch (err) {
@@ -2560,12 +2581,73 @@ export default function ReportSettingsPage() {
                         </p>
                         <button
                           type="button"
-                          disabled={restoringVersion > 0}
-                          onClick={() => void restoreRuleVersion(item.version)}
+                          disabled={restoringVersion > 0 || previewingVersion > 0}
+                          onClick={() => void previewRuleVersion(item.version)}
                           className="mt-1 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
                         >
-                          {restoringVersion === item.version ? "恢复中…" : "恢复此版"}
+                          {previewingVersion === item.version
+                            ? "加载预览中…"
+                            : restoringVersion === item.version
+                              ? "恢复中…"
+                              : "预览恢复"}
                         </button>
+                        {restorePreview && restorePreview.version === item.version ? (
+                          <div className="mt-2 border border-line bg-surface px-3 py-3">
+                            <p className="text-xs text-ink">
+                              恢复预览：当前 {restorePreview.current_rule_count} 条规则 → 第{" "}
+                              {restorePreview.version} 版{" "}
+                              {restorePreview.target_rule_count} 条规则
+                            </p>
+                            {restorePreview.matrix_changed ? (
+                              <p className="mt-1 text-[11px] leading-5 text-warn">
+                                该版本保存时使用矩阵 {restorePreview.target_matrix_id || "—"}
+                                ，当前为 {restorePreview.current_matrix_id || "—"}；恢复只改自定义规则，不切换当前矩阵。
+                              </p>
+                            ) : null}
+                            {restorePreview.changes.length === 0 ? (
+                              <p className="mt-1 text-[11px] text-ink-muted">
+                                当前规则与该版本一致，恢复不会改变规则内容（仍会记一版历史）。
+                              </p>
+                            ) : (
+                              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                                {(["added", "changed", "removed"] as const).map((action) => {
+                                  const changed = restorePreview.changes.filter(
+                                    (change) => change.action === action,
+                                  );
+                                  if (changed.length === 0) return null;
+                                  return (
+                                    <span
+                                      key={action}
+                                      className={RULE_ACTION_STYLE[action]}
+                                    >
+                                      {RULE_ACTION_LABEL[action]}：
+                                      {changed
+                                        .map((change) => change.name || change.id)
+                                        .join("、")}
+                                    </span>
+                                  );
+                                })}
+                              </p>
+                            )}
+                            <div className="mt-2 flex items-center gap-3">
+                              <button
+                                type="button"
+                                disabled={restoringVersion > 0}
+                                onClick={() => void restoreRuleVersion(item.version)}
+                                className="h-8 border border-ink bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                              >
+                                {restoringVersion === item.version ? "恢复中…" : "确认恢复"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRestorePreview(null)}
+                                className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

@@ -184,6 +184,51 @@ async def test_restore_rule_version_applies_snapshot_and_audits(client, tokens):
     await _save(client, tokens["admin"], [])
 
 
+async def test_restore_preview_compares_current_with_snapshot(client, tokens):
+    await _save(client, tokens["admin"], [RULE_A])
+    target_version = (await _history(client, tokens["admin"], limit=1))["items"][0][
+        "version"
+    ]
+
+    await _save(
+        client,
+        tokens["admin"],
+        [{**RULE_A, "name": "规则 A2", "level": "sensitive"}, RULE_B],
+    )
+
+    preview = await client.get(
+        f"/api/v1/settings/classification/history/{target_version}/preview",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert preview.status_code == 200, preview.text
+    data = preview.json()["data"]
+    assert data["version"] == target_version
+    assert data["current_rule_count"] == 2
+    assert data["target_rule_count"] == 1
+    assert data["matrix_changed"] is False
+    assert {(item["action"], item["id"]) for item in data["changes"]} == {
+        ("changed", "rule-a"),
+        ("removed", "rule-b"),
+    }
+
+    # 预览不写数据：当前规则与历史版本数都不变
+    settings = await client.get(
+        "/api/v1/settings/classification", headers=auth_header(tokens["admin"])
+    )
+    assert settings.status_code == 200, settings.text
+    assert len(settings.json()["data"]["custom_rules"]) == 2
+    history = await _history(client, tokens["admin"], limit=50)
+    assert history["items"][0]["rule_count"] == 2
+
+    missing = await client.get(
+        "/api/v1/settings/classification/history/9999/preview",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert missing.status_code == 404
+
+    await _save(client, tokens["admin"], [])
+
+
 async def test_rule_test_rejects_empty_name(client, tokens):
     response = await client.post(
         "/api/v1/settings/classification/test",

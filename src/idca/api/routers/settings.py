@@ -14,6 +14,7 @@ from idca.api.schemas import (
     AttachmentLimitsRead,
     AttachmentLimitsUpdate,
     ClassificationMatrixRead,
+    ClassificationRestorePreviewRead,
     ClassificationRuleChange,
     ClassificationRuleTestRead,
     ClassificationRuleTestRequest,
@@ -190,6 +191,25 @@ async def list_classification_rule_history(
         offset=offset,
     )
     return ApiResponse(data=page, trace_id=_trace(request))
+
+
+@router.get(
+    "/classification/history/{version}/preview",
+    response_model=ApiResponse[ClassificationRestorePreviewRead],
+)
+async def preview_classification_rule_version(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    version: int,
+) -> ApiResponse[ClassificationRestorePreviewRead]:
+    """恢复预览：当前规则与目标版本快照的差异，不写数据、不改配置。"""
+    data = await SettingsService(session).preview_classification_restore(
+        user.tenant_id, version
+    )
+    return ApiResponse(
+        data=ClassificationRestorePreviewRead(**data), trace_id=_trace(request)
+    )
 
 
 @router.post(

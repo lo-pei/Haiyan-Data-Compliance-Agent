@@ -781,6 +781,18 @@ class ClassificationRuleVersionPage(BaseModel):
     offset: int
 
 
+class ClassificationRestorePreviewRead(BaseModel):
+    """恢复某一版规则前的差异预览：当前规则 → 目标快照。"""
+
+    version: int
+    current_matrix_id: str
+    target_matrix_id: str
+    matrix_changed: bool
+    current_rule_count: int
+    target_rule_count: int
+    changes: list[ClassificationRuleChange] = Field(default_factory=list)
+
+
 class ClassificationRuleTestRequest(BaseModel):
     """按当前租户已保存的自定义规则试跑一次识别，不写库。"""
 

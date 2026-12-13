@@ -816,6 +816,32 @@ class SettingsService:
         )
         return list(rows), int(total or 0)
 
+    async def preview_classification_restore(
+        self, tenant_id: str, version: int
+    ) -> dict:
+        """恢复预览：当前规则 → 目标快照的差异，不写任何数据。"""
+        snapshot = await self.session.scalar(
+            select(ClassificationRuleVersion).where(
+                ClassificationRuleVersion.tenant_id == tenant_id,
+                ClassificationRuleVersion.version == version,
+            )
+        )
+        if snapshot is None:
+            raise NotFoundError("规则版本不存在")
+        row = await self._row(tenant_id)
+        current_rules = list(row.classification_custom_rules or []) if row else []
+        current_matrix = normalize_matrix_id(row.classification_matrix if row else "")
+        target_rules = list(snapshot.rules or [])
+        return {
+            "version": snapshot.version,
+            "current_matrix_id": current_matrix,
+            "target_matrix_id": snapshot.matrix_id or "",
+            "matrix_changed": (snapshot.matrix_id or "") != current_matrix,
+            "current_rule_count": len(current_rules),
+            "target_rule_count": len(target_rules),
+            "changes": diff_rules(current_rules, target_rules),
+        }
+
     async def restore_classification_rules(
         self,
         tenant_id: str,

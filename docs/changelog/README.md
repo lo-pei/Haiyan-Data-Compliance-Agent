@@ -426,6 +426,7 @@ docs/changelog/
 | [CR-20261213-281](2026/CR-20261213-281-review-rerun-decision-remap.md) | 2026-12-13 | v0.240.0 → v0.241.0 | feat | 审查重跑后复核历史重映射：执行时记录旧风险项 id 与 `rule_id`，新结论落库后把 `finding_decisions.finding_id` 指到同规则的新风险项（同一审查内规则唯一），单条/批量恢复不再因重跑必然 400；规则不再命中时仍拒绝；无迁移、无接口变化 | src/idca、tests、docs | A | 生效 |
 | [CR-20261213-282](2026/CR-20261213-282-review-history-select-page.md) | 2026-12-13 | v0.241.0 → v0.242.0 | feat | 审查详情「复核记录」新增「全选本页 / 取消全选本页」：只选当前页可恢复行、按页面倒序反序追加使同一风险项最新一条最后生效；与恢复预览共用勾选，翻页/筛选自动清空；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-283](2026/CR-20261213-283-cross-border-reevaluation-compare.md) | 2026-12-13 | v0.242.0 → v0.243.0 | feat | 出境评估再评估与版本对比：迁移 0067 加 `previous_id`/`version`，禁止从旧版本分叉；`GET /cross-border/{id}/compare?with=` 逐题差异与路径变化；前端「基于此版本再评估」、`vN` 与版本对比面板、列表版本徽标 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
+| [CR-20261213-284](2026/CR-20261213-284-classification-restore-preview.md) | 2026-12-13 | v0.243.0 → v0.244.0 | feat | 分级规则版本恢复预览：`GET /settings/classification/history/{version}/preview` 返回当前规则 → 目标快照的 added/changed/removed、规则数与矩阵变化，只读不写；设置页历史行先预览后确认，矩阵不同时提示不切换；补预览用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

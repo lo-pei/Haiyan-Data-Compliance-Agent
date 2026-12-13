@@ -516,6 +516,16 @@ export type ClassificationRuleVersion = {
   created_at: string;
 };
 
+export type ClassificationRestorePreview = {
+  version: number;
+  current_matrix_id: string;
+  target_matrix_id: string;
+  matrix_changed: boolean;
+  current_rule_count: number;
+  target_rule_count: number;
+  changes: ClassificationRuleChange[];
+};
+
 export type ClassificationRuleVersionPage = {
   items: ClassificationRuleVersion[];
   total: number;

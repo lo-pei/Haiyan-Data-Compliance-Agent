@@ -20,6 +20,7 @@ import type {
   ClassificationLevel,
   ClassificationCustomRule,
   ClassificationRuleTestResult,
+  ClassificationRestorePreview,
   ClassificationRuleVersionPage,
   ClassificationSettings,
   CrossBorderAssessment,
@@ -681,6 +682,14 @@ export function listClassificationRuleVersions(
 ): Promise<ClassificationRuleVersionPage> {
   return request<ClassificationRuleVersionPage>(
     `/api/v1/settings/classification/history?limit=${limit}&offset=${offset}`,
+  );
+}
+
+export function previewClassificationRuleVersion(
+  version: number,
+): Promise<ClassificationRestorePreview> {
+  return request<ClassificationRestorePreview>(
+    `/api/v1/settings/classification/history/${version}/preview`,
   );
 }
 
