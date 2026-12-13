@@ -64,6 +64,11 @@ const QA_UNTIL_QUERY = "qaUntil";
 // 反馈统计时间窗口单独入地址栏：只影响统计看板，不影响记录列表
 const FEEDBACK_SINCE_QUERY = "fbSince";
 const FEEDBACK_UNTIL_QUERY = "fbUntil";
+// 条文检索区筛选与页码入地址栏（与问答记录的 qa* 参数分开命名）
+const SEARCH_Q_QUERY = "searchQ";
+const SEARCH_LAW_QUERY = "searchLaw";
+const SEARCH_ARTICLE_QUERY = "searchArticle";
+const SEARCH_PAGE_QUERY = "searchPage";
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
@@ -370,6 +375,7 @@ function readQaListState(): {
   filters: QaFilters;
   feedbackSince: string;
   feedbackUntil: string;
+  search: { q: string; law: string; article: string; pageIndex: number };
 } {
   const empty = {
     page: 0,
@@ -377,6 +383,7 @@ function readQaListState(): {
     filters: { ...EMPTY_QA_FILTERS },
     feedbackSince: "",
     feedbackUntil: "",
+    search: { q: "", law: "", article: "", pageIndex: 0 },
   };
   if (typeof window === "undefined") return empty;
   const params = new URLSearchParams(window.location.search);
@@ -395,6 +402,15 @@ function readQaListState(): {
     },
     feedbackSince: readQueryDate(params.get(FEEDBACK_SINCE_QUERY)),
     feedbackUntil: readQueryDate(params.get(FEEDBACK_UNTIL_QUERY)),
+    search: {
+      q: params.get(SEARCH_Q_QUERY) ?? "",
+      law: params.get(SEARCH_LAW_QUERY) ?? "",
+      article: params.get(SEARCH_ARTICLE_QUERY) ?? "",
+      pageIndex: (() => {
+        const page = Number.parseInt(params.get(SEARCH_PAGE_QUERY) ?? "", 10);
+        return Number.isInteger(page) && page > 0 ? page : 0;
+      })(),
+    },
   };
 }
 
@@ -427,10 +443,20 @@ export default function LawPage() {
   const [qaFilters, setQaFilters] = useState<QaFilters>(qaUrlState.filters);
   const [deletingQaId, setDeletingQaId] = useState("");
 
-  // 检索区
-  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [pageIndex, setPageIndex] = useState(0);
+  // 检索区：已应用筛选与草稿都从地址栏恢复，页码越界由加载后钳制
+  const [draft, setDraft] = useState<Filters>(() => ({
+    q: qaUrlState.search.q,
+    law: qaUrlState.search.law,
+    article: qaUrlState.search.article,
+  }));
+  const [filters, setFilters] = useState<Filters>(() => ({
+    q: qaUrlState.search.q,
+    law: qaUrlState.search.law,
+    article: qaUrlState.search.article,
+  }));
+  const [pageIndex, setPageIndex] = useState(qaUrlState.search.pageIndex);
+  // 条文检索页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [searchJumpDraft, setSearchJumpDraft] = useState("");
   const [items, setItems] = useState<LawArticle[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -515,6 +541,9 @@ export default function LawPage() {
       setItems(page.items);
       setTotal(page.total);
       setSearchError("");
+      // 恢复的页码可能超出筛选结果：钳到最后一页并重查
+      const lastPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
+      if (pageIndex > lastPage) setPageIndex(lastPage);
     } catch (err) {
       setSearchError(err instanceof ApiError ? err.message : "加载法规条文失败");
     } finally {
@@ -585,11 +614,31 @@ export default function LawPage() {
       if (value) params.set(key, value);
       else params.delete(key);
     }
+    // 条文检索：筛选非空才写、页码非 0 才写
+    const searchParams: [string, string][] = [
+      [SEARCH_Q_QUERY, filters.q],
+      [SEARCH_LAW_QUERY, filters.law],
+      [SEARCH_ARTICLE_QUERY, filters.article],
+    ];
+    for (const [key, value] of searchParams) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    if (pageIndex > 0) params.set(SEARCH_PAGE_QUERY, String(pageIndex));
+    else params.delete(SEARCH_PAGE_QUERY);
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const search = params.toString();
     const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
     if (next !== current) window.history.replaceState(null, "", next);
-  }, [qaFilters, qaRecordPage, qaPageSize, feedbackSince, feedbackUntil]);
+  }, [
+    qaFilters,
+    qaRecordPage,
+    qaPageSize,
+    feedbackSince,
+    feedbackUntil,
+    filters,
+    pageIndex,
+  ]);
 
   function applyQaFilters() {
     setQaFilters(qaDraft);
@@ -721,6 +770,14 @@ export default function LawPage() {
     setDraft(EMPTY_FILTERS);
     setFilters(EMPTY_FILTERS);
     setPageIndex(0);
+  }
+
+  /** 条文检索页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页，跳转后清空输入。 */
+  function jumpSearchPage() {
+    const target = Number.parseInt(searchJumpDraft, 10);
+    if (Number.isNaN(target)) return;
+    setPageIndex(Math.min(Math.max(target, 1), pageCount) - 1);
+    setSearchJumpDraft("");
   }
 
   const refreshUpdates = useCallback(async () => {
@@ -1841,8 +1898,29 @@ export default function LawPage() {
                   >
                     上一页
                   </button>
-                  <span className="font-mono">
+                  <span className="flex items-center gap-2 font-mono">
                     第 {pageIndex + 1} / {pageCount} 页
+                    <span className="flex items-center gap-1 font-sans">
+                      跳至
+                      <input
+                        value={searchJumpDraft}
+                        onChange={(event) => setSearchJumpDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") jumpSearchPage();
+                        }}
+                        inputMode="numeric"
+                        placeholder={String(pageIndex + 1)}
+                        aria-label="跳转条文页码"
+                        className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={jumpSearchPage}
+                        className="text-ink underline underline-offset-4"
+                      >
+                        跳转
+                      </button>
+                    </span>
                   </span>
                   <button
                     type="button"
