@@ -54,6 +54,25 @@ async def test_lists_and_filters(client, tokens, session):
     events = {item["event"] for item in by_event.json()["data"]["items"]}
     assert events == {"law_source_failed"}
 
+    email_sent = await _record(
+        session,
+        event="test_channel_filter",
+        delivered=True,
+        channel="email",
+    )
+    by_channel = await client.get(
+        f"{PATH}?channel=email&event=test_channel_filter",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    channel_items = by_channel.json()["data"]["items"]
+    assert [item["id"] for item in channel_items] == [email_sent.id]
+    assert channel_items[0]["channel"] == "email"
+
+    bad_channel = await client.get(
+        f"{PATH}?channel=sms", headers=auth_header(tokens["reviewer"])
+    )
+    assert bad_channel.status_code == 422
+
 
 async def test_tenant_isolation(client, tokens, session):
     item = await _record(session)

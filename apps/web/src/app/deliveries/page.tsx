@@ -52,6 +52,7 @@ function dateInputValue(date: Date): string {
 }
 
 const STATUS_VALUES = ["sent", "failed"];
+const CHANNEL_VALUES = ["webhook", "email"];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // 失败原因固定桶：与后端 alert_delivery.FAILURE_REASONS 保持同序
 const REASON_OPTIONS = [
@@ -72,6 +73,7 @@ function readDeliveryListState(): {
   status: string;
   event: string;
   reason: string;
+  channel: string;
   since: string;
   until: string;
 } {
@@ -82,6 +84,7 @@ function readDeliveryListState(): {
       status: "",
       event: "",
       reason: "",
+      channel: "",
       since: "",
       until: "",
     };
@@ -100,12 +103,14 @@ function readDeliveryListState(): {
     return dateInputValue(parsed) === text ? text : "";
   };
   const rawReason = params.get("reason") ?? "";
+  const rawChannel = params.get("channel") ?? "";
   return {
     page,
     pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
     status: STATUS_VALUES.includes(rawStatus) ? rawStatus : "",
     event: (params.get("event") ?? "").trim().slice(0, 100),
     reason: REASON_OPTIONS.includes(rawReason) ? rawReason : "",
+    channel: CHANNEL_VALUES.includes(rawChannel) ? rawChannel : "",
     since: date(params.get("since")),
     until: date(params.get("until")),
   };
@@ -122,6 +127,7 @@ export default function DeliveriesPage() {
   const [status, setStatus] = useState("");
   const [event, setEvent] = useState("");
   const [reason, setReason] = useState("");
+  const [channel, setChannel] = useState("");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
   const [loading, setLoading] = useState(true);
@@ -156,6 +162,7 @@ export default function DeliveriesPage() {
           status: status || undefined,
           event: event.trim() || undefined,
           reason: reason || undefined,
+          channel: channel || undefined,
           since: dayStart(since),
           until: dayEnd(until),
           limit: pageSize,
@@ -184,13 +191,14 @@ export default function DeliveriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [pageIndex, status, event, reason, since, until, pageSize]);
+  }, [pageIndex, status, event, reason, channel, since, until, pageSize]);
 
   useEffect(() => {
     const state = readDeliveryListState();
     setStatus(state.status);
     setEvent(state.event);
     setReason(state.reason);
+    setChannel(state.channel);
     setSince(state.since);
     setUntil(state.until);
     setPageIndex(state.page);
@@ -204,6 +212,7 @@ export default function DeliveriesPage() {
     if (status) params.set("status", status);
     if (event.trim()) params.set("event", event.trim());
     if (reason) params.set("reason", reason);
+    if (channel) params.set("channel", channel);
     if (since) params.set("since", since);
     if (until) params.set("until", until);
     if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
@@ -471,6 +480,21 @@ export default function DeliveriesPage() {
                   <option value="">全部</option>
                   <option value="sent">已送达</option>
                   <option value="failed">失败</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                通道
+                <select
+                  value={channel}
+                  onChange={(input) => {
+                    setChannel(input.target.value);
+                    setPageIndex(0);
+                  }}
+                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  <option value="">全部</option>
+                  <option value="webhook">Webhook</option>
+                  <option value="email">邮件</option>
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">

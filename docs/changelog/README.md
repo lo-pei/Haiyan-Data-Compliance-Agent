@@ -428,6 +428,7 @@ docs/changelog/
 | [CR-20261213-283](2026/CR-20261213-283-cross-border-reevaluation-compare.md) | 2026-12-13 | v0.242.0 → v0.243.0 | feat | 出境评估再评估与版本对比：迁移 0067 加 `previous_id`/`version`，禁止从旧版本分叉；`GET /cross-border/{id}/compare?with=` 逐题差异与路径变化；前端「基于此版本再评估」、`vN` 与版本对比面板、列表版本徽标 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-284](2026/CR-20261213-284-classification-restore-preview.md) | 2026-12-13 | v0.243.0 → v0.244.0 | feat | 分级规则版本恢复预览：`GET /settings/classification/history/{version}/preview` 返回当前规则 → 目标快照的 added/changed/removed、规则数与矩阵变化，只读不写；设置页历史行先预览后确认，矩阵不同时提示不切换；补预览用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-285](2026/CR-20261213-285-product-reviewer-run-diff.md) | 2026-12-13 | v0.244.0 → v0.245.0 | feat | 产品审查详情新增「对比最近两次复核」：按目标类型:目标键对比两次 run，汇总新增、不再提出、立场变化与延续的数量与清单；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-286](2026/CR-20261213-286-delivery-channel-filter.md) | 2026-12-13 | v0.245.0 → v0.246.0 | feat | 通知投递记录新增通道筛选：`GET /alert-deliveries?channel=webhook\|email`（非法 422），`/deliveries` 筛选条加「通道」下拉并写入地址栏；补通道筛选用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
