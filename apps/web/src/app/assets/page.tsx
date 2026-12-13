@@ -150,6 +150,8 @@ export default function AssetsPage() {
   const [pageTotal, setPageTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  // 页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [pageJumpDraft, setPageJumpDraft] = useState("");
   const [fieldsLoading, setFieldsLoading] = useState(false);
   const [canWrite, setCanWrite] = useState(false);
   const [name, setName] = useState("");
@@ -321,6 +323,14 @@ export default function AssetsPage() {
   const activeSource = sources.find((item) => item.id === activeId) ?? null;
   const fields = pageItems;
   const pageCount = Math.max(1, Math.ceil(pageTotal / pageSize));
+
+  /** 页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页，跳转后清空输入。 */
+  function jumpToPage() {
+    const target = Number.parseInt(pageJumpDraft, 10);
+    if (Number.isNaN(target)) return;
+    setPageIndex(Math.min(Math.max(target, 1), pageCount) - 1);
+    setPageJumpDraft("");
+  }
 
   useEffect(() => {
     setSelectedIds([]);
@@ -1232,7 +1242,28 @@ export default function AssetsPage() {
             </label>
             {fieldsLoading ? " · 读取中…" : ""}
           </span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1 font-sans text-xs">
+              跳至
+              <input
+                value={pageJumpDraft}
+                onChange={(event) => setPageJumpDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") jumpToPage();
+                }}
+                inputMode="numeric"
+                placeholder={String(pageIndex + 1)}
+                aria-label="跳转页码"
+                className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+              />
+              <button
+                type="button"
+                onClick={jumpToPage}
+                className="text-ink underline underline-offset-4"
+              >
+                跳转
+              </button>
+            </label>
             <button
               type="button"
               disabled={pageIndex === 0 || fieldsLoading}
