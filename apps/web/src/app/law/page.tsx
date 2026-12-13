@@ -398,6 +398,8 @@ export default function LawPage() {
   const [qaUrlState] = useState(readQaListState);
   const [qaRecordPage, setQaRecordPage] = useState(qaUrlState.page);
   const [qaPageSize, setQaPageSize] = useState(qaUrlState.size);
+  // 页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [qaPageDraft, setQaPageDraft] = useState("");
   const [qaFeedbackStats, setQaFeedbackStats] = useState<LawQaFeedbackStats | null>(null);
   // 反馈统计时间范围（YYYY-MM-DD，按提问时间过滤；留空为全部历史）
   const [feedbackSince, setFeedbackSince] = useState("");
@@ -578,6 +580,14 @@ export default function LawPage() {
   function switchQaPageSize(size: number) {
     setQaPageSize(size);
     setQaRecordPage(0);
+  }
+
+  /** 页码跳转：输入按 1 起、越界钳到首/末页；空或非数字不动作。 */
+  function jumpQaPage() {
+    const target = Number.parseInt(qaPageDraft, 10);
+    if (Number.isNaN(target)) return;
+    setQaRecordPage(Math.min(Math.max(target, 1), qaPageCount) - 1);
+    setQaPageDraft("");
   }
 
   async function submitQuestion() {
@@ -1599,7 +1609,29 @@ export default function LawPage() {
                     ))}
                   </select>
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-2 text-xs text-ink-muted">
+                    跳至
+                    <input
+                      value={qaPageDraft}
+                      onChange={(event) => setQaPageDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") jumpQaPage();
+                      }}
+                      inputMode="numeric"
+                      placeholder={String(qaRecordPage + 1)}
+                      aria-label="跳转页码"
+                      className="h-9 w-14 border border-line bg-surface px-2 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                    />
+                    页
+                  </label>
+                  <button
+                    type="button"
+                    onClick={jumpQaPage}
+                    className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                  >
+                    跳转
+                  </button>
                   <button
                     type="button"
                     onClick={() => setQaRecordPage((page) => Math.max(0, page - 1))}
