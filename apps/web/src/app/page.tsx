@@ -124,6 +124,8 @@ export default function WorkbenchPage() {
   const [stats, setStats] = useState<ReviewStats | null>(null);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [pageIndex, setPageIndex] = useState(0);
+  // 审查记录页码跳转输入草稿：跳转后清空，占位符显示当前页
+  const [reviewJumpDraft, setReviewJumpDraft] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [listRestored, setListRestored] = useState(false);
   // 「最近文档」按文件名搜索与分页（多取一条判断是否还有下一页）
@@ -247,6 +249,15 @@ export default function WorkbenchPage() {
       .then(setRuleVersion)
       .catch(() => setRuleVersion(""));
   }, [refresh, listRestored]);
+
+  /** 审查记录页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页，跳转后清空输入。 */
+  function jumpReviewPage() {
+    const target = Number.parseInt(reviewJumpDraft, 10);
+    if (Number.isNaN(target)) return;
+    const pageCount = Math.max(1, Math.ceil(reviewTotal / reviewPageSize));
+    setPageIndex(Math.min(Math.max(target, 1), pageCount) - 1);
+    setReviewJumpDraft("");
+  }
 
   // 有审查在后台执行时自动刷新列表，避免用户手动刷页面
   const hasRunning =
@@ -698,6 +709,27 @@ export default function WorkbenchPage() {
               <span className="font-mono">
                 第 {pageIndex + 1} /{" "}
                 {Math.max(1, Math.ceil(reviewTotal / reviewPageSize))} 页
+              </span>
+              <span className="flex items-center gap-1">
+                跳至
+                <input
+                  value={reviewJumpDraft}
+                  onChange={(event) => setReviewJumpDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") jumpReviewPage();
+                  }}
+                  inputMode="numeric"
+                  placeholder={String(pageIndex + 1)}
+                  aria-label="跳转页码"
+                  className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+                <button
+                  type="button"
+                  onClick={jumpReviewPage}
+                  className="text-ink underline underline-offset-4"
+                >
+                  跳转
+                </button>
               </span>
               <button
                 type="button"

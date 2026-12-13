@@ -408,6 +408,7 @@ docs/changelog/
 | [CR-20261213-263](2026/CR-20261213-263-product-review-reviewer-filter.md) | 2026-12-13 | v0.222.0 → v0.223.0 | feat | 产品审查列表新增复核状态筛选：`GET /product-reviews?reviewer_status=`（none/ok/failed 白名单、非法 422、total 同条件），页面加「复核」下拉并入地址栏（`reviewer`）；补 `test_list_filters_by_reviewer_status`；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-264](2026/CR-20261213-264-product-review-page-jump.md) | 2026-12-13 | v0.223.0 → v0.224.0 | feat | 产品审查列表新增页码跳转：「跳至 __ 页 + 跳转」，支持回车，空/非数字不动作，按当前 total/pageSize 越界钳到首/末页，跳转后清空输入；跳转换算为 offset 调既有 loadList，地址栏与轮询行为不变；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-265](2026/CR-20261213-265-delivery-page-jump.md) | 2026-12-13 | v0.224.0 → v0.225.0 | feat | 通知投递列表新增页码跳转：「跳至 __ 页 + 跳转」，支持回车，空/非数字不动作，越界钳到首/末页，跳转后清空输入；不影响状态/事件/原因/日期筛选与统计看板；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261213-266](2026/CR-20261213-266-workbench-review-page-jump.md) | 2026-12-13 | v0.225.0 → v0.226.0 | feat | 工作台审查记录新增页码跳转：「跳至 __ 页 + 跳转」，支持回车，空/非数字不动作，越界钳到首/末页，跳转后清空输入；「最近文档」无总数不在此列；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
