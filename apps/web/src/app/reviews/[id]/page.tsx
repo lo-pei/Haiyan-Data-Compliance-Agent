@@ -356,6 +356,23 @@ export default function ReviewPage() {
     );
   }
 
+  /** 全选/取消全选本页可恢复记录；页面按时间倒序，反序追加让最新一条最后生效。 */
+  function toggleHistoryPageSelection() {
+    const pageIds = restorableHistory.map((item) => item.id);
+    if (pageIds.length === 0) return;
+    setHistoryChecked((current) => {
+      const allSelected = pageIds.every((id) => current.includes(id));
+      if (allSelected) {
+        return current.filter((id) => !pageIds.includes(id));
+      }
+      const pageIdSet = new Set(pageIds);
+      return [
+        ...current.filter((id) => !pageIdSet.has(id)),
+        ...[...pageIds].reverse(),
+      ];
+    });
+  }
+
   /** 恢复预览：同一风险项多条时以最后选中的为准，与后端按传入顺序应用一致。 */
   function openRestorePreview(items: FindingDecision[], batch: boolean) {
     const byFinding = new Map<string, FindingDecision>();
@@ -534,6 +551,13 @@ export default function ReviewPage() {
   }, [review?.status, reviewId]);
 
   const findings = review?.findings ?? [];
+  // 复核记录中可恢复的行：风险项仍存在（重跑后历史已重映射，正常都会存在）
+  const restorableHistory = decisions.filter((item) =>
+    findings.some((finding) => finding.id === item.finding_id),
+  );
+  const historyAllSelected =
+    restorableHistory.length > 0 &&
+    restorableHistory.every((item) => historyChecked.includes(item.id));
   const completed = review?.status === "completed";
   const evidenceCount = completed
     ? (review?.findings_count ?? 0) - (review?.gap_count ?? 0)
@@ -1311,6 +1335,18 @@ export default function ReviewPage() {
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
             <h2 className="text-xs uppercase tracking-wider text-ink-muted">复核记录</h2>
             <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
+              {restorableHistory.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={batchRestoring}
+                  onClick={toggleHistoryPageSelection}
+                  className="font-sans text-xs underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                >
+                  {historyAllSelected
+                    ? "取消全选本页"
+                    : `全选本页（${restorableHistory.length}）`}
+                </button>
+              ) : null}
               {historyChecked.length > 0 ? (
                 <>
                   <button
