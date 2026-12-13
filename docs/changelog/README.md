@@ -423,6 +423,7 @@ docs/changelog/
 | [CR-20261213-278](2026/CR-20261213-278-dpia-reevaluation-compare.md) | 2026-12-13 | v0.237.0 → v0.238.0 | feat | DPIA 再评估与版本对比：`previous_id` 链 + `version` 自增（迁移 0066）、场景须一致、禁止从旧版本分叉；`GET /dpia/{id}/compare?with=` 返回得分差、风险方向与逐题新旧选项；前端「基于此版本再评估」、详情 `vN` 与版本对比面板、列表版本徽标 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 | [CR-20261213-279](2026/CR-20261213-279-review-restore-preview.md) | 2026-12-13 | v0.238.0 → v0.239.0 | feat | 复核历史恢复差异预览：单条/批量恢复先展示「当前结论/意见 → 恢复后结论/意见」、有变化统计与「有变化/一致」标记，同一风险项多条以后选为准；确认后才调用既有恢复接口，切页/筛选自动收起；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261213-280](2026/CR-20261213-280-assets-map-field-export.md) | 2026-12-13 | v0.239.0 → v0.240.0 | feat | 数据地图字段级导出：`GET /assets/map/export` 新增 `granularity=field`（复用台账 16 列、`keyword` 按字段名筛选、上限 1 万条），资产汇总仍为默认；审计增 `granularity`/`fields`/`keyword`；前端地图新增「导出粒度」下拉并按当前字段名筛选 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261213-281](2026/CR-20261213-281-review-rerun-decision-remap.md) | 2026-12-13 | v0.240.0 → v0.241.0 | feat | 审查重跑后复核历史重映射：执行时记录旧风险项 id 与 `rule_id`，新结论落库后把 `finding_decisions.finding_id` 指到同规则的新风险项（同一审查内规则唯一），单条/批量恢复不再因重跑必然 400；规则不再命中时仍拒绝；无迁移、无接口变化 | src/idca、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -240,6 +240,13 @@ class ReviewService:
             select(ReviewJob).where(ReviewJob.review_id == review.id)
         )
         # 重试的审查可能残留上次失败前的部分结论，先清空并提交，避免重复累积
+        # 重跑会重建风险项：先记下旧 finding 的 id 与 rule_id，新结论落库后把历史结论重映射过去
+        previous_findings = [
+            (item.id, item.rule_id)
+            for item in await self.session.scalars(
+                select(Finding).where(Finding.review_id == review.id)
+            )
+        ]
         await self.session.execute(
             delete(Evidence).where(
                 Evidence.finding_id.in_(
@@ -296,6 +303,7 @@ class ReviewService:
             await self.session.commit()
 
         merged = merge_channels(hits, verdicts, rules, segments)
+        new_by_rule: dict[str, str] = {}
         for item in merged:
             finding = Finding(
                 tenant_id=tenant_id,
@@ -317,6 +325,7 @@ class ReviewService:
             )
             self.session.add(finding)
             await self.session.flush()
+            new_by_rule[item.rule.id] = finding.id
             self.session.add(
                 Evidence(
                     tenant_id=tenant_id,
@@ -325,6 +334,20 @@ class ReviewService:
                     char_start=item.char_start,
                     char_end=item.char_end,
                 )
+            )
+
+        # 同一审查内 rule_id 唯一：按规则把历史结论指到重跑后的新风险项，恢复不再因重建失败
+        for old_id, old_rule_id in previous_findings:
+            new_finding_id = new_by_rule.get(old_rule_id)
+            if new_finding_id is None or new_finding_id == old_id:
+                continue
+            await self.session.execute(
+                update(FindingDecision)
+                .where(
+                    FindingDecision.review_id == review.id,
+                    FindingDecision.finding_id == old_id,
+                )
+                .values(finding_id=new_finding_id)
             )
 
         review.status = "completed"

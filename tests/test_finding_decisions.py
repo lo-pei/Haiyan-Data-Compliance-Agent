@@ -3,6 +3,7 @@
 from conftest import TENANT_A, auth_header, wait_review
 
 from idca.domains.reviews.service import ReviewService
+from idca.platform.models import FindingDecision
 
 POLICY = """一、我们收集的信息
 我们会收集您的姓名与手机号，并与第三方共享。
@@ -219,8 +220,10 @@ async def test_history_survives_finding_rebuild(client, tokens, session):
     )
     assert decided.status_code == 200, decided.text
 
-    # 直接重跑：旧风险项与证据被清空重建，历史行不随 finding 删除
-    await ReviewService(session).execute(TENANT_A, review["id"])
+    # 直接重跑：旧风险项与证据被清空重建，历史行保留并重映射到同规则的新风险项
+    rebuilt = await ReviewService(session).execute(TENANT_A, review["id"])
+    new_finding = next(item for item in rebuilt.findings if item.rule_id == that_rule)
+    assert new_finding.id != finding["id"]
 
     history = await client.get(
         f"/api/v1/reviews/{review['id']}/decisions",
@@ -229,7 +232,7 @@ async def test_history_survives_finding_rebuild(client, tokens, session):
     assert history.status_code == 200, history.text
     items = history.json()["data"]["items"]
     assert [item["rule_id"] for item in items] == [that_rule]
-    assert items[0]["finding_id"] == finding["id"]
+    assert items[0]["finding_id"] == new_finding.id
 
 
 async def test_restore_decision_applies_and_appends_history(client, tokens):
@@ -311,7 +314,7 @@ async def test_restore_rejects_unknown_or_foreign_decision(client, tokens):
     assert foreign.status_code == 404, foreign.text
 
 
-async def test_restore_refuses_rebuilt_finding(client, tokens, session):
+async def test_restore_after_rerun_uses_remapped_finding(client, tokens, session):
     review = await _completed_review(client, tokens["reviewer"])
     finding = review["findings"][0]
     decided = await client.post(
@@ -326,7 +329,59 @@ async def test_restore_refuses_rebuilt_finding(client, tokens, session):
     )
     decision_id = history.json()["data"]["items"][0]["id"]
 
-    await ReviewService(session).execute(TENANT_A, review["id"])
+    rebuilt = await ReviewService(session).execute(TENANT_A, review["id"])
+    new_finding = next(
+        item for item in rebuilt.findings if item.rule_id == finding["rule_id"]
+    )
+
+    restored = await client.post(
+        f"/api/v1/reviews/{review['id']}/decisions/{decision_id}/restore",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert restored.status_code == 200, restored.text
+    updated = next(
+        item for item in restored.json()["data"]["findings"] if item["id"] == new_finding.id
+    )
+    assert updated["status"] == "accepted"
+    assert updated["decision_note"] == "重跑前"
+    # 历史行本身也已重映射到新风险项
+    after = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert all(
+        item["finding_id"] == new_finding.id
+        for item in after.json()["data"]["items"]
+        if item["rule_id"] == finding["rule_id"]
+    )
+
+
+async def test_restore_rejects_missing_finding(client, tokens, session):
+    """历史指向的风险项已不存在且当前审查没有同规则风险项时仍拒绝恢复。"""
+    review = await _completed_review(client, tokens["reviewer"])
+    session.add(
+        FindingDecision(
+            tenant_id=TENANT_A,
+            review_id=review["id"],
+            finding_id="no-such-finding",
+            rule_id="99-999",
+            rule_name="已消失的规则",
+            decision="accepted",
+            note="孤立历史",
+            actor_id="",
+            actor_email="reviewer@idca.local",
+        )
+    )
+    await session.commit()
+    history = await client.get(
+        f"/api/v1/reviews/{review['id']}/decisions",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    decision_id = next(
+        item["id"]
+        for item in history.json()["data"]["items"]
+        if item["rule_id"] == "99-999"
+    )
 
     restored = await client.post(
         f"/api/v1/reviews/{review['id']}/decisions/{decision_id}/restore",
@@ -427,7 +482,7 @@ async def test_restore_batch_rejects_mixed_unknown(client, tokens):
     assert foreign.status_code == 404, foreign.text
 
 
-async def test_restore_batch_refuses_rebuilt_finding(client, tokens, session):
+async def test_restore_batch_after_rerun_uses_remapped_finding(client, tokens, session):
     review = await _completed_review(client, tokens["reviewer"])
     finding = review["findings"][0]
     decided = await client.post(
@@ -442,20 +497,21 @@ async def test_restore_batch_refuses_rebuilt_finding(client, tokens, session):
     )
     decision_id = history.json()["data"]["items"][0]["id"]
 
-    await ReviewService(session).execute(TENANT_A, review["id"])
+    rebuilt = await ReviewService(session).execute(TENANT_A, review["id"])
+    new_finding = next(
+        item for item in rebuilt.findings if item.rule_id == finding["rule_id"]
+    )
 
-    rejected = await client.post(
+    restored = await client.post(
         f"/api/v1/reviews/{review['id']}/decisions/restore-batch",
         json={"decision_ids": [decision_id]},
         headers=auth_header(tokens["reviewer"]),
     )
-    assert rejected.status_code == 400, rejected.text
-    assert "重建" in rejected.json()["message"]
-
-    detail = await client.get(
-        f"/api/v1/reviews/{review['id']}", headers=auth_header(tokens["reviewer"])
-    )
-    assert all(item["status"] == "pending" for item in detail.json()["data"]["findings"])
+    assert restored.status_code == 200, restored.text
+    data = restored.json()["data"]["findings"]
+    updated = next(item for item in data if item["id"] == new_finding.id)
+    assert updated["status"] == "accepted"
+    assert all(item["status"] == "pending" for item in data if item["id"] != new_finding.id)
 
 
 async def test_restore_batch_validation(client, tokens):
