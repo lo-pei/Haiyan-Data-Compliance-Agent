@@ -218,6 +218,7 @@ export function listReviews(
   offset = 0,
   status = "",
   keyword = "",
+  documentId = "",
 ): Promise<ReviewPage> {
   const query = new URLSearchParams({
     limit: String(limit),
@@ -225,6 +226,7 @@ export function listReviews(
   });
   if (status) query.set("status", status);
   if (keyword) query.set("keyword", keyword);
+  if (documentId) query.set("document_id", documentId);
   return request<ReviewPage>(`/api/v1/reviews?${query.toString()}`);
 }
 

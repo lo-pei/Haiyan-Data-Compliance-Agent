@@ -37,10 +37,17 @@ function readReviewListState(): {
   page: number;
   status: string;
   keyword: string;
+  documentId: string;
   size: number;
 } {
   if (typeof window === "undefined") {
-    return { page: 0, status: "all", keyword: "", size: DEFAULT_REVIEW_PAGE_SIZE };
+    return {
+      page: 0,
+      status: "all",
+      keyword: "",
+      documentId: "",
+      size: DEFAULT_REVIEW_PAGE_SIZE,
+    };
   }
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number.parseInt(params.get("page") ?? "1", 10);
@@ -54,6 +61,7 @@ function readReviewListState(): {
     page,
     status: REVIEW_STATUS_VALUES.includes(status) ? status : "all",
     keyword: (params.get("q") ?? "").trim().slice(0, 100),
+    documentId: (params.get("rdoc") ?? "").trim().slice(0, 64),
     size,
   };
 }
@@ -127,6 +135,8 @@ export default function WorkbenchPage() {
   // 审查记录页码跳转输入草稿：跳转后清空，占位符显示当前页
   const [reviewJumpDraft, setReviewJumpDraft] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  // 审查记录的文档维度筛选：选项来自「最近文档」当前页，地址栏带 rdoc
+  const [docFilter, setDocFilter] = useState("");
   const [listRestored, setListRestored] = useState(false);
   // 「最近文档」按文件名搜索与分页（多取一条判断是否还有下一页）
   const [docOffset, setDocOffset] = useState(0);
@@ -162,6 +172,7 @@ export default function WorkbenchPage() {
             index * reviewPageSize,
             status === "all" ? "" : status,
             reviewQuery,
+            docFilter,
           ),
           getReviewStats(),
         ]);
@@ -189,13 +200,23 @@ export default function WorkbenchPage() {
         setLoading(false);
       }
     },
-    [pageIndex, statusFilter, docOffset, docQuery, reviewQuery, reviewPageSize, docPageSize],
+    [
+      pageIndex,
+      statusFilter,
+      docFilter,
+      docOffset,
+      docQuery,
+      reviewQuery,
+      reviewPageSize,
+      docPageSize,
+    ],
   );
 
   // 先恢复地址栏里的筛选与页码，再发第一次列表请求（避免先请求默认视图再纠正）
   useEffect(() => {
     const state = readReviewListState();
     setStatusFilter(state.status);
+    setDocFilter(state.documentId);
     setPageIndex(state.page);
     setReviewKeywordInput(state.keyword);
     setReviewQuery(state.keyword);
@@ -212,6 +233,7 @@ export default function WorkbenchPage() {
     if (!listRestored) return;
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter);
+    if (docFilter) params.set("rdoc", docFilter);
     if (reviewQuery) params.set("q", reviewQuery);
     if (reviewPageSize !== DEFAULT_REVIEW_PAGE_SIZE) {
       params.set("size", String(reviewPageSize));
@@ -233,6 +255,7 @@ export default function WorkbenchPage() {
   }, [
     listRestored,
     statusFilter,
+    docFilter,
     reviewQuery,
     reviewPageSize,
     pageIndex,
@@ -534,6 +557,32 @@ export default function WorkbenchPage() {
                 </option>
               ))}
             </select>
+            <label htmlFor="review-doc-filter" className="text-xs text-ink-muted">
+              文档
+            </label>
+            <select
+              id="review-doc-filter"
+              value={docFilter}
+              onChange={(event) => {
+                setDocFilter(event.target.value);
+                setPageIndex(0);
+              }}
+              className="h-8 max-w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+            >
+              <option value="">全部文档</option>
+              {docFilter && !documents.some((item) => item.id === docFilter) ? (
+                // 已选文档不在「最近文档」当前页时仍要回显，避免下拉显示为空
+                <option value={docFilter}>
+                  {reviews.find((item) => item.document_id === docFilter)?.document_filename ??
+                    "已选文档"}
+                </option>
+              ) : null}
+              {documents.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.filename}
+                </option>
+              ))}
+            </select>
             <input
               id="review-keyword"
               value={reviewKeywordInput}
@@ -593,16 +642,20 @@ export default function WorkbenchPage() {
             <p className="text-sm text-ink">
               {reviewQuery
                 ? `没有匹配「${reviewQuery}」的审查记录`
-                : statusFilter === "all"
-                  ? "还没有审查记录"
-                  : "当前状态下没有审查记录"}
+                : docFilter
+                  ? "该文档没有符合条件的审查记录"
+                  : statusFilter === "all"
+                    ? "还没有审查记录"
+                    : "当前状态下没有审查记录"}
             </p>
             <p className="mt-2 text-xs text-ink-muted">
               {reviewQuery
                 ? "可换关键词或点「清空」恢复完整列表。"
-                : statusFilter === "all"
-                  ? "上传文档或从下方文档列表发起审查，结论会出现在这里。"
-                  : "可切换状态筛选查看其他记录。"}
+                : docFilter
+                  ? "可切换文档或状态筛选查看其他记录。"
+                  : statusFilter === "all"
+                    ? "上传文档或从下方文档列表发起审查，结论会出现在这里。"
+                    : "可切换状态筛选查看其他记录。"}
             </p>
           </div>
         ) : (
