@@ -39,6 +39,25 @@ const DECISION_LABEL: Record<string, string> = {
   pending: "待复核",
 };
 
+/** 恢复预览行：当前风险项状态 vs 某条历史结论（同一风险项多条时取最后选中）。 */
+type RestorePreviewRow = {
+  findingId: string;
+  ruleId: string;
+  ruleName: string;
+  currentDecision: string;
+  currentNote: string;
+  targetDecision: string;
+  targetNote: string;
+  changed: boolean;
+};
+
+type RestorePreviewState = {
+  batch: boolean;
+  decision: FindingDecision | null;
+  decisionIds: string[];
+  rows: RestorePreviewRow[];
+};
+
 const HISTORY_PAGE_SIZE = 10;
 const HISTORY_PAGE_SIZES = [10, 20, 50];
 
@@ -236,6 +255,8 @@ export default function ReviewPage() {
   // 复核记录勾选：翻页 / 重新加载后清空，避免跨页残留
   const [historyChecked, setHistoryChecked] = useState<string[]>([]);
   const [batchRestoring, setBatchRestoring] = useState(false);
+  // 恢复预览：确认后才真正改写当前结论，先展示与历史值的差异
+  const [restorePreview, setRestorePreview] = useState<RestorePreviewState | null>(null);
   // 初始值直接取存储：回写 effect 在挂载后立即执行，若先用空串会先把已存选择冲掉
   const [selectedId, setSelectedId] = useState(() => readSelectedFinding(reviewId));
   const [note, setNote] = useState("");
@@ -285,6 +306,7 @@ export default function ReviewPage() {
       setDecisionTotal(data.total);
       setDecisionPage(page);
       setHistoryChecked([]);
+      setRestorePreview(null);
       setDecisionError("");
       if (page > 0 && data.items.length === 0) {
         // 记录变少后页码越界：钳制到最后一页
@@ -334,15 +356,66 @@ export default function ReviewPage() {
     );
   }
 
-  async function restoreSelectedDecisions() {
+  /** 恢复预览：同一风险项多条时以最后选中的为准，与后端按传入顺序应用一致。 */
+  function openRestorePreview(items: FindingDecision[], batch: boolean) {
+    const byFinding = new Map<string, FindingDecision>();
+    for (const item of items) byFinding.set(item.finding_id, item);
+    const rows: RestorePreviewRow[] = [];
+    for (const item of byFinding.values()) {
+      const finding = findings.find((entry) => entry.id === item.finding_id);
+      // 已被重跑重建的风险项不可恢复，按钮本身也不展示
+      if (!finding) continue;
+      rows.push({
+        findingId: finding.id,
+        ruleId: item.rule_id,
+        ruleName: item.rule_name,
+        currentDecision: finding.status,
+        currentNote: finding.decision_note,
+        targetDecision: item.decision,
+        targetNote: item.note,
+        changed:
+          finding.status !== item.decision || finding.decision_note !== item.note,
+      });
+    }
+    if (rows.length === 0) return;
+    setDecisionError("");
+    setRestorePreview({
+      batch,
+      decision: batch ? null : items[0],
+      decisionIds: [...new Set(items.map((item) => item.id))],
+      rows,
+    });
+  }
+
+  function requestBatchRestore() {
     if (historyChecked.length === 0 || batchRestoring) return;
+    const byId = new Map(decisions.map((item) => [item.id, item]));
+    const picked = historyChecked
+      .map((id) => byId.get(id))
+      .filter((item): item is FindingDecision => Boolean(item));
+    openRestorePreview(picked, true);
+  }
+
+  async function confirmRestorePreview() {
+    const preview = restorePreview;
+    if (!preview) return;
+    setRestorePreview(null);
+    if (preview.batch) {
+      await restoreSelectedDecisions(preview.decisionIds);
+    } else if (preview.decision) {
+      await restoreDecision(preview.decision);
+    }
+  }
+
+  async function restoreSelectedDecisions(ids: string[] = historyChecked) {
+    if (ids.length === 0 || batchRestoring) return;
     setBatchRestoring(true);
     setDecisionError("");
     try {
-      const updated = await restoreFindingDecisionsBatch(reviewId, historyChecked);
+      const updated = await restoreFindingDecisionsBatch(reviewId, ids);
       setReview(updated);
       // 恢复出的结论成为当前状态：清掉对应风险项残留的未提交草稿
-      const restored = decisions.filter((item) => historyChecked.includes(item.id));
+      const restored = decisions.filter((item) => ids.includes(item.id));
       for (const findingId of new Set(restored.map((item) => item.finding_id))) {
         clearDraft(reviewId, findingId);
       }
@@ -1243,7 +1316,7 @@ export default function ReviewPage() {
                   <button
                     type="button"
                     disabled={batchRestoring}
-                    onClick={() => void restoreSelectedDecisions()}
+                    onClick={requestBatchRestore}
                     className="h-8 border border-ink bg-ink px-3 font-sans text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
                   >
                     {batchRestoring ? "恢复中…" : `恢复所选（${historyChecked.length}）`}
@@ -1350,6 +1423,99 @@ export default function ReviewPage() {
               {decisionError}
             </p>
           ) : null}
+          {restorePreview ? (
+            <div className="mt-3 border border-line bg-surface px-4 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm text-ink">恢复预览</p>
+                  <p className="mt-1 text-xs leading-5 text-ink-muted">
+                    将改写 {restorePreview.rows.length} 个风险项：
+                    {restorePreview.rows.filter((row) => row.changed).length} 项与当前不同，
+                    {restorePreview.rows.filter((row) => !row.changed).length} 项一致；确认后追加恢复记录，历史记录保留。
+                    {restorePreview.batch
+                      ? "同一风险项选中多条时以最后选中的为准。"
+                      : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRestorePreview(null)}
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  取消
+                </button>
+              </div>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-[13px]">
+                  <thead>
+                    <tr className="text-left text-xs text-ink-muted">
+                      <th className="py-2 pr-3 font-normal">规则</th>
+                      <th className="py-2 pr-3 font-normal">当前结论 / 意见</th>
+                      <th className="py-2 font-normal">恢复后结论 / 意见</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {restorePreview.rows.map((row) => (
+                      <tr key={row.findingId} className="border-t border-line align-top">
+                        <td className="py-2 pr-3 text-ink">
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            {row.ruleId}
+                          </span>{" "}
+                          {row.ruleName}
+                        </td>
+                        <td className="py-2 pr-3 text-ink-muted">
+                          {DECISION_LABEL[row.currentDecision] ?? row.currentDecision}
+                          <span className="mt-1 block text-xs">
+                            意见：{row.currentNote || "—"}
+                          </span>
+                        </td>
+                        <td className="py-2">
+                          <span
+                            className={
+                              row.targetDecision === "accepted"
+                                ? "text-ok"
+                                : row.targetDecision === "rejected"
+                                  ? "text-danger"
+                                  : "text-ink-muted"
+                            }
+                          >
+                            {DECISION_LABEL[row.targetDecision] ?? row.targetDecision}
+                          </span>
+                          <span
+                            className={`ml-2 text-[11px] ${
+                              row.changed ? "text-warn" : "text-ink-muted"
+                            }`}
+                          >
+                            {row.changed ? "有变化" : "一致"}
+                          </span>
+                          <span className="mt-1 block text-xs text-ink-muted">
+                            意见：{row.targetNote || "—"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void confirmRestorePreview()}
+                  disabled={Boolean(restoringId) || batchRestoring}
+                  className="h-8 border border-ink bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                >
+                  {restoringId || batchRestoring ? "恢复中…" : "确认恢复"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRestorePreview(null)}
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : null}
           {decisions.length === 0 ? (
             <p className="mt-3 text-xs text-ink-muted">
               {historyDecision || historyActor || historySince || historyUntil
@@ -1401,7 +1567,7 @@ export default function ReviewPage() {
                     <button
                       type="button"
                       disabled={Boolean(restoringId)}
-                      onClick={() => void restoreDecision(item)}
+                      onClick={() => openRestorePreview([item], false)}
                       className="mt-2 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
                     >
                       {restoringId === item.id ? "恢复中…" : "恢复此结论"}
@@ -1464,7 +1630,7 @@ export default function ReviewPage() {
                         <button
                           type="button"
                           disabled={Boolean(restoringId)}
-                          onClick={() => void restoreDecision(item)}
+                          onClick={() => openRestorePreview([item], false)}
                           className="text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
                         >
                           {restoringId === item.id ? "恢复中…" : "恢复"}
