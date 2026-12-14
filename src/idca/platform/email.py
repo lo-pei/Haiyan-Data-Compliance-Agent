@@ -167,6 +167,30 @@ DEFAULT_EMAIL_TEMPLATES: dict[str, dict[str, str]] = {
 _PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
 
 
+def template_sample_payload(event: str) -> dict:
+    """模板预览/测试发送用的固定样例载荷：字段与真实通知一致，值固定便于核对。"""
+    payload: dict = {
+        "event": event,
+        "tenant_id": "00000000-0000-0000-0000-000000000000",
+        "task_id": "11111111-1111-1111-1111-111111111111",
+        "title": "样例整改任务",
+        "status": "in_progress",
+        "severity": "high",
+        "owner_email": "owner@example.com",
+        "due_at": "2026-12-31T18:00:00+08:00",
+        "checked_at": "2026-12-14T09:00:00+08:00",
+        "occurred_at": "2026-12-14T09:00:00+08:00",
+    }
+    if event == "remediation_task_reminded":
+        payload["hours_left"] = 24
+    elif event == "remediation_task_escalated":
+        payload["overdue_hours"] = 6
+    elif event == "remediation_task_transferred":
+        payload["previous_owner"] = "previous@example.com"
+        payload["actor_email"] = "operator@example.com"
+    return payload
+
+
 def template_values(payload: dict) -> dict[str, str]:
     """载荷 → 模板占位符取值：缺失或 None 渲染为空串，列表用顿号连接。"""
     values: dict[str, str] = {}

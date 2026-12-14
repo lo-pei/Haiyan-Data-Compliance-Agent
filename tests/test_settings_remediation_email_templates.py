@@ -2,11 +2,12 @@
 
 from datetime import UTC, datetime, timedelta
 
-from conftest import auth_header
+from conftest import TENANT_A, auth_header
 
 from idca.domains.compliance import remediation_alerts
 from idca.domains.compliance.remediation_watch import run_remediation_watch
 from idca.platform import email as email_channel
+from idca.platform.audit import list_audit_logs
 from idca.platform.config import get_settings
 from idca.platform.email import DEFAULT_EMAIL_TEMPLATES, email_content
 
@@ -331,3 +332,104 @@ async def test_transfer_email_uses_tenant_template(client, tokens, monkeypatch):
         )
     finally:
         await _clear(client, tokens["admin"])
+
+
+async def test_template_preview_and_test_send(client, tokens, session, monkeypatch):
+    """草稿预览按事件渲染样例；测试发送用生效模板并写审计。"""
+    await _clear(client, tokens["admin"])
+
+    preview = await client.post(
+        f"{TEMPLATES_PATH}/preview",
+        json={
+            "event": REMINDED,
+            "subject": "提醒：{{title}}",
+            "body": "任务 {{task_id}} 剩余 {{hours_left}} 小时",
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert preview.status_code == 200, preview.text
+    data = preview.json()["data"]
+    assert data["subject"] == "提醒：样例整改任务"
+    assert "11111111-1111-1111-1111-111111111111" in data["body"]
+    assert "剩余 24 小时" in data["body"]
+    # 预览不落库：读取仍是未覆盖
+    assert (await _read(client, tokens["admin"]))["templates"] is None
+
+    unknown = await client.post(
+        f"{TEMPLATES_PATH}/preview",
+        json={"event": REMINDED, "subject": "x {{unknown}}", "body": "y"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert unknown.status_code == 422
+    assert "不支持的占位符" in unknown.json()["message"]
+
+    bad_event = await client.post(
+        f"{TEMPLATES_PATH}/preview",
+        json={"event": "not_exists", "subject": "x", "body": "y"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert bad_event.status_code == 422
+    assert "不支持的邮件模板事件" in bad_event.json()["message"]
+
+    empty = await client.post(
+        f"{TEMPLATES_PATH}/preview",
+        json={"event": REMINDED, "subject": "", "body": "y"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert empty.status_code == 422
+
+    forbidden = await client.post(
+        f"{TEMPLATES_PATH}/preview",
+        json={"event": REMINDED, "subject": "x", "body": "y"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert forbidden.status_code == 403
+
+    captured: dict[str, object] = {}
+
+    async def fake_send(targets, subject, body):
+        captured["targets"] = targets
+        captured["subject"] = subject
+        captured["body"] = body
+        return True, ""
+
+    monkeypatch.setattr("idca.platform.email.send_email", fake_send)
+    sent = await client.post(
+        f"{TEMPLATES_PATH}/test",
+        json={"event": ESCALATED, "to": "verify@example.com"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["data"]["delivered"] is True
+    assert captured["targets"] == ["verify@example.com"]
+    assert captured["subject"] == "[IDCA] remediation_task_escalated：样例整改任务"
+    assert "逾期小时：6" in captured["body"]
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="remediation_template_test_sent", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["event"] == ESCALATED
+    assert rows[0].detail["to"] == "verify@example.com"
+    assert rows[0].detail["delivered"] is True
+
+    bad_to = await client.post(
+        f"{TEMPLATES_PATH}/test",
+        json={"event": REMINDED, "to": "not-an-email"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert bad_to.status_code == 422
+
+    bad_test_event = await client.post(
+        f"{TEMPLATES_PATH}/test",
+        json={"event": "not_exists", "to": "verify@example.com"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert bad_test_event.status_code == 422
+
+    forbidden_test = await client.post(
+        f"{TEMPLATES_PATH}/test",
+        json={"event": REMINDED, "to": "verify@example.com"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert forbidden_test.status_code == 403

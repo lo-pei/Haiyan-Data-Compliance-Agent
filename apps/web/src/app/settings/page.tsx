@@ -22,9 +22,11 @@ import {
   listClassificationRuleVersions,
   previewClassificationRuleVersion,
   previewIncidentEmailTemplate,
+  previewRemediationEmailTemplate,
   restoreClassificationRuleVersion,
   testClassificationRule,
   testIncidentEmailTemplate,
+  testRemediationEmailTemplate,
   updateApprovalGroups,
   updateAttachmentLimits,
   updateClassificationSettings,
@@ -54,6 +56,7 @@ import type {
   LawApprovers,
   RemediationAlertRecipients,
   RemediationApprovers,
+  RemediationEmailTemplatePreview,
   RemediationEmailTemplates,
   RemediationReopenApproval,
   RemediationReopenLimit,
@@ -397,6 +400,18 @@ export default function ReportSettingsPage() {
   const [emailTemplatesBusy, setEmailTemplatesBusy] = useState(false);
   const [emailTemplatesNotice, setEmailTemplatesNotice] = useState("");
   const [emailTemplatesError, setEmailTemplatesError] = useState("");
+  // 整改模板预览与测试发送：预览只保留最近一次事件结果
+  const [emailTemplatePreview, setEmailTemplatePreview] = useState<
+    ({ event: string } & RemediationEmailTemplatePreview) | null
+  >(null);
+  const [emailTemplatePreviewBusy, setEmailTemplatePreviewBusy] = useState("");
+  const [emailTemplateTestEvent, setEmailTemplateTestEvent] = useState<string>(
+    EMAIL_TEMPLATE_EVENTS[0].value,
+  );
+  const [emailTemplateTestTo, setEmailTemplateTestTo] = useState("");
+  const [emailTemplateTestBusy, setEmailTemplateTestBusy] = useState(false);
+  const [emailTemplateTestNotice, setEmailTemplateTestNotice] = useState("");
+  const [emailTemplateTestError, setEmailTemplateTestError] = useState("");
   // 安全事件通知邮件模板：单模板覆盖，未配置时表单回填生效的默认模板
   const [incidentTemplate, setIncidentTemplate] =
     useState<IncidentEmailTemplateSettings | null>(null);
@@ -965,6 +980,7 @@ export default function ReportSettingsPage() {
   async function submitEmailTemplates() {
     setEmailTemplatesNotice("");
     setEmailTemplatesError("");
+    setEmailTemplatePreview(null);
     const templates: Record<string, { subject: string; body: string }> = {};
     for (const item of EMAIL_TEMPLATE_EVENTS) {
       const entry = emailTemplateForm[item.value];
@@ -994,6 +1010,7 @@ export default function ReportSettingsPage() {
   async function clearEmailTemplates() {
     setEmailTemplatesNotice("");
     setEmailTemplatesError("");
+    setEmailTemplatePreview(null);
     setEmailTemplatesBusy(true);
     try {
       const data = await updateRemediationEmailTemplates({ templates: null });
@@ -1006,6 +1023,64 @@ export default function ReportSettingsPage() {
       );
     } finally {
       setEmailTemplatesBusy(false);
+    }
+  }
+
+  /** 用固定样例任务渲染某个事件的模板草稿：只预览，不保存也不发送。 */
+  async function previewEmailTemplate(event: string) {
+    setEmailTemplatesNotice("");
+    setEmailTemplatesError("");
+    const entry = emailTemplateForm[event];
+    const subject = entry?.subject.trim() ?? "";
+    const body = entry?.body.trim() ?? "";
+    const label =
+      EMAIL_TEMPLATE_EVENTS.find((item) => item.value === event)?.label ?? event;
+    if (!subject || !body) {
+      setEmailTemplatesError(`${label}邮件模板的主题与正文不能为空`);
+      return;
+    }
+    setEmailTemplatePreviewBusy(event);
+    try {
+      const data = await previewRemediationEmailTemplate({ event, subject, body });
+      setEmailTemplatePreview({ event, ...data });
+    } catch (err) {
+      setEmailTemplatePreview(null);
+      setEmailTemplatesError(
+        err instanceof ApiError ? err.message : "预览邮件模板失败",
+      );
+    } finally {
+      setEmailTemplatePreviewBusy("");
+    }
+  }
+
+  /** 用当前生效模板向指定邮箱发送样例任务，核对真实邮件渲染。 */
+  async function sendEmailTemplateTest() {
+    setEmailTemplateTestNotice("");
+    setEmailTemplateTestError("");
+    const to = emailTemplateTestTo.trim();
+    if (!to) {
+      setEmailTemplateTestError("请填写测试收件人邮箱");
+      return;
+    }
+    setEmailTemplateTestBusy(true);
+    try {
+      const result = await testRemediationEmailTemplate({
+        event: emailTemplateTestEvent,
+        to,
+      });
+      if (result.delivered) {
+        setEmailTemplateTestNotice(`测试邮件已发送至 ${to}`);
+      } else {
+        setEmailTemplateTestError(
+          `发送失败：${result.error || "SMTP 未配置或投递失败"}`,
+        );
+      }
+    } catch (err) {
+      setEmailTemplateTestError(
+        err instanceof ApiError ? err.message : "测试发送失败",
+      );
+    } finally {
+      setEmailTemplateTestBusy(false);
     }
   }
 
@@ -2330,6 +2405,29 @@ export default function ReportSettingsPage() {
                     className="mt-1.5 w-full border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
                   />
                 </label>
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    disabled={emailTemplatePreviewBusy === item.value}
+                    onClick={() => void previewEmailTemplate(item.value)}
+                    className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                  >
+                    {emailTemplatePreviewBusy === item.value ? "渲染中…" : "预览"}
+                  </button>
+                </div>
+                {emailTemplatePreview?.event === item.value ? (
+                  <div className="mt-2 border border-line bg-surface px-3 py-2">
+                    <p className="text-[11px] tracking-wider text-ink-muted">
+                      预览（固定样例任务，未发送）
+                    </p>
+                    <p className="mt-1 text-sm text-ink">
+                      {emailTemplatePreview.subject}
+                    </p>
+                    <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-ink">
+                      {emailTemplatePreview.body}
+                    </pre>
+                  </div>
+                ) : null}
               </div>
             ))}
             {emailTemplatesError ? (
@@ -2363,6 +2461,53 @@ export default function ReportSettingsPage() {
                 最近操作人 {emailTemplates?.updated_by || "—"}
               </span>
             </div>
+            <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                测试事件
+                <select
+                  value={emailTemplateTestEvent}
+                  onChange={(event) => setEmailTemplateTestEvent(event.target.value)}
+                  className="h-9 min-w-[160px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                >
+                  {EMAIL_TEMPLATE_EVENTS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                测试收件人
+                <input
+                  type="email"
+                  value={emailTemplateTestTo}
+                  onChange={(event) => setEmailTemplateTestTo(event.target.value)}
+                  placeholder="verify@example.com"
+                  className="h-9 w-64 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={emailTemplateTestBusy}
+                onClick={() => void sendEmailTemplateTest()}
+                className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              >
+                {emailTemplateTestBusy ? "发送中…" : "测试发送"}
+              </button>
+              <span className="pb-2 font-mono text-[11px] text-ink-muted">
+                使用当前生效模板发送样例任务
+              </span>
+            </div>
+            {emailTemplateTestError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {emailTemplateTestError}
+              </p>
+            ) : null}
+            {emailTemplateTestNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {emailTemplateTestNotice}
+              </p>
+            ) : null}
           </div>
         )}
       </section>

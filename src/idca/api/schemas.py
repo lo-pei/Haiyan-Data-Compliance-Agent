@@ -691,6 +691,29 @@ class RemediationEmailTemplatesUpdate(BaseModel):
         return self
 
 
+class RemediationEmailTemplatePreviewRequest(BaseModel):
+    """模板预览请求：指定事件与草稿主题/正文，只渲染不保存、不发送。"""
+
+    event: str = Field(min_length=1, max_length=64)
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class RemediationEmailTemplatePreviewRead(BaseModel):
+    subject: str
+    body: str
+
+
+class RemediationEmailTemplateTestRequest(BaseModel):
+    event: str = Field(min_length=1, max_length=64)
+    to: str = Field(min_length=3, max_length=255)
+
+
+class RemediationEmailTemplateTestRead(BaseModel):
+    delivered: bool
+    error: str = ""
+
+
 class IncidentEmailTemplate(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=4000)

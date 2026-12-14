@@ -79,7 +79,9 @@ import type {
   RemediationApprovers,
   RemediationAttachment,
   RemediationBatchTransferResult,
+  RemediationEmailTemplatePreview,
   RemediationEmailTemplates,
+  RemediationEmailTemplateTestResult,
   RemediationPage,
   RemediationReopenApproval,
   RemediationReopenLimit,
@@ -480,6 +482,33 @@ export function updateRemediationEmailTemplates(payload: {
     "/api/v1/settings/remediation-email-templates",
     {
       method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function previewRemediationEmailTemplate(payload: {
+  event: string;
+  subject: string;
+  body: string;
+}): Promise<RemediationEmailTemplatePreview> {
+  return request<RemediationEmailTemplatePreview>(
+    "/api/v1/settings/remediation-email-templates/preview",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function testRemediationEmailTemplate(payload: {
+  event: string;
+  to: string;
+}): Promise<RemediationEmailTemplateTestResult> {
+  return request<RemediationEmailTemplateTestResult>(
+    "/api/v1/settings/remediation-email-templates/test",
+    {
+      method: "POST",
       body: JSON.stringify(payload),
     },
   );

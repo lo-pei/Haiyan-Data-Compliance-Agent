@@ -381,6 +381,16 @@ export type RemediationEmailTemplates = {
   updated_at: string | null;
 };
 
+export type RemediationEmailTemplatePreview = {
+  subject: string;
+  body: string;
+};
+
+export type RemediationEmailTemplateTestResult = {
+  delivered: boolean;
+  error: string;
+};
+
 export type IncidentEmailTemplate = {
   subject: string;
   body: string;

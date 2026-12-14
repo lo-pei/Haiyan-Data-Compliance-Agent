@@ -35,8 +35,12 @@ from idca.api.schemas import (
     RemediationAlertRecipientsUpdate,
     RemediationApproversRead,
     RemediationApproversUpdate,
+    RemediationEmailTemplatePreviewRead,
+    RemediationEmailTemplatePreviewRequest,
     RemediationEmailTemplatesRead,
     RemediationEmailTemplatesUpdate,
+    RemediationEmailTemplateTestRead,
+    RemediationEmailTemplateTestRequest,
     RemediationReopenApprovalRead,
     RemediationReopenApprovalUpdate,
     RemediationReopenLimitRead,
@@ -83,6 +87,9 @@ from idca.platform.email import (
     MAX_TEMPLATE_SUBJECT_LENGTH,
     TEMPLATE_EVENTS,
     TEMPLATE_PLACEHOLDERS,
+    email_content,
+    template_sample_payload,
+    validate_email_template,
 )
 from idca.platform.errors import InvalidPayloadError
 from idca.platform.models import TenantSettings
@@ -998,6 +1005,84 @@ async def update_remediation_email_templates(
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))
+
+
+def _render_remediation_template(
+    event: str, subject: str, body: str
+) -> tuple[str, str]:
+    """校验并渲染整改模板草稿：事件未知或占位符越界转 422。"""
+    try:
+        validate_email_template(event, subject, body)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return email_content(
+        template_sample_payload(event),
+        {event: {"subject": subject, "body": body}},
+    )
+
+
+@router.post(
+    "/remediation-email-templates/preview",
+    response_model=ApiResponse[RemediationEmailTemplatePreviewRead],
+)
+async def preview_remediation_email_template(
+    request: Request,
+    user: SettingsWriteUser,
+    payload: RemediationEmailTemplatePreviewRequest,
+) -> ApiResponse[RemediationEmailTemplatePreviewRead]:
+    """用固定样例任务渲染模板草稿：只返回预览，不保存、不发送、不写审计。"""
+    subject, body = _render_remediation_template(
+        payload.event.strip(), payload.subject, payload.body
+    )
+    return ApiResponse(
+        data=RemediationEmailTemplatePreviewRead(subject=subject, body=body),
+        trace_id=_trace(request),
+    )
+
+
+@router.post(
+    "/remediation-email-templates/test",
+    response_model=ApiResponse[RemediationEmailTemplateTestRead],
+)
+async def test_remediation_email_template(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: RemediationEmailTemplateTestRequest,
+) -> ApiResponse[RemediationEmailTemplateTestRead]:
+    """用当前生效模板向指定邮箱发送样例邮件，便于核对渲染效果。"""
+    event = payload.event.strip()
+    if event not in TEMPLATE_EVENTS:
+        raise InvalidPayloadError("不支持的邮件模板事件")
+    to = payload.to.strip()
+    if "@" not in to:
+        raise InvalidPayloadError("请输入有效的收件人邮箱")
+    service = SettingsService(session)
+    _, effective, _ = await service.remediation_email_templates(user.tenant_id)
+    template = effective.get(event)
+    subject, body = email_content(
+        template_sample_payload(event),
+        {event: template} if template else {},
+    )
+    delivered, error = await email_channel.send_email([to], subject, body)
+    await record_audit(
+        session,
+        event="remediation_template_test_sent",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "event": event,
+            "to": to,
+            "delivered": delivered,
+            "error": error[:200],
+        },
+    )
+    return ApiResponse(
+        data=RemediationEmailTemplateTestRead(delivered=delivered, error=error),
+        trace_id=_trace(request),
+    )
 
 
 def _validate_incident_email_template(template: IncidentEmailTemplate) -> None:
