@@ -24,6 +24,8 @@ from idca.api.schemas import (
     ClassificationSettingsUpdate,
     IncidentEmailTemplate,
     IncidentEmailTemplateRead,
+    IncidentEmailTemplateTestRead,
+    IncidentEmailTemplateTestRequest,
     IncidentEmailTemplateUpdate,
     LawApproversRead,
     LawApproversUpdate,
@@ -52,7 +54,9 @@ from idca.domains.compliance.incident_alerts import (
     EMAIL_TEMPLATE_PLACEHOLDERS,
     MAX_EMAIL_BODY_LENGTH,
     MAX_EMAIL_SUBJECT_LENGTH,
+    build_email,
     template_fields,
+    test_payload,
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
@@ -69,6 +73,7 @@ from idca.knowledge.classification import (
     classify_preview,
     matrix_info,
 )
+from idca.platform import email as email_channel
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.email import (
@@ -1068,3 +1073,36 @@ async def update_incident_email_template(
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.post(
+    "/incident-email-template/test",
+    response_model=ApiResponse[IncidentEmailTemplateTestRead],
+)
+async def test_incident_email_template(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: IncidentEmailTemplateTestRequest,
+) -> ApiResponse[IncidentEmailTemplateTestRead]:
+    """用当前生效模板向指定邮箱发送测试邮件，便于核对渲染效果。"""
+    to = payload.to.strip()
+    if "@" not in to:
+        raise InvalidPayloadError("请输入有效的收件人邮箱")
+    service = SettingsService(session)
+    _, template = await service.incident_email_template(user.tenant_id)
+    subject, body = build_email(test_payload(), template)
+    delivered, error = await email_channel.send_email([to], subject, body)
+    await record_audit(
+        session,
+        event="incident_template_test_sent",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"to": to, "delivered": delivered, "error": error[:200]},
+    )
+    return ApiResponse(
+        data=IncidentEmailTemplateTestRead(delivered=delivered, error=error),
+        trace_id=_trace(request),
+    )

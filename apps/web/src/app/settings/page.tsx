@@ -23,6 +23,7 @@ import {
   previewClassificationRuleVersion,
   restoreClassificationRuleVersion,
   testClassificationRule,
+  testIncidentEmailTemplate,
   updateApprovalGroups,
   updateAttachmentLimits,
   updateClassificationSettings,
@@ -404,6 +405,11 @@ export default function ReportSettingsPage() {
   const [incidentTemplateBusy, setIncidentTemplateBusy] = useState(false);
   const [incidentTemplateNotice, setIncidentTemplateNotice] = useState("");
   const [incidentTemplateError, setIncidentTemplateError] = useState("");
+  // 模板测试发送：向指定邮箱发一封样例邮件，核对渲染效果
+  const [incidentTestTo, setIncidentTestTo] = useState("");
+  const [incidentTestBusy, setIncidentTestBusy] = useState(false);
+  const [incidentTestNotice, setIncidentTestNotice] = useState("");
+  const [incidentTestError, setIncidentTestError] = useState("");
   const [lawApprovers, setLawApprovers] = useState<LawApprovers | null>(null);
   const [lawApproverRows, setLawApproverRows] = useState<LawApproverRow[]>([
     { code: "*", emails: "" },
@@ -1043,6 +1049,33 @@ export default function ReportSettingsPage() {
       );
     } finally {
       setIncidentTemplateBusy(false);
+    }
+  }
+
+  async function sendIncidentTemplateTest() {
+    setIncidentTestNotice("");
+    setIncidentTestError("");
+    const to = incidentTestTo.trim();
+    if (!to) {
+      setIncidentTestError("请填写测试收件人邮箱");
+      return;
+    }
+    setIncidentTestBusy(true);
+    try {
+      const result = await testIncidentEmailTemplate(to);
+      if (result.delivered) {
+        setIncidentTestNotice(`测试邮件已发送至 ${to}`);
+      } else {
+        setIncidentTestError(
+          `发送失败：${result.error || "SMTP 未配置或投递失败"}`,
+        );
+      }
+    } catch (err) {
+      setIncidentTestError(
+        err instanceof ApiError ? err.message : "测试发送失败",
+      );
+    } finally {
+      setIncidentTestBusy(false);
     }
   }
 
@@ -2381,6 +2414,39 @@ export default function ReportSettingsPage() {
                 最近操作人 {incidentTemplate?.updated_by || "—"}
               </span>
             </div>
+            <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+              <label className="flex flex-col gap-1 text-xs text-ink-muted">
+                测试收件人
+                <input
+                  type="email"
+                  value={incidentTestTo}
+                  onChange={(event) => setIncidentTestTo(event.target.value)}
+                  placeholder="verify@example.com"
+                  className="h-9 w-64 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={incidentTestBusy}
+                onClick={() => void sendIncidentTemplateTest()}
+                className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              >
+                {incidentTestBusy ? "发送中…" : "测试发送"}
+              </button>
+              <span className="pb-2 font-mono text-[11px] text-ink-muted">
+                使用当前生效模板发送样例事件
+              </span>
+            </div>
+            {incidentTestError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {incidentTestError}
+              </p>
+            ) : null}
+            {incidentTestNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {incidentTestNotice}
+              </p>
+            ) : null}
           </div>
         )}
       </section>

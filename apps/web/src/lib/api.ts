@@ -40,6 +40,7 @@ import type {
   FindingDecisionPage,
   Incident,
   IncidentEmailTemplateSettings,
+  IncidentEmailTemplateTestResult,
   IncidentNotifyResult,
   IncidentPage,
   IncidentStats,
@@ -496,6 +497,16 @@ export function updateIncidentEmailTemplate(payload: {
     {
       method: "PUT",
       body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function testIncidentEmailTemplate(to: string): Promise<IncidentEmailTemplateTestResult> {
+  return request<IncidentEmailTemplateTestResult>(
+    "/api/v1/settings/incident-email-template/test",
+    {
+      method: "POST",
+      body: JSON.stringify({ to }),
     },
   );
 }

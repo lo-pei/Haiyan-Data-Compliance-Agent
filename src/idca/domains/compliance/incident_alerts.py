@@ -60,6 +60,20 @@ def template_fields(text: str) -> set[str]:
     return {match.group(1) for match in _PLACEHOLDER_PATTERN.finditer(text)}
 
 
+def test_payload() -> dict:
+    """模板测试发送用的样例载荷：字段与真实事件一致，值固定便于核对渲染。"""
+    return {
+        "title": "模板测试事件",
+        "severity": "high",
+        "status": "reported",
+        "categories": ["账号信息", "联系方式"],
+        "affected_count": 150,
+        "discovered_at": datetime.now(UTC).isoformat(),
+        "notify_regulator": True,
+        "notify_individuals": False,
+    }
+
+
 def render_template(text: str, values: dict[str, str]) -> str:
     """渲染 {{name}}；未知占位符渲染为空串，单花括号按普通文本保留。"""
     return _PLACEHOLDER_PATTERN.sub(

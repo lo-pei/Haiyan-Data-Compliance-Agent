@@ -715,6 +715,15 @@ class IncidentEmailTemplateUpdate(BaseModel):
     template: IncidentEmailTemplate | None = None
 
 
+class IncidentEmailTemplateTestRequest(BaseModel):
+    to: str = Field(min_length=3, max_length=255)
+
+
+class IncidentEmailTemplateTestRead(BaseModel):
+    delivered: bool
+    error: str = ""
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 

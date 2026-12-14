@@ -443,6 +443,7 @@ docs/changelog/
 | [CR-20261214-298](2026/CR-20261214-298-remediation-source-stats.md) | 2026-12-14 | v0.257.0 → v0.258.0 | feat | 整改统计新增 `by_source`（manual/review/dpia/incident，缺省 0、空来源归 manual），工作台指标条展示「事件来源 N」；来源筛选校验改用领域层常量；补统计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-299](2026/CR-20261214-299-incident-email-template.md) | 2026-12-14 | v0.258.0 → v0.259.0 | feat | 安全事件通知邮件模板（租户级）：迁移 0069 加 `tenant_settings.incident_email_template`，`GET/PUT /settings/incident-email-template`（占位符白名单、未知/格式错误 422、null 清除覆盖），通知按租户模板渲染；补默认/校验/渲染用例 | src/idca、alembic、tests、docs | A | 生效 |
 | [CR-20261214-300](2026/CR-20261214-300-incident-template-ui.md) | 2026-12-14 | v0.259.0 → v0.260.0 | feat | 事件通知模板改用 `{{name}}` 双花括号（单花括号按文本保留、未知占位符 422），设置页新增「安全事件通知邮件模板」编辑区块（保存/清空覆盖/返回默认）；补渲染与校验用例 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261214-301](2026/CR-20261214-301-incident-template-test-send.md) | 2026-12-14 | v0.260.0 → v0.261.0 | feat | 事件通知模板支持测试发送：`POST /settings/incident-email-template/test`（固定样例事件、当前生效模板、单个收件人、SMTP 失败返回原因），审计 `incident_template_test_sent`；设置页新增测试收件人与发送按钮，审计页补事件选项；补测试与污染清理 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

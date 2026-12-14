@@ -112,3 +112,59 @@ async def test_update_validate_clear_and_notify(client, tokens, session, monkeyp
     cleared_data = cleared.json()["data"]
     assert cleared_data["template"] is None
     assert "{{title}}" in cleared_data["effective"]["subject"]
+
+
+async def test_template_test_send(client, tokens, session, monkeypatch):
+    template = {
+        "subject": "测试：{{title}}",
+        "body": "样例正文：{{affected_count}} 人 / {{categories}}",
+    }
+    saved = await _write(client, tokens["admin"], {"template": template})
+    assert saved.status_code == 200, saved.text
+
+    captured: dict[str, object] = {}
+
+    async def fake_email(targets, subject, body):
+        captured["targets"] = targets
+        captured["subject"] = subject
+        captured["body"] = body
+        return True, ""
+
+    monkeypatch.setattr("idca.platform.email.send_email", fake_email)
+    response = await client.post(
+        f"{TEMPLATE_PATH}/test",
+        json={"to": "verify@example.com"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["delivered"] is True
+    assert data["error"] == ""
+    assert captured["targets"] == ["verify@example.com"]
+    assert captured["subject"] == "测试：模板测试事件"
+    assert "150 人" in captured["body"]
+    assert "账号信息、联系方式" in captured["body"]
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="incident_template_test_sent", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["to"] == "verify@example.com"
+    assert rows[0].detail["delivered"] is True
+
+    bad = await client.post(
+        f"{TEMPLATE_PATH}/test",
+        json={"to": "not-an-email"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert bad.status_code == 422
+    forbidden = await client.post(
+        f"{TEMPLATE_PATH}/test",
+        json={"to": "verify@example.com"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert forbidden.status_code == 403
+
+    # 清理覆盖，避免影响后续使用事件通知的用例
+    cleared = await _write(client, tokens["admin"], {"template": None})
+    assert cleared.status_code == 200, cleared.text

@@ -397,6 +397,11 @@ export type IncidentEmailTemplateSettings = {
   updated_at: string | null;
 };
 
+export type IncidentEmailTemplateTestResult = {
+  delivered: boolean;
+  error: string;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"
