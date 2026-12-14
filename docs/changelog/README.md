@@ -450,6 +450,7 @@ docs/changelog/
 | [CR-20261214-305](2026/CR-20261214-305-incident-template-preview.md) | 2026-12-14 | v0.264.0 → v0.265.0 | feat | 事件通知模板页面内预览：`POST /settings/incident-email-template/preview` 用固定样例事件渲染草稿（未知占位符 422，不保存/不发送/不写审计），设置页新增预览按钮与预览框；补渲染、校验与权限用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-306](2026/CR-20261214-306-law-qa-sessions.md) | 2026-12-14 | v0.265.0 → v0.266.0 | feat | 法规问答多轮会话：迁移 0070 加 `law_qa_records.session_id` 与索引，`POST /law/ask` 同会话带入最近 4 轮、新增 `GET /law/qa-sessions/{id}` 恢复；Prompt 升 `law-qa-v2`；法规页显示会话轮次、新会话与「继续会话」；补上下文/恢复/隔离用例 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-307](2026/CR-20261214-307-remediation-template-preview.md) | 2026-12-14 | v0.266.0 → v0.267.0 | feat | 整改通知模板预览与测试发送：`POST /settings/remediation-email-templates/preview` 渲染草稿、`/test` 发送测试邮件（未知事件/占位符/邮箱 422），按事件使用固定样例任务，审计 `remediation_template_test_sent`；设置页三类模板各加预览与底部测试发送，审计页补事件选项；补用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261214-308](2026/CR-20261214-308-law-qa-session-url.md) | 2026-12-14 | v0.267.0 → v0.268.0 | feat | 法规问答会话写入地址栏：`qaSession` 仅接受合法编号，挂载后按会话恢复轮次/答案/法规范围，失效编号清参数并提示；新会话与恢复失败移除参数，保留其他筛选与 hash；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

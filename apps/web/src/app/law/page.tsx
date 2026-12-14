@@ -44,6 +44,7 @@ import type {
   LawQaFeedbackStats,
   LawQaRecord,
   LawQaReferenceCheck,
+  LawQaSession,
   LawSource,
   LawSourceChange,
   LawSourceChangeDiff,
@@ -62,6 +63,8 @@ const QA_LAW_QUERY = "qaLaw";
 const QA_KEYWORD_QUERY = "qaKeyword";
 const QA_SINCE_QUERY = "qaSince";
 const QA_UNTIL_QUERY = "qaUntil";
+// 当前多轮会话编号：刷新或分享后按编号恢复整段对话
+const QA_SESSION_QUERY = "qaSession";
 // 反馈统计时间窗口单独入地址栏：只影响统计看板，不影响记录列表
 const FEEDBACK_SINCE_QUERY = "fbSince";
 const FEEDBACK_UNTIL_QUERY = "fbUntil";
@@ -376,6 +379,7 @@ function readQaListState(): {
   filters: QaFilters;
   feedbackSince: string;
   feedbackUntil: string;
+  session: string;
   search: { q: string; law: string; article: string; pageIndex: number };
 } {
   const empty = {
@@ -384,6 +388,7 @@ function readQaListState(): {
     filters: { ...EMPTY_QA_FILTERS },
     feedbackSince: "",
     feedbackUntil: "",
+    session: "",
     search: { q: "", law: "", article: "", pageIndex: 0 },
   };
   if (typeof window === "undefined") return empty;
@@ -391,6 +396,7 @@ function readQaListState(): {
   const page = Number.parseInt(params.get(QA_PAGE_QUERY) ?? "", 10);
   const size = Number.parseInt(params.get(QA_SIZE_QUERY) ?? "", 10);
   const status = params.get(QA_STATUS_QUERY) ?? "";
+  const session = params.get(QA_SESSION_QUERY) ?? "";
   return {
     page: Number.isInteger(page) && page >= 0 ? page : 0,
     size: QA_PAGE_SIZES.includes(size) ? size : QA_PAGE_SIZE,
@@ -403,6 +409,7 @@ function readQaListState(): {
     },
     feedbackSince: readQueryDate(params.get(FEEDBACK_SINCE_QUERY)),
     feedbackUntil: readQueryDate(params.get(FEEDBACK_UNTIL_QUERY)),
+    session: /^[A-Za-z0-9_-]{1,36}$/.test(session) ? session : "",
     search: {
       q: params.get(SEARCH_Q_QUERY) ?? "",
       law: params.get(SEARCH_LAW_QUERY) ?? "",
@@ -426,7 +433,8 @@ export default function LawPage() {
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<LawAskResult | null>(null);
   // 多轮问答：首轮由后端生成会话编号，后续追问携带该编号；空串表示未开始会话
-  const [askSessionId, setAskSessionId] = useState("");
+  const [initialAskSession] = useState(() => readQaListState().session);
+  const [askSessionId, setAskSessionId] = useState(initialAskSession);
   const [askTurns, setAskTurns] = useState<
     { question: string; result: LawAskResult }[]
   >([]);
@@ -507,6 +515,42 @@ export default function LawPage() {
   const [changeTotals, setChangeTotals] = useState<Record<string, number>>({});
   // 变化历史页码跳转输入草稿：按来源分别保存，跳转后清空
   const [changeJumps, setChangeJumps] = useState<Record<string, string>>({});
+
+  /** 把会话读取结果回填到问答区；没有有效轮次时清空当前答案。 */
+  const applyAskSession = useCallback((data: LawQaSession) => {
+    const turns = data.items
+      .filter((item) => Boolean(item.result?.status))
+      .map((item) => ({
+        question: item.question,
+        result: item.result,
+      }));
+    setAskSessionId(data.session_id);
+    setAskTurns(turns);
+    setAnswer(turns.length > 0 ? turns[turns.length - 1].result : null);
+    if (data.items[0]?.law_code) setAskLawCode(data.items[0].law_code);
+  }, []);
+
+  // 地址栏带会话编号时，挂载后恢复整段会话；编号失效则清空并提示
+  useEffect(() => {
+    if (!initialAskSession) return;
+    let active = true;
+    setResumingSessionId(initialAskSession);
+    void getLawQaSession(initialAskSession)
+      .then((data) => {
+        if (active) applyAskSession(data);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAskSessionId("");
+        setAskError("会话不存在或已过期，已转为新会话");
+      })
+      .finally(() => {
+        if (active) setResumingSessionId("");
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialAskSession, applyAskSession]);
 
   useEffect(() => {
     const user = getUser();
@@ -635,6 +679,9 @@ export default function LawPage() {
     }
     if (pageIndex > 0) params.set(SEARCH_PAGE_QUERY, String(pageIndex));
     else params.delete(SEARCH_PAGE_QUERY);
+    // 当前多轮会话：有编号才写，新会话或恢复失败时移除
+    if (askSessionId) params.set(QA_SESSION_QUERY, askSessionId);
+    else params.delete(QA_SESSION_QUERY);
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const search = params.toString();
     const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
@@ -647,6 +694,7 @@ export default function LawPage() {
     feedbackUntil,
     filters,
     pageIndex,
+    askSessionId,
   ]);
 
   function applyQaFilters() {
@@ -722,17 +770,7 @@ export default function LawPage() {
     setResumingSessionId(record.session_id);
     setAskError("");
     try {
-      const data = await getLawQaSession(record.session_id);
-      const turns = data.items
-        .filter((item) => Boolean(item.result?.status))
-        .map((item) => ({
-          question: item.question,
-          result: item.result,
-        }));
-      setAskSessionId(data.session_id);
-      setAskTurns(turns);
-      setAnswer(turns.length > 0 ? turns[turns.length - 1].result : null);
-      if (record.law_code) setAskLawCode(record.law_code);
+      applyAskSession(await getLawQaSession(record.session_id));
     } catch (err) {
       setAskError(
         err instanceof ApiError ? err.message : "恢复会话失败，请稍后重试",
