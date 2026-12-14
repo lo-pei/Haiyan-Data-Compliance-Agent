@@ -27,6 +27,30 @@ STATUS_LABELS = {
     "notifying": "通知中",
     "closed": "已关闭",
 }
+# 邮件模板：租户可在设置页覆盖主题与正文，占位符按此白名单校验
+DEFAULT_EMAIL_SUBJECT = "[IDCA] 安全事件通知：{title}"
+DEFAULT_EMAIL_BODY = (
+    "安全事件：{title}\n"
+    "严重程度：{severity}\n"
+    "状态：{status}\n"
+    "类别：{categories}\n"
+    "影响人数：{affected_count}\n"
+    "发现时间：{discovered_at}\n"
+    "通知义务：监管 {notify_regulator}；个人 {notify_individuals}\n\n"
+    "请登录 IDCA 查看事件详情，并在 72 小时时限内完成上报或通知。\n"
+)
+EMAIL_TEMPLATE_PLACEHOLDERS = (
+    "title",
+    "severity",
+    "status",
+    "categories",
+    "affected_count",
+    "discovered_at",
+    "notify_regulator",
+    "notify_individuals",
+)
+MAX_EMAIL_SUBJECT_LENGTH = 200
+MAX_EMAIL_BODY_LENGTH = 4000
 
 
 def build_payload(item: DataIncident) -> dict:
@@ -47,24 +71,30 @@ def build_payload(item: DataIncident) -> dict:
     }
 
 
-def build_email(payload: dict) -> tuple[str, str]:
-    severity = SEVERITY_LABELS.get(payload["severity"], payload["severity"])
-    status = STATUS_LABELS.get(payload["status"], payload["status"])
-    categories = "、".join(payload["categories"]) or "—"
-    regulator = "需要" if payload["notify_regulator"] else "不需要"
-    individuals = "需要" if payload["notify_individuals"] else "不需要"
-    subject = f"[IDCA] 安全事件通知：{payload['title']}"
-    body = (
-        f"安全事件：{payload['title']}\n"
-        f"严重程度：{severity}\n"
-        f"状态：{status}\n"
-        f"类别：{categories}\n"
-        f"影响人数：{payload['affected_count']}\n"
-        f"发现时间：{payload['discovered_at']}\n"
-        f"通知义务：监管 {regulator}；个人 {individuals}\n\n"
-        "请登录 IDCA 查看事件详情，并在 72 小时时限内完成上报或通知。\n"
-    )
-    return subject, body
+def template_values(payload: dict) -> dict[str, str]:
+    """把事件载荷转成模板占位符值（严重程度/状态/类别做中文与连接处理）。"""
+    return {
+        "title": str(payload.get("title") or ""),
+        "severity": SEVERITY_LABELS.get(
+            payload.get("severity", ""), str(payload.get("severity") or "")
+        ),
+        "status": STATUS_LABELS.get(
+            payload.get("status", ""), str(payload.get("status") or "")
+        ),
+        "categories": "、".join(payload.get("categories") or []) or "—",
+        "affected_count": str(payload.get("affected_count", 0)),
+        "discovered_at": str(payload.get("discovered_at") or ""),
+        "notify_regulator": "需要" if payload.get("notify_regulator") else "不需要",
+        "notify_individuals": "需要" if payload.get("notify_individuals") else "不需要",
+    }
+
+
+def build_email(payload: dict, template: dict | None = None) -> tuple[str, str]:
+    """按租户模板渲染邮件；`template` 为空时使用内置默认模板。"""
+    values = template_values(payload)
+    subject_template = (template or {}).get("subject") or DEFAULT_EMAIL_SUBJECT
+    body_template = (template or {}).get("body") or DEFAULT_EMAIL_BODY
+    return subject_template.format_map(values), body_template.format_map(values)
 
 
 async def _send_webhook(payload: dict) -> tuple[bool, str]:
@@ -113,7 +143,13 @@ async def notify_incident(session, item: DataIncident) -> list[dict]:
         )
         results.append({"channel": "webhook", "delivered": delivered, "error": error})
     if recipients:
-        subject, body = build_email(payload)
+        # 延迟导入避免与设置服务形成模块级循环依赖
+        from idca.domains.settings.service import SettingsService
+
+        _, template = await SettingsService(session).incident_email_template(
+            item.tenant_id
+        )
+        subject, body = build_email(payload, template)
         delivered, error = await email_channel.send_email(recipients, subject, body)
         await alert_delivery.record_delivery(
             session,

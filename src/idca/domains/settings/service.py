@@ -12,6 +12,10 @@ import logging
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.compliance.incident_alerts import (
+    DEFAULT_EMAIL_BODY as INCIDENT_DEFAULT_EMAIL_BODY,
+    DEFAULT_EMAIL_SUBJECT as INCIDENT_DEFAULT_EMAIL_SUBJECT,
+)
 from idca.domains.compliance.remediation import (
     APPROVER_SEVERITIES,
     default_approvers,
@@ -730,6 +734,43 @@ class SettingsService:
             row = TenantSettings(tenant_id=tenant_id)
             self.session.add(row)
         row.remediation_email_templates = templates
+        row.updated_by = actor_email
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def incident_email_template(
+        self, tenant_id: str
+    ) -> tuple[dict | None, dict]:
+        """安全事件通知邮件模板：返回租户覆盖原始值与生效模板。
+
+        未覆盖或历史脏数据（缺主题/正文）时回落平台内置默认模板。
+        """
+        row = await self._row(tenant_id)
+        default = {
+            "subject": INCIDENT_DEFAULT_EMAIL_SUBJECT,
+            "body": INCIDENT_DEFAULT_EMAIL_BODY,
+        }
+        raw = row.incident_email_template if row is not None else None
+        if not isinstance(raw, dict):
+            return None, default
+        subject = str(raw.get("subject") or "").strip()
+        body = str(raw.get("body") or "").strip()
+        if not subject or not body:
+            logger.warning("租户安全事件邮件模板缺少主题或正文，按默认模板处理")
+            return None, default
+        override = {"subject": subject, "body": body}
+        return override, override
+
+    async def update_incident_email_template(
+        self, tenant_id: str, actor_email: str, *, template: dict | None
+    ) -> TenantSettings:
+        """保存租户级安全事件通知邮件模板；`None` 表示清除覆盖、回落内置默认。"""
+        row = await self._row(tenant_id)
+        if row is None:
+            row = TenantSettings(tenant_id=tenant_id)
+            self.session.add(row)
+        row.incident_email_template = template
         row.updated_by = actor_email
         await self.session.commit()
         await self.session.refresh(row)

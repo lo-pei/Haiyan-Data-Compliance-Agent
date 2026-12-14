@@ -494,6 +494,9 @@ class TenantSettings(Base):
     remediation_email_templates: Mapped[dict | None] = mapped_column(
         JSON, nullable=True
     )
+    # 安全事件通知邮件模板：NULL 表示回落内置默认模板，非 NULL 为
+    # {"subject": "...", "body": "..."} 的租户覆盖
+    incident_email_template: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # 法规更新单会签人（按法规代码，单法规最多 10 位）：
     # NULL 表示未覆盖、提交更新单时不自动带出；非 NULL 时整表替换，
     # 特殊键 "*" 为未命中法规时使用的默认组

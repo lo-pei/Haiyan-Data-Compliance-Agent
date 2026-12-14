@@ -22,6 +22,9 @@ from idca.api.schemas import (
     ClassificationRuleVersionRead,
     ClassificationSettingsRead,
     ClassificationSettingsUpdate,
+    IncidentEmailTemplate,
+    IncidentEmailTemplateRead,
+    IncidentEmailTemplateUpdate,
     LawApproversRead,
     LawApproversUpdate,
     RemediationAlertRecipientsRead,
@@ -42,6 +45,13 @@ from idca.api.schemas import (
     ReportWordLayoutOption,
     ReportWordLayoutRead,
     ReportWordLayoutUpdate,
+)
+from idca.domains.compliance.incident_alerts import (
+    DEFAULT_EMAIL_BODY,
+    DEFAULT_EMAIL_SUBJECT,
+    EMAIL_TEMPLATE_PLACEHOLDERS,
+    MAX_EMAIL_BODY_LENGTH,
+    MAX_EMAIL_SUBJECT_LENGTH,
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
@@ -977,6 +987,89 @@ async def update_remediation_email_templates(
             "section": "remediation_email_templates",
             "overridden": templates is not None,
             "events": sorted(templates or {}),
+        },
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+def _validate_incident_email_template(template: IncidentEmailTemplate) -> None:
+    """校验安全事件邮件模板占位符：只允许白名单字段，格式错误直接 422。"""
+    from string import Formatter
+
+    for text in (template.subject, template.body):
+        try:
+            fields = [field for _, field, _, _ in Formatter().parse(text) if field]
+        except ValueError as exc:
+            raise InvalidPayloadError("模板占位符格式不正确") from exc
+        for field in fields:
+            if field not in EMAIL_TEMPLATE_PLACEHOLDERS:
+                raise InvalidPayloadError(f"未知占位符：{{{field}}}")
+
+
+async def _incident_email_template_read(
+    service: SettingsService, tenant_id: str
+) -> IncidentEmailTemplateRead:
+    row = await service.get_report(tenant_id)
+    template, effective = await service.incident_email_template(tenant_id)
+    defaults = {"subject": DEFAULT_EMAIL_SUBJECT, "body": DEFAULT_EMAIL_BODY}
+    return IncidentEmailTemplateRead(
+        template=IncidentEmailTemplate(**template) if template else None,
+        effective=IncidentEmailTemplate(**effective),
+        defaults=IncidentEmailTemplate(**defaults),
+        placeholders=list(EMAIL_TEMPLATE_PLACEHOLDERS),
+        max_subject_length=MAX_EMAIL_SUBJECT_LENGTH,
+        max_body_length=MAX_EMAIL_BODY_LENGTH,
+        updated_by=row.updated_by or "",
+        updated_at=row.updated_at,
+    )
+
+
+@router.get(
+    "/incident-email-template",
+    response_model=ApiResponse[IncidentEmailTemplateRead],
+)
+async def read_incident_email_template(
+    request: Request, session: SessionDep, user: SettingsReadUser
+) -> ApiResponse[IncidentEmailTemplateRead]:
+    """读取安全事件通知邮件模板；`template` 为空表示未覆盖、按内置默认渲染。"""
+    service = SettingsService(session)
+    data = await _incident_email_template_read(service, user.tenant_id)
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put(
+    "/incident-email-template",
+    response_model=ApiResponse[IncidentEmailTemplateRead],
+)
+async def update_incident_email_template(
+    request: Request,
+    session: SessionDep,
+    user: SettingsWriteUser,
+    payload: IncidentEmailTemplateUpdate,
+) -> ApiResponse[IncidentEmailTemplateRead]:
+    """保存安全事件通知邮件模板；`template=null` 表示清除覆盖、回落内置默认。"""
+    if payload.template is not None:
+        _validate_incident_email_template(payload.template)
+    service = SettingsService(session)
+    template = (
+        None
+        if payload.template is None
+        else {"subject": payload.template.subject, "body": payload.template.body}
+    )
+    await service.update_incident_email_template(
+        user.tenant_id, user.email, template=template
+    )
+    data = await _incident_email_template_read(service, user.tenant_id)
+    await record_audit(
+        session,
+        event="settings_updated",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "section": "incident_email_template",
+            "overridden": template is not None,
         },
     )
     return ApiResponse(data=data, trace_id=_trace(request))

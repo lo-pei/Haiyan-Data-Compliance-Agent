@@ -691,6 +691,30 @@ class RemediationEmailTemplatesUpdate(BaseModel):
         return self
 
 
+class IncidentEmailTemplate(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class IncidentEmailTemplateRead(BaseModel):
+    """安全事件通知邮件模板：`template` 为租户覆盖原始值（`None` 表示未覆盖）。"""
+
+    template: IncidentEmailTemplate | None = None
+    effective: IncidentEmailTemplate
+    defaults: IncidentEmailTemplate
+    placeholders: list[str]
+    max_subject_length: int
+    max_body_length: int
+    updated_by: str = ""
+    updated_at: datetime | None = None
+
+
+class IncidentEmailTemplateUpdate(BaseModel):
+    """安全事件通知邮件模板；`template=None` 表示清除覆盖、回落内置默认。"""
+
+    template: IncidentEmailTemplate | None = None
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 
