@@ -447,6 +447,7 @@ docs/changelog/
 | [CR-20261214-302](2026/CR-20261214-302-incident-remediation-stats.md) | 2026-12-14 | v0.261.0 → v0.262.0 | feat | 事件看板新增整改覆盖：`GET /incidents/stats` 增加 `remediation_tasks` / `incidents_with_remediation`（读时聚合、按事件去重），页面展示「整改覆盖 / 关联任务」；补覆盖递增与去重用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-303](2026/CR-20261214-303-delivery-detail-inline.md) | 2026-12-14 | v0.262.0 → v0.263.0 | feat | 事件与整改详情的通知记录新增「详情/收起」：复用 `GET /alert-deliveries/{id}` 内嵌目标、尝试次数、载荷摘要与格式化载荷，单选展开、切换选中自动收起；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261214-304](2026/CR-20261214-304-audit-ignored-event.md) | 2026-12-14 | v0.263.0 → v0.264.0 | feat | 审计页事件下拉补齐「产品复核意见批量忽略」（`product_reviewer_notes_ignored`）并配颜色；对照后端全部审计事件常量复核无其他缺口；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261214-305](2026/CR-20261214-305-incident-template-preview.md) | 2026-12-14 | v0.264.0 → v0.265.0 | feat | 事件通知模板页面内预览：`POST /settings/incident-email-template/preview` 用固定样例事件渲染草稿（未知占位符 422，不保存/不发送/不写审计），设置页新增预览按钮与预览框；补渲染、校验与权限用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

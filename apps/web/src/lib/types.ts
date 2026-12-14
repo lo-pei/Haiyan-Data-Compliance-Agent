@@ -402,6 +402,11 @@ export type IncidentEmailTemplateTestResult = {
   error: string;
 };
 
+export type IncidentEmailTemplatePreview = {
+  subject: string;
+  body: string;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"

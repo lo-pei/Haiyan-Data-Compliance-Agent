@@ -39,6 +39,7 @@ import type {
   Finding,
   FindingDecisionPage,
   Incident,
+  IncidentEmailTemplatePreview,
   IncidentEmailTemplateSettings,
   IncidentEmailTemplateTestResult,
   IncidentNotifyResult,
@@ -507,6 +508,19 @@ export function testIncidentEmailTemplate(to: string): Promise<IncidentEmailTemp
     {
       method: "POST",
       body: JSON.stringify({ to }),
+    },
+  );
+}
+
+export function previewIncidentEmailTemplate(payload: {
+  subject: string;
+  body: string;
+}): Promise<IncidentEmailTemplatePreview> {
+  return request<IncidentEmailTemplatePreview>(
+    "/api/v1/settings/incident-email-template/preview",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     },
   );
 }

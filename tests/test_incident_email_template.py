@@ -168,3 +168,48 @@ async def test_template_test_send(client, tokens, session, monkeypatch):
     # 清理覆盖，避免影响后续使用事件通知的用例
     cleared = await _write(client, tokens["admin"], {"template": None})
     assert cleared.status_code == 200, cleared.text
+
+
+async def test_template_preview(client, tokens):
+    """预览用草稿渲染固定样例事件：不保存、不发送，未知占位符与空值 422。"""
+    cleared = await _write(client, tokens["admin"], {"template": None})
+    assert cleared.status_code == 200, cleared.text
+
+    response = await client.post(
+        f"{TEMPLATE_PATH}/preview",
+        json={
+            "subject": "预览：{{title}}（{{severity}}）",
+            "body": "{{affected_count}} 人 / {{categories}}；单花括号 {按原文保留}。",
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["subject"] == "预览：模板测试事件（高危）"
+    assert "150 人" in data["body"]
+    assert "账号信息、联系方式" in data["body"]
+    assert "{按原文保留}" in data["body"]
+    # 预览不落库：读取仍是未覆盖状态
+    assert (await _read(client, tokens["admin"]))["template"] is None
+
+    unknown = await client.post(
+        f"{TEMPLATE_PATH}/preview",
+        json={"subject": "x {{unknown}}", "body": "y"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert unknown.status_code == 422
+    assert "未知占位符" in unknown.json()["message"]
+
+    empty = await client.post(
+        f"{TEMPLATE_PATH}/preview",
+        json={"subject": "", "body": "y"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert empty.status_code == 422
+
+    forbidden = await client.post(
+        f"{TEMPLATE_PATH}/preview",
+        json={"subject": "x", "body": "y"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert forbidden.status_code == 403

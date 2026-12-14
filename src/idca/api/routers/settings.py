@@ -23,6 +23,8 @@ from idca.api.schemas import (
     ClassificationSettingsRead,
     ClassificationSettingsUpdate,
     IncidentEmailTemplate,
+    IncidentEmailTemplatePreviewRead,
+    IncidentEmailTemplatePreviewRequest,
     IncidentEmailTemplateRead,
     IncidentEmailTemplateTestRead,
     IncidentEmailTemplateTestRequest,
@@ -1104,5 +1106,25 @@ async def test_incident_email_template(
     )
     return ApiResponse(
         data=IncidentEmailTemplateTestRead(delivered=delivered, error=error),
+        trace_id=_trace(request),
+    )
+
+
+@router.post(
+    "/incident-email-template/preview",
+    response_model=ApiResponse[IncidentEmailTemplatePreviewRead],
+)
+async def preview_incident_email_template(
+    request: Request,
+    user: SettingsWriteUser,
+    payload: IncidentEmailTemplatePreviewRequest,
+) -> ApiResponse[IncidentEmailTemplatePreviewRead]:
+    """用固定样例事件渲染模板草稿：只返回预览，不保存、不发送、不写审计。"""
+    _validate_incident_email_template(payload)
+    subject, body = build_email(
+        test_payload(), {"subject": payload.subject, "body": payload.body}
+    )
+    return ApiResponse(
+        data=IncidentEmailTemplatePreviewRead(subject=subject, body=body),
         trace_id=_trace(request),
     )

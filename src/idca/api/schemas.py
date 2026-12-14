@@ -724,6 +724,15 @@ class IncidentEmailTemplateTestRead(BaseModel):
     error: str = ""
 
 
+class IncidentEmailTemplatePreviewRequest(IncidentEmailTemplate):
+    """模板预览请求：提交草稿主题与正文，只渲染不保存、不发送。"""
+
+
+class IncidentEmailTemplatePreviewRead(BaseModel):
+    subject: str
+    body: str
+
+
 class ClassificationCustomRule(BaseModel):
     """租户自定义识别规则：任一条命中即按其级别与类别入库，优先于内置模板。"""
 

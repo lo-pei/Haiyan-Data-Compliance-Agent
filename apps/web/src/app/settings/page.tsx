@@ -21,6 +21,7 @@ import {
   getReportWordLayout,
   listClassificationRuleVersions,
   previewClassificationRuleVersion,
+  previewIncidentEmailTemplate,
   restoreClassificationRuleVersion,
   testClassificationRule,
   testIncidentEmailTemplate,
@@ -48,6 +49,7 @@ import type {
   ClassificationRuleVersion,
   ClassificationRestorePreview,
   ClassificationSettings,
+  IncidentEmailTemplatePreview,
   IncidentEmailTemplateSettings,
   LawApprovers,
   RemediationAlertRecipients,
@@ -410,6 +412,10 @@ export default function ReportSettingsPage() {
   const [incidentTestBusy, setIncidentTestBusy] = useState(false);
   const [incidentTestNotice, setIncidentTestNotice] = useState("");
   const [incidentTestError, setIncidentTestError] = useState("");
+  // 模板预览：用固定样例事件渲染当前草稿，不发送
+  const [incidentPreview, setIncidentPreview] =
+    useState<IncidentEmailTemplatePreview | null>(null);
+  const [incidentPreviewBusy, setIncidentPreviewBusy] = useState(false);
   const [lawApprovers, setLawApprovers] = useState<LawApprovers | null>(null);
   const [lawApproverRows, setLawApproverRows] = useState<LawApproverRow[]>([
     { code: "*", emails: "" },
@@ -1006,6 +1012,7 @@ export default function ReportSettingsPage() {
   async function submitIncidentTemplate() {
     setIncidentTemplateNotice("");
     setIncidentTemplateError("");
+    setIncidentPreview(null);
     if (!incidentTemplateForm.subject.trim() || !incidentTemplateForm.body.trim()) {
       setIncidentTemplateError("事件通知邮件的主题与正文不能为空");
       return;
@@ -1034,6 +1041,7 @@ export default function ReportSettingsPage() {
   async function clearIncidentTemplate() {
     setIncidentTemplateNotice("");
     setIncidentTemplateError("");
+    setIncidentPreview(null);
     setIncidentTemplateBusy(true);
     try {
       const data = await updateIncidentEmailTemplate({ template: null });
@@ -1076,6 +1084,32 @@ export default function ReportSettingsPage() {
       );
     } finally {
       setIncidentTestBusy(false);
+    }
+  }
+
+  /** 用固定样例事件渲染当前草稿：只预览，不保存也不发送。 */
+  async function previewIncidentTemplate() {
+    setIncidentTemplateNotice("");
+    setIncidentTemplateError("");
+    if (!incidentTemplateForm.subject.trim() || !incidentTemplateForm.body.trim()) {
+      setIncidentTemplateError("事件通知邮件的主题与正文不能为空");
+      return;
+    }
+    setIncidentPreviewBusy(true);
+    try {
+      setIncidentPreview(
+        await previewIncidentEmailTemplate({
+          subject: incidentTemplateForm.subject.trim(),
+          body: incidentTemplateForm.body,
+        }),
+      );
+    } catch (err) {
+      setIncidentPreview(null);
+      setIncidentTemplateError(
+        err instanceof ApiError ? err.message : "预览事件通知模板失败",
+      );
+    } finally {
+      setIncidentPreviewBusy(false);
     }
   }
 
@@ -2404,6 +2438,14 @@ export default function ReportSettingsPage() {
               </button>
               <button
                 type="button"
+                disabled={incidentPreviewBusy}
+                onClick={() => void previewIncidentTemplate()}
+                className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              >
+                {incidentPreviewBusy ? "渲染中…" : "预览"}
+              </button>
+              <button
+                type="button"
                 disabled={incidentTemplateBusy}
                 onClick={() => void clearIncidentTemplate()}
                 className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
@@ -2414,6 +2456,17 @@ export default function ReportSettingsPage() {
                 最近操作人 {incidentTemplate?.updated_by || "—"}
               </span>
             </div>
+            {incidentPreview ? (
+              <div className="border border-line bg-paper px-3 py-2">
+                <p className="text-[11px] tracking-wider text-ink-muted">
+                  预览（固定样例事件，未发送）
+                </p>
+                <p className="mt-1 text-sm text-ink">{incidentPreview.subject}</p>
+                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-ink">
+                  {incidentPreview.body}
+                </pre>
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 测试收件人
