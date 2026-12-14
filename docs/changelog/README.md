@@ -445,6 +445,7 @@ docs/changelog/
 | [CR-20261214-300](2026/CR-20261214-300-incident-template-ui.md) | 2026-12-14 | v0.259.0 → v0.260.0 | feat | 事件通知模板改用 `{{name}}` 双花括号（单花括号按文本保留、未知占位符 422），设置页新增「安全事件通知邮件模板」编辑区块（保存/清空覆盖/返回默认）；补渲染与校验用例 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-301](2026/CR-20261214-301-incident-template-test-send.md) | 2026-12-14 | v0.260.0 → v0.261.0 | feat | 事件通知模板支持测试发送：`POST /settings/incident-email-template/test`（固定样例事件、当前生效模板、单个收件人、SMTP 失败返回原因），审计 `incident_template_test_sent`；设置页新增测试收件人与发送按钮，审计页补事件选项；补测试与污染清理 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-302](2026/CR-20261214-302-incident-remediation-stats.md) | 2026-12-14 | v0.261.0 → v0.262.0 | feat | 事件看板新增整改覆盖：`GET /incidents/stats` 增加 `remediation_tasks` / `incidents_with_remediation`（读时聚合、按事件去重），页面展示「整改覆盖 / 关联任务」；补覆盖递增与去重用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261214-303](2026/CR-20261214-303-delivery-detail-inline.md) | 2026-12-14 | v0.262.0 → v0.263.0 | feat | 事件与整改详情的通知记录新增「详情/收起」：复用 `GET /alert-deliveries/{id}` 内嵌目标、尝试次数、载荷摘要与格式化载荷，单选展开、切换选中自动收起；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

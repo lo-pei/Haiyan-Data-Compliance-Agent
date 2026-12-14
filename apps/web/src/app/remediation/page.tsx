@@ -12,6 +12,7 @@ import {
   deleteRemediationAttachment,
   downloadRemediationAttachment,
   exportRemediationTasks,
+  getAlertDelivery,
   getApprovalGroups,
   getRemediationStats,
   getRemediationTask,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/api";
 import type {
   AlertDelivery,
+  AlertDeliveryDetail,
   ApprovalGroup,
   RemediationStats,
   RemediationTask,
@@ -193,12 +195,17 @@ export default function RemediationPage() {
   const [deliveries, setDeliveries] = useState<AlertDelivery[]>([]);
   // 失败通知记录的重投忙状态
   const [retryingDelivery, setRetryingDelivery] = useState("");
+  // 展开的投递详情（载荷与目标），同一时间只展开一条
+  const [deliveryDetail, setDeliveryDetail] = useState<AlertDeliveryDetail | null>(null);
+  const [deliveryDetailBusy, setDeliveryDetailBusy] = useState("");
 
   useEffect(() => {
     if (!selected) {
       setDeliveries([]);
+      setDeliveryDetail(null);
       return;
     }
+    setDeliveryDetail(null);
     let active = true;
     void listAlertDeliveries({ related_id: selected.id, limit: 5 })
       .then((page) => {
@@ -540,6 +547,23 @@ export default function RemediationPage() {
       setError(err instanceof ApiError ? err.message : "重投失败");
     } finally {
       setRetryingDelivery("");
+    }
+  }
+
+  /** 展开/收起单条投递详情：同一时间只保留一条，再次点击收起。 */
+  async function toggleDeliveryDetail(deliveryId: string) {
+    if (deliveryDetail?.id === deliveryId) {
+      setDeliveryDetail(null);
+      return;
+    }
+    setDeliveryDetailBusy(deliveryId);
+    setError("");
+    try {
+      setDeliveryDetail(await getAlertDelivery(deliveryId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "加载投递详情失败");
+    } finally {
+      setDeliveryDetailBusy("");
     }
   }
 
@@ -1077,10 +1101,32 @@ export default function RemediationPage() {
                               {retryingDelivery === item.id ? "重投中…" : "重投"}
                             </button>
                           ) : null}
+                          <button
+                            type="button"
+                            onClick={() => void toggleDeliveryDetail(item.id)}
+                            disabled={deliveryDetailBusy === item.id}
+                            className="text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                          >
+                            {deliveryDetail?.id === item.id ? "收起" : "详情"}
+                          </button>
                         </li>
                       ))}
                     </ul>
                   )}
+                  {deliveryDetail ? (
+                    <div className="mt-2 border border-line bg-paper px-3 py-2 text-[11px] text-ink-muted">
+                      <p className="flex flex-wrap gap-x-3">
+                        <span className="font-mono">目标 {deliveryDetail.target}</span>
+                        <span className="font-mono">尝试 {deliveryDetail.attempts}</span>
+                        <span className="font-mono">
+                          摘要 {deliveryDetail.payload_digest.slice(0, 16)}
+                        </span>
+                      </p>
+                      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-ink">
+                        {JSON.stringify(deliveryDetail.payload, null, 2)}
+                      </pre>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="mt-4 border-t border-line pt-4">
