@@ -444,6 +444,7 @@ docs/changelog/
 | [CR-20261214-299](2026/CR-20261214-299-incident-email-template.md) | 2026-12-14 | v0.258.0 → v0.259.0 | feat | 安全事件通知邮件模板（租户级）：迁移 0069 加 `tenant_settings.incident_email_template`，`GET/PUT /settings/incident-email-template`（占位符白名单、未知/格式错误 422、null 清除覆盖），通知按租户模板渲染；补默认/校验/渲染用例 | src/idca、alembic、tests、docs | A | 生效 |
 | [CR-20261214-300](2026/CR-20261214-300-incident-template-ui.md) | 2026-12-14 | v0.259.0 → v0.260.0 | feat | 事件通知模板改用 `{{name}}` 双花括号（单花括号按文本保留、未知占位符 422），设置页新增「安全事件通知邮件模板」编辑区块（保存/清空覆盖/返回默认）；补渲染与校验用例 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-301](2026/CR-20261214-301-incident-template-test-send.md) | 2026-12-14 | v0.260.0 → v0.261.0 | feat | 事件通知模板支持测试发送：`POST /settings/incident-email-template/test`（固定样例事件、当前生效模板、单个收件人、SMTP 失败返回原因），审计 `incident_template_test_sent`；设置页新增测试收件人与发送按钮，审计页补事件选项；补测试与污染清理 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261214-302](2026/CR-20261214-302-incident-remediation-stats.md) | 2026-12-14 | v0.261.0 → v0.262.0 | feat | 事件看板新增整改覆盖：`GET /incidents/stats` 增加 `remediation_tasks` / `incidents_with_remediation`（读时聚合、按事件去重），页面展示「整改覆盖 / 关联任务」；补覆盖递增与去重用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

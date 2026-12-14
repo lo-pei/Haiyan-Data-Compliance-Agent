@@ -1593,6 +1593,9 @@ class IncidentStatsRead(BaseModel):
     notify_required: int
     notified_regulator: int
     overdue_regulator: int
+    # 事件整改联动：来源为事件的整改任务数与已覆盖事件数（读时聚合）
+    remediation_tasks: int = 0
+    incidents_with_remediation: int = 0
     trend: list[IncidentTrendPoint] = Field(default_factory=list)
 
 

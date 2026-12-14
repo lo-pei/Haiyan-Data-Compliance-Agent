@@ -318,6 +318,57 @@ async def test_stats_by_category_counts_multi_category(client, tokens):
     assert counts == sorted(counts, reverse=True)
 
 
+async def test_stats_remediation_coverage(client, tokens):
+    """事件看板统计来源为事件的整改任务数，并按唯一事件 ID 计算覆盖数。"""
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "看板-整改覆盖",
+            "discovered_at": datetime.now(UTC).isoformat(),
+            "categories": ["账号信息"],
+            "affected_count": 10,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert created.status_code == 201, created.text
+    incident_id = created.json()["data"]["id"]
+    before = await _stats(client, tokens["reviewer"])
+
+    task_payload = {
+        "title": "事件整改覆盖任务",
+        "source": "incident",
+        "source_id": incident_id,
+        "severity": "high",
+        "owner_email": "owner@idca.local",
+    }
+    first = await client.post(
+        "/api/v1/remediation/tasks",
+        json=task_payload,
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 201, first.text
+    after_one = await _stats(client, tokens["reviewer"])
+    assert after_one["remediation_tasks"] == before["remediation_tasks"] + 1
+    assert (
+        after_one["incidents_with_remediation"]
+        == before["incidents_with_remediation"] + 1
+    )
+
+    second = await client.post(
+        "/api/v1/remediation/tasks",
+        json=task_payload,
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert second.status_code == 201, second.text
+    after_two = await _stats(client, tokens["reviewer"])
+    assert after_two["remediation_tasks"] == after_one["remediation_tasks"] + 1
+    assert (
+        after_two["incidents_with_remediation"]
+        == after_one["incidents_with_remediation"]
+    )
+
+
 async def test_list_filters_by_category(client, tokens):
     """类别筛选：命中事件含该类别、未命中不含；与状态组合生效；空参数不过滤。"""
     hit = await client.post(

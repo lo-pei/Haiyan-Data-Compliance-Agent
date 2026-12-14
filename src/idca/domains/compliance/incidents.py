@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.platform.models import DataIncident
+from idca.platform.models import DataIncident, RemediationTask
 
 SLA_HOURS = 72
 STATUSES = ("reported", "assessing", "notifying", "closed")
@@ -213,6 +213,17 @@ async def stats(
         key = _aware(item.created_at).date().isoformat()
         if key in trend:
             trend[key] += 1
+    task_source_ids: list[str] = []
+    if rows:
+        task_source_ids = list(
+            await session.scalars(
+                select(RemediationTask.source_id).where(
+                    RemediationTask.tenant_id == tenant_id,
+                    RemediationTask.source == "incident",
+                    RemediationTask.source_id.in_([item.id for item in rows]),
+                )
+            )
+        )
     return {
         "total": len(rows),
         "by_status": by_status,
@@ -223,6 +234,8 @@ async def stats(
         "notify_required": notify_required,
         "notified_regulator": notified_regulator,
         "overdue_regulator": overdue_regulator,
+        "remediation_tasks": len(task_source_ids),
+        "incidents_with_remediation": len({sid for sid in task_source_ids if sid}),
         "trend": [{"date": day, "count": count} for day, count in trend.items()],
     }
 

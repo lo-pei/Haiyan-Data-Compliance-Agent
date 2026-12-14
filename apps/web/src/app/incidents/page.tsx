@@ -861,6 +861,12 @@ export default function IncidentsPage() {
                     </p>
                   </div>
                   <div>
+                    <p className="text-[11px] text-ink-muted">整改覆盖 / 关联任务</p>
+                    <p className="mt-1 font-mono text-lg text-ink">
+                      {stats.incidents_with_remediation} / {stats.remediation_tasks}
+                    </p>
+                  </div>
+                  <div>
                     <p className="text-[11px] text-ink-muted">状态分布</p>
                     <p className="mt-1 font-mono text-xs text-ink-muted">
                       {STATUS_LABEL.reported} {stats.by_status.reported ?? 0} ·{" "}

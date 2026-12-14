@@ -1320,6 +1320,8 @@ export type IncidentStats = {
   notify_required: number;
   notified_regulator: number;
   overdue_regulator: number;
+  remediation_tasks: number;
+  incidents_with_remediation: number;
   trend: { date: string; count: number }[];
 };
 
