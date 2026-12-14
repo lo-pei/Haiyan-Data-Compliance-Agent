@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -27,16 +28,16 @@ STATUS_LABELS = {
     "notifying": "通知中",
     "closed": "已关闭",
 }
-# 邮件模板：租户可在设置页覆盖主题与正文，占位符按此白名单校验
-DEFAULT_EMAIL_SUBJECT = "[IDCA] 安全事件通知：{title}"
+# 邮件模板：租户可在设置页覆盖主题与正文，占位符统一用 {{name}}，与整改邮件模板一致
+DEFAULT_EMAIL_SUBJECT = "[IDCA] 安全事件通知：{{title}}"
 DEFAULT_EMAIL_BODY = (
-    "安全事件：{title}\n"
-    "严重程度：{severity}\n"
-    "状态：{status}\n"
-    "类别：{categories}\n"
-    "影响人数：{affected_count}\n"
-    "发现时间：{discovered_at}\n"
-    "通知义务：监管 {notify_regulator}；个人 {notify_individuals}\n\n"
+    "安全事件：{{title}}\n"
+    "严重程度：{{severity}}\n"
+    "状态：{{status}}\n"
+    "类别：{{categories}}\n"
+    "影响人数：{{affected_count}}\n"
+    "发现时间：{{discovered_at}}\n"
+    "通知义务：监管 {{notify_regulator}}；个人 {{notify_individuals}}\n\n"
     "请登录 IDCA 查看事件详情，并在 72 小时时限内完成上报或通知。\n"
 )
 EMAIL_TEMPLATE_PLACEHOLDERS = (
@@ -51,6 +52,19 @@ EMAIL_TEMPLATE_PLACEHOLDERS = (
 )
 MAX_EMAIL_SUBJECT_LENGTH = 200
 MAX_EMAIL_BODY_LENGTH = 4000
+_PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([a-zA-Z_]+)\s*\}\}")
+
+
+def template_fields(text: str) -> set[str]:
+    """提取模板中的 {{name}} 占位符名，供设置接口按白名单校验。"""
+    return {match.group(1) for match in _PLACEHOLDER_PATTERN.finditer(text)}
+
+
+def render_template(text: str, values: dict[str, str]) -> str:
+    """渲染 {{name}}；未知占位符渲染为空串，单花括号按普通文本保留。"""
+    return _PLACEHOLDER_PATTERN.sub(
+        lambda match: values.get(match.group(1), ""), text
+    )
 
 
 def build_payload(item: DataIncident) -> dict:
@@ -94,7 +108,9 @@ def build_email(payload: dict, template: dict | None = None) -> tuple[str, str]:
     values = template_values(payload)
     subject_template = (template or {}).get("subject") or DEFAULT_EMAIL_SUBJECT
     body_template = (template or {}).get("body") or DEFAULT_EMAIL_BODY
-    return subject_template.format_map(values), body_template.format_map(values)
+    return render_template(subject_template, values), render_template(
+        body_template, values
+    )
 
 
 async def _send_webhook(payload: dict) -> tuple[bool, str]:

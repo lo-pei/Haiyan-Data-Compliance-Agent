@@ -381,6 +381,22 @@ export type RemediationEmailTemplates = {
   updated_at: string | null;
 };
 
+export type IncidentEmailTemplate = {
+  subject: string;
+  body: string;
+};
+
+export type IncidentEmailTemplateSettings = {
+  template: IncidentEmailTemplate | null;
+  effective: IncidentEmailTemplate;
+  defaults: IncidentEmailTemplate;
+  placeholders: string[];
+  max_subject_length: number;
+  max_body_length: number;
+  updated_by: string;
+  updated_at: string | null;
+};
+
 export type ClassificationLevel =
   | "public"
   | "internal"

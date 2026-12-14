@@ -52,6 +52,7 @@ from idca.domains.compliance.incident_alerts import (
     EMAIL_TEMPLATE_PLACEHOLDERS,
     MAX_EMAIL_BODY_LENGTH,
     MAX_EMAIL_SUBJECT_LENGTH,
+    template_fields,
 )
 from idca.domains.compliance.remediation import MAX_APPROVERS
 from idca.domains.compliance.remediation_alerts import MAX_ALERT_RECIPIENTS
@@ -993,17 +994,11 @@ async def update_remediation_email_templates(
 
 
 def _validate_incident_email_template(template: IncidentEmailTemplate) -> None:
-    """校验安全事件邮件模板占位符：只允许白名单字段，格式错误直接 422。"""
-    from string import Formatter
-
+    """校验安全事件邮件模板占位符：只允许 {{name}} 白名单字段。"""
     for text in (template.subject, template.body):
-        try:
-            fields = [field for _, field, _, _ in Formatter().parse(text) if field]
-        except ValueError as exc:
-            raise InvalidPayloadError("模板占位符格式不正确") from exc
-        for field in fields:
+        for field in template_fields(text):
             if field not in EMAIL_TEMPLATE_PLACEHOLDERS:
-                raise InvalidPayloadError(f"未知占位符：{{{field}}}")
+                raise InvalidPayloadError(f"未知占位符：{{{{{field}}}}}")
 
 
 async def _incident_email_template_read(

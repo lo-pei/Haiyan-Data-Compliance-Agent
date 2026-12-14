@@ -9,6 +9,7 @@ import {
   getAttachmentLimits,
   getAttachmentUsage,
   getClassificationSettings,
+  getIncidentEmailTemplate,
   getLawApprovers,
   getRemediationAlertRecipients,
   getRemediationApprovers,
@@ -25,6 +26,7 @@ import {
   updateApprovalGroups,
   updateAttachmentLimits,
   updateClassificationSettings,
+  updateIncidentEmailTemplate,
   updateLawApprovers,
   updateRemediationAlertRecipients,
   updateRemediationApprovers,
@@ -45,6 +47,7 @@ import type {
   ClassificationRuleVersion,
   ClassificationRestorePreview,
   ClassificationSettings,
+  IncidentEmailTemplateSettings,
   LawApprovers,
   RemediationAlertRecipients,
   RemediationApprovers,
@@ -391,6 +394,16 @@ export default function ReportSettingsPage() {
   const [emailTemplatesBusy, setEmailTemplatesBusy] = useState(false);
   const [emailTemplatesNotice, setEmailTemplatesNotice] = useState("");
   const [emailTemplatesError, setEmailTemplatesError] = useState("");
+  // 安全事件通知邮件模板：单模板覆盖，未配置时表单回填生效的默认模板
+  const [incidentTemplate, setIncidentTemplate] =
+    useState<IncidentEmailTemplateSettings | null>(null);
+  const [incidentTemplateForm, setIncidentTemplateForm] = useState({
+    subject: "",
+    body: "",
+  });
+  const [incidentTemplateBusy, setIncidentTemplateBusy] = useState(false);
+  const [incidentTemplateNotice, setIncidentTemplateNotice] = useState("");
+  const [incidentTemplateError, setIncidentTemplateError] = useState("");
   const [lawApprovers, setLawApprovers] = useState<LawApprovers | null>(null);
   const [lawApproverRows, setLawApproverRows] = useState<LawApproverRow[]>([
     { code: "*", emails: "" },
@@ -431,6 +444,7 @@ export default function ReportSettingsPage() {
         approversData,
         alertRecipientsData,
         emailTemplatesData,
+        incidentTemplateData,
         lawApproversData,
         approvalGroupsData,
         attachmentUsageData,
@@ -446,6 +460,7 @@ export default function ReportSettingsPage() {
         getRemediationApprovers(),
         getRemediationAlertRecipients(),
         getRemediationEmailTemplates(),
+        getIncidentEmailTemplate(),
         getLawApprovers(),
         getApprovalGroups(),
         getAttachmentUsage().catch(() => null),
@@ -474,6 +489,13 @@ export default function ReportSettingsPage() {
       setAlertRecipientText(severityEmailsToText(alertRecipientsData));
       setEmailTemplates(emailTemplatesData);
       setEmailTemplateForm(emailTemplateFormOf(emailTemplatesData));
+      setIncidentTemplate(incidentTemplateData);
+      const incidentDraft =
+        incidentTemplateData.template ?? incidentTemplateData.effective;
+      setIncidentTemplateForm({
+        subject: incidentDraft.subject,
+        body: incidentDraft.body,
+      });
       setLawApprovers(lawApproversData);
       setLawApproverRows(lawApproverRowsOf(lawApproversData));
       setApprovalGroups(approvalGroupsData);
@@ -972,6 +994,55 @@ export default function ReportSettingsPage() {
       );
     } finally {
       setEmailTemplatesBusy(false);
+    }
+  }
+
+  async function submitIncidentTemplate() {
+    setIncidentTemplateNotice("");
+    setIncidentTemplateError("");
+    if (!incidentTemplateForm.subject.trim() || !incidentTemplateForm.body.trim()) {
+      setIncidentTemplateError("事件通知邮件的主题与正文不能为空");
+      return;
+    }
+    setIncidentTemplateBusy(true);
+    try {
+      const data = await updateIncidentEmailTemplate({
+        template: {
+          subject: incidentTemplateForm.subject.trim(),
+          body: incidentTemplateForm.body,
+        },
+      });
+      setIncidentTemplate(data);
+      const draft = data.template ?? data.effective;
+      setIncidentTemplateForm({ subject: draft.subject, body: draft.body });
+      setIncidentTemplateNotice("已保存，之后发出的事件通知邮件按租户模板渲染");
+    } catch (err) {
+      setIncidentTemplateError(
+        err instanceof ApiError ? err.message : "保存事件通知模板失败",
+      );
+    } finally {
+      setIncidentTemplateBusy(false);
+    }
+  }
+
+  async function clearIncidentTemplate() {
+    setIncidentTemplateNotice("");
+    setIncidentTemplateError("");
+    setIncidentTemplateBusy(true);
+    try {
+      const data = await updateIncidentEmailTemplate({ template: null });
+      setIncidentTemplate(data);
+      setIncidentTemplateForm({
+        subject: data.effective.subject,
+        body: data.effective.body,
+      });
+      setIncidentTemplateNotice("已清空覆盖，事件通知邮件回落内置默认模板");
+    } catch (err) {
+      setIncidentTemplateError(
+        err instanceof ApiError ? err.message : "清空事件通知模板覆盖失败",
+      );
+    } finally {
+      setIncidentTemplateBusy(false);
     }
   }
 
@@ -2223,6 +2294,91 @@ export default function ReportSettingsPage() {
               </button>
               <span className="font-mono text-[11px] text-ink-muted">
                 最近操作人 {emailTemplates?.updated_by || "—"}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="text-sm text-ink">安全事件通知邮件模板</h2>
+          <p className="font-mono text-[11px] text-ink-muted">
+            {incidentTemplate
+              ? incidentTemplate.template === null
+                ? "跟随内置默认模板"
+                : "租户覆盖"
+              : "—"}
+          </p>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          安全事件通知的邮件主题与正文按此处模板渲染：占位符用双花括号包裹（如{" "}
+          {"{{title}}"}），可用占位符：
+          {(incidentTemplate?.placeholders ?? []).join("、") || "—"}
+          。Webhook 载荷不受影响；未覆盖或清空后回落内置默认模板。
+        </p>
+        {loading ? (
+          <p className="mt-4 text-sm text-ink-muted">读取中…</p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <label className="block text-xs text-ink-muted">
+              邮件主题
+              <input
+                value={incidentTemplateForm.subject}
+                maxLength={incidentTemplate?.max_subject_length ?? 200}
+                onChange={(event) =>
+                  setIncidentTemplateForm((current) => ({
+                    ...current,
+                    subject: event.target.value,
+                  }))
+                }
+                className="mt-1.5 h-10 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <label className="block text-xs text-ink-muted">
+              邮件正文
+              <textarea
+                value={incidentTemplateForm.body}
+                rows={6}
+                maxLength={incidentTemplate?.max_body_length ?? 4000}
+                onChange={(event) =>
+                  setIncidentTemplateForm((current) => ({
+                    ...current,
+                    body: event.target.value,
+                  }))
+                }
+                className="mt-1.5 w-full border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+              />
+            </label>
+            {incidentTemplateError ? (
+              <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                {incidentTemplateError}
+              </p>
+            ) : null}
+            {incidentTemplateNotice ? (
+              <p role="status" className="border-l-2 border-ok pl-3 text-xs text-ok">
+                {incidentTemplateNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                disabled={incidentTemplateBusy}
+                onClick={() => void submitIncidentTemplate()}
+                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              >
+                {incidentTemplateBusy ? "保存中…" : "保存模板"}
+              </button>
+              <button
+                type="button"
+                disabled={incidentTemplateBusy}
+                onClick={() => void clearIncidentTemplate()}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+              >
+                清空覆盖（回落默认）
+              </button>
+              <span className="font-mono text-[11px] text-ink-muted">
+                最近操作人 {incidentTemplate?.updated_by || "—"}
               </span>
             </div>
           </div>

@@ -40,8 +40,8 @@ async def _create_incident(client, tokens) -> str:
 async def test_default_template_and_permissions(client, tokens):
     data = await _read(client, tokens["reviewer"])
     assert data["template"] is None
-    assert "{title}" in data["effective"]["subject"]
-    assert "{affected_count}" in data["effective"]["body"]
+    assert "{{title}}" in data["effective"]["subject"]
+    assert "{{affected_count}}" in data["effective"]["body"]
     assert data["defaults"] == data["effective"]
     assert "affected_count" in data["placeholders"]
     assert data["max_subject_length"] == 200
@@ -57,8 +57,8 @@ async def test_default_template_and_permissions(client, tokens):
 
 async def test_update_validate_clear_and_notify(client, tokens, session, monkeypatch):
     template = {
-        "subject": "【自定义】{title}（{severity}）",
-        "body": "事件 {title} 影响 {affected_count} 人，类别 {categories}。",
+        "subject": "【自定义】{{title}}（{{severity}}）",
+        "body": "事件 {{title}} 影响 {{affected_count}} 人，类别 {{categories}}；单花括号 {按原文保留}。",
     }
     updated = await _write(client, tokens["admin"], {"template": template})
     assert updated.status_code == 200, updated.text
@@ -74,20 +74,14 @@ async def test_update_validate_clear_and_notify(client, tokens, session, monkeyp
         row.detail.get("section") == "incident_email_template" for row in rows
     )
 
-    # 未知占位符与格式错误均 422，且不覆盖已保存模板
+    # 未知占位符 422，且不覆盖已保存模板
     unknown = await _write(
         client,
         tokens["admin"],
-        {"template": {"subject": "x {unknown}", "body": "y"}},
+        {"template": {"subject": "x {{unknown}}", "body": "y"}},
     )
     assert unknown.status_code == 422
     assert "未知占位符" in unknown.json()["message"]
-    malformed = await _write(
-        client,
-        tokens["admin"],
-        {"template": {"subject": "x {", "body": "y"}},
-    )
-    assert malformed.status_code == 422
 
     # 通知使用租户模板渲染
     settings = get_settings()
@@ -110,10 +104,11 @@ async def test_update_validate_clear_and_notify(client, tokens, session, monkeyp
     assert captured["subject"] == "【自定义】模板渲染事件（中危）"
     assert "影响 150 人" in captured["body"]
     assert "账号信息" in captured["body"]
+    assert "{按原文保留}" in captured["body"]
 
     # 清除覆盖后回落内置默认
     cleared = await _write(client, tokens["admin"], {"template": None})
     assert cleared.status_code == 200, cleared.text
     cleared_data = cleared.json()["data"]
     assert cleared_data["template"] is None
-    assert "{title}" in cleared_data["effective"]["subject"]
+    assert "{{title}}" in cleared_data["effective"]["subject"]

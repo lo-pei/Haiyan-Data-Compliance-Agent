@@ -39,6 +39,7 @@ import type {
   Finding,
   FindingDecisionPage,
   Incident,
+  IncidentEmailTemplateSettings,
   IncidentNotifyResult,
   IncidentPage,
   IncidentStats,
@@ -474,6 +475,24 @@ export function updateRemediationEmailTemplates(payload: {
 }): Promise<RemediationEmailTemplates> {
   return request<RemediationEmailTemplates>(
     "/api/v1/settings/remediation-email-templates",
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function getIncidentEmailTemplate(): Promise<IncidentEmailTemplateSettings> {
+  return request<IncidentEmailTemplateSettings>(
+    "/api/v1/settings/incident-email-template",
+  );
+}
+
+export function updateIncidentEmailTemplate(payload: {
+  template: { subject: string; body: string } | null;
+}): Promise<IncidentEmailTemplateSettings> {
+  return request<IncidentEmailTemplateSettings>(
+    "/api/v1/settings/incident-email-template",
     {
       method: "PUT",
       body: JSON.stringify(payload),
