@@ -57,6 +57,7 @@ import type {
   LawQaFeedbackStats,
   LawQaRecord,
   LawQaRecordPage,
+  LawQaSession,
   LawSource,
   LawSourceChangeAckResult,
   LawSourceChangePage,
@@ -919,6 +920,7 @@ export function askLaw(payload: {
   question: string;
   law: string;
   topK: number;
+  sessionId?: string;
 }): Promise<LawAskResult> {
   return request<LawAskResult>("/api/v1/law/ask", {
     method: "POST",
@@ -926,6 +928,7 @@ export function askLaw(payload: {
       question: payload.question,
       law: payload.law,
       top_k: payload.topK,
+      session_id: payload.sessionId ?? "",
     }),
   });
 }
@@ -1005,6 +1008,12 @@ export function listLawQaRecords(
   if (params.since) search.set("since", params.since);
   if (params.until) search.set("until", params.until);
   return request<LawQaRecordPage>(`/api/v1/law/qa-records?${search}`);
+}
+
+export function getLawQaSession(sessionId: string): Promise<LawQaSession> {
+  return request<LawQaSession>(
+    `/api/v1/law/qa-sessions/${encodeURIComponent(sessionId)}`,
+  );
 }
 
 export function getLawQaFeedbackStats(

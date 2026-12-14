@@ -10,8 +10,8 @@ from pathlib import Path
 from idca.llm.base import LLMClient
 from idca.platform.models import LawArticle
 
-PROMPT_PATH = Path(__file__).parent / "prompts" / "law_qa_v1.md"
-PROMPT_VERSION = "law-qa-v1"
+PROMPT_PATH = Path(__file__).parent / "prompts" / "law_qa_v2.md"
+PROMPT_VERSION = "law-qa-v2"
 
 MAX_QUOTE_CHARS = 120
 
@@ -42,15 +42,37 @@ class LawQaChannel:
         self.client = client
 
     async def ask(
-        self, question: str, articles: list[LawArticle]
+        self,
+        question: str,
+        articles: list[LawArticle],
+        history: list[dict] | None = None,
     ) -> tuple[LawAnswer | None, str]:
         system = PROMPT_PATH.read_text(encoding="utf-8")
-        payload = await self.client.complete_json(system, self._build_user(question, articles))
+        payload = await self.client.complete_json(
+            system, self._build_user(question, articles, history)
+        )
         return self._parse(payload, articles)
 
     @staticmethod
-    def _build_user(question: str, articles: list[LawArticle]) -> str:
-        lines = ["## 问题", question.strip(), "", "## 法规条文"]
+    def _build_user(
+        question: str,
+        articles: list[LawArticle],
+        history: list[dict] | None = None,
+    ) -> str:
+        lines: list[str] = []
+        if history:
+            lines += ["## 对话历史", ""]
+            for turn in history:
+                asked = str(turn.get("question") or "").strip()[:200]
+                lines.append(f"问：{asked}")
+                if turn.get("status") == "answered":
+                    answer = str(turn.get("conclusion") or "").strip()[:300]
+                    lines.append(f"答：{answer}")
+                else:
+                    reason = str(turn.get("refusal_reason") or "").strip()[:120]
+                    lines.append(f"答：（拒答）{reason}")
+                lines.append("")
+        lines += ["## 问题", question.strip(), "", "## 法规条文"]
         for item in articles:
             lines.append(f"### {item.article_no}（{item.law_name}，要点：{item.topic or '无'}）")
             lines.append(item.content.strip())

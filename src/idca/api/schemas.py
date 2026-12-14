@@ -1104,6 +1104,8 @@ class LawAskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     law: str = Field(default="PIPL", max_length=32)
     top_k: int = Field(default=5, ge=1, le=8)
+    # 多轮会话编号：留空表示新会话，由后端生成
+    session_id: str = Field(default="", max_length=36, pattern=r"^[A-Za-z0-9_-]*$")
 
 
 class LawCitationRead(BaseModel):
@@ -1127,6 +1129,8 @@ class LawAskRead(BaseModel):
     retrieved: list[LawArticleRead] = Field(default_factory=list)
     # 本次问答落库后的记录 ID，便于前端跳转或导出
     record_id: str = ""
+    # 多轮会话编号：首轮由后端生成，后续追问携带
+    session_id: str = ""
 
 
 class LawQaRecordRead(BaseModel):
@@ -1135,6 +1139,7 @@ class LawQaRecordRead(BaseModel):
     id: str
     question: str
     law_code: str = ""
+    session_id: str = ""
     prompt_version: str = ""
     status: Literal["answered", "refused"]
     refusal_reason: str = ""
@@ -1169,6 +1174,14 @@ class LawQaRecordPage(BaseModel):
     total: int = 0
     limit: int
     offset: int
+
+
+class LawQaSessionRead(BaseModel):
+    """一次多轮会话的全部记录（时间升序），`result` 含每轮完整答案快照。"""
+
+    session_id: str
+    items: list[LawQaRecordDetail] = Field(default_factory=list)
+    total: int = 0
 
 
 class LawQaFeedbackLawStat(BaseModel):

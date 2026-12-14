@@ -701,12 +701,14 @@ export type LawAskResult = {
   prompt_version: string;
   retrieved: LawArticle[];
   record_id: string;
+  session_id: string;
 };
 
 export type LawQaRecord = {
   id: string;
   question: string;
   law_code: string;
+  session_id: string;
   prompt_version: string;
   status: "answered" | "refused";
   refusal_reason: string;
@@ -725,6 +727,16 @@ export type LawQaRecordPage = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type LawQaRecordDetail = LawQaRecord & {
+  result: LawAskResult;
+};
+
+export type LawQaSession = {
+  session_id: string;
+  items: LawQaRecordDetail[];
+  total: number;
 };
 
 export type LawQaFeedbackLawStat = {

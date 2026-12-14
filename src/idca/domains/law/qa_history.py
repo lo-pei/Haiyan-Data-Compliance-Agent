@@ -32,12 +32,14 @@ async def save_record(
     question: str,
     law_code: str,
     result: dict,
+    session_id: str = "",
 ) -> LawQaRecord:
     """保存一次问答的完整结果快照，问题原文只留租户内。"""
     item = LawQaRecord(
         tenant_id=tenant_id,
         question=question.strip(),
         law_code=(law_code or "").upper(),
+        session_id=(session_id or "").strip()[:36],
         prompt_version=str(result.get("prompt_version") or "")[:64],
         status=result.get("status", "answered"),
         refusal_reason=result.get("refusal_reason", ""),
@@ -88,6 +90,35 @@ async def list_records(
         .offset(offset)
     )
     return list(rows), int(total or 0)
+
+
+async def list_session_records(
+    session: AsyncSession,
+    tenant_id: str,
+    session_id: str,
+    *,
+    limit: int = 50,
+    ascending: bool = True,
+) -> list[LawQaRecord]:
+    """读取同一会话内的问答记录；默认按时间升序，便于还原多轮对话。
+
+    会话编号按租户隔离：其他租户即使知道编号也读不到记录。
+    """
+    conditions = [
+        LawQaRecord.tenant_id == tenant_id,
+        LawQaRecord.session_id == session_id,
+    ]
+    if ascending:
+        order = (LawQaRecord.created_at.asc(), LawQaRecord.id.asc())
+    else:
+        order = (LawQaRecord.created_at.desc(), LawQaRecord.id.desc())
+    rows = await session.scalars(
+        select(LawQaRecord)
+        .where(*conditions)
+        .order_by(*order)
+        .limit(limit)
+    )
+    return list(rows)
 
 
 async def record_feedback(

@@ -99,7 +99,7 @@ async def test_ask_answered_with_valid_citation(client, tokens, monkeypatch):
     assert data["conclusion"]
     assert data["basis"][0]["article_no"] == "第四十五条"
     assert data["basis"][0]["quote"]
-    assert data["prompt_version"] == "law-qa-v1"
+    assert data["prompt_version"] == "law-qa-v2"
     assert data["retrieved"]
     assert data["confidence"] == pytest.approx(0.9)
 
@@ -718,7 +718,7 @@ async def test_feedback_stats_group_by_prompt_and_filter_time(
     ).json()["data"]
     assert stats["total"] == before["total"] + 3
     prompts = {item["prompt_version"]: item for item in stats["by_prompt"]}
-    assert prompts["law-qa-v1"]["helpful"] >= 1
+    assert prompts["law-qa-v2"]["helpful"] >= 1
     assert prompts["law-qa-v2"]["unhelpful"] >= 1
     assert prompts["law-qa-v0"]["total"] >= 1
 
@@ -728,7 +728,7 @@ async def test_feedback_stats_group_by_prompt_and_filter_time(
     item = next(
         row for row in listing.json()["data"]["items"] if row["id"] == current_id
     )
-    assert item["prompt_version"] == "law-qa-v1"
+    assert item["prompt_version"] == "law-qa-v2"
 
     since = _iso(datetime.now(UTC) - timedelta(days=7))
     window = (
@@ -895,3 +895,77 @@ async def test_feedback_by_reason_respects_time_window(client, tokens, session, 
         )
     ).json()["data"]
     assert "outdated" in {row["reason"] for row in full["by_reason"]}
+
+
+class _RecordingClient:
+    """记录每次用户消息的替身模型，用于断言多轮上下文确实带上了历史。"""
+
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+        self.user_messages: list[str] = []
+
+    async def complete_json(self, system: str, user: str) -> dict:
+        self.user_messages.append(user)
+        return self.payload
+
+
+async def test_multi_turn_session_context_and_restore(client, tokens, monkeypatch):
+    """同一会话追问携带上一轮问答；会话按租户恢复，跨租户 404。"""
+    fake = _RecordingClient(_payload())
+    monkeypatch.setattr("idca.api.routers.law.build_llm_client", lambda: fake)
+
+    first = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息查阅权包含哪些内容", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    first_data = first.json()["data"]
+    session_id = first_data["session_id"]
+    assert session_id
+    assert "对话历史" not in fake.user_messages[0]
+
+    second = await client.post(
+        ASK_PATH,
+        json={
+            "question": "向境外提供个人信息需要单独同意吗",
+            "law": "TESTQA",
+            "session_id": session_id,
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert second.status_code == 200, second.text
+    second_data = second.json()["data"]
+    assert second_data["session_id"] == session_id
+    assert second_data["prompt_version"] == "law-qa-v2"
+    assert "对话历史" in fake.user_messages[1]
+    assert "个人信息查阅权包含哪些内容" in fake.user_messages[1]
+    assert "应在设置页提供查阅与复制入口。" in fake.user_messages[1]
+
+    restored = await client.get(
+        f"/api/v1/law/qa-sessions/{session_id}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert restored.status_code == 200, restored.text
+    data = restored.json()["data"]
+    assert data["session_id"] == session_id
+    assert data["total"] == 2
+    assert [item["question"] for item in data["items"]] == [
+        "个人信息查阅权包含哪些内容",
+        "向境外提供个人信息需要单独同意吗",
+    ]
+    assert all(item["session_id"] == session_id for item in data["items"])
+    assert data["items"][0]["result"]["conclusion"]
+
+    outsider = await client.get(
+        f"/api/v1/law/qa-sessions/{session_id}",
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert outsider.status_code == 404
+
+    bad = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的复制权如何实现", "law": "TESTQA", "session_id": "bad id!"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert bad.status_code == 422

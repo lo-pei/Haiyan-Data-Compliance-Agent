@@ -21,6 +21,7 @@ import {
   getApprovalGroups,
   getLawCorpusUpdate,
   getLawQaFeedbackStats,
+  getLawQaSession,
   getUser,
   listLawArticles,
   listLawCorpusUpdates,
@@ -424,6 +425,12 @@ export default function LawPage() {
   const [topK, setTopK] = useState(5);
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<LawAskResult | null>(null);
+  // 多轮问答：首轮由后端生成会话编号，后续追问携带该编号；空串表示未开始会话
+  const [askSessionId, setAskSessionId] = useState("");
+  const [askTurns, setAskTurns] = useState<
+    { question: string; result: LawAskResult }[]
+  >([]);
+  const [resumingSessionId, setResumingSessionId] = useState("");
   const [askError, setAskError] = useState("");
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
@@ -677,7 +684,14 @@ export default function LawPage() {
     setAskError("");
     setAnswer(null);
     try {
-      const result = await askLaw({ question: text, law: askLawCode, topK });
+      const result = await askLaw({
+        question: text,
+        law: askLawCode,
+        topK,
+        sessionId: askSessionId || undefined,
+      });
+      setAskSessionId(result.session_id);
+      setAskTurns((turns) => [...turns, { question: text, result }]);
       setAnswer(result);
       // 新记录排在最前：回到第 1 页；已在第 1 页时直接刷新
       if (qaRecordPage === 0) void loadQaRecords();
@@ -690,6 +704,41 @@ export default function LawPage() {
       }
     } finally {
       setAsking(false);
+    }
+  }
+
+  /** 结束当前会话：清空会话编号与本次对话，下一次提问重新开一轮。 */
+  function startNewAskSession() {
+    setAskSessionId("");
+    setAskTurns([]);
+    setAnswer(null);
+    setAskError("");
+    setQuestion("");
+  }
+
+  /** 从历史记录恢复整段会话：按会话编号拉取全部轮次并回填最近一轮答案。 */
+  async function resumeAskSession(record: LawQaRecord) {
+    if (!record.session_id) return;
+    setResumingSessionId(record.session_id);
+    setAskError("");
+    try {
+      const data = await getLawQaSession(record.session_id);
+      const turns = data.items
+        .filter((item) => Boolean(item.result?.status))
+        .map((item) => ({
+          question: item.question,
+          result: item.result,
+        }));
+      setAskSessionId(data.session_id);
+      setAskTurns(turns);
+      setAnswer(turns.length > 0 ? turns[turns.length - 1].result : null);
+      if (record.law_code) setAskLawCode(record.law_code);
+    } catch (err) {
+      setAskError(
+        err instanceof ApiError ? err.message : "恢复会话失败，请稍后重试",
+      );
+    } finally {
+      setResumingSessionId("");
     }
   }
 
@@ -1270,6 +1319,8 @@ export default function LawPage() {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const qaPageCount = Math.max(1, Math.ceil(qaRecordTotal / qaPageSize));
+  // 当前答案由下方单独渲染，追问上下文只列它之前的轮次
+  const priorAskTurns = answer ? askTurns.slice(0, -1) : askTurns;
   return (
     <AppShell active="law">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -1294,9 +1345,24 @@ export default function LawPage() {
       ) : (
         <>
           <section className="mt-8 border border-line bg-surface px-5 py-5">
-            <div className="flex items-center justify-between border-b border-line pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">提问</h2>
-              <span className="text-xs text-ink-muted">单轮问答 · 结论可追溯到条文</span>
+              <div className="flex items-center gap-3 text-xs text-ink-muted">
+                <span>
+                  {askSessionId
+                    ? `多轮会话 · 已完成 ${askTurns.length} 轮`
+                    : "单轮问答 · 结论可追溯到条文"}
+                </span>
+                {askSessionId ? (
+                  <button
+                    type="button"
+                    onClick={startNewAskSession}
+                    className="text-ink underline underline-offset-4 hover:text-accent"
+                  >
+                    新会话
+                  </button>
+                ) : null}
+              </div>
             </div>
 
             <div className="mt-4 flex flex-col gap-4">
@@ -1359,6 +1425,33 @@ export default function LawPage() {
               <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
                 {askError}
               </p>
+            ) : null}
+
+            {priorAskTurns.length > 0 ? (
+              <div className="mt-4 border border-line bg-paper px-4 py-3">
+                <p className="text-[11px] tracking-wider text-ink-muted">
+                  本次会话追问上下文
+                </p>
+                <ol className="mt-2 flex flex-col gap-2">
+                  {priorAskTurns.map((turn, index) => (
+                    <li
+                      key={`${index}-${turn.question.slice(0, 20)}`}
+                      className="text-xs leading-5"
+                    >
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        第 {index + 1} 轮
+                      </span>
+                      <p className="text-ink">问：{turn.question}</p>
+                      <p className="text-ink-muted">
+                        答：
+                        {turn.result.status === "answered"
+                          ? turn.result.conclusion
+                          : `拒答：${turn.result.refusal_reason || "现有条文不足"}`}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             ) : null}
 
             {answer ? (
@@ -1671,6 +1764,18 @@ export default function LawPage() {
                             </option>
                           ))}
                         </select>
+                      ) : null}
+                      {record.session_id ? (
+                        <button
+                          type="button"
+                          onClick={() => void resumeAskSession(record)}
+                          disabled={resumingSessionId === record.session_id}
+                          className="text-xs text-accent underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                        >
+                          {resumingSessionId === record.session_id
+                            ? "恢复中…"
+                            : "继续会话"}
+                        </button>
                       ) : null}
                       <button
                         type="button"

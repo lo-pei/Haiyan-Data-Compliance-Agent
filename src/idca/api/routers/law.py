@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 
 from idca.api.deps import LawReadUser, LawWriteUser, SessionDep, audit_context
 from idca.api.schemas import (
@@ -27,6 +27,7 @@ from idca.api.schemas import (
     LawQaRecordPage,
     LawQaRecordRead,
     LawQaReferenceCheckRead,
+    LawQaSessionRead,
     LawSourceChangeAck,
     LawSourceChangeAckRead,
     LawSourceChangePage,
@@ -49,6 +50,7 @@ from idca.platform.errors import (
     ModelUnavailableError,
     NotFoundError,
 )
+from idca.platform.models import new_id
 
 router = APIRouter(prefix="/law", tags=["law"])
 
@@ -155,8 +157,27 @@ async def ask_law(
     user: LawReadUser,
     payload: LawAskRequest,
 ) -> ApiResponse[LawAskRead]:
-    """单轮法规问答：先检索条文，再让模型只在条文范围内作答，并校验引用。"""
+    """法规问答：先检索条文，再让模型只在条文范围内作答，并校验引用。
+
+    可选 `session_id` 支持连续追问：同一会话内加载最近 4 轮问答作为上下文，
+    引用仍只允许来自本轮检索到的条文。
+    """
     trace_id = getattr(request.state, "trace_id", "")
+    session_id = payload.session_id.strip() or new_id()
+    history: list[dict] = []
+    if payload.session_id.strip():
+        recent = await qa_history.list_session_records(
+            session, user.tenant_id, session_id, limit=4, ascending=False
+        )
+        history = [
+            {
+                "question": item.question,
+                "status": item.status,
+                "conclusion": item.conclusion,
+                "refusal_reason": item.refusal_reason,
+            }
+            for item in reversed(recent)
+        ]
     articles, _ = await service.retrieve_for_question(
         session,
         question=payload.question,
@@ -183,6 +204,8 @@ async def ask_law(
                 "citations": [item.article_no for item in result.basis],
                 "confidence": round(result.confidence, 2),
                 "refusal_reason": result.refusal_reason[:100],
+                "session_id": session_id,
+                "history_turns": len(history),
             },
         )
 
@@ -194,6 +217,7 @@ async def ask_law(
             question=payload.question,
             law_code=payload.law,
             result=result.model_dump(mode="json"),
+            session_id=session_id,
         )
         result.record_id = record.id
 
@@ -202,6 +226,7 @@ async def ask_law(
             status="refused",
             refusal_reason="法规库未检索到相关条文，暂不能回答",
             prompt_version=LAW_QA_PROMPT_VERSION,
+            session_id=session_id,
         )
         await _save(result)
         await _audit(result)
@@ -212,7 +237,9 @@ async def ask_law(
         raise ModelUnavailableError("未配置语义模型，暂不能生成问答；可改用条文检索接口")
 
     try:
-        answer, refusal = await LawQaChannel(client).ask(payload.question, articles)
+        answer, refusal = await LawQaChannel(client).ask(
+            payload.question, articles, history
+        )
     except LLMError as exc:
         raise ModelUnavailableError("模型调用失败，请稍后重试") from exc
 
@@ -222,6 +249,7 @@ async def ask_law(
             refusal_reason=refusal,
             prompt_version=LAW_QA_PROMPT_VERSION,
             retrieved=retrieved,
+            session_id=session_id,
         )
     else:
         result = LawAskRead(
@@ -243,6 +271,7 @@ async def ask_law(
             confidence=answer.confidence,
             prompt_version=LAW_QA_PROMPT_VERSION,
             retrieved=retrieved,
+            session_id=session_id,
         )
     await _save(result)
     await _audit(result)
@@ -313,6 +342,32 @@ async def get_qa_feedback_stats(
     )
     return ApiResponse(
         data=LawQaFeedbackStatsRead(**stats),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/qa-sessions/{session_id}",
+    response_model=ApiResponse[LawQaSessionRead],
+)
+async def get_qa_session(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    session_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,36}$")],
+) -> ApiResponse[LawQaSessionRead]:
+    """读取一次多轮会话的全部问答记录（时间升序），供页面恢复对话。"""
+    items = await qa_history.list_session_records(
+        session, user.tenant_id, session_id, limit=50, ascending=True
+    )
+    if not items:
+        raise NotFoundError("会话不存在")
+    return ApiResponse(
+        data=LawQaSessionRead(
+            session_id=session_id,
+            items=[LawQaRecordDetail.model_validate(item) for item in items],
+            total=len(items),
+        ),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

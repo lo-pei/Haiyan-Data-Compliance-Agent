@@ -58,7 +58,10 @@ async def test_default_template_and_permissions(client, tokens):
 async def test_update_validate_clear_and_notify(client, tokens, session, monkeypatch):
     template = {
         "subject": "【自定义】{{title}}（{{severity}}）",
-        "body": "事件 {{title}} 影响 {{affected_count}} 人，类别 {{categories}}；单花括号 {按原文保留}。",
+        "body": (
+            "事件 {{title}} 影响 {{affected_count}} 人，类别 {{categories}}；"
+            "单花括号 {按原文保留}。"
+        ),
     }
     updated = await _write(client, tokens["admin"], {"template": template})
     assert updated.status_code == 200, updated.text

@@ -734,12 +734,20 @@ class LawQaRecord(Base):
     __tablename__ = "law_qa_records"
     __table_args__ = (
         Index("ix_law_qa_records_tenant_created", "tenant_id", "created_at"),
+        Index(
+            "ix_law_qa_records_tenant_session",
+            "tenant_id",
+            "session_id",
+            "created_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
     question: Mapped[str] = mapped_column(Text)
     law_code: Mapped[str] = mapped_column(String(40), default="")
+    # 多轮会话编号：首轮由后端生成，后续追问携带；空表示历史单轮记录
+    session_id: Mapped[str] = mapped_column(String(36), default="")
     # 生成该答案时的 Prompt 版本；旧记录由迁移 0044 从 result JSON 回填，空表示未记录
     prompt_version: Mapped[str] = mapped_column(String(64), default="")
     status: Mapped[str] = mapped_column(String(10), default="answered")
