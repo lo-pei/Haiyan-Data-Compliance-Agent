@@ -778,7 +778,15 @@ export default function IncidentsPage() {
                     </p>
                   ) : null}
                   <div className="border-t border-line pt-3">
-                    <p className="text-xs text-ink-muted">最近通知记录</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-ink-muted">最近通知记录</p>
+                      <Link
+                        href={`/deliveries?related=${selected.id}`}
+                        className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-accent"
+                      >
+                        查看全部
+                      </Link>
+                    </div>
                     {deliveries.length === 0 ? (
                       <p className="mt-1 text-[11px] text-ink-muted">
                         尚未发送通知，或通知记录不可读。

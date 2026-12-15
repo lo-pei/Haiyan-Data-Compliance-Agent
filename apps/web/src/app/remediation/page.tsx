@@ -1067,7 +1067,15 @@ export default function RemediationPage() {
                 </div>
 
                 <div className="mt-4 border-t border-line pt-4">
-                  <h3 className="text-xs tracking-wider text-ink-muted">通知记录</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs tracking-wider text-ink-muted">通知记录</h3>
+                    <Link
+                      href={`/deliveries?related=${selected.id}`}
+                      className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-accent"
+                    >
+                      查看全部
+                    </Link>
+                  </div>
                   {deliveries.length === 0 ? (
                     <p className="mt-2 text-xs text-ink-muted">
                       暂无提醒/升级/转派通知记录，或记录不可读。
