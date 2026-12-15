@@ -58,6 +58,7 @@ import type {
   LawQaRecord,
   LawQaRecordPage,
   LawQaSession,
+  LawQaSessionPage,
   LawSource,
   LawSourceChangeAckResult,
   LawSourceChangePage,
@@ -1043,6 +1044,15 @@ export function getLawQaSession(sessionId: string): Promise<LawQaSession> {
   return request<LawQaSession>(
     `/api/v1/law/qa-sessions/${encodeURIComponent(sessionId)}`,
   );
+}
+
+export function listLawQaSessions(
+  params: { limit?: number; offset?: number } = {},
+): Promise<LawQaSessionPage> {
+  const search = new URLSearchParams();
+  search.set("limit", String(params.limit ?? 10));
+  search.set("offset", String(params.offset ?? 0));
+  return request<LawQaSessionPage>(`/api/v1/law/qa-sessions?${search}`);
 }
 
 export function getLawQaFeedbackStats(

@@ -749,6 +749,23 @@ export type LawQaSession = {
   total: number;
 };
 
+export type LawQaSessionSummary = {
+  session_id: string;
+  title: string;
+  law_code: string;
+  turns: number;
+  last_status: "answered" | "refused";
+  created_at: string;
+  updated_at: string;
+};
+
+export type LawQaSessionPage = {
+  items: LawQaSessionSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type LawQaFeedbackLawStat = {
   law_code: string;
   total: number;

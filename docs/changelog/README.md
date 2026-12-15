@@ -452,6 +452,7 @@ docs/changelog/
 | [CR-20261214-307](2026/CR-20261214-307-remediation-template-preview.md) | 2026-12-14 | v0.266.0 → v0.267.0 | feat | 整改通知模板预览与测试发送：`POST /settings/remediation-email-templates/preview` 渲染草稿、`/test` 发送测试邮件（未知事件/占位符/邮箱 422），按事件使用固定样例任务，审计 `remediation_template_test_sent`；设置页三类模板各加预览与底部测试发送，审计页补事件选项；补用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261214-308](2026/CR-20261214-308-law-qa-session-url.md) | 2026-12-14 | v0.267.0 → v0.268.0 | feat | 法规问答会话写入地址栏：`qaSession` 仅接受合法编号，挂载后按会话恢复轮次/答案/法规范围，失效编号清参数并提示；新会话与恢复失败移除参数，保留其他筛选与 hash；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261215-309](2026/CR-20261215-309-delivery-view-all-link.md) | 2026-12-15 | v0.268.0 → v0.269.0 | feat | 事件与整改详情的通知记录新增「查看全部」，带 `related=<对象 ID>` 直达投递页；复用既有 `related_id` 筛选；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261215-310](2026/CR-20261215-310-law-qa-session-list.md) | 2026-12-15 | v0.269.0 → v0.270.0 | feat | 法规问答会话列表：`GET /law/qa-sessions` 按最近更新倒序返回首问标题、轮次、法规与最后状态（读时聚合、分页、租户隔离）；`/law` 新增「最近会话」区块与「继续会话」；补排序/分页/隔离用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

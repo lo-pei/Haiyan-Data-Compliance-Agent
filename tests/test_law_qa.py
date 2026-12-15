@@ -969,3 +969,79 @@ async def test_multi_turn_session_context_and_restore(client, tokens, monkeypatc
         headers=auth_header(tokens["reviewer"]),
     )
     assert bad.status_code == 422
+
+
+async def test_list_qa_sessions(client, tokens, monkeypatch):
+    """会话列表按最近更新倒序：首条问题作标题、轮次与状态取最后一条。"""
+    _use_client(monkeypatch, _payload())
+
+    first = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息查阅权包含哪些内容", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    session_a = first.json()["data"]["session_id"]
+    await client.post(
+        ASK_PATH,
+        json={
+            "question": "向境外提供个人信息需要单独同意吗",
+            "law": "TESTQA",
+            "session_id": session_a,
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    latest = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的复制权如何实现", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    session_b = latest.json()["data"]["session_id"]
+    assert session_a and session_b and session_a != session_b
+
+    response = await client.get(
+        "/api/v1/law/qa-sessions?limit=50",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] >= 2
+    ids = [item["session_id"] for item in data["items"]]
+    assert ids.index(session_b) < ids.index(session_a)
+    assert all(item["session_id"] for item in data["items"])
+
+    by_id = {item["session_id"]: item for item in data["items"]}
+    assert by_id[session_a]["title"] == "个人信息查阅权包含哪些内容"
+    assert by_id[session_a]["law_code"] == "TESTQA"
+    assert by_id[session_a]["turns"] == 2
+    assert by_id[session_a]["last_status"] == "answered"
+    assert by_id[session_b]["turns"] == 1
+
+    # 分页按会话数：最新两个会话分别落在前两页
+    page_one = await client.get(
+        "/api/v1/law/qa-sessions?limit=1&offset=0",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    page_two = await client.get(
+        "/api/v1/law/qa-sessions?limit=1&offset=1",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert page_one.json()["data"]["items"][0]["session_id"] == session_b
+    assert page_two.json()["data"]["items"][0]["session_id"] == session_a
+
+    outsider = await client.get(
+        "/api/v1/law/qa-sessions", headers=auth_header(tokens["outsider"])
+    )
+    assert outsider.status_code == 200
+    assert outsider.json()["data"]["total"] == 0
+    assert outsider.json()["data"]["items"] == []
+
+    bad_limit = await client.get(
+        "/api/v1/law/qa-sessions?limit=0",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert bad_limit.status_code == 422
+    bad_offset = await client.get(
+        "/api/v1/law/qa-sessions?offset=-1",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert bad_offset.status_code == 422

@@ -26,6 +26,7 @@ import {
   listLawArticles,
   listLawCorpusUpdates,
   listLawQaRecords,
+  listLawQaSessions,
   listLawSourceChanges,
   listLawSources,
   listLaws,
@@ -45,6 +46,7 @@ import type {
   LawQaRecord,
   LawQaReferenceCheck,
   LawQaSession,
+  LawQaSessionSummary,
   LawSource,
   LawSourceChange,
   LawSourceChangeDiff,
@@ -440,6 +442,10 @@ export default function LawPage() {
   >([]);
   const [resumingSessionId, setResumingSessionId] = useState("");
   const [askError, setAskError] = useState("");
+  // 最近会话：最多展示 10 个，作为刷新后恢复对话的入口
+  const [askSessions, setAskSessions] = useState<LawQaSessionSummary[]>([]);
+  const [askSessionTotal, setAskSessionTotal] = useState(0);
+  const [askSessionsError, setAskSessionsError] = useState("");
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
   // 页码与页大小直接从地址栏初始化，避免首查用默认值再回写把参数冲掉
@@ -551,6 +557,26 @@ export default function LawPage() {
       active = false;
     };
   }, [initialAskSession, applyAskSession]);
+
+  /** 加载最近会话：用于刷新后或从列表恢复整段对话。 */
+  const loadAskSessions = useCallback(async () => {
+    try {
+      const page = await listLawQaSessions({ limit: 10, offset: 0 });
+      setAskSessions(page.items);
+      setAskSessionTotal(page.total);
+      setAskSessionsError("");
+    } catch (err) {
+      setAskSessions([]);
+      setAskSessionTotal(0);
+      setAskSessionsError(
+        err instanceof ApiError ? err.message : "加载会话列表失败",
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (allowed) void loadAskSessions();
+  }, [allowed, loadAskSessions]);
 
   useEffect(() => {
     const user = getUser();
@@ -741,6 +767,7 @@ export default function LawPage() {
       setAskSessionId(result.session_id);
       setAskTurns((turns) => [...turns, { question: text, result }]);
       setAnswer(result);
+      void loadAskSessions();
       // 新记录排在最前：回到第 1 页；已在第 1 页时直接刷新
       if (qaRecordPage === 0) void loadQaRecords();
       else setQaRecordPage(0);
@@ -764,13 +791,13 @@ export default function LawPage() {
     setQuestion("");
   }
 
-  /** 从历史记录恢复整段会话：按会话编号拉取全部轮次并回填最近一轮答案。 */
-  async function resumeAskSession(record: LawQaRecord) {
-    if (!record.session_id) return;
-    setResumingSessionId(record.session_id);
+  /** 从历史记录或会话列表恢复整段会话：回填全部轮次与最近一轮答案。 */
+  async function resumeAskSession(sessionId: string) {
+    if (!sessionId) return;
+    setResumingSessionId(sessionId);
     setAskError("");
     try {
-      applyAskSession(await getLawQaSession(record.session_id));
+      applyAskSession(await getLawQaSession(sessionId));
     } catch (err) {
       setAskError(
         err instanceof ApiError ? err.message : "恢复会话失败，请稍后重试",
@@ -1578,6 +1605,52 @@ export default function LawPage() {
 
           <section className="mt-8">
             <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-2">
+              <h2 className="font-serif text-lg text-ink">最近会话</h2>
+              <span className="font-mono text-xs text-ink-muted">
+                共 {askSessionTotal} 个 · 最多展示最近 10 个
+              </span>
+            </div>
+            {askSessionsError ? (
+              <p role="alert" className="mt-4 border-l-2 border-danger pl-3 text-xs text-danger">
+                {askSessionsError}
+              </p>
+            ) : askSessions.length === 0 ? (
+              <p className="py-6 text-xs text-ink-muted">
+                暂无多轮会话；提问后自动生成，可按会话继续追问。
+              </p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {askSessions.map((item) => (
+                  <li
+                    key={item.session_id}
+                    className="flex flex-wrap items-start justify-between gap-3 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="break-words text-sm text-ink">{item.title}</p>
+                      <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                        {item.turns} 轮 · {item.law_code || "全部法规"} ·{" "}
+                        {item.last_status === "answered" ? "已回答" : "拒答"} · 最近{" "}
+                        {formatTime(item.updated_at)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void resumeAskSession(item.session_id)}
+                      disabled={resumingSessionId === item.session_id}
+                      className="shrink-0 text-xs text-accent underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                    >
+                      {resumingSessionId === item.session_id
+                        ? "恢复中…"
+                        : "继续会话"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="mt-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">问答记录</h2>
               <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
                 {qaFeedbackStats &&
@@ -1806,7 +1879,7 @@ export default function LawPage() {
                       {record.session_id ? (
                         <button
                           type="button"
-                          onClick={() => void resumeAskSession(record)}
+                          onClick={() => void resumeAskSession(record.session_id)}
                           disabled={resumingSessionId === record.session_id}
                           className="text-xs text-accent underline underline-offset-4 hover:text-ink disabled:opacity-40"
                         >

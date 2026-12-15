@@ -27,7 +27,9 @@ from idca.api.schemas import (
     LawQaRecordPage,
     LawQaRecordRead,
     LawQaReferenceCheckRead,
+    LawQaSessionPage,
     LawQaSessionRead,
+    LawQaSessionSummaryRead,
     LawSourceChangeAck,
     LawSourceChangeAckRead,
     LawSourceChangePage,
@@ -342,6 +344,32 @@ async def get_qa_feedback_stats(
     )
     return ApiResponse(
         data=LawQaFeedbackStatsRead(**stats),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/qa-sessions",
+    response_model=ApiResponse[LawQaSessionPage],
+)
+async def list_qa_sessions(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[LawQaSessionPage]:
+    """按最近更新时间列出多轮会话摘要；不含会话编号为空的历史单轮记录。"""
+    items, total = await qa_history.list_sessions(
+        session, user.tenant_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=LawQaSessionPage(
+            items=[LawQaSessionSummaryRead(**item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

@@ -121,6 +121,81 @@ async def list_session_records(
     return list(rows)
 
 
+async def list_sessions(
+    session: AsyncSession,
+    tenant_id: str,
+    *,
+    limit: int = 10,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    """按最近更新时间列出多轮会话摘要；不含历史单轮记录（`session_id` 为空）。
+
+    会话按最新一条记录倒序分页，摘要取首条问题与最后一条状态。单页会话数量
+    有限，汇总时读取这些会话的全部记录；超大会话暂不做截断。
+    """
+    conditions = [
+        LawQaRecord.tenant_id == tenant_id,
+        LawQaRecord.session_id != "",
+    ]
+    total = await session.scalar(
+        select(func.count(func.distinct(LawQaRecord.session_id))).where(
+            *conditions
+        )
+    )
+    page_rows = await session.execute(
+        select(
+            LawQaRecord.session_id,
+            func.max(LawQaRecord.created_at),
+        )
+        .where(*conditions)
+        .group_by(LawQaRecord.session_id)
+        .order_by(
+            func.max(LawQaRecord.created_at).desc(),
+            LawQaRecord.session_id.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+    page = list(page_rows)
+    if not page:
+        return [], int(total or 0)
+
+    session_ids = [row[0] for row in page]
+    records = list(
+        await session.scalars(
+            select(LawQaRecord)
+            .where(
+                LawQaRecord.tenant_id == tenant_id,
+                LawQaRecord.session_id.in_(session_ids),
+            )
+            .order_by(LawQaRecord.created_at.asc(), LawQaRecord.id.asc())
+        )
+    )
+    grouped: dict[str, list[LawQaRecord]] = {}
+    for item in records:
+        grouped.setdefault(item.session_id, []).append(item)
+
+    summaries: list[dict] = []
+    for session_id, _updated in page:
+        items = grouped.get(session_id) or []
+        if not items:
+            continue
+        first = items[0]
+        last = items[-1]
+        summaries.append(
+            {
+                "session_id": session_id,
+                "title": first.question[:120],
+                "law_code": first.law_code,
+                "turns": len(items),
+                "last_status": last.status,
+                "created_at": first.created_at,
+                "updated_at": last.created_at,
+            }
+        )
+    return summaries, int(total or 0)
+
+
 async def record_feedback(
     session: AsyncSession,
     tenant_id: str,

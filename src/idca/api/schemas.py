@@ -1207,6 +1207,25 @@ class LawQaSessionRead(BaseModel):
     total: int = 0
 
 
+class LawQaSessionSummaryRead(BaseModel):
+    """会话列表摘要：首条问题作标题，最后一条记录决定状态与更新时间。"""
+
+    session_id: str
+    title: str = ""
+    law_code: str = ""
+    turns: int = 0
+    last_status: Literal["answered", "refused"] = "answered"
+    created_at: datetime
+    updated_at: datetime
+
+
+class LawQaSessionPage(BaseModel):
+    items: list[LawQaSessionSummaryRead] = Field(default_factory=list)
+    total: int = 0
+    limit: int
+    offset: int
+
+
 class LawQaFeedbackLawStat(BaseModel):
     """按法规分组的反馈计数，法规代号为空表示未限定法规的提问。"""
 
