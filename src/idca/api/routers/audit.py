@@ -6,9 +6,15 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response
+from sqlalchemy import func, select
 
 from idca.api.deps import AuditReadUser, SessionDep, audit_context
-from idca.api.schemas import ApiResponse, AuditLogPage, AuditLogRead
+from idca.api.schemas import (
+    ApiResponse,
+    AuditEventCountRead,
+    AuditLogPage,
+    AuditLogRead,
+)
 from idca.platform.audit import list_audit_logs, record_audit
 from idca.platform.models import AuditLog
 
@@ -103,6 +109,27 @@ async def list_audit_logs_endpoint(
             "total": total,
         },
     )
+    return ApiResponse(data=data, trace_id=getattr(request.state, "trace_id", ""))
+
+
+@router.get("/events", response_model=ApiResponse[list[AuditEventCountRead]])
+async def list_audit_event_counts(
+    request: Request, session: SessionDep, user: AuditReadUser
+) -> ApiResponse[list[AuditEventCountRead]]:
+    """租户内出现过的审计事件与次数，供筛选下拉使用（名称升序）。
+
+    只读元数据、不写审计读留痕（与反馈统计同口径），避免下拉自身刷屏。
+    """
+    rows = await session.execute(
+        select(AuditLog.event, func.count())
+        .where(AuditLog.tenant_id == user.tenant_id)
+        .group_by(AuditLog.event)
+        .order_by(AuditLog.event.asc())
+    )
+    data = [
+        AuditEventCountRead(event=event, count=int(count or 0))
+        for event, count in rows
+    ]
     return ApiResponse(data=data, trace_id=getattr(request.state, "trace_id", ""))
 
 

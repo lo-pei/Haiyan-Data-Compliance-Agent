@@ -12,7 +12,7 @@ import uuid
 
 from conftest import TENANT_A, auth_header
 
-from idca.platform.audit import AuditContext, record_audit
+from idca.platform.audit import AuditContext, list_audit_logs, record_audit
 
 AUDIT_PATH = "/api/v1/audit-logs"
 EXPORT_PATH = "/api/v1/audit-logs/export"
@@ -121,3 +121,42 @@ async def test_read_audit_records_filters_without_overwriting_request_trace(
     assert latest["detail"]["filter_trace_id"] == trace_match
     assert latest["detail"]["trace_id"] == request_trace
     assert latest["trace_id"] == request_trace
+
+async def test_audit_event_enumeration(client, session, tokens):
+    """事件枚举接口：租户内事件与次数、新事件出现、名称升序、隔离与权限。"""
+    events_path = f"{AUDIT_PATH}/events"
+    before = await client.get(events_path, headers=auth_header(tokens["admin"]))
+    assert before.status_code == 200, before.text
+    prior = {row["event"]: row["count"] for row in before.json()["data"]}
+    names = [row["event"] for row in before.json()["data"]]
+    assert names == sorted(names)
+
+    tag = uuid.uuid4().hex[:8]
+    event = f"audit_enum_probe_{tag}"
+    for _ in range(2):
+        await record_audit(
+            session,
+            event=event,
+            context=AuditContext(ip=IP_MATCH, trace_id=_trace()),
+            tenant_id=TENANT_A,
+            actor_email="enum-320@idca.local",
+        )
+
+    after = await client.get(events_path, headers=auth_header(tokens["admin"]))
+    rows = {row["event"]: row["count"] for row in after.json()["data"]}
+    assert rows[event] == 2
+    assert event not in prior
+
+    # 租户隔离：其他租户查不到本租户的事件（outsider 无 audit:read，改在服务层核对）
+    foreign_rows, foreign_total = await list_audit_logs(
+        session, "00000000-0000-0000-0000-000000000002", event=event
+    )
+    assert foreign_total == 0 and foreign_rows == []
+
+    # 权限：无 audit:read 的角色 403（reviewer 与跨租户 reviewer 一致）
+    denied = await client.get(events_path, headers=auth_header(tokens["reviewer"]))
+    assert denied.status_code == 403
+    denied_outsider = await client.get(
+        events_path, headers=auth_header(tokens["outsider"])
+    )
+    assert denied_outsider.status_code == 403

@@ -462,6 +462,7 @@ docs/changelog/
 | [CR-20261216-317](2026/CR-20261216-317-law-qa-session-rename.md) | 2026-12-16 | v0.276.0 → v0.277.0 | feat | 法规问答会话重命名：迁移 0071 新建 `law_qa_session_titles`（租户+会话唯一、标题 ≤60、更新人/时间；会话删除连带清理）；`list_sessions` 覆盖优先并返回 `custom_title`；`PUT/DELETE /law/qa-sessions/{id}/title`（`law:write`，去空格 1–60、清除幂等，审计 `law_qa_session_renamed` 只记长度 / `law_qa_session_title_cleared`）；`/law` 行内「重命名」与「已重命名」标记；补权限/校验/隔离/连带清理用例 | src/idca、alembic、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-318](2026/CR-20261216-318-law-source-ack-all.md) | 2026-12-16 | v0.277.0 → v0.278.0 | feat | 变化历史「确认全部待确认」：`acknowledge_all_changes`（单条 UPDATE 跨页清空待确认、幂等、来源回 ok 并清空条号）+ `POST /law/sources/{id}/changes/ack-all`（`law:write`，404/403；返回同批量确认读模型；审计 `law_source_changes_acknowledged` 带 `mode=all`）；`/law` 变化历史面板「确认全部待确认（N）」（不可撤销二次确认，与「确认所选」并存）；补服务/接口用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-319](2026/CR-20261216-319-law-qa-session-pagination.md) | 2026-12-16 | v0.278.0 → v0.279.0 | feat | 最近会话列表分页：`loadAskSessions(pageIndex)` 按每页 10 个分页并返回结果，新增 `askSessionPage`；提问后回第 1 页、重命名/删除保持当前页（删空当前页回落上一页）；头部「共 N 个 · 每页 10 个」、底部上一页/下一页与页码；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261216-320](2026/CR-20261216-320-audit-event-enumeration.md) | 2026-12-16 | v0.279.0 → v0.280.0 | feat | 审计事件筛选下拉后端枚举：`GET /audit-logs/events`（`audit:read`，租户内事件与次数、名称升序、不写读留痕，读模型 `AuditEventCountRead`）；`/audit` 下拉改为「全部事件 + 后端事件（已知中文标签、未知显示原名）」，失败回落内置清单；URL 事件校验改为形态校验；补枚举/隔离/权限用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

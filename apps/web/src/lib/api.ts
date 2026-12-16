@@ -15,6 +15,7 @@ import type {
   AssetStats,
   AttachmentLimits,
   AttachmentUsage,
+  AuditEventCount,
   AuditLogPage,
   BatchReviewResult,
   ClassificationLevel,
@@ -576,6 +577,10 @@ export function listAuditLogs(params: {
   query.set("limit", String(params.limit ?? 20));
   query.set("offset", String(params.offset ?? 0));
   return request<AuditLogPage>(`/api/v1/audit-logs?${query.toString()}`);
+}
+
+export function listAuditEvents(): Promise<AuditEventCount[]> {
+  return request<AuditEventCount[]>("/api/v1/audit-logs/events");
 }
 
 export async function exportAuditLogs(params: {

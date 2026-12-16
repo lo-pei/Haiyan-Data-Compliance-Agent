@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
-import { ApiError, exportAuditLogs, getUser, listAuditLogs } from "@/lib/api";
+import {
+  ApiError,
+  exportAuditLogs,
+  getUser,
+  listAuditEvents,
+  listAuditLogs,
+} from "@/lib/api";
 import type { AuditLogItem } from "@/lib/types";
 
 const PAGE_SIZE = 20;
@@ -260,7 +266,8 @@ function readAuditListState(): { filters: Filters; page: number } {
   return {
     page,
     filters: {
-      event: EVENT_OPTIONS.some((option) => option.value === event) ? event : "",
+      // 事件清单改为后端枚举后此处无法对照白名单：只校验形态，未知事件由后端按 0 条返回
+      event: /^[a-z0-9_]{1,64}$/.test(event) ? event : "",
       actorEmail: (params.get("actor") ?? "").trim().slice(0, 255),
       ip: (params.get("ip") ?? "").trim().slice(0, 64),
       traceId: (params.get("trace") ?? "").trim().slice(0, 64),
@@ -291,6 +298,10 @@ export default function AuditPage() {
   const [notice, setNotice] = useState("");
   // 地址栏恢复完成前不发请求，避免先拉默认视图再纠正
   const [listRestored, setListRestored] = useState(false);
+  // 事件下拉：后端枚举 + 已知中文标签；加载失败时保留内置清单
+  const [eventChoices, setEventChoices] = useState<{ value: string; label: string }[]>(
+    () => EVENT_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
+  );
 
   useEffect(() => {
     const user = getUser();
@@ -300,6 +311,21 @@ export default function AuditPage() {
       ),
     );
   }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    void listAuditEvents()
+      .then((rows) => {
+        const options = rows
+          .map((row) => ({
+            value: row.event,
+            label: EVENT_LABEL[row.event] ?? row.event,
+          }))
+          .sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
+        setEventChoices([{ value: "", label: "全部事件" }, ...options]);
+      })
+      .catch(() => undefined);
+  }, [allowed]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -458,7 +484,7 @@ export default function AuditPage() {
                 onChange={(event) => setDraft({ ...draft, event: event.target.value })}
                 className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
               >
-                {EVENT_OPTIONS.map((option) => (
+                {eventChoices.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>

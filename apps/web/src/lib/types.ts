@@ -127,6 +127,11 @@ export type AuditLogPage = {
   offset: number;
 };
 
+export type AuditEventCount = {
+  event: string;
+  count: number;
+};
+
 export type ApiKeyItem = {
   id: string;
   name: string;

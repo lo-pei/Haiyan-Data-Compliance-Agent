@@ -353,6 +353,13 @@ class AuditLogPage(BaseModel):
     offset: int
 
 
+class AuditEventCountRead(BaseModel):
+    """租户内出现过的审计事件与次数（供筛选下拉）。"""
+
+    event: str
+    count: int
+
+
 class OpenApiRequestLogRead(BaseModel):
     """开放接口请求级审计流水：不含请求体与查询参数，只留方法与路径。"""
 
