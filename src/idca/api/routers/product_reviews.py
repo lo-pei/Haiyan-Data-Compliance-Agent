@@ -10,6 +10,7 @@ from idca.api.schemas import (
     ProductObservationRead,
     ProductReviewCreate,
     ProductReviewerNoteAckBatchRequest,
+    ProductReviewerNoteAckRequest,
     ProductReviewerNoteIgnoreBatchRequest,
     ProductReviewerNoteRead,
     ProductReviewerNoteUnacknowledgeBatchRequest,
@@ -239,11 +240,24 @@ async def acknowledge_product_reviewer_note(
     user: ReviewWriteUser,
     product_id: str,
     note_id: str,
+    payload: ProductReviewerNoteAckRequest | None = None,
 ) -> ApiResponse[ProductReviewerNoteRead]:
     """把一条复核意见标记为「已处理」：只留痕，不改变主结论。"""
+    reason = (payload.reason if payload else "").strip()
     note = await service.ProductService(session).acknowledge_note(
-        user.tenant_id, product_id, note_id, actor_email=user.email
+        user.tenant_id,
+        product_id,
+        note_id,
+        actor_email=user.email,
+        reason=reason,
     )
+    detail: dict = {
+        "product_review_id": product_id,
+        "note_id": note.id,
+        "run_id": note.run_id,
+    }
+    if reason:
+        detail["reason"] = reason
     await record_audit(
         session,
         event="product_reviewer_note_acknowledged",
@@ -251,11 +265,7 @@ async def acknowledge_product_reviewer_note(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={
-            "product_review_id": product_id,
-            "note_id": note.id,
-            "run_id": note.run_id,
-        },
+        detail=detail,
     )
     return ApiResponse(
         data=ProductReviewerNoteRead.model_validate(note), trace_id=_trace(request)
@@ -274,15 +284,25 @@ async def acknowledge_product_reviewer_notes(
     payload: ProductReviewerNoteAckBatchRequest,
 ) -> ApiResponse[list[ProductReviewerNoteRead]]:
     """批量标记复核意见为「已处理」：整批校验后一次提交，只留痕不改结论。"""
+    reason = (payload.reason or "").strip()
     try:
         notes = await service.ProductService(session).acknowledge_notes(
             user.tenant_id,
             product_id,
             payload.note_ids,
             actor_email=user.email,
+            reason=reason,
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    detail: dict = {
+        "product_review_id": product_id,
+        "note_ids": [note.id for note in notes],
+        "run_ids": sorted({note.run_id for note in notes}),
+        "count": len(notes),
+    }
+    if reason:
+        detail["reason"] = reason
     await record_audit(
         session,
         event="product_reviewer_notes_acknowledged",
@@ -290,12 +310,7 @@ async def acknowledge_product_reviewer_notes(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={
-            "product_review_id": product_id,
-            "note_ids": [note.id for note in notes],
-            "run_ids": sorted({note.run_id for note in notes}),
-            "count": len(notes),
-        },
+        detail=detail,
     )
     return ApiResponse(
         data=[ProductReviewerNoteRead.model_validate(note) for note in notes],
@@ -315,15 +330,25 @@ async def ignore_product_reviewer_notes(
     payload: ProductReviewerNoteIgnoreBatchRequest,
 ) -> ApiResponse[list[ProductReviewerNoteRead]]:
     """批量标记复核意见为「忽略」：整批校验后一次提交，只留痕不改结论。"""
+    reason = (payload.reason or "").strip()
     try:
         notes = await service.ProductService(session).ignore_notes(
             user.tenant_id,
             product_id,
             payload.note_ids,
             actor_email=user.email,
+            reason=reason,
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    detail: dict = {
+        "product_review_id": product_id,
+        "note_ids": [note.id for note in notes],
+        "run_ids": sorted({note.run_id for note in notes}),
+        "count": len(notes),
+    }
+    if reason:
+        detail["reason"] = reason
     await record_audit(
         session,
         event="product_reviewer_notes_ignored",
@@ -331,12 +356,7 @@ async def ignore_product_reviewer_notes(
         tenant_id=user.tenant_id,
         actor_id=user.id,
         actor_email=user.email,
-        detail={
-            "product_review_id": product_id,
-            "note_ids": [note.id for note in notes],
-            "run_ids": sorted({note.run_id for note in notes}),
-            "count": len(notes),
-        },
+        detail=detail,
     )
     return ApiResponse(
         data=[ProductReviewerNoteRead.model_validate(note) for note in notes],

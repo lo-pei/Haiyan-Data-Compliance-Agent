@@ -257,6 +257,15 @@ export default function ProductReviewPage() {
   // run 级撤销忙状态（值为 runId），与 run 级标记共用互斥禁用
   const [unackRunBusy, setUnackRunBusy] = useState("");
   const [unignoreRunBusy, setUnignoreRunBusy] = useState("");
+  // 标记原因草稿：点「已处理/忽略」先展开原因输入（可选），确认后才提交
+  const [markDraft, setMarkDraft] = useState<{
+    kind: "ack" | "ignore";
+    runId: string;
+    noteId: string | null; // 单条锚定的意见；null 表示 run 级
+    noteIds: string[];
+  } | null>(null);
+  const [markReason, setMarkReason] = useState("");
+  const [markSubmitBusy, setMarkSubmitBusy] = useState(false);
   const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -470,46 +479,136 @@ export default function ProductReviewPage() {
     }
   }
 
-  async function acknowledgeNote(noteId: string) {
-    if (!selected) return;
+  async function acknowledgeNote(noteId: string, reason = ""): Promise<boolean> {
+    if (!selected) return false;
     setAckBusy(noteId);
     setError("");
     try {
-      await acknowledgeProductReviewerNote(selected.id, noteId);
+      await acknowledgeProductReviewerNote(selected.id, noteId, reason);
       setSelected(await getProductReview(selected.id));
+      return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "标记复核意见失败");
+      return false;
     } finally {
       setAckBusy("");
     }
   }
 
-  async function acknowledgeRunNotes(runId: string, noteIds: string[]) {
-    if (!selected || noteIds.length === 0) return;
+  async function acknowledgeRunNotes(
+    runId: string,
+    noteIds: string[],
+    reason = "",
+  ): Promise<boolean> {
+    if (!selected || noteIds.length === 0) return false;
     setAckRunBusy(runId);
     setError("");
     try {
-      await acknowledgeProductReviewerNotes(selected.id, noteIds);
+      await acknowledgeProductReviewerNotes(selected.id, noteIds, reason);
       setSelected(await getProductReview(selected.id));
+      return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "批量标记复核意见失败");
+      return false;
     } finally {
       setAckRunBusy("");
     }
   }
 
-  async function ignoreRunNotes(runId: string, noteIds: string[]) {
-    if (!selected || noteIds.length === 0) return;
+  async function ignoreRunNotes(
+    runId: string,
+    noteIds: string[],
+    reason = "",
+  ): Promise<boolean> {
+    if (!selected || noteIds.length === 0) return false;
     setIgnoreRunBusy(runId);
     setError("");
     try {
-      await ignoreProductReviewerNotes(selected.id, noteIds);
+      await ignoreProductReviewerNotes(selected.id, noteIds, reason);
       setSelected(await getProductReview(selected.id));
+      return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "批量忽略复核意见失败");
+      return false;
     } finally {
       setIgnoreRunBusy("");
     }
+  }
+
+  // 打开标记原因草稿；同一目标重复点击时保留已输入的原因
+  function openMarkDraft(
+    kind: "ack" | "ignore",
+    runId: string,
+    noteIds: string[],
+    noteId: string | null,
+  ) {
+    const same =
+      markDraft !== null &&
+      markDraft.kind === kind &&
+      markDraft.runId === runId &&
+      markDraft.noteId === noteId;
+    setMarkDraft({ kind, runId, noteId, noteIds });
+    if (!same) setMarkReason("");
+  }
+
+  function closeMarkDraft() {
+    setMarkDraft(null);
+    setMarkReason("");
+  }
+
+  async function submitMarkDraft() {
+    if (!markDraft) return;
+    const reason = markReason.trim();
+    setMarkSubmitBusy(true);
+    const ok =
+      markDraft.kind === "ack"
+        ? markDraft.noteId
+          ? await acknowledgeNote(markDraft.noteId, reason)
+          : await acknowledgeRunNotes(markDraft.runId, markDraft.noteIds, reason)
+        : await ignoreRunNotes(markDraft.runId, markDraft.noteIds, reason);
+    setMarkSubmitBusy(false);
+    if (ok) closeMarkDraft();
+  }
+
+  // 标记原因内联表单：单条与 run 级共用
+  function renderMarkForm() {
+    if (!markDraft) return null;
+    const label = markDraft.kind === "ack" ? "已处理" : "忽略";
+    return (
+      <div className="mt-2 w-full border border-line px-3 py-2">
+        <label className="text-[11px] text-ink-muted" htmlFor="mark-reason-input">
+          {markDraft.kind === "ack" ? "处理说明" : "忽略原因"}（可选，≤200
+          字，将随标记保存并写入报告）
+        </label>
+        <textarea
+          id="mark-reason-input"
+          value={markReason}
+          maxLength={200}
+          rows={2}
+          onChange={(event) => setMarkReason(event.target.value)}
+          placeholder="记录判定依据，便于后续审计追溯"
+          className="mt-1 w-full border border-line bg-surface px-2 py-1 text-[13px] text-ink"
+        />
+        <div className="mt-1 flex justify-end gap-3">
+          <button
+            type="button"
+            disabled={markSubmitBusy}
+            onClick={() => void submitMarkDraft()}
+            className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
+          >
+            {markSubmitBusy ? "提交中…" : `确认标记${label}`}
+          </button>
+          <button
+            type="button"
+            disabled={markSubmitBusy}
+            onClick={closeMarkDraft}
+            className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+          >
+            取消
+          </button>
+        </div>
+      </div>
+    );
   }
 
   async function unacknowledgeRunNotes(runId: string, noteIds: string[]) {
@@ -1167,18 +1266,26 @@ export default function ProductReviewPage() {
                         Boolean(unignoreRunBusy) ||
                         Boolean(ackBusy) ||
                         Boolean(unackBusy) ||
-                        Boolean(unignoreBusy);
+                        Boolean(unignoreBusy) ||
+                        Boolean(markSubmitBusy);
+                      const runDraftOpen =
+                        markDraft !== null &&
+                        markDraft.noteId === null &&
+                        markDraft.runId === group.runId;
                       return (
                         <div className="mt-2 flex flex-wrap justify-end gap-3">
-                          {pending.length > 0 ? (
+                          {runDraftOpen ? renderMarkForm() : null}
+                          {pending.length > 0 && !runDraftOpen ? (
                             <>
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
-                                  void acknowledgeRunNotes(
+                                  openMarkDraft(
+                                    "ack",
                                     group.runId,
                                     pending.map((note) => note.id),
+                                    null,
                                   )
                                 }
                                 className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
@@ -1191,9 +1298,11 @@ export default function ProductReviewPage() {
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
-                                  void ignoreRunNotes(
+                                  openMarkDraft(
+                                    "ignore",
                                     group.runId,
                                     pending.map((note) => note.id),
+                                    null,
                                   )
                                 }
                                 className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
@@ -1264,7 +1373,7 @@ export default function ProductReviewPage() {
                           <p className="mt-1 text-[11px] text-ink-muted">
                             {note.ignored_at ? (
                               <>
-                                {`已忽略 · ${note.ignored_by || "—"} · ${formatTime(note.ignored_at)}`}
+                                {`已忽略 · ${note.ignored_by || "—"} · ${formatTime(note.ignored_at)}${note.ignored_reason ? ` · 原因：${note.ignored_reason}` : ""}`}
                                 <span className="px-2">·</span>
                                 <button
                                   type="button"
@@ -1281,7 +1390,7 @@ export default function ProductReviewPage() {
                               </>
                             ) : note.acknowledged_at ? (
                               <>
-                                {`已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}`}
+                                {`已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}${note.acknowledged_reason ? ` · 原因：${note.acknowledged_reason}` : ""}`}
                                 <span className="px-2">·</span>
                                 <button
                                   type="button"
@@ -1300,8 +1409,14 @@ export default function ProductReviewPage() {
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => void acknowledgeNote(note.id)}
-                                  disabled={ackBusy === note.id || Boolean(ignoreRunBusy)}
+                                  onClick={() =>
+                                    openMarkDraft("ack", group.runId, [note.id], note.id)
+                                  }
+                                  disabled={
+                                    ackBusy === note.id ||
+                                    Boolean(ignoreRunBusy) ||
+                                    Boolean(markSubmitBusy)
+                                  }
                                   className="text-accent underline underline-offset-4 disabled:opacity-40"
                                 >
                                   {ackBusy === note.id ? "处理中…" : "标记已处理"}
@@ -1309,11 +1424,14 @@ export default function ProductReviewPage() {
                                 <span className="px-2">·</span>
                                 <button
                                   type="button"
-                                  onClick={() => void ignoreRunNotes(group.runId, [note.id])}
+                                  onClick={() =>
+                                    openMarkDraft("ignore", group.runId, [note.id], note.id)
+                                  }
                                   disabled={
                                     Boolean(ignoreRunBusy) ||
                                     Boolean(ackRunBusy) ||
-                                    ackBusy === note.id
+                                    ackBusy === note.id ||
+                                    Boolean(markSubmitBusy)
                                   }
                                   className="text-ink-muted underline underline-offset-4 disabled:opacity-40"
                                 >
@@ -1322,6 +1440,12 @@ export default function ProductReviewPage() {
                               </>
                             )}
                           </p>
+                          {markDraft !== null &&
+                          markDraft.noteId === note.id &&
+                          !note.acknowledged_at &&
+                          !note.ignored_at
+                            ? renderMarkForm()
+                            : null}
                         </li>
                       ))}
                     </ul>

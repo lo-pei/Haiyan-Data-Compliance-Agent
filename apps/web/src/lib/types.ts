@@ -1145,8 +1145,10 @@ export type ProductReviewerNote = {
   quote: string;
   acknowledged_at: string | null;
   acknowledged_by: string;
+  acknowledged_reason: string;
   ignored_at: string | null;
   ignored_by: string;
+  ignored_reason: string;
   created_at: string;
 };
 

@@ -464,6 +464,7 @@ docs/changelog/
 | [CR-20261216-319](2026/CR-20261216-319-law-qa-session-pagination.md) | 2026-12-16 | v0.278.0 → v0.279.0 | feat | 最近会话列表分页：`loadAskSessions(pageIndex)` 按每页 10 个分页并返回结果，新增 `askSessionPage`；提问后回第 1 页、重命名/删除保持当前页（删空当前页回落上一页）；头部「共 N 个 · 每页 10 个」、底部上一页/下一页与页码；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261216-320](2026/CR-20261216-320-audit-event-enumeration.md) | 2026-12-16 | v0.279.0 → v0.280.0 | feat | 审计事件筛选下拉后端枚举：`GET /audit-logs/events`（`audit:read`，租户内事件与次数、名称升序、不写读留痕，读模型 `AuditEventCountRead`）；`/audit` 下拉改为「全部事件 + 后端事件（已知中文标签、未知显示原名）」，失败回落内置清单；URL 事件校验改为形态校验；补枚举/隔离/权限用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-321](2026/CR-20261216-321-attachment-inline-preview.md) | 2026-12-16 | v0.280.0 → v0.281.0 | feat | 整改附件在线预览：下载端点新增 `inline=1`（按扩展名白名单内联 PDF/图片/txt/md，服务端定媒体类型不信上传声明、nosniff、PDF CSP sandbox；白名单外 422；普通下载不变）；`/remediation` 附件行「预览」+ 弹窗（图片 `<img>`、PDF/文本 `<iframe>`）；补内联白名单用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261216-322](2026/CR-20261216-322-product-reviewer-note-reason.md) | 2026-12-16 | v0.281.0 → v0.282.0 | feat | 复核意见标记原因：迁移 0072 给 `product_reviewer_notes` 加 `acknowledged_reason` / `ignored_reason`；单条/批量的已处理与忽略端点新增可选 `reason`（≤200 字、strip 入库、幂等不覆盖、撤销时清空），审计 detail 记非空原因；报告复核意见区展示原因；`/product-review` 标记前展开内联原因输入（可选）；补原因/校验/审计用例 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

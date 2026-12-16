@@ -1264,6 +1264,109 @@ async def test_reviewer_notes_batch_ignore(client, session, tokens, monkeypatch)
     assert events[-1].detail["count"] == 1
 
 
+async def test_reviewer_note_reasons(client, session, tokens, monkeypatch):
+    """已处理/忽略可带原因（≤200 字）：随标记写入、进报告与审计，撤销时清除。"""
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog
+
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    _patch_reviewer(
+        monkeypatch,
+        {
+            "notes": [
+                {
+                    "target_type": "conclusion",
+                    "target_key": "verdict",
+                    "stance": "question",
+                    "comment": "建议核实政策入口。",
+                },
+                {
+                    "target_type": "report",
+                    "target_key": "draft",
+                    "stance": "supplement",
+                    "comment": "补充免责措辞。",
+                },
+            ]
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "原因字段演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    run = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    notes = run.json()["data"]["notes"]
+    ids = [note["id"] for note in notes]
+
+    # 单条已处理带原因：前后空白裁剪后入库
+    ack_url = (
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes/{ids[0]}/acknowledge"
+    )
+    ack = await client.post(
+        ack_url, json={"reason": "  已人工核实：政策由 JS 注入  "}, headers=headers
+    )
+    assert ack.status_code == 200, ack.text
+    acked = ack.json()["data"]
+    assert acked["acknowledged_reason"] == "已人工核实：政策由 JS 注入"
+    assert acked["ignored_reason"] == ""
+
+    # 原因超过 200 字 422
+    too_long = await client.post(ack_url, json={"reason": "长" * 201}, headers=headers)
+    assert too_long.status_code == 422
+
+    # 报告展示处理原因
+    report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    text = report.content.decode()
+    assert "已处理 · reviewer@idca.local" in text
+    assert "· 原因：已人工核实：政策由 JS 注入" in text
+
+    # 审计 detail 记录原因
+    ack_events = list(
+        await session.scalars(
+            select(AuditLog).where(
+                AuditLog.event == "product_reviewer_note_acknowledged"
+            )
+        )
+    )
+    assert ack_events
+    assert ack_events[-1].detail.get("reason") == "已人工核实：政策由 JS 注入"
+
+    # 批量忽略带原因
+    ignore_url = f"/api/v1/product-reviews/{data['id']}/reviewer-notes/ignore-batch"
+    ign = await client.post(
+        ignore_url,
+        json={"note_ids": [ids[1]], "reason": "误报，无需处理"},
+        headers=headers,
+    )
+    assert ign.status_code == 200, ign.text
+    assert ign.json()["data"][0]["ignored_reason"] == "误报，无需处理"
+
+    # 撤销忽略清除原因
+    unign = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes/unignore-batch",
+        json={"note_ids": [ids[1]]},
+        headers=headers,
+    )
+    assert unign.status_code == 200
+    assert unign.json()["data"][0]["ignored_reason"] == ""
+
+    # 撤销已处理清除原因
+    unack = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes/unacknowledge-batch",
+        json={"note_ids": [ids[0]]},
+        headers=headers,
+    )
+    assert unack.status_code == 200
+    assert unack.json()["data"][0]["acknowledged_reason"] == ""
+
+
 async def test_run_reviewer_requires_completed_status(session):
     import pytest
     from conftest import TENANT_A

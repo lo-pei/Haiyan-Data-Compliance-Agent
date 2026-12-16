@@ -740,6 +740,7 @@ class ProductService:
         note_id: str,
         *,
         actor_email: str,
+        reason: str = "",
     ) -> ProductReviewerNote:
         """把一条复核意见标记为「已处理」（幂等；只留痕，不改结论）。"""
         note = await self.session.get(ProductReviewerNote, note_id)
@@ -752,6 +753,7 @@ class ProductService:
         if note.acknowledged_at is None:
             note.acknowledged_at = datetime.now(UTC)
             note.acknowledged_by = (actor_email or "")[:120]
+            note.acknowledged_reason = (reason or "").strip()[:200]
             await self.session.commit()
         return note
 
@@ -762,6 +764,7 @@ class ProductService:
         note_ids: list[str],
         *,
         actor_email: str,
+        reason: str = "",
     ) -> list[ProductReviewerNote]:
         """批量标记复核意见为「已处理」：整批校验后一次提交，已处理的按幂等跳过。"""
         wanted = list(dict.fromkeys(note_ids))
@@ -786,6 +789,7 @@ class ProductService:
             if note.acknowledged_at is None:
                 note.acknowledged_at = now
                 note.acknowledged_by = (actor_email or "")[:120]
+                note.acknowledged_reason = (reason or "").strip()[:200]
             updated.append(note)
         await self.session.commit()
         return updated
@@ -797,6 +801,7 @@ class ProductService:
         note_ids: list[str],
         *,
         actor_email: str,
+        reason: str = "",
     ) -> list[ProductReviewerNote]:
         """批量标记复核意见为「忽略」：整批校验后一次提交，已忽略的幂等跳过。"""
         wanted = list(dict.fromkeys(note_ids))
@@ -821,6 +826,7 @@ class ProductService:
             if note.ignored_at is None:
                 note.ignored_at = now
                 note.ignored_by = (actor_email or "")[:120]
+                note.ignored_reason = (reason or "").strip()[:200]
             updated.append(note)
         await self.session.commit()
         return updated
@@ -857,6 +863,7 @@ class ProductService:
             if note.ignored_at is not None:
                 note.ignored_at = None
                 note.ignored_by = ""
+                note.ignored_reason = ""
             updated.append(note)
         await self.session.commit()
         return updated
@@ -893,6 +900,7 @@ class ProductService:
             if note.acknowledged_at is not None:
                 note.acknowledged_at = None
                 note.acknowledged_by = ""
+                note.acknowledged_reason = ""
             updated.append(note)
         await self.session.commit()
         return updated
@@ -1023,11 +1031,15 @@ def _reviewer_section_lines(detail: ProductDetail) -> list[str]:
                 f"已忽略 · {note.ignored_by or '—'} · "
                 f"{note.ignored_at.strftime('%Y-%m-%d %H:%M UTC')}"
             )
+            if note.ignored_reason:
+                handled += f" · 原因：{note.ignored_reason}"
         elif note.acknowledged_at:
             handled = (
                 f"已处理 · {note.acknowledged_by or '—'} · "
                 f"{note.acknowledged_at.strftime('%Y-%m-%d %H:%M UTC')}"
             )
+            if note.acknowledged_reason:
+                handled += f" · 原因：{note.acknowledged_reason}"
         else:
             handled = "未处理"
         lines.append(

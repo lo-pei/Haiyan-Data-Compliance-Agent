@@ -2072,8 +2072,10 @@ class ProductReviewerNoteRead(BaseModel):
     quote: str = ""
     acknowledged_at: datetime | None = None
     acknowledged_by: str = ""
+    acknowledged_reason: str = ""
     ignored_at: datetime | None = None
     ignored_by: str = ""
+    ignored_reason: str = ""
     created_at: datetime
 
 
@@ -2084,12 +2086,20 @@ class ProductReviewerRunRead(BaseModel):
     notes: list[ProductReviewerNoteRead] = []
 
 
+class ProductReviewerNoteAckRequest(BaseModel):
+    """单条「已处理」标记的可选原因（≤200 字）。"""
+
+    reason: str = Field(default="", max_length=200)
+
+
 class ProductReviewerNoteAckBatchRequest(BaseModel):
     note_ids: list[str] = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=200)
 
 
 class ProductReviewerNoteIgnoreBatchRequest(BaseModel):
     note_ids: list[str] = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=200)
 
 
 class ProductReviewerNoteUnignoreBatchRequest(BaseModel):

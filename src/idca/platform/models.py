@@ -1377,11 +1377,14 @@ class ProductReviewerNote(Base):
         DateTime(timezone=True), nullable=True
     )
     acknowledged_by: Mapped[str] = mapped_column(String(120), default="")
+    # 标记原因（可选、≤200 字）：随标记写入，撤销时一并清除
+    acknowledged_reason: Mapped[str] = mapped_column(Text, default="")
     # 人工「忽略」标记：认定无需处理；与已处理互相独立，报告展示时忽略优先
     ignored_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     ignored_by: Mapped[str] = mapped_column(String(120), default="")
+    ignored_reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

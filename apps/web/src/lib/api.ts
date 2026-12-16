@@ -1439,30 +1439,33 @@ export function retryProductReview(productId: string): Promise<ProductReviewDeta
 export function acknowledgeProductReviewerNote(
   productId: string,
   noteId: string,
+  reason = "",
 ): Promise<ProductReviewerNote> {
   return request<ProductReviewerNote>(
     `/api/v1/product-reviews/${productId}/reviewer-notes/${noteId}/acknowledge`,
-    { method: "POST" },
+    { method: "POST", body: JSON.stringify({ reason }) },
   );
 }
 
 export function acknowledgeProductReviewerNotes(
   productId: string,
   noteIds: string[],
+  reason = "",
 ): Promise<ProductReviewerNote[]> {
   return request<ProductReviewerNote[]>(
     `/api/v1/product-reviews/${productId}/reviewer-notes/acknowledge-batch`,
-    { method: "POST", body: JSON.stringify({ note_ids: noteIds }) },
+    { method: "POST", body: JSON.stringify({ note_ids: noteIds, reason }) },
   );
 }
 
 export function ignoreProductReviewerNotes(
   productId: string,
   noteIds: string[],
+  reason = "",
 ): Promise<ProductReviewerNote[]> {
   return request<ProductReviewerNote[]>(
     `/api/v1/product-reviews/${productId}/reviewer-notes/ignore-batch`,
-    { method: "POST", body: JSON.stringify({ note_ids: noteIds }) },
+    { method: "POST", body: JSON.stringify({ note_ids: noteIds, reason }) },
   );
 }
 
