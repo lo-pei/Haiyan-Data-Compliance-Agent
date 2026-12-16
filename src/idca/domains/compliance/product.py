@@ -152,9 +152,17 @@ def _safe_filename(value: str, limit: int = 60) -> str:
 
 
 def _observation_counts(observations) -> dict[str, int]:
+    """观测严重度计数：同时支持 ORM 行与 `observe()` 返回的 dict（CR-323）。
+
+    创建路径拿到的观测是 dict，`getattr(dict, "severity")` 恒得默认值会把
+    全部观测记成 info，导致无政策路径的 verdict_basis 计数失真。
+    """
     counts = {"high": 0, "medium": 0, "low": 0, "info": 0}
     for item in observations:
-        severity = getattr(item, "severity", "info")
+        if isinstance(item, dict):
+            severity = item.get("severity") or "info"
+        else:
+            severity = getattr(item, "severity", "info")
         counts[severity] = counts.get(severity, 0) + 1
     return counts
 
@@ -1109,7 +1117,11 @@ def report_markdown(detail: ProductDetail) -> str:
                 f"| {DECISION_LABELS.get(finding.status, finding.status)} | {quote or '—'} |"
             )
     lines += ["", "## 六、独立复核意见", ""]
-    lines += [f"- {line}" if line else "" for line in _reviewer_section_lines(detail)]
+    # 意见行自带「- 」前缀，只给不带前缀的元信息行补项目符号，避免「- - 」（CR-323）
+    lines += [
+        line if not line or line.startswith("- ") else f"- {line}"
+        for line in _reviewer_section_lines(detail)
+    ]
     lines += ["", "## 七、建议与后续", ""]
     lines += [f"- {line}" for line in _suggestion_lines(detail)]
     lines += ["", "## 附录：报告局限", ""]

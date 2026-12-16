@@ -66,7 +66,11 @@ def deadline_of(discovered_at: datetime) -> datetime:
 
 
 def sla_state(item: DataIncident, now: datetime | None = None) -> dict:
-    """72 小时时限状态：已上报即视为达成，否则按截止时间判断逾期。"""
+    """72 小时时限状态：仅对「应当上报监管」的事件计逾期，与看板口径一致。
+
+    无上报义务的事件（低危、非敏感且人数低于阈值）过了 72 小时也不算逾期；
+    已标记上报即视为达成，不再计逾期（CR-323）。
+    """
     current = _aware(now or datetime.now(UTC))
     deadline = deadline_of(item.discovered_at)
     left = round((deadline - current).total_seconds() / 3600, 2)
@@ -74,7 +78,7 @@ def sla_state(item: DataIncident, now: datetime | None = None) -> dict:
     return {
         "deadline": deadline.isoformat(),
         "hours_left": left,
-        "overdue": notified_at is None and left < 0,
+        "overdue": bool(item.notify_regulator) and notified_at is None and left < 0,
         "regulator_notified": notified_at is not None,
         "notified_at": _aware(notified_at).isoformat() if notified_at else "",
     }

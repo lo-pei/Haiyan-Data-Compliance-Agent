@@ -84,12 +84,13 @@ try {
   }
 
   // C4 页面：影响评估与安全事件（表单与列表都要真实渲染）
-  for (const [key, path, file] of [
+  // 注意：循环变量不能叫 path——会遮蔽顶部 import 的 node:path（CR-323）
+  for (const [key, route, file] of [
     ["dpia", "/dpia", "08-dpia"],
     ["incidents", "/incidents", "10-incidents"],
   ]) {
     await page.setViewport({ width: 1440, height: 900 });
-    await page.goto(`${BASE}${path}`, { waitUntil: "networkidle0" });
+    await page.goto(`${BASE}${route}`, { waitUntil: "networkidle0" });
     await page.waitForSelector("form, input", { timeout: 20000 });
     await page.screenshot({ path: path.join(OUT, `${file}-1440.png`) });
 

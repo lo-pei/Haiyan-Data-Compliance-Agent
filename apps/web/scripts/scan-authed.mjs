@@ -114,7 +114,8 @@ try {
       name: "review",
       path: `/reviews/${reviewId}`,
       selector: "article",
-      target: `${BASE}/reviews`,
+      // 扫描目标必须与浏览器导航一致（详情页），否则扫的是列表页（CR-323）
+      target: `${BASE}/reviews/${reviewId}`,
     });
   } else {
     console.warn("没有可用审查记录，跳过审查详情扫描");

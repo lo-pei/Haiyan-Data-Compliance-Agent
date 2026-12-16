@@ -233,6 +233,8 @@ async def test_product_review_without_policy_is_high_risk(client, tokens, monkey
     assert data["review_id"] is None
     observations = {item["key"]: item for item in data["observations"]}
     assert observations["privacy_policy_link"]["severity"] == "high"
+    # verdict_basis 的观测计数按真实严重度统计，而不是全记 info（CR-323）
+    assert data["verdict_basis"]["observations"]["high"] >= 1
 
     report = await client.get(
         f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
@@ -1052,6 +1054,9 @@ async def test_reviewer_note_acknowledge(client, session, tokens, monkeypatch):
     late_text = late_report.content.decode()
     assert "意见处理：已处理 1 / 已忽略 0 / 共 1 条" in late_text
     assert "已处理 · reviewer@idca.local" in late_text
+    # 意见行只带一层项目符号：不再出现「- - 」（CR-323）
+    assert "- - " not in late_text
+    assert "- [质疑]" in late_text
 
     def _as_dt(value: str) -> datetime:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))

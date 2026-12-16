@@ -157,6 +157,25 @@ async def test_overdue_when_not_reported_in_72h(client, tokens):
     assert data["sla"]["overdue"] is False
 
 
+async def test_overdue_ignores_incidents_without_regulator_duty(client, tokens):
+    """无上报义务的事件超过 72 小时不算逾期，与看板口径一致（CR-323）。"""
+    created = await client.post(
+        INCIDENT_PATH,
+        json={
+            "title": "无需上报-超时",
+            "discovered_at": (datetime.now(UTC) - timedelta(hours=100)).isoformat(),
+            "categories": ["账号信息"],
+            "affected_count": 1,
+            "severity": "low",
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["notify_regulator"] is False
+    assert data["sla"]["overdue"] is False
+
+
 async def _stats(client, token, days: int | None = None) -> dict:
     query = f"?days={days}" if days is not None else ""
     response = await client.get(

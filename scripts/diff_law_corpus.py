@@ -63,7 +63,12 @@ async def _diff(path: Path, submit: bool, note: str) -> None:
             print("[错误] 语料与现行条文一致，未生成更新单。", file=sys.stderr)
             raise SystemExit(2)
         item = await update_service.create_update(
-            session, payload, note=note, created_by="ops-script"
+            session,
+            payload,
+            note=note,
+            created_by="ops-script",
+            # 传租户让「会签人自动带出」生效，避免脚本建单绕过租户会签配置（CR-323）
+            tenant_id=get_settings().default_tenant_id,
         )
         await record_audit(
             session,
