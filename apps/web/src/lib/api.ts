@@ -1433,6 +1433,16 @@ export function ignoreProductReviewerNotes(
   );
 }
 
+export function unacknowledgeProductReviewerNotes(
+  productId: string,
+  noteIds: string[],
+): Promise<ProductReviewerNote[]> {
+  return request<ProductReviewerNote[]>(
+    `/api/v1/product-reviews/${productId}/reviewer-notes/unacknowledge-batch`,
+    { method: "POST", body: JSON.stringify({ note_ids: noteIds }) },
+  );
+}
+
 export function unignoreProductReviewerNotes(
   productId: string,
   noteIds: string[],

@@ -12,6 +12,7 @@ import {
   downloadProductReviewReport,
   getProductReview,
   ignoreProductReviewerNotes,
+  unacknowledgeProductReviewerNotes,
   unignoreProductReviewerNotes,
   listProductReviews,
   retryProductReview,
@@ -251,6 +252,8 @@ export default function ProductReviewPage() {
   const [ignoreRunBusy, setIgnoreRunBusy] = useState("");
   // 「取消忽略」按意见记录忙状态，与已处理/忽略共用互斥禁用
   const [unignoreBusy, setUnignoreBusy] = useState("");
+  // 「撤销已处理」按意见记录忙状态，同上
+  const [unackBusy, setUnackBusy] = useState("");
   const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -503,6 +506,20 @@ export default function ProductReviewPage() {
       setError(err instanceof ApiError ? err.message : "批量忽略复核意见失败");
     } finally {
       setIgnoreRunBusy("");
+    }
+  }
+
+  async function unacknowledgeOne(noteId: string) {
+    if (!selected) return;
+    setUnackBusy(noteId);
+    setError("");
+    try {
+      await unacknowledgeProductReviewerNotes(selected.id, [noteId]);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "撤销已处理失败");
+    } finally {
+      setUnackBusy("");
     }
   }
 
@@ -1196,7 +1213,22 @@ export default function ProductReviewPage() {
                                 </button>
                               </>
                             ) : note.acknowledged_at ? (
-                              `已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}`
+                              <>
+                                {`已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}`}
+                                <span className="px-2">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void unacknowledgeOne(note.id)}
+                                  disabled={
+                                    unackBusy === note.id ||
+                                    Boolean(ignoreRunBusy) ||
+                                    Boolean(ackRunBusy)
+                                  }
+                                  className="text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                                >
+                                  {unackBusy === note.id ? "处理中…" : "撤销已处理"}
+                                </button>
+                              </>
                             ) : (
                               <>
                                 <button

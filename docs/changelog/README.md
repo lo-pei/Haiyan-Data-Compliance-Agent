@@ -457,6 +457,7 @@ docs/changelog/
 | [CR-20261216-312](2026/CR-20261216-312-law-qa-session-delete.md) | 2026-12-16 | v0.271.0 → v0.272.0 | feat | 删除整段问答会话：`delete_session`（按租户+会话批量硬删除、返回条数）+ `DELETE /law/qa-sessions/{id}`（`law:write`，空会话 404，审计 `law_qa_session_deleted` 只记编号与条数）；`/law` 最近会话行新增「删除会话」（`canWrite` 门控、确认显示轮数、删除当前会话时清空续问编号）；补权限/隔离/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-313](2026/CR-20261216-313-product-reviewer-note-unignore.md) | 2026-12-16 | v0.272.0 → v0.273.0 | feat | 复核意见忽略撤销：`unignore_notes`（整批校验、只清已忽略行的 `ignored_at`/`ignored_by`、未忽略幂等）+ `POST /product-reviews/{id}/reviewer-notes/unignore-batch`（`review:write`，1–100，审计 `product_reviewer_notes_unignored`）；产品审查页已忽略行新增「取消忽略」，与已处理互不影响；补幂等/整批/统计/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-314](2026/CR-20261216-314-workbench-batch-page-reset.md) | 2026-12-16 | v0.273.0 → v0.274.0 | fix | 工作台批量发起后回到第 1 页：`runBatchReviews` 成功即 `setPageIndex(0)` 并显式 `refresh(0)`（避免旧闭包页码），URL 的 `page` 随既有回写清除；单条重试保持当前页（排序键 `created_at` 不变，按排序语义处理）；纯前端、无后端改动 | apps/web、docs | A | 生效 |
+| [CR-20261216-315](2026/CR-20261216-315-product-reviewer-note-unacknowledge.md) | 2026-12-16 | v0.274.0 → v0.275.0 | feat | 复核意见已处理撤销：`unacknowledge_notes`（整批校验、只清已处理行的 `acknowledged_at`/`acknowledged_by`、未处理幂等）+ `POST /product-reviews/{id}/reviewer-notes/unacknowledge-batch`（`review:write`，1–100，审计 `product_reviewer_notes_unacknowledged`）；产品审查页已处理行新增「撤销已处理」，与忽略互不影响；补幂等/整批/统计/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -12,6 +12,7 @@ from idca.api.schemas import (
     ProductReviewerNoteAckBatchRequest,
     ProductReviewerNoteIgnoreBatchRequest,
     ProductReviewerNoteRead,
+    ProductReviewerNoteUnacknowledgeBatchRequest,
     ProductReviewerNoteUnignoreBatchRequest,
     ProductReviewerRunRead,
     ProductReviewPage,
@@ -366,6 +367,46 @@ async def unignore_product_reviewer_notes(
     await record_audit(
         session,
         event="product_reviewer_notes_unignored",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "product_review_id": product_id,
+            "note_ids": [note.id for note in notes],
+            "run_ids": sorted({note.run_id for note in notes}),
+            "count": len(notes),
+        },
+    )
+    return ApiResponse(
+        data=[ProductReviewerNoteRead.model_validate(note) for note in notes],
+        trace_id=_trace(request),
+    )
+
+
+@router.post(
+    "/{product_id}/reviewer-notes/unacknowledge-batch",
+    response_model=ApiResponse[list[ProductReviewerNoteRead]],
+)
+async def unacknowledge_product_reviewer_notes(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    product_id: str,
+    payload: ProductReviewerNoteUnacknowledgeBatchRequest,
+) -> ApiResponse[list[ProductReviewerNoteRead]]:
+    """撤销复核意见的「已处理」标记：整批校验后一次提交，未处理的幂等跳过。"""
+    try:
+        notes = await service.ProductService(session).unacknowledge_notes(
+            user.tenant_id,
+            product_id,
+            payload.note_ids,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="product_reviewer_notes_unacknowledged",
         context=audit_context(request),
         tenant_id=user.tenant_id,
         actor_id=user.id,

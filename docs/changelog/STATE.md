@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-16 · 对应版本 `v0.274.0` · 对应 CR [CR-20261216-314](2026/CR-20261216-314-workbench-batch-page-reset.md)
+> 最后更新：2026-12-16 · 对应版本 `v0.275.0` · 对应 CR [CR-20261216-315](2026/CR-20261216-315-product-reviewer-note-unacknowledge.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.274.0` |
+| 当前版本 | `v0.275.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -277,6 +277,7 @@
 | 删除整段问答会话 | `qa_history.delete_session`（按租户 + 会话编号批量硬删除、返回条数）+ `DELETE /law/qa-sessions/{id}`（`law:write`，0 条即 404，返回 `{deleted, session_id, records}`）；审计 `law_qa_session_deleted` 只记编号与条数、不含原文；与单条删除同口径（硬删除、不入归档，留存清理仍走 `qa_retention` 先归档）；`/law` 最近会话行新增「删除会话」（`canWrite` 门控、确认显示轮数、删除中禁用，删除当前续问会话时清空会话编号、刷新会话与记录列表）；无迁移（CR-312） |
 | 复核意见忽略撤销 | `ProductService.unignore_notes`（整批校验，只清空已忽略行的 `ignored_at`/`ignored_by`，未忽略幂等跳过，一次提交；行上不留撤销人）+ `POST /product-reviews/{id}/reviewer-notes/unignore-batch`（`review:write`，`note_ids` 1–100，新请求模型 `ProductReviewerNoteUnignoreBatchRequest`）；审计 `product_reviewer_notes_unignored`（product_review_id、note_ids、run_ids、count）；产品审查页已忽略意见行新增「取消忽略」（按意见记录忙状态、与已处理/忽略互斥禁用）；「已处理」与「忽略」互相独立；无迁移（CR-313） |
 | 工作台批量发起回首页 | `runBatchReviews` 成功后 `setPageIndex(0)` 并显式 `refresh(0)`（避免回调默认参数取旧闭包页码），地址栏 `page` 随既有 URL 回写 effect 清除，新发起的审查直接出现在列表顶部；单条重试**保持当前页**（重试原地重跑、`created_at` 与排序位置不变，重置反而丢失位置——与旧 STATE 描述不同，按排序语义处理）；纯前端（CR-314） |
+| 复核意见已处理撤销 | `ProductService.unacknowledge_notes`（整批校验，只清空已处理行的 `acknowledged_at`/`acknowledged_by`，未处理幂等跳过，一次提交；行上不留撤销人）+ `POST /product-reviews/{id}/reviewer-notes/unacknowledge-batch`（`review:write`，`note_ids` 1–100，请求模型 `ProductReviewerNoteUnacknowledgeBatchRequest`）；审计 `product_reviewer_notes_unacknowledged`（product_review_id、note_ids、run_ids、count）；产品审查页已处理意见行新增「撤销已处理」（按意见记录忙状态、与忽略/批量按钮互斥禁用）；与「忽略」互相独立；无迁移（CR-315） |
 
 ## 3. 接口清单
 
@@ -305,6 +306,7 @@
 | GET | `/api/v1/product-reviews` | `review:read`，租户内产品审查分页（`limit` / `offset`，时间倒序）；可选 `status`（`pending|running|completed|failed` 正则、非法 422）、`keyword`（标题 ilike、≤100 字符）、`verdict`（`high_risk|attention|no_issue|pending`，`pending` 等价 `verdict=""`，CR-258）、`fetch_status`（`ok|failed|skipped`，CR-258）与 `reviewer_status`（`none|ok|failed`，CR-263），计数与查询同条件；摘要含状态、结论三档与地址/取证摘要（CR-219 筛选） |
 | POST | `/api/v1/product-reviews/{id}/reviewer-notes/ignore-batch` | `review:write`，批量标记复核意见为「忽略」：`note_ids` 1–100、服务端去重、整批校验（未知/跨产品 404）、已忽略幂等；返回更新后的意见列表，写审计 `product_reviewer_notes_ignored`（CR-291） |
 | POST | `/api/v1/product-reviews/{id}/reviewer-notes/unignore-batch` | `review:write`，撤销复核意见「忽略」：`note_ids` 1–100、整批校验（未知/跨产品 404）、未忽略幂等（只清 `ignored_at`/`ignored_by`，不清已处理标记）；返回更新后的意见列表，写审计 `product_reviewer_notes_unignored`（product_review_id、note_ids、run_ids、count）（CR-313） |
+| POST | `/api/v1/product-reviews/{id}/reviewer-notes/unacknowledge-batch` | `review:write`，撤销复核意见「已处理」：`note_ids` 1–100、整批校验（未知/跨产品 404）、未处理幂等（只清 `acknowledged_at`/`acknowledged_by`，不清忽略标记）；返回更新后的意见列表，写审计 `product_reviewer_notes_unacknowledged`（product_review_id、note_ids、run_ids、count）（CR-315） |
 | GET | `/api/v1/reviews/{id}/report` | `review:read`，`format=md|docx|pdf`，`template` 缺省时取租户默认（standard/executive/audit）；抬头与保密声明按租户及模板配置，导出写审计 `report_exported`；PDF 缺中文字体时 503（`code=1009`） |
 | GET | `/api/v1/settings/report` | `settings:read`，返回报告配置生效值与分模板覆盖原始值（空值回落全局） |
 | PUT | `/api/v1/settings/report` | `settings:write`，保存抬头/标题/保密声明/默认模板/分模板覆盖，写审计 `settings_updated` |
@@ -466,7 +468,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 797 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 798 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -552,7 +554,7 @@ docker compose up -d --build
 
 - 产品审查（CR-191）：仅单页抓取（不执行 JS、SPA 漏检，粘贴正文兜底）；失败原单重试已支持（文档可复用则重建审查、否则按存储 URL 重新取证；粘贴正文不落库，粘贴型失败仍需重新发起；重试新建文档/审查行、旧行由审查留存处理，CR-202）；快照 gzip 存库（单页 ≤2 MB），留存清理由 `scripts/purge_product_reviews.py` 按 `IDCA_PRODUCT_REVIEW_RETENTION_DAYS`（默认 0 关闭）执行、需部署侧 cron 调度，整行删除（连带观测与复核意见）且不动关联文档与审查（CR-198）；观测规则为内置常量，粘贴模式 DOM 观测一律 unknown；产品列表已支持状态与标题关键词筛选、上一页/下一页可用（CR-219：筛选走服务端、回第 1 页，顺带修复翻页被拉回首页的缺陷；筛选与页码已写入地址栏（非默认才写、非法值回落、越界页钳到最后一页，CR-224），页大小已支持 10/20/50（默认 10、`size` 入地址栏、切换回第 1 页，CR-246），已支持结论、取证与复核状态筛选（`verdict`/`fetch_status`/`reviewer_status`，`pending` 映射未定稿、非法 422，页面三个下拉与 `verdict`/`fetch`/`reviewer` 入地址栏，CR-258 / CR-263），页码跳转已支持（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-264））；内容审查失败原因复用 `fetch_error` 字段；权限复用 `review:*` 未细分 `product:*`；独立复核端点与前端页面尚未提供（CR-192）。
 
-- 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见已按 run 折叠展示（最近展开、历史折叠）并支持单条「已处理」标记（acknowledged_at/by、幂等、审计 note_acknowledged，CR-200），已支持最近两次 run 的差异对比（CR-285：按目标类型:目标键汇总新增/不再提出/立场变化/延续），支持按 run 批量标记已处理（CR-288：`note_ids` 1–100、整批校验、幂等、审计），并支持「忽略」标记（CR-291：`ignored_at/by`、批量端点、审计、页面单条与按 run 忽略，已忽略优先展示且不再计入待处理；忽略与已处理互相独立）及撤销忽略（CR-313：`unignore-batch` 只清忽略标记、未忽略幂等、审计 `product_reviewer_notes_unignored`、页面已忽略行「取消忽略」；已处理仍无撤销、忽略无原因字段、无「本 run 全部撤销忽略」），折叠展开状态不持久化；报告已包含意见处理状态（已处理 X / 已忽略 Y / 共 N 条与逐条操作者/时间，导出快照不自动回填，CR-203 / CR-291）；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
+- 产品审查独立复核（CR-192）：手动触发（无自动触发与批量）；单次 1 次模型调用、材料上限约 3–8k 字，失败无自动重试；意见已按 run 折叠展示（最近展开、历史折叠）并支持单条「已处理」标记（acknowledged_at/by、幂等、审计 note_acknowledged，CR-200），已支持最近两次 run 的差异对比（CR-285：按目标类型:目标键汇总新增/不再提出/立场变化/延续），支持按 run 批量标记已处理（CR-288：`note_ids` 1–100、整批校验、幂等、审计），并支持「忽略」标记（CR-291：`ignored_at/by`、批量端点、审计、页面单条与按 run 忽略，已忽略优先展示且不再计入待处理；忽略与已处理互相独立）及撤销忽略（CR-313：`unignore-batch` 只清忽略标记、未忽略幂等、审计 `product_reviewer_notes_unignored`、页面已忽略行「取消忽略」）与撤销已处理（CR-315：`unacknowledge-batch` 只清处理标记、未处理幂等、审计 `product_reviewer_notes_unacknowledged`、页面已处理行「撤销已处理」）；两种撤销均无原因字段、无「本 run 全部撤销」入口，折叠展开状态不持久化；报告已包含意见处理状态（已处理 X / 已忽略 Y / 共 N 条与逐条操作者/时间，导出快照不自动回填，CR-203 / CR-291）；复核行只读、不改主结论；前端无「重试内容审查」入口（重新发起替代）。
 
 - 数据出境评估（CR-193）：问卷与规则静态内置，法规修订需改规则表并升 `RULE_VERSION`，条号与阈值对外使用前需法务复核；「重要数据不确定」与「含敏感 <1 万且总数 <10 万」只给边界提示；目的地等自由文本明文入库无脱敏；判定不按目的地改变路径；未与 DPIA 自动关联；列表已支持状态/路径筛选与分页（筛选、页码与页大小 10/20/50 写入地址栏，非默认才写、越界钳到最后一页，CR-240 / CR-248），页码跳转已支持（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-270）；再评估已支持（CR-283：`previous_id` 单向链 + `version` 自增、禁止从旧版本分叉，`GET /cross-border/{id}/compare?with=` 逐题差异与路径变化）；权限复用 `workflow:*` 未细分 `crossborder:*`。
 
