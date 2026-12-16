@@ -825,6 +825,42 @@ class ProductService:
         await self.session.commit()
         return updated
 
+    async def unignore_notes(
+        self,
+        tenant_id: str,
+        product_id: str,
+        note_ids: list[str],
+    ) -> list[ProductReviewerNote]:
+        """撤销「忽略」：整批校验后一次提交，未忽略的按幂等跳过。
+
+        撤销只清空忽略标记（行上不留撤销人，操作留痕见审计
+        `product_reviewer_notes_unignored`）；「已处理」标记互不影响。
+        """
+        wanted = list(dict.fromkeys(note_ids))
+        if not wanted:
+            raise ValueError("至少选择一条复核意见")
+        rows = list(
+            await self.session.scalars(
+                select(ProductReviewerNote).where(
+                    ProductReviewerNote.id.in_(wanted),
+                    ProductReviewerNote.tenant_id == tenant_id,
+                    ProductReviewerNote.product_review_id == product_id,
+                )
+            )
+        )
+        by_id = {item.id: item for item in rows}
+        if len(by_id) != len(wanted):
+            raise NotFoundError("复核意见不存在")
+        updated: list[ProductReviewerNote] = []
+        for note_id in wanted:
+            note = by_id[note_id]
+            if note.ignored_at is not None:
+                note.ignored_at = None
+                note.ignored_by = ""
+            updated.append(note)
+        await self.session.commit()
+        return updated
+
 
 # ---------- 报告生成 ----------
 

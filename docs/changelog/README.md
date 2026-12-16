@@ -455,6 +455,7 @@ docs/changelog/
 | [CR-20261215-310](2026/CR-20261215-310-law-qa-session-list.md) | 2026-12-15 | v0.269.0 → v0.270.0 | feat | 法规问答会话列表：`GET /law/qa-sessions` 按最近更新倒序返回首问标题、轮次、法规与最后状态（读时聚合、分页、租户隔离）；`/law` 新增「最近会话」区块与「继续会话」；补排序/分页/隔离用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-311](2026/CR-20261216-311-law-qa-session-export.md) | 2026-12-16 | v0.270.0 → v0.271.0 | feat | 法规问答会话整段导出：`session_report_markdown`（会话信息 + 逐轮提问/结论/依据/条件/例外/建议/记录元信息）+ `GET /law/qa-sessions/{id}/report`（`law:read`，空会话 404，审计 `law_qa_session_exported` 只记编号与轮次）；`/law` 最近会话行新增「导出会话」；顺带 `ruff --fix` 整理 3 处既有导入排序；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-312](2026/CR-20261216-312-law-qa-session-delete.md) | 2026-12-16 | v0.271.0 → v0.272.0 | feat | 删除整段问答会话：`delete_session`（按租户+会话批量硬删除、返回条数）+ `DELETE /law/qa-sessions/{id}`（`law:write`，空会话 404，审计 `law_qa_session_deleted` 只记编号与条数）；`/law` 最近会话行新增「删除会话」（`canWrite` 门控、确认显示轮数、删除当前会话时清空续问编号）；补权限/隔离/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261216-313](2026/CR-20261216-313-product-reviewer-note-unignore.md) | 2026-12-16 | v0.272.0 → v0.273.0 | feat | 复核意见忽略撤销：`unignore_notes`（整批校验、只清已忽略行的 `ignored_at`/`ignored_by`、未忽略幂等）+ `POST /product-reviews/{id}/reviewer-notes/unignore-batch`（`review:write`，1–100，审计 `product_reviewer_notes_unignored`）；产品审查页已忽略行新增「取消忽略」，与已处理互不影响；补幂等/整批/统计/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

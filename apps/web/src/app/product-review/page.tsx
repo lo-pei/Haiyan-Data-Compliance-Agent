@@ -12,6 +12,7 @@ import {
   downloadProductReviewReport,
   getProductReview,
   ignoreProductReviewerNotes,
+  unignoreProductReviewerNotes,
   listProductReviews,
   retryProductReview,
   triggerProductReviewer,
@@ -248,6 +249,8 @@ export default function ProductReviewPage() {
   const [ackRunBusy, setAckRunBusy] = useState("");
   // 「忽略」按 run 记录忙状态，与已处理互斥禁用
   const [ignoreRunBusy, setIgnoreRunBusy] = useState("");
+  // 「取消忽略」按意见记录忙状态，与已处理/忽略共用互斥禁用
+  const [unignoreBusy, setUnignoreBusy] = useState("");
   const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -500,6 +503,20 @@ export default function ProductReviewPage() {
       setError(err instanceof ApiError ? err.message : "批量忽略复核意见失败");
     } finally {
       setIgnoreRunBusy("");
+    }
+  }
+
+  async function unignoreNotes(noteId: string) {
+    if (!selected) return;
+    setUnignoreBusy(noteId);
+    setError("");
+    try {
+      await unignoreProductReviewerNotes(selected.id, [noteId]);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "取消忽略复核意见失败");
+    } finally {
+      setUnignoreBusy("");
     }
   }
 
@@ -1162,7 +1179,22 @@ export default function ProductReviewPage() {
                           <p className="mt-1 leading-6 text-ink">{note.comment}</p>
                           <p className="mt-1 text-[11px] text-ink-muted">
                             {note.ignored_at ? (
-                              `已忽略 · ${note.ignored_by || "—"} · ${formatTime(note.ignored_at)}`
+                              <>
+                                {`已忽略 · ${note.ignored_by || "—"} · ${formatTime(note.ignored_at)}`}
+                                <span className="px-2">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void unignoreNotes(note.id)}
+                                  disabled={
+                                    unignoreBusy === note.id ||
+                                    Boolean(ignoreRunBusy) ||
+                                    Boolean(ackRunBusy)
+                                  }
+                                  className="text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                                >
+                                  {unignoreBusy === note.id ? "处理中…" : "取消忽略"}
+                                </button>
+                              </>
                             ) : note.acknowledged_at ? (
                               `已处理 · ${note.acknowledged_by || "—"} · ${formatTime(note.acknowledged_at)}`
                             ) : (

@@ -667,6 +667,103 @@ async def test_list_filters_by_reviewer_status(client, session, tokens):
     assert bad.status_code == 422
 
 
+async def test_reviewer_notes_batch_unignore(client, session, tokens, monkeypatch):
+    """撤销忽略：清空标记且幂等；整批校验 422/404；「已处理」互不影响；写审计。"""
+    from sqlalchemy import select
+
+    from idca.platform.models import AuditLog
+
+    _patch_fetch(monkeypatch, {PRODUCT_URL: _page(PRODUCT_URL, NO_POLICY_HTML)})
+    _patch_reviewer(
+        monkeypatch,
+        {
+            "notes": [
+                {
+                    "target_type": "conclusion",
+                    "target_key": "verdict",
+                    "stance": "question",
+                    "comment": "取消忽略演示意见。",
+                }
+            ]
+        },
+    )
+    headers = auth_header(tokens["reviewer"])
+    created = await client.post(
+        "/api/v1/product-reviews",
+        json={"title": "取消忽略演示", "url": PRODUCT_URL},
+        headers=headers,
+    )
+    data = created.json()["data"]
+    run = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes", headers=headers
+    )
+    note = run.json()["data"]["notes"][0]
+
+    ignore_url = f"/api/v1/product-reviews/{data['id']}/reviewer-notes/ignore-batch"
+    unignore_url = f"/api/v1/product-reviews/{data['id']}/reviewer-notes/unignore-batch"
+    ignored = await client.post(
+        ignore_url, json={"note_ids": [note["id"]]}, headers=headers
+    )
+    assert ignored.status_code == 200, ignored.text
+    assert ignored.json()["data"][0]["ignored_at"]
+
+    first = await client.post(
+        unignore_url, json={"note_ids": [note["id"]]}, headers=headers
+    )
+    assert first.status_code == 200, first.text
+    row = first.json()["data"][0]
+    assert row["ignored_at"] is None
+    assert row["ignored_by"] == ""
+
+    # 幂等：再次撤销不报错、保持空标记
+    again = await client.post(
+        unignore_url, json={"note_ids": [note["id"]]}, headers=headers
+    )
+    assert again.status_code == 200
+    assert again.json()["data"][0]["ignored_at"] is None
+
+    # 空列表 422；含未知 ID 整批 404
+    empty = await client.post(unignore_url, json={"note_ids": []}, headers=headers)
+    assert empty.status_code == 422
+    rejected = await client.post(
+        unignore_url,
+        json={"note_ids": [note["id"], "no-such-note"]},
+        headers=headers,
+    )
+    assert rejected.status_code == 404
+
+    # 「已处理」与「忽略」互相独立：撤销忽略不清除已处理标记
+    acked = await client.post(
+        f"/api/v1/product-reviews/{data['id']}/reviewer-notes/{note['id']}/acknowledge",
+        headers=headers,
+    )
+    assert acked.status_code == 200, acked.text
+    await client.post(ignore_url, json={"note_ids": [note["id"]]}, headers=headers)
+    cleared = await client.post(
+        unignore_url, json={"note_ids": [note["id"]]}, headers=headers
+    )
+    row = cleared.json()["data"][0]
+    assert row["acknowledged_at"]
+    assert row["ignored_at"] is None
+
+    report = await client.get(
+        f"/api/v1/product-reviews/{data['id']}/report?format=md", headers=headers
+    )
+    text = report.content.decode()
+    assert "已处理 1 / 已忽略 0 / 共 1 条" in text
+
+    events = list(
+        await session.scalars(
+            select(AuditLog).where(
+                AuditLog.event == "product_reviewer_notes_unignored"
+            )
+        )
+    )
+    assert events
+    assert events[-1].detail["count"] == 1
+    assert events[-1].detail["product_review_id"] == data["id"]
+
+
 async def test_product_retry_refetch_branch(client, session, tokens, monkeypatch):
     from conftest import TENANT_A
     from sqlalchemy import select
