@@ -599,6 +599,18 @@ async def list_attachments(
     )
 
 
+# 在线预览白名单：扩展名（小写）→ 服务端决定的媒体类型。
+# 不信任上传时记录的 content_type——内联返回必须由服务端定类型，杜绝 content-type 伪造。
+PREVIEW_MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+}
+
+
 @router.get("/tasks/{task_id}/attachments/{attachment_id}")
 async def download_attachment(
     request: Request,
@@ -606,7 +618,13 @@ async def download_attachment(
     user: WorkflowReadUser,
     task_id: str,
     attachment_id: str,
+    inline: bool = False,
 ) -> FileResponse:
+    """下载附件；`inline=1` 时按白名单以可预览方式内联返回（PDF/图片/纯文本）。
+
+    内联响应的媒体类型由扩展名决定并带 nosniff，PDF 另加 CSP sandbox；
+    白名单外的类型一律拒绝在线预览（422），只能下载。
+    """
     item = await service.get_task(session, user.tenant_id, task_id)
     if item is None:
         raise NotFoundError("整改任务不存在")
@@ -618,6 +636,20 @@ async def download_attachment(
     path = Path(attachment.storage_path)
     if not attachment.storage_path or not path.is_file():
         raise NotFoundError("附件文件不存在")
+    if inline:
+        media_type = PREVIEW_MEDIA_TYPES.get(path.suffix.lower())
+        if media_type is None:
+            raise InvalidPayloadError("该附件类型不支持在线预览，请下载查看")
+        headers = {"X-Content-Type-Options": "nosniff"}
+        if media_type == "application/pdf":
+            headers["Content-Security-Policy"] = "sandbox"
+        return FileResponse(
+            path,
+            filename=attachment.filename,
+            media_type=media_type,
+            content_disposition_type="inline",
+            headers=headers,
+        )
     return FileResponse(
         path,
         filename=attachment.filename,

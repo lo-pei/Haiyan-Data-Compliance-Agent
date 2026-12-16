@@ -214,3 +214,66 @@ async def test_auditor_can_read_but_not_write_attachments(client, tokens):
         headers=auth_header(tokens["auditor"]),
     )
     assert forbidden_delete.status_code == 403
+
+
+async def test_attachment_inline_preview_whitelist(client, tokens):
+    """内联预览：白名单类型服务端定媒体类型并带 nosniff，白名单外 422。"""
+    task_id = await _create_task(client, tokens)
+
+    text = await _upload(client, tokens, task_id, filename="preview.txt")
+    assert text.status_code == 201, text.text
+    text_id = text.json()["data"]["id"]
+    inline = await client.get(
+        f"{TASK_PATH}/{task_id}/attachments/{text_id}",
+        params={"inline": "1"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert inline.status_code == 200, inline.text
+    assert inline.headers["content-type"].startswith("text/plain")
+    assert "inline" in inline.headers["content-disposition"]
+    assert inline.headers["x-content-type-options"] == "nosniff"
+
+    image = await _upload(
+        client,
+        tokens,
+        task_id,
+        filename="shot.png",
+        content=b"\x89PNG\r\n\x1a\nfake",
+        content_type="text/html",
+    )
+    assert image.status_code == 201, image.text
+    image_id = image.json()["data"]["id"]
+    shown = await client.get(
+        f"{TASK_PATH}/{task_id}/attachments/{image_id}",
+        params={"inline": "1"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert shown.status_code == 200
+    # 服务端按扩展名定类型，不信上传时声明的 text/html
+    assert shown.headers["content-type"].startswith("image/png")
+
+    archive = await _upload(
+        client,
+        tokens,
+        task_id,
+        filename="pack.zip",
+        content=b"PK\x03\x04fake",
+        content_type="application/zip",
+    )
+    assert archive.status_code == 201, archive.text
+    archive_id = archive.json()["data"]["id"]
+    rejected = await client.get(
+        f"{TASK_PATH}/{task_id}/attachments/{archive_id}",
+        params={"inline": "1"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert rejected.status_code == 422
+    assert "不支持在线预览" in rejected.json()["message"]
+
+    # 不带 inline 的下载语义不变（attachment）
+    plain = await client.get(
+        f"{TASK_PATH}/{task_id}/attachments/{text_id}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert plain.status_code == 200
+    assert "attachment" in plain.headers["content-disposition"]

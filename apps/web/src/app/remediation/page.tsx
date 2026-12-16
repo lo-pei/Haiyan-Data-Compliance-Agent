@@ -12,6 +12,7 @@ import {
   deleteRemediationAttachment,
   downloadRemediationAttachment,
   exportRemediationTasks,
+  remediationAttachmentPreviewUrl,
   getAlertDelivery,
   getApprovalGroups,
   getRemediationStats,
@@ -109,6 +110,15 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// 在线预览白名单：与服务端 inline 白名单保持一致
+const PREVIEWABLE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "pdf", "txt", "md"]);
+
+function previewKind(filename: string): "image" | "frame" | null {
+  const ext = filename.toLowerCase().split(".").pop() ?? "";
+  if (!PREVIEWABLE_EXTENSIONS.has(ext)) return null;
+  return ["png", "jpg", "jpeg"].includes(ext) ? "image" : "frame";
+}
+
 function isoToLocalInput(value: string | null): string {
   if (!value) return "";
   const date = new Date(value);
@@ -185,6 +195,11 @@ export default function RemediationPage() {
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [attachmentError, setAttachmentError] = useState("");
+  // 在线预览：白名单类型（PDF/图片/纯文本）在弹窗内打开
+  const [previewAttachment, setPreviewAttachment] = useState<{
+    id: string;
+    filename: string;
+  } | null>(null);
   const [ownerDraft, setOwnerDraft] = useState("");
   const [dueDraft, setDueDraft] = useState("");
   const [batchSelected, setBatchSelected] = useState<string[]>([]);
@@ -912,6 +927,20 @@ export default function RemediationPage() {
                             <span>{formatSize(attachment.size_bytes)}</span>
                             <span>{attachment.uploaded_by}</span>
                             <span>{formatTime(attachment.created_at)}</span>
+                            {previewKind(attachment.filename) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewAttachment({
+                                    id: attachment.id,
+                                    filename: attachment.filename,
+                                  })
+                                }
+                                className="text-accent underline underline-offset-4"
+                              >
+                                预览
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               onClick={() =>
@@ -1383,6 +1412,44 @@ export default function RemediationPage() {
           </section>
         </div>
       )}
+
+      {previewAttachment && selected ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`预览 ${previewAttachment.filename}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col border border-line bg-paper">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
+              <p className="truncate text-sm text-ink">{previewAttachment.filename}</p>
+              <button
+                type="button"
+                onClick={() => setPreviewAttachment(null)}
+                className="shrink-0 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                关闭预览
+              </button>
+            </div>
+            <div className="flex flex-1 items-center justify-center overflow-auto p-2">
+              {previewKind(previewAttachment.filename) === "image" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={remediationAttachmentPreviewUrl(selected.id, previewAttachment.id)}
+                  alt={previewAttachment.filename}
+                  className="max-h-[72vh] max-w-full"
+                />
+              ) : (
+                <iframe
+                  src={remediationAttachmentPreviewUrl(selected.id, previewAttachment.id)}
+                  title={previewAttachment.filename}
+                  className="h-[72vh] w-full border-0"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

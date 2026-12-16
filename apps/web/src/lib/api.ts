@@ -1879,3 +1879,11 @@ export function downloadRemediationAttachment(
     "下载附件失败",
   );
 }
+
+/** 附件在线预览地址：服务端按扩展名白名单内联返回（PDF/图片/纯文本）。 */
+export function remediationAttachmentPreviewUrl(
+  taskId: string,
+  attachmentId: string,
+): string {
+  return `${baseUrl()}/api/v1/remediation/tasks/${taskId}/attachments/${attachmentId}?inline=1`;
+}
