@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-17 · 对应版本 `v0.282.2` · 对应 CR [CR-20261217-324](2026/CR-20261217-324-repo-cleanup-maintenance-guide.md)
+> 最后更新：2026-12-17 · 对应版本 `v0.282.3` · 对应 CR [CR-20261217-325](2026/CR-20261217-325-readme-rewrite.md)
 
 ---
 
@@ -11,13 +11,13 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.282.2` |
+| 当前版本 | `v0.282.3` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
 | 前端 | Next.js 15.5 + React 19 + Tailwind v4（`apps/web`） |
 | 设计规范 | [docs/design/DESIGN.md](../design/DESIGN.md) |
-| 远端 | `ssh://git@ssh.github.com/lo-pei/idca.git`（私有） |
+| 远端 | `https://github.com/lo-pei/idca.git`（公开） |
 | 分支保护 | **未生效**：免费账号私有仓库不支持，待学生包 Pro |
 
 ## 2. 已完成
@@ -287,6 +287,7 @@
 | 复核意见标记原因 | 迁移 0072 给 `product_reviewer_notes` 加 `acknowledged_reason` / `ignored_reason`（Text、默认空串）；新增 `ProductReviewerNoteAckRequest`，acknowledge 单条/批量与 ignore-batch 请求模型增加可选 `reason`（≤200 字、strip 后入库、幂等不覆盖、撤销时清空）；单条已处理端点接受可选 JSON 体（无体兼容）；审计 `product_reviewer_note_acknowledged` / `product_reviewer_notes_acknowledged` / `product_reviewer_notes_ignored` 的 detail 记非空 `reason`；报告复核意见区追加「· 原因：…」；`/product-review` 单条与 run 级「已处理/忽略」改为先展开内联原因输入（可选、确认后提交、取消不提交）；补 `test_reviewer_note_reasons`（CR-322） |
 | 代码审核 P0 修复 | `apps/web/scripts/shoot.mjs` 循环变量遮蔽 `node:path` 致 C4 截图段必崩（改名 `route`）；`scan-authed.mjs` 审查详情扫描目标由列表 `/reviews` 改指详情 `/reviews/{id}`；`scripts/diff_law_corpus.py` 建单补传 `tenant_id`（会签人按租户带出，不再绕过会签）；`incidents.sla_state` 逾期仅对 `notify_regulator=true` 的事件计算（与看板口径一致）；`product._observation_counts` 兼容 dict/ORM（无政策路径 `verdict_basis` 计数不再全记 info）；产品报告复核意见区去除双项目符号；补无上报义务逾期与观测计数断言（CR-323，来源 [代码审核报告](../代码审核报告-20261216.md)） |
 | 仓库清理与维护指南 | 删除根目录误建空目录×4、散落日志×5、`.screenshots/`、`apps/web/.next` 与 `var/` 下 60+ 个历史评测库/探针脚本/旧存储目录（释放约 60 MB；保留 `var/idca.db` 与 `storage/`；805 个跟踪文件零删除）；`.gitignore` 补 `.claude/`、`data-legal-skills-review/` 与本地分析产物（业务逻辑图 HTML、审核原始 JSON）；新增 [项目结构与维护](../项目结构与维护.md)（目录职责、分层、命令、产物约定、周期维护、受保护区域、FAQ）并更新 docs 索引与冷启动顺序（CR-324） |
+| 仓库 README 重写 | 新增根目录 `README.md`（12 节：项目概览、核心链路、设计底线、功能矩阵、快速开始、账号与权限、数据与安全边界、目录结构、质量保障、已知限制、文档导航、许可与引用），按当前仓库核对规则集 `2026.12.18`（33 条 / 9 域 / 8 语义）、43 表、72 迁移、175 路由（含 `/open/v1` 6 条）、14 页面、28 脚本、98 测试文件 795 测试函数（收集 811 项）、23 数据集、45 封存报告、325 条 CR；补齐 `docs/README.md` 中悬空的 `../README.md` 入口；PATCH 版本 `v0.282.2 → v0.282.3`（CR-325） |
 
 ## 3. 接口清单
 
