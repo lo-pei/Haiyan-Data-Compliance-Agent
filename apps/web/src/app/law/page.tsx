@@ -82,6 +82,8 @@ const SEARCH_ARTICLE_QUERY = "searchArticle";
 const SEARCH_PAGE_QUERY = "searchPage";
 // 变化历史每页条数：来源详情里的小列表，翻页成本很低
 const CHANGE_PAGE_SIZE = 5;
+// 最近会话每页条数：接口支持 1–50，固定 10 与其余小列表保持一致
+const SESSION_PAGE_SIZE = 10;
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
 const LAW_WRITE_ROLES = ["platform_admin", "tenant_admin"];
 const TOP_K_OPTIONS = [3, 5, 8];
@@ -450,6 +452,7 @@ export default function LawPage() {
   // 最近会话：最多展示 10 个，作为刷新后恢复对话的入口
   const [askSessions, setAskSessions] = useState<LawQaSessionSummary[]>([]);
   const [askSessionTotal, setAskSessionTotal] = useState(0);
+  const [askSessionPage, setAskSessionPage] = useState(0);
   const [askSessionsError, setAskSessionsError] = useState("");
   const [qaRecords, setQaRecords] = useState<LawQaRecord[]>([]);
   const [qaRecordTotal, setQaRecordTotal] = useState(0);
@@ -564,19 +567,25 @@ export default function LawPage() {
     };
   }, [initialAskSession, applyAskSession]);
 
-  /** 加载最近会话：用于刷新后或从列表恢复整段对话。 */
-  const loadAskSessions = useCallback(async () => {
+  /** 加载最近会话（分页）：用于刷新后或从列表恢复整段对话，返回加载结果供调用方处理越界。 */
+  const loadAskSessions = useCallback(async (pageIndex = 0) => {
     try {
-      const page = await listLawQaSessions({ limit: 10, offset: 0 });
+      const page = await listLawQaSessions({
+        limit: SESSION_PAGE_SIZE,
+        offset: pageIndex * SESSION_PAGE_SIZE,
+      });
       setAskSessions(page.items);
       setAskSessionTotal(page.total);
+      setAskSessionPage(pageIndex);
       setAskSessionsError("");
+      return page;
     } catch (err) {
       setAskSessions([]);
       setAskSessionTotal(0);
       setAskSessionsError(
         err instanceof ApiError ? err.message : "加载会话列表失败",
       );
+      return null;
     }
   }, []);
 
@@ -773,7 +782,9 @@ export default function LawPage() {
       setAskSessionId(result.session_id);
       setAskTurns((turns) => [...turns, { question: text, result }]);
       setAnswer(result);
-      void loadAskSessions();
+      // 会话按最近更新倒序：提问后回到第 1 页
+      setAskSessionPage(0);
+      void loadAskSessions(0);
       // 新记录排在最前：回到第 1 页；已在第 1 页时直接刷新
       if (qaRecordPage === 0) void loadQaRecords();
       else setQaRecordPage(0);
@@ -846,7 +857,7 @@ export default function LawPage() {
       } else {
         await renameLawQaSession(sessionId, title);
       }
-      await loadAskSessions();
+      await loadAskSessions(askSessionPage);
     } catch (err) {
       setAskSessionsError(err instanceof ApiError ? err.message : "重命名会话失败");
     }
@@ -866,7 +877,11 @@ export default function LawPage() {
     try {
       await deleteLawQaSession(sessionId);
       if (askSessionId === sessionId) setAskSessionId("");
-      await loadAskSessions();
+      const page = await loadAskSessions(askSessionPage);
+      // 删除的是当前页最后一条：回落到上一页
+      if (page && askSessionPage > 0 && page.items.length === 0 && page.total > 0) {
+        await loadAskSessions(askSessionPage - 1);
+      }
       void loadQaRecords();
     } catch (err) {
       setAskSessionsError(err instanceof ApiError ? err.message : "删除会话失败");
@@ -1705,7 +1720,7 @@ export default function LawPage() {
             <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">最近会话</h2>
               <span className="font-mono text-xs text-ink-muted">
-                共 {askSessionTotal} 个 · 最多展示最近 10 个
+                共 {askSessionTotal} 个 · 每页 {SESSION_PAGE_SIZE} 个
               </span>
             </div>
             {askSessionsError ? (
@@ -1784,6 +1799,32 @@ export default function LawPage() {
                 ))}
               </ul>
             )}
+            {askSessionTotal > SESSION_PAGE_SIZE ? (
+              <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-ink-muted">
+                <button
+                  type="button"
+                  disabled={askSessionPage === 0}
+                  onClick={() => void loadAskSessions(askSessionPage - 1)}
+                  className="h-8 border border-line px-3 disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <span>
+                  第 {askSessionPage + 1} /{" "}
+                  {Math.max(1, Math.ceil(askSessionTotal / SESSION_PAGE_SIZE))} 页
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    (askSessionPage + 1) * SESSION_PAGE_SIZE >= askSessionTotal
+                  }
+                  onClick={() => void loadAskSessions(askSessionPage + 1)}
+                  className="h-8 border border-line px-3 disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </div>
+            ) : null}
           </section>
 
           <section className="mt-8">
