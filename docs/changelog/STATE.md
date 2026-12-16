@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-16 · 对应版本 `v0.277.0` · 对应 CR [CR-20261216-317](2026/CR-20261216-317-law-qa-session-rename.md)
+> 最后更新：2026-12-16 · 对应版本 `v0.278.0` · 对应 CR [CR-20261216-318](2026/CR-20261216-318-law-source-ack-all.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.277.0` |
+| 当前版本 | `v0.278.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -280,6 +280,7 @@
 | 复核意见已处理撤销 | `ProductService.unacknowledge_notes`（整批校验，只清空已处理行的 `acknowledged_at`/`acknowledged_by`，未处理幂等跳过，一次提交；行上不留撤销人）+ `POST /product-reviews/{id}/reviewer-notes/unacknowledge-batch`（`review:write`，`note_ids` 1–100，请求模型 `ProductReviewerNoteUnacknowledgeBatchRequest`）；审计 `product_reviewer_notes_unacknowledged`（product_review_id、note_ids、run_ids、count）；产品审查页已处理意见行新增「撤销已处理」（按意见记录忙状态、与忽略/批量按钮互斥禁用）；与「忽略」互相独立；无迁移（CR-315） |
 | 复核意见 run 级撤销 | run 工具栏按状态分组渲染至多四个按钮：待处理非空显示「本 run 全部标记已处理（n）/ 全部忽略（n）」，已处理非空显示「本 run 全部撤销已处理（n）」，已忽略非空显示「本 run 全部撤销忽略（n）」；撤销复用既有 `unacknowledge-batch` / `unignore-batch`（1–100、幂等）；新增两个 run 级忙状态，run 级与单条按钮共享互斥禁用；同时具备两种标记的意见分别计入两个撤销计数；纯前端（CR-316） |
 | 问答会话重命名 | 迁移 0071 新建 `law_qa_session_titles`（租户 + 会话编号唯一、标题 ≤60、更新人/时间）；`list_sessions` 覆盖优先并返回 `custom_title`；`set_session_title`（要求会话存在，否则 404）/ `clear_session_title`（幂等）；`PUT /law/qa-sessions/{id}/title`（`law:write`，去空格后 1–60，审计 `law_qa_session_renamed` 只记 `title_chars`）与 `DELETE .../title`（审计 `law_qa_session_title_cleared`）；`delete_session` 连带删除覆盖行（删除后重建同名会话不复活标题）；`/law` 最近会话行「重命名」（`canWrite`、prompt 预填、留空清除）与「已重命名」标记（CR-317） |
+| 变化历史确认全部 | `watch.acknowledge_all_changes`（单条 UPDATE 跨页清空该来源待确认、幂等返回实际条数、确认人不被覆盖；无待确认且来源仍为 changed 时回 ok 并清空条号）+ `POST /law/sources/{id}/changes/ack-all`（`law:write`，来源不存在 404、返回 `LawSourceChangeAckRead`）；审计沿用 `law_source_changes_acknowledged` 并加 `mode=all`；`/law` 变化历史面板「确认全部待确认（N）」（`window.confirm` 写明跨页与不可撤销，刷新来源与历史；与「全选本页+确认所选」并存）；无迁移（CR-318） |
 
 ## 3. 接口清单
 
@@ -392,6 +393,7 @@
 | POST | `/api/v1/law/sources/{id}/ack` | `law:write`，确认来源变化，状态回到 ok 并把该来源未确认的变化历史逐条置确认时间与确认人；无待确认变化 422；审计 `law_source_acknowledged` |
 | GET | `/api/v1/law/sources/{id}/changes` | `law:read`，来源变化历史分页（`limit`/`offset`），按发现时间倒序；可按 `acknowledged`（true 已确认 / false 待确认）与 `since` / `until`（发现时间闭区间）筛选；`pending_total` 恒为该来源待确认数、不随筛选变化；只含受影响条号、逐字差异 `diff`（条号级字符级差异，超限置 `truncated`，无快照时为空；修订条号另带可选 `structured` 款/项对齐，顶层可选 `structured_truncated`，CR-178）、触发方式（manual/auto）、发现与确认时间、确认人；不存在 404 |
 | POST | `/api/v1/law/sources/{id}/changes/ack` | `law:write`，批量确认所选变化 `{ids(1..100)}`：只置确认时间与确认人，已确认按幂等处理；含未知或跨来源 ID 整批 422；全部待确认清空时来源回到 `ok`，否则保持 `changed`；写审计 `law_source_changes_acknowledged` |
+| POST | `/api/v1/law/sources/{id}/changes/ack-all` | `law:write`，确认该来源全部待确认变化（跨页、单条 UPDATE、幂等返回 0、首次确认人不被覆盖）；来源不存在 404；返回 `{acknowledged, pending_total, source}`；审计 `law_source_changes_acknowledged`（`mode=all`）（CR-318） |
 | GET | `/api/v1/dpia/template` | `workflow:read`，DPIA 问卷：场景、题目、选项分值与建议话术 |
 | POST | `/api/v1/dpia` | `workflow:write`，创建评估 `{title, scenario, answers, previous_id?}`：带 `previous_id` 为再评估（同租户、场景须一致、原评估已有后继 422，版本号 = 上一版本 + 1）；非法场景/选项 422（`code=1008`），上一评估不存在/跨租户 404；写审计 `dpia_created`（含 `version`、`previous_id`） |
 | GET | `/api/v1/dpia` | `workflow:read`，租户内分页，时间倒序 |
@@ -472,7 +474,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 799 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 801 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -551,7 +553,7 @@ docker compose up -d --build
 - 问答反馈统计已支持按法规 / Prompt 版本分组、提问时间范围（CR-148，前端有日期控件与 `by_prompt` 明细）与差评原因分类（CR-158：6 类固定枚举、`by_reason` 含「未注明」桶、页面行内下拉与分布展示）；原因不可租户自定义、未与法规/版本交叉分组；`by_law` 未在前端展示；统计口径随 180 天留存清理变化，无独立趋势留存。
 - 整改自动会签人可按租户配置三档（CR-165：整表替换、空对象显式关闭、无覆盖回落全局 JSON 配置），创建任务也可按审批组整体带出会签人（CR-174：租户级组名 + 成员模板、与手填互斥），但仍无审批角色与组织架构选人，也不校验邮箱是否为本租户成员；自动模式通过人数固定为全员通过；配置非法只在读取/创建任务时告警并退回空或单人复验；自动带出的会签人不发通知。
 - 邮件通道已接整改提醒/升级、法规来源失败/恢复、自动建单失败与安全事件通知（CR-289）；同步告警仍只有 Webhook；整改提醒/升级/转派三类邮件正文已模板化（CR-171：内置中文默认模板、租户可按事件覆盖、占位符按事件白名单校验、主题保持 `[IDCA] <事件>：<标题>`），其它事件（法规来源告警等）仍为载荷 JSON 正文；无 HTML 模板；事件通知模板已支持测试发送（CR-301）与页面内预览（CR-305），整改通知模板已支持页面内预览与测试发送（CR-307）；占位符不做转义（纯文本邮件）；SMTP 密码为明文环境变量；收件人无订阅/退订与频率限制；无短信通道。
-- 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff；修订条号另附款/项结构化对齐，见 CR-178：按「（一）」项标记断行，款边界不可恢复（项前导整段算第 1 款），单条号 ≤20 条/总 8000 字符、超限截断，仅覆盖修订条号、历史记录不回溯）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条；已支持页码跳转（按来源独立草稿、越界钳到首/末页），CR-276；批量确认只覆盖当前页已勾选），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
+- 来源变化历史已支持逐字 diff（CR-144：存条文正文快照，上限 200 KB；字符级差异最多 10 条/60 段/段 300 字符/总 12000 字符，超限 `truncated`；快照超限或历史记录早于该功能则无 diff；修订条号另附款/项结构化对齐，见 CR-178：按「（一）」项标记断行，款边界不可恢复（项前导整段算第 1 款），单条号 ≤20 条/总 8000 字符、超限截断，仅覆盖修订条号、历史记录不回溯）与按确认状态、发现时间筛选、待确认总数、上一页/下一页分页（CR-145，每页 5 条；已支持页码跳转（按来源独立草稿、越界钳到首/末页），CR-276；批量确认支持所选（每页 5 条）与「确认全部待确认」跨页清空（CR-318：单条 UPDATE、幂等、二次确认写明不可撤销）），日期筛选只到天且按浏览器本地日界换算，确认不可撤销；留存清理仍由 `scripts/purge_law_source_changes.py` 按配置（默认 180 天、0 关闭）只删已确认记录，需部署侧 cron 调度、直接删除无归档，无人确认时未确认记录仍会持续增长。
 - 开放接口为 M2 试点最小闭环：仅 4 条只读路由（审查列表/详情、统计、归档投递状态），不提供审查创建、报告下载等写操作；按 Key 限流已实现（CR-179：进程内 1 秒滑动窗口 QPS——多副本按副本数放大；库内每日配额 `api_key_usage`——UTC 日界、检查与自增非同事务、边界可轻微超出；默认 5 QPS / 每日 10000 次、0 关闭；Key 级覆盖可在签发或 `POST /api/v1/api-keys/{id}/limits` 设置），请求级审计已实现（CR-180：逐请求落库、401 也记录但无 Key/租户归属、同步旁路写且失败不影响响应；页面由 CR-183 补上（`/open-api` 请求流水区），高 QPS 下每请求一次库写有写放大，未鉴权请求同样落库、恶意刷 401 会放大写入；留存默认 30 天由脚本 + cron 清理、全局配置不按租户区分）；版本化与弃用已支持（CR-182：`X-API-Version` 恒带、`IDCA_OPEN_API_DEPRECATED` 开关输出 `Deprecation`/`Sunset`，公开 `/meta` 与集成方 `/openapi.json` 子集；弃用只做信号、不做自动停服，不支持多版本并存）；Key 只存 SHA-256、明文丢失只能吊销重签，单租户有效上限 20，`last_used_at` 有 60 秒节流滞后；权限范围只有 `review:read` / `report:read`，不支持按资源/路径细分；租户隔离走应用层过滤（与后期表一致，无 RLS 迁移），PG 未复跑用例；管理接口已有前端页面（CR-183：`/open-api` 页含 Key 管理与请求流水，Key 区仅平台/租户管理员、审计员只读流水；流水已支持按筛选导出 CSV（上限 5000 条、带 BOM、导出写审计 `open_api_request_logs_exported`，超过上限时页面按筛选总数提示，CR-253）与 15 秒自动刷新（静默刷新不置加载态）（CR-185）），Key 列表已展示当日用量与生效每日配额（CR-184：`usage_today` / `daily_limit`，用尽标红），`api_key_usage` 留存清理由 `scripts/purge_api_key_usage.py` 按 `IDCA_OPEN_API_USAGE_RETENTION_DAYS`（默认 90、0 长期保留）执行，需部署侧 cron 调度；Key 列表另可按 Key 查看按日用量趋势（CR-186：`GET /api/v1/api-keys/{id}/usage-history`，`days` 1–90 默认 30、缺日补 0、日期升序，行内迷你柱状图与 7/30/90 窗口切换，无租户级聚合与多 Key 对比）；请求流水的筛选（Key ID / 状态码 / 起止日期）与页码已写入地址栏（非默认才写、状态码白名单、假日期回写比对回落、越界页钳到最后一页、草稿未点查询不写，CR-234），自动刷新开关与 Key 用量趋势展开状态仍不入 URL，页大小已支持 20/50/100（默认 20、`size` 入地址栏、切换回第 1 页，CR-250），页码跳转已支持（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-267），Key 筛选已改为下拉下钻（能列出 Key 时显示名称/前缀、值仍为 Key ID，无权限时保留手填，CR-274）。
 
 - 产品审查基建（CR-190）：抓取器仅允许 http/https、80/443 端口与公网 IP（含逐跳重定向复验），超时 10s、响应体 2 MB、Content-Type 限 html/xhtml/plain；不执行 JS、无 Cookie、不检查 robots/ToS（上线前需法务评估，建议出口白名单/代理）；DNS rebinding 的 TOCTOU 窗口未根除；快照 gzip 存库但尚无留存清理与人工复核入口；HTML 抽取为 stdlib HTMLParser，SPA 动态渲染、iframe 与 JS 注入的同意组件会漏检（观测标注 unknown 与误报提示，粘贴正文兜底）；观测规则（跟踪域名/CMP/同意关键词）为内置常量，后续可外置 YAML 并升版本；抓取尚无调用方，行为在 CR-191 接入产品审查服务后对外生效。

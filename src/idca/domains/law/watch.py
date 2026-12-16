@@ -30,7 +30,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law import alerts, updates
@@ -704,6 +704,34 @@ async def acknowledge_changes(
     await session.commit()
     await session.refresh(item)
     return acknowledged, pending
+
+
+async def acknowledge_all_changes(
+    session: AsyncSession, item: LawSourceWatch, *, actor_email: str = ""
+) -> int:
+    """确认该来源的全部待确认变化记录（跨页），返回本次实际确认条数。
+
+    已确认记录不动（幂等，第二次调用返回 0）；确认后若无待确认且来源仍为
+    `changed`，回到 `ok` 并清空最近变化条号——与 `acknowledge_changes` 同一终态。
+    """
+    now = datetime.now(UTC)
+    result = await session.execute(
+        update(LawSourceChange)
+        .where(
+            LawSourceChange.source_id == item.id,
+            LawSourceChange.acknowledged_at.is_(None),
+        )
+        .values(acknowledged_at=now, acknowledged_by=(actor_email or "")[:128])
+        .execution_options(synchronize_session=False)
+    )
+    acknowledged = int(result.rowcount or 0)
+    pending = await pending_change_count(session, item.id)
+    if pending == 0 and item.status == "changed":
+        item.status = "ok"
+        item.changed_sections = []
+    await session.commit()
+    await session.refresh(item)
+    return acknowledged
 
 
 def change_read(item: LawSourceChange) -> dict:

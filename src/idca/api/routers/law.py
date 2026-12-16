@@ -1215,6 +1215,54 @@ async def list_law_source_changes(
 
 
 @router.post(
+    "/sources/{source_id}/changes/ack-all",
+    response_model=ApiResponse[LawSourceChangeAckRead],
+)
+async def acknowledge_all_law_source_changes(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    source_id: str,
+) -> ApiResponse[LawSourceChangeAckRead]:
+    """确认该来源的全部待确认变化（跨页，含当前页未勾选的记录）。
+
+    无待确认时幂等返回 0；全部清空后来源回到正常，写审计
+    `law_source_changes_acknowledged`（detail 带 `mode=all`）。
+    """
+    item = await watch_service.get_source(session, source_id)
+    if item is None:
+        raise NotFoundError("法规来源不存在")
+    acknowledged = await watch_service.acknowledge_all_changes(
+        session, item, actor_email=user.email
+    )
+    pending_total = await watch_service.pending_change_count(session, item.id)
+    await record_audit(
+        session,
+        event="law_source_changes_acknowledged",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "source_id": item.id,
+            "law_code": item.law_code,
+            "mode": "all",
+            "acknowledged": acknowledged,
+            "pending_total": pending_total,
+            "source_status": item.status,
+        },
+    )
+    return ApiResponse(
+        data=LawSourceChangeAckRead(
+            acknowledged=acknowledged,
+            pending_total=pending_total,
+            source=LawSourceRead.model_validate(watch_service.source_read(item)),
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
     "/sources/{source_id}/changes/ack",
     response_model=ApiResponse[LawSourceChangeAckRead],
 )

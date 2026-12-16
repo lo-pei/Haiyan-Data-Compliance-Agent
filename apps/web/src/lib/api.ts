@@ -1276,6 +1276,15 @@ export function acknowledgeLawSourceChanges(
   );
 }
 
+export function acknowledgeAllLawSourceChanges(
+  sourceId: string,
+): Promise<LawSourceChangeAckResult> {
+  return request<LawSourceChangeAckResult>(
+    `/api/v1/law/sources/${sourceId}/changes/ack-all`,
+    { method: "POST" },
+  );
+}
+
 export function listLawSourceChanges(
   sourceId: string,
   params: {

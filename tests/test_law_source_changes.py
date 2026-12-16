@@ -9,10 +9,12 @@ from sqlalchemy import select
 
 from idca.domains.law import watch as watch_service
 from idca.domains.law.watch import (
+    acknowledge_all_changes,
     acknowledge_source,
     check_source,
     create_source,
     list_changes,
+    pending_change_count,
 )
 from idca.platform.models import LawSourceChange
 
@@ -84,6 +86,32 @@ async def test_check_source_records_history_and_ack_marks(session):
         )
     )
     assert len(history) == 2
+
+
+async def test_acknowledge_all_changes_cross_page_and_idempotent(session):
+    """确认全部：跨页清空待确认、来源回 ok，重复调用幂等返回 0。"""
+    source = await _make_source(session, "TESTACKALL")
+    await check_source(session, source, fetcher=_fetcher(TEXT_V1))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V2))
+    await check_source(session, source, fetcher=_fetcher(TEXT_V3))
+    assert await pending_change_count(session, source.id) == 2
+    assert source.status == "changed"
+
+    acknowledged = await acknowledge_all_changes(
+        session, source, actor_email="ops@example.com"
+    )
+    assert acknowledged == 2
+    assert await pending_change_count(session, source.id) == 0
+    assert source.status == "ok"
+    assert source.changed_sections == []
+
+    # 幂等：再次调用没有可确认的记录
+    assert await acknowledge_all_changes(session, source) == 0
+    rows, total = await list_changes(session, source.id)
+    assert total == 2
+    assert all(row.acknowledged_at is not None for row in rows)
+    # 首次确认人保留，不被幂等调用覆盖
+    assert all(row.acknowledged_by == "ops@example.com" for row in rows)
 
 
 async def test_list_changes_filters_by_acknowledged_and_window(session):
@@ -457,3 +485,70 @@ async def test_source_changes_api_batch_ack(client, tokens, monkeypatch):
     assert body["total"] == 2
     assert body["pending_total"] == 0
     assert all(item["acknowledged_by"] == "admin@idca.local" for item in body["items"])
+
+
+async def test_source_changes_api_ack_all(client, tokens, monkeypatch, session):
+    """确认全部接口：一次清空跨页待确认、来源回 ok、二次调用幂等、权限与审计。"""
+    created = await client.post(
+        SOURCES_PATH,
+        json={
+            "law_code": "TESTAAPI",
+            "url": "https://example.gov.cn/aapi",
+            "check_interval_minutes": 15,
+        },
+        headers=auth_header(tokens["admin"]),
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["data"]["id"]
+
+    texts = iter([TEXT_V1, TEXT_V2, TEXT_V3])
+
+    async def fake_fetch(url: str) -> str:
+        return next(texts)
+
+    monkeypatch.setattr(watch_service, "fetch_source", fake_fetch)
+    for _ in range(3):
+        checked = await client.post(
+            f"{SOURCES_PATH}/{source_id}/check", headers=auth_header(tokens["admin"])
+        )
+        assert checked.status_code == 200, checked.text
+
+    ack_all_path = f"{SOURCES_PATH}/{source_id}/changes/ack-all"
+    # 读权限不能确认全部
+    denied = await client.post(ack_all_path, headers=auth_header(tokens["reviewer"]))
+    assert denied.status_code == 403
+
+    first = await client.post(ack_all_path, headers=auth_header(tokens["admin"]))
+    assert first.status_code == 200, first.text
+    payload = first.json()["data"]
+    assert payload["acknowledged"] == 2
+    assert payload["pending_total"] == 0
+    assert payload["source"]["status"] == "ok"
+    assert payload["source"]["changed_sections"] == []
+
+    again = await client.post(ack_all_path, headers=auth_header(tokens["admin"]))
+    assert again.status_code == 200
+    assert again.json()["data"]["acknowledged"] == 0
+    assert again.json()["data"]["pending_total"] == 0
+
+    unknown = await client.post(
+        f"{SOURCES_PATH}/not-exist/changes/ack-all",
+        headers=auth_header(tokens["admin"]),
+    )
+    assert unknown.status_code == 404
+
+    from idca.platform.audit import list_audit_logs
+
+    rows, total = await list_audit_logs(
+        session, "00000000-0000-0000-0000-000000000001",
+        event="law_source_changes_acknowledged", limit=20,
+    )
+    assert total >= 2
+    all_mode = [row for row in rows if row.detail.get("mode") == "all"]
+    assert all_mode
+    # 审计按时间倒序：首条是幂等调用（acknowledged=0），首次调用在其后
+    assert any(
+        row.detail.get("source_id") == source_id
+        and row.detail.get("acknowledged") == 2
+        for row in all_mode
+    )

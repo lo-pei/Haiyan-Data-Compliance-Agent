@@ -6,6 +6,7 @@ import AppShell from "@/components/AppShell";
 import {
   ApiError,
   acknowledgeLawSource,
+  acknowledgeAllLawSourceChanges,
   acknowledgeLawSourceChanges,
   applyLawCorpusUpdate,
   approveLawCorpusUpdate,
@@ -1409,6 +1410,36 @@ export default function LawPage() {
       await loadSourceChanges(item, changeFilters[item.id] ?? "all");
     } catch (err) {
       setSourceError(err instanceof ApiError ? err.message : "批量确认失败，请稍后重试");
+    } finally {
+      setSourceBusy("");
+    }
+  }
+
+  /** 确认该来源的全部待确认变化（跨页，含当前筛选外与未勾选的记录）。 */
+  async function ackAllChanges(item: LawSource) {
+    const pending = changePending[item.id] ?? 0;
+    if (pending === 0) return;
+    if (
+      !window.confirm(
+        `确认全部 ${pending} 条待确认变化？该操作会跨越当前页与筛选，且确认不可撤销。`,
+      )
+    ) {
+      return;
+    }
+    setSourceBusy(item.id);
+    setSourceError("");
+    setSourceMessage("");
+    try {
+      const result = await acknowledgeAllLawSourceChanges(item.id);
+      setSourceMessage(
+        result.acknowledged === 0
+          ? "此前已全部确认，无需重复操作。"
+          : `已确认 ${result.acknowledged} 条变化，${item.law_code} 状态回到正常。`,
+      );
+      await refreshSources();
+      await loadSourceChanges(item, changeFilters[item.id] ?? "all");
+    } catch (err) {
+      setSourceError(err instanceof ApiError ? err.message : "确认全部失败，请稍后重试");
     } finally {
       setSourceBusy("");
     }
@@ -2903,6 +2934,18 @@ export default function LawPage() {
                                   className="underline underline-offset-4 hover:text-ink"
                                 >
                                   清空时间
+                                </button>
+                              ) : null}
+                              {(changePending[item.id] ?? 0) > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void ackAllChanges(item)}
+                                  disabled={sourceBusy === item.id}
+                                  className="text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                                >
+                                  {sourceBusy === item.id
+                                    ? "正在确认…"
+                                    : `确认全部待确认（${changePending[item.id]}）`}
                                 </button>
                               ) : null}
                               {pendingVisible.length > 0 ? (
