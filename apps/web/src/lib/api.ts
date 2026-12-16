@@ -1089,6 +1089,25 @@ export function downloadLawQaReport(recordId: string): Promise<void> {
   );
 }
 
+export function renameLawQaSession(
+  sessionId: string,
+  title: string,
+): Promise<{ session_id: string; title: string }> {
+  return request<{ session_id: string; title: string }>(
+    `/api/v1/law/qa-sessions/${sessionId}/title`,
+    { method: "PUT", body: JSON.stringify({ title }) },
+  );
+}
+
+export function clearLawQaSessionTitle(
+  sessionId: string,
+): Promise<{ session_id: string; cleared: boolean }> {
+  return request<{ session_id: string; cleared: boolean }>(
+    `/api/v1/law/qa-sessions/${sessionId}/title`,
+    { method: "DELETE" },
+  );
+}
+
 export function deleteLawQaSession(
   sessionId: string,
 ): Promise<{ deleted: boolean; session_id: string; records: number }> {

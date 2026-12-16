@@ -1208,15 +1208,23 @@ class LawQaSessionRead(BaseModel):
 
 
 class LawQaSessionSummaryRead(BaseModel):
-    """会话列表摘要：首条问题作标题，最后一条记录决定状态与更新时间。"""
+    """会话列表摘要：首条问题作标题（可被重命名覆盖），最后一条记录决定状态与时间。"""
 
     session_id: str
     title: str = ""
+    # 标题是否来自人工重命名（false 表示取首条问题）
+    custom_title: bool = False
     law_code: str = ""
     turns: int = 0
     last_status: Literal["answered", "refused"] = "answered"
     created_at: datetime
     updated_at: datetime
+
+
+class LawQaSessionRename(BaseModel):
+    """会话重命名：1–60 字符，去空格后不能为空。"""
+
+    title: str = Field(min_length=1, max_length=60)
 
 
 class LawQaSessionPage(BaseModel):

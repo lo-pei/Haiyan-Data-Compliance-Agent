@@ -1122,6 +1122,135 @@ async def test_delete_qa_session_scoped_and_audited(client, tokens, session, mon
     await session.commit()
 
 
+async def test_rename_qa_session(client, tokens, session, monkeypatch):
+    """重命名会话：覆盖首问标题、可清除回退、删除会话连带清理；权限/校验/审计。"""
+    from sqlalchemy import select as sa_select
+
+    from idca.platform.models import LawQaSessionTitle
+
+    _use_client(monkeypatch, _payload())
+    first = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["data"]["session_id"]
+    assert session_id
+    second = await client.post(
+        ASK_PATH,
+        json={
+            "question": "向境外提供个人信息需要单独同意吗",
+            "law": "TESTQA",
+            "session_id": session_id,
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert second.status_code == 200, second.text
+
+    title_url = f"/api/v1/law/qa-sessions/{session_id}/title"
+    # 无 law:write 的角色不能重命名
+    denied = await client.put(
+        title_url, json={"title": "查阅权专题"}, headers=auth_header(tokens["reviewer"])
+    )
+    assert denied.status_code == 403
+
+    renamed = await client.put(
+        title_url,
+        json={"title": "  查阅权专题  "},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["data"] == {
+        "session_id": session_id,
+        "title": "查阅权专题",
+    }
+
+    listing = await client.get(
+        "/api/v1/law/qa-sessions?limit=50",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    row = next(
+        item
+        for item in listing.json()["data"]["items"]
+        if item["session_id"] == session_id
+    )
+    assert row["title"] == "查阅权专题"
+    assert row["custom_title"] is True
+
+    # 空白标题 422；超长 422；未知会话 404
+    blank = await client.put(
+        title_url, json={"title": "   "}, headers=auth_header(tokens["admin"])
+    )
+    assert blank.status_code == 422
+    too_long = await client.put(
+        title_url, json={"title": "长" * 61}, headers=auth_header(tokens["admin"])
+    )
+    assert too_long.status_code == 422
+    missing = await client.put(
+        "/api/v1/law/qa-sessions/not-exist/title",
+        json={"title": "x"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert missing.status_code == 404
+
+    # 清除覆盖 → 回退首问标题；再次清除幂等
+    cleared = await client.delete(title_url, headers=auth_header(tokens["admin"]))
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["cleared"] is True
+    again = await client.delete(title_url, headers=auth_header(tokens["admin"]))
+    assert again.status_code == 200
+    assert again.json()["data"]["cleared"] is False
+    listing = await client.get(
+        "/api/v1/law/qa-sessions?limit=50",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    row = next(
+        item
+        for item in listing.json()["data"]["items"]
+        if item["session_id"] == session_id
+    )
+    assert row["title"].startswith("个人信息的查阅权如何行使")
+    assert row["custom_title"] is False
+
+    # 审计只记长度不记原文；清除留痕
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_session_renamed", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["session_id"] == session_id
+    assert rows[0].detail["title_chars"] == len("查阅权专题")
+    assert "title" not in rows[0].detail
+    cleared_rows, cleared_total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_session_title_cleared", limit=5
+    )
+    assert cleared_total >= 2
+
+    # 租户隔离：其他租户的会话列表不含该会话
+    outsider_list = await client.get(
+        "/api/v1/law/qa-sessions?limit=50",
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert all(
+        item["session_id"] != session_id
+        for item in outsider_list.json()["data"]["items"]
+    )
+
+    # 删除会话时连带清理标题覆盖：重建同名会话不会「复活」旧标题
+    await client.put(
+        title_url, json={"title": "复活检查"}, headers=auth_header(tokens["admin"])
+    )
+    await client.delete(
+        f"/api/v1/law/qa-sessions/{session_id}", headers=auth_header(tokens["admin"])
+    )
+    leftover = await session.scalar(
+        sa_select(LawQaSessionTitle.id).where(
+            LawQaSessionTitle.session_id == session_id
+        )
+    )
+    assert leftover is None
+
+
 async def test_list_qa_sessions(client, tokens, monkeypatch):
     """会话列表按最近更新倒序：首条问题作标题、轮次与状态取最后一条。"""
     _use_client(monkeypatch, _payload())

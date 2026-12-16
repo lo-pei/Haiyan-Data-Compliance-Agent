@@ -15,8 +15,10 @@ import {
   createLawCorpusUpdate,
   createLawSource,
   decideLawCorpusRollback,
+  clearLawQaSessionTitle,
   deleteLawQaRecord,
   deleteLawQaSession,
+  renameLawQaSession,
   discardLawCorpusUpdate,
   downloadLawQaReport,
   downloadLawQaSessionReport,
@@ -817,6 +819,35 @@ export default function LawPage() {
       await downloadLawQaSessionReport(sessionId);
     } catch (err) {
       setAskSessionsError(err instanceof ApiError ? err.message : "导出会话失败");
+    }
+  }
+
+  /** 重命名会话：留空恢复首问标题（清除覆盖）；仅 law:write 可用。 */
+  async function renameAskSession(
+    sessionId: string,
+    currentTitle: string,
+    isCustom: boolean,
+  ) {
+    const input = window.prompt(
+      "会话标题（1–60 字；留空恢复为首条问题）",
+      isCustom ? currentTitle : "",
+    );
+    if (input === null) return;
+    const title = input.trim();
+    setAskSessionsError("");
+    if (title.length > 60) {
+      setAskSessionsError("标题不能超过 60 字");
+      return;
+    }
+    try {
+      if (title === "") {
+        if (isCustom) await clearLawQaSessionTitle(sessionId);
+      } else {
+        await renameLawQaSession(sessionId, title);
+      }
+      await loadAskSessions();
+    } catch (err) {
+      setAskSessionsError(err instanceof ApiError ? err.message : "重命名会话失败");
     }
   }
 
@@ -1667,9 +1698,25 @@ export default function LawPage() {
                         {item.turns} 轮 · {item.law_code || "全部法规"} ·{" "}
                         {item.last_status === "answered" ? "已回答" : "拒答"} · 最近{" "}
                         {formatTime(item.updated_at)}
+                        {item.custom_title ? " · 已重命名" : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void renameAskSession(
+                              item.session_id,
+                              item.title,
+                              Boolean(item.custom_title),
+                            )
+                          }
+                          className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+                        >
+                          重命名
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => void exportAskSession(item.session_id)}

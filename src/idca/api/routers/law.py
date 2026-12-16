@@ -29,6 +29,7 @@ from idca.api.schemas import (
     LawQaReferenceCheckRead,
     LawQaSessionPage,
     LawQaSessionRead,
+    LawQaSessionRename,
     LawQaSessionSummaryRead,
     LawSourceChangeAck,
     LawSourceChangeAckRead,
@@ -426,6 +427,64 @@ async def delete_qa_session(
     )
     return ApiResponse(
         data={"deleted": True, "session_id": session_id, "records": deleted},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.put("/qa-sessions/{session_id}/title", response_model=ApiResponse[dict])
+async def rename_qa_session(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    session_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,36}$")],
+    payload: LawQaSessionRename,
+) -> ApiResponse[dict]:
+    """重命名会话（覆盖首问标题）：只改展示标题，不改问答记录。"""
+    title = payload.title.strip()
+    if not title:
+        raise InvalidPayloadError("标题不能为空白")
+    try:
+        clean = await qa_history.set_session_title(
+            session, user.tenant_id, session_id, title, actor=user.email
+        )
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
+    await record_audit(
+        session,
+        event="law_qa_session_renamed",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        # 标题可能含业务信息：审计只记长度，不记原文
+        detail={"session_id": session_id, "title_chars": len(clean)},
+    )
+    return ApiResponse(
+        data={"session_id": session_id, "title": clean},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.delete("/qa-sessions/{session_id}/title", response_model=ApiResponse[dict])
+async def clear_qa_session_title(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    session_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,36}$")],
+) -> ApiResponse[dict]:
+    """清除会话标题覆盖，回到首问标题（幂等，没有覆盖也返回 200）。"""
+    cleared = await qa_history.clear_session_title(session, user.tenant_id, session_id)
+    await record_audit(
+        session,
+        event="law_qa_session_title_cleared",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"session_id": session_id, "cleared": cleared},
+    )
+    return ApiResponse(
+        data={"session_id": session_id, "cleared": cleared},
         trace_id=getattr(request.state, "trace_id", ""),
     )
 

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-16 · 对应版本 `v0.276.0` · 对应 CR [CR-20261216-316](2026/CR-20261216-316-reviewer-note-run-level-undo.md)
+> 最后更新：2026-12-16 · 对应版本 `v0.277.0` · 对应 CR [CR-20261216-317](2026/CR-20261216-317-law-qa-session-rename.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.276.0` |
+| 当前版本 | `v0.277.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -38,7 +38,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0070，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0071，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -279,6 +279,7 @@
 | 工作台批量发起回首页 | `runBatchReviews` 成功后 `setPageIndex(0)` 并显式 `refresh(0)`（避免回调默认参数取旧闭包页码），地址栏 `page` 随既有 URL 回写 effect 清除，新发起的审查直接出现在列表顶部；单条重试**保持当前页**（重试原地重跑、`created_at` 与排序位置不变，重置反而丢失位置——与旧 STATE 描述不同，按排序语义处理）；纯前端（CR-314） |
 | 复核意见已处理撤销 | `ProductService.unacknowledge_notes`（整批校验，只清空已处理行的 `acknowledged_at`/`acknowledged_by`，未处理幂等跳过，一次提交；行上不留撤销人）+ `POST /product-reviews/{id}/reviewer-notes/unacknowledge-batch`（`review:write`，`note_ids` 1–100，请求模型 `ProductReviewerNoteUnacknowledgeBatchRequest`）；审计 `product_reviewer_notes_unacknowledged`（product_review_id、note_ids、run_ids、count）；产品审查页已处理意见行新增「撤销已处理」（按意见记录忙状态、与忽略/批量按钮互斥禁用）；与「忽略」互相独立；无迁移（CR-315） |
 | 复核意见 run 级撤销 | run 工具栏按状态分组渲染至多四个按钮：待处理非空显示「本 run 全部标记已处理（n）/ 全部忽略（n）」，已处理非空显示「本 run 全部撤销已处理（n）」，已忽略非空显示「本 run 全部撤销忽略（n）」；撤销复用既有 `unacknowledge-batch` / `unignore-batch`（1–100、幂等）；新增两个 run 级忙状态，run 级与单条按钮共享互斥禁用；同时具备两种标记的意见分别计入两个撤销计数；纯前端（CR-316） |
+| 问答会话重命名 | 迁移 0071 新建 `law_qa_session_titles`（租户 + 会话编号唯一、标题 ≤60、更新人/时间）；`list_sessions` 覆盖优先并返回 `custom_title`；`set_session_title`（要求会话存在，否则 404）/ `clear_session_title`（幂等）；`PUT /law/qa-sessions/{id}/title`（`law:write`，去空格后 1–60，审计 `law_qa_session_renamed` 只记 `title_chars`）与 `DELETE .../title`（审计 `law_qa_session_title_cleared`）；`delete_session` 连带删除覆盖行（删除后重建同名会话不复活标题）；`/law` 最近会话行「重命名」（`canWrite`、prompt 预填、留空清除）与「已重命名」标记（CR-317） |
 
 ## 3. 接口清单
 
@@ -365,7 +366,9 @@
 | GET | `/api/v1/law/qa-sessions` | `law:read`，多轮会话列表：只统计 `session_id` 非空记录，按最近更新倒序，返回首问标题、法规、轮次、最后状态与时间；`limit` 1–50 默认 10、`offset` ≥0（CR-310） |
 | GET | `/api/v1/law/qa-sessions/{session_id}` | `law:read`，按会话读取问答记录（时间升序、≤50 条、含每轮 `result` 快照）；不存在或跨租户 404 |
 | GET | `/api/v1/law/qa-sessions/{session_id}/report` | `law:read`，导出整段会话 Markdown（会话信息 + 逐轮问答，≤50 轮）；空会话/跨租户 404；审计 `law_qa_session_exported`（session_id、records）（CR-311） |
-| DELETE | `/api/v1/law/qa-sessions/{session_id}` | `law:write`，删除整段会话的全部问答记录（租户内硬删除、不可恢复、不入归档）；0 条即 404；审计 `law_qa_session_deleted`（session_id、records）；返回 `{deleted, session_id, records}`（CR-312） |
+| DELETE | `/api/v1/law/qa-sessions/{session_id}` | `law:write`，删除整段会话的全部问答记录（租户内硬删除、不可恢复、不入归档）；0 条即 404；连带删除标题覆盖；审计 `law_qa_session_deleted`（session_id、records）；返回 `{deleted, session_id, records}`（CR-312） |
+| PUT | `/api/v1/law/qa-sessions/{session_id}/title` | `law:write`，重命名会话（去空格后 1–60 字、空白 422、会话不存在 404）；写审计 `law_qa_session_renamed`（session_id、title_chars，不记原文）；返回 `{session_id, title}`（CR-317） |
+| DELETE | `/api/v1/law/qa-sessions/{session_id}/title` | `law:write`，清除会话标题覆盖（幂等，无覆盖返回 `cleared:false`）；写审计 `law_qa_session_title_cleared`；返回 `{session_id, cleared}`（CR-317） |
 | GET | `/api/v1/law/qa-records` | `law:read`，租户内问答记录分页（`limit` / `offset`），时间倒序；可按 `status`（`answered` / `refused`，其它值 422）/ `law_code`（去空格转大写精确匹配）/ `keyword`（问题原文包含匹配）/ `since` / `until`（按提问时间闭区间，ISO 转 UTC，倒置 422）过滤，计数与查询同条件；摘要不含完整快照（CR-227） |
 | GET | `/api/v1/law/qa-records/{id}` | `law:read`，问答详情（含 `result` 快照），跨租户 404 |
 | GET | `/api/v1/law/qa-records/feedback-stats` | `law:read`，问答反馈汇总：`total` / `helpful` / `unhelpful` / `unrated` / `helpful_ratio`（3 位小数，只算有反馈记录）与 `by_law[]`（法规代号、总数、好评、差评、好评率，总数降序）；可选 `since` / `until`（按提问时间闭区间，倒置 422）与 `by_prompt[]`（Prompt 版本同口径分组）与 `by_reason[]`（差评原因代码、中文标签与计数，只统计差评，空代码为「未注明原因」，计数降序）；租户内聚合，不含原文 |
@@ -469,7 +472,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 798 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 799 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -520,7 +523,7 @@ docker compose up -d --build
 - 整改附件只有上传/列表/下载/删除：无在线预览、缩略图、版本与备注，不按类型筛选；租户总量配额（默认 500 MB）与单任务数量上限（默认 20）均可按租户覆盖（CR-164；未配置回落全局、0 不限制），用量与配额占用可在设置页查看（CR-214：`GET /remediation/attachments/usage`，读时聚合、无缓存），并发上传仍可能略微超出；无病毒扫描；删除任务只级联删记录，磁盘文件需运维按租户目录清理；任务关闭后仍可继续追加附件。
 - 通知投递记录已提供租户内列表、单条手动重投与时间范围过滤（`/deliveries`），列表不含原始载荷（详情接口已返回解析后的载荷与签名）；成功率已支持近 N 天聚合、失败最多事件 top、按通道分组、逐日趋势与失败原因固定桶 top5（CR-201/204/206：租户内、窗口 1–30 天、UTC 日界；原因归类为关键词启发式、长尾落「其他」，已支持按原因桶筛选（CR-233，读时过滤、只筛失败记录、未知桶 422），统计条的原因分布可点击下钻（再次点击清除、下钻时状态自动切到失败，CR-241）；支持任意起止窗口 since/until（两端必填、≤90 天，CR-208；前端统计跟随列表日期筛选，单边回落近 7 天；列表筛选条提供近 7/30/90 天与清除快捷区间，CR-221）），批量重投上限 20 条；日期筛选只到天（快捷区间与手填共用同一状态）；状态/事件/通道/日期/关联对象筛选与页码已写入地址栏（非默认才写、非法值回落、越界页钳到最后一页，CR-222 / CR-286 / CR-294），页大小 15/30/50 亦入地址栏（`size`，非默认才写，CR-251），页码跳转已支持（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-265），详情展开与勾选仍不入 URL；载荷明文保存标题、责任人邮箱等内部信息，无加密；留存清理需外部调度，只清 90 天前的已送达记录，失败记录长期保留；手动重投不受 5 次上限约束；法规来源告警用默认租户，只有默认租户可见；重试已带确定性抖动（`IDCA_ALERT_DELIVERY_RETRY_JITTER_RATIO` 默认 0.1，CR-226），但仍无并发锁，多副本同时跑脚本可能重复投递。
 - DPIA 为确定性问卷评分：模板不可按租户自定义、无附件与审批流、无评估人/复核人双签；再评估已支持（CR-278：`previous_id` 单向链 + `version` 自增，只能基于最新版本继续、场景须一致，历史记录不可原地修改；版本对比只读展示两条记录的分值与选项差异，不重算逐题分值、不显示模板已删除的题目）；报告支持 Markdown、Word 与 PDF（PDF 依赖系统字体或 `IDCA_PDF_FONT_PATH`，缺失时 503；API 镜像已装文泉驿微米黑）；Word 已有封面与页眉页脚（页脚含 PAGE 页码域）；PDF 已带封面与页脚页码（共享 `platform/pdf.py` 基建，CR-162）；Word 版式可随租户切换（与审查报告共用三套内置版式，CR-177）；页面已提供（`/dpia`），评估记录分页与页大小（10/20/50）已写入地址栏（非默认才写、越界页钳到最后一页，CR-245），页码跳转已支持（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-269）。
-- 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答已支持多轮会话（CR-306：记录带 `session_id`、同会话带入最近 4 轮、`GET /law/qa-sessions/{id}` 恢复、Prompt 升 `law-qa-v2`），仍无可信度阈值拒答、无缓存/限流/流式输出；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出、可反馈（CR-158）、可按状态/法规/关键词/提问时间筛选（时间筛选见 CR-227），记录列表默认每页 5 条、可切换 5/10/20（切换回第 1 页，CR-235；页码与页大小已写入地址栏，`qaPage` / `qaSize` 非默认才写、非法值回落、越界页钳到最后一页，CR-256），支持上一页/下一页与页码跳转（「跳至 __ 页」按 1 起、空/非数字不动作、越界钳到首/末页，CR-228 / CR-259），问答筛选（状态/法规/关键词/时间）与页码/页大小一并写入地址栏（`qaStatus`/`qaLaw`/`qaKeyword`/`qaSince`/`qaUntil`，状态白名单、日期需可解析、非法值回落并清理，CR-257），反馈统计时间窗口（`fbSince`/`fbUntil`）也写入地址栏、只影响统计看板（CR-260），条文检索的关键词/法规/条号与页码同样写入地址栏（`searchQ`/`searchLaw`/`searchArticle`/`searchPage`，非默认才写、越界页钳到最后一页，CR-273），支持单条删除（CR-213：`law:write`、硬删除、审计只记元信息）与先归档再删除的留存清理（CR-211：按租户 gzip → 密钥环加密 → SHA-256 清单 → HMAC 签名 → S3/HTTP 投递，任一环节失败不删），但单条删除不入归档、会话编号已写入地址栏（`qaSession`，刷新/分享可恢复整段会话，CR-308；问题与答案正文不入地址栏）、最近会话列表已提供（CR-310：按最近更新倒序、标题取首问、最多 10 个）、会话可整段导出 Markdown（CR-311：会话信息与逐轮问答、上限 50 轮、审计只记编号与轮次）、可整段删除（CR-312：`law:write`、硬删除不入归档、审计只记编号与条数）、无人工修订。
+- 法规库语料为三部法律全文共 210 条（个保法 74、数安法 55、网安法 2025 修正版 81；官方文本录入并交叉核对），用于检索定位与引用溯源，对外引用须以官方发布文本为准；网安法修正版的在线第二官方来源不可得（法规数据库站点为 SPA），`source_url` 暂为数据库首页；尚未收录行政法规、司法解释与国标；检索为关键词 + 权重，无向量、BM25、同义词扩展与 rerank；问答已支持多轮会话（CR-306：记录带 `session_id`、同会话带入最近 4 轮、`GET /law/qa-sessions/{id}` 恢复、Prompt 升 `law-qa-v2`），仍无可信度阈值拒答、无缓存/限流/流式输出；语料全局单版本，不支持租户私有制度库；前端检索与问答页面已提供（`/law`），问答记录已按租户落库并可导出、可反馈（CR-158）、可按状态/法规/关键词/提问时间筛选（时间筛选见 CR-227），记录列表默认每页 5 条、可切换 5/10/20（切换回第 1 页，CR-235；页码与页大小已写入地址栏，`qaPage` / `qaSize` 非默认才写、非法值回落、越界页钳到最后一页，CR-256），支持上一页/下一页与页码跳转（「跳至 __ 页」按 1 起、空/非数字不动作、越界钳到首/末页，CR-228 / CR-259），问答筛选（状态/法规/关键词/时间）与页码/页大小一并写入地址栏（`qaStatus`/`qaLaw`/`qaKeyword`/`qaSince`/`qaUntil`，状态白名单、日期需可解析、非法值回落并清理，CR-257），反馈统计时间窗口（`fbSince`/`fbUntil`）也写入地址栏、只影响统计看板（CR-260），条文检索的关键词/法规/条号与页码同样写入地址栏（`searchQ`/`searchLaw`/`searchArticle`/`searchPage`，非默认才写、越界页钳到最后一页，CR-273），支持单条删除（CR-213：`law:write`、硬删除、审计只记元信息）与先归档再删除的留存清理（CR-211：按租户 gzip → 密钥环加密 → SHA-256 清单 → HMAC 签名 → S3/HTTP 投递，任一环节失败不删），但单条删除不入归档、会话编号已写入地址栏（`qaSession`，刷新/分享可恢复整段会话，CR-308；问题与答案正文不入地址栏）、最近会话列表已提供（CR-310：按最近更新倒序、标题取首问、最多 10 个）、会话可重命名（CR-317：覆盖表持久化、`custom_title` 回显、清除回退首问、删除会话连带清理覆盖；无标题历史、无并发控制；被留存清理清空的会话覆盖行会残留）、整段导出 Markdown（CR-311：会话信息与逐轮问答、上限 50 轮、审计只记编号与轮次）、可整段删除（CR-312：`law:write`、硬删除不入归档、审计只记编号与条数）、无人工修订。
 - 法规更新流水线为「提交 → 比对 → 确认 → 应用」的人工流程：站点抓取与定时比对已由来源监听补上（见下一条），但仍需人工下载语料；会签人可按租户「法规代码 → 会签人」配置自动带出（CR-172：精确代码 → `*` 默认组、无全局回落、未配置仍需手填），也可在创建时按租户审批组整体带出（CR-174：组名 + 成员模板、与手填互斥、未知组 422；仍无组织架构选人，也不校验邮箱是否为本租户成员）；驳回即弃用、不能原单修改重提；只允许回滚最近一次应用，避免覆盖后续修订；快照只存变化/删除条文；回滚需 `law:write`，配置了会签人的更新单回滚须经同一批会签人按同一阈值通过（CR-173：登记为申请可撤回、驳回即取消可重新申请、达阈值先复检再执行、未配置会签人的仍立即执行），会签人不发通知；差异为文本行级 diff（限 120 行），另附结构化款/项对齐与并排视图（CR-175：按行拆款/项、同类型下标配对、每侧 ≤60 单元/变化 ≤60 条/单条 ≤500 字符超限截断；项只认行首中文数字标记，目与表格不识别）；删除条文引用检查已补（CR-150：更新单标注仍被内置规则引用的删除条文，详情按租户现算问答引用、只扫描最近 5000 条、条号粒度、不逐条定位失效答案）；更新单与语料全租户共享；更新单已有留存清理（CR-217：只删过期且终结的单据，pending 保留、监听引用跳过、无归档），语料表本身随更新覆盖不清理。
 - 法规来源监听在整页文本指纹之外补了按「第X条」切段的逐段指纹：只认行首或空白后的条号（正文引用不算），只支持中文数字条号与条级粒度，款/项/目、阿拉伯数字条号、表格与无标题页面仍只能整页判变化；只给受影响条号、不给段内 diff；`changed_sections` 只保留最近一次且确认后清空；单次抓取有超时但无并发限制与 robots/频率控制；失败按连续次数 2 的幂退避（首次失败仍按原间隔，封顶 `IDCA_LAW_WATCH_BACKOFF_MAX_MINUTES` 默认 7 天；抖动为确定性偏移、比例由 `IDCA_LAW_WATCH_BACKOFF_JITTER_RATIO` 配置，默认 0.1、上限 1/3、越界启动报错，只打散失败后的重试时刻（未到封顶时上下浮动，到封顶后自封顶值向下偏移；间隔本身等于封顶的源不打散，保证不早于来源间隔），正常巡检间隔不抖动，多副本巡检轮次已按 `IDCA_WATCH_INSTANCE_INDEX/COUNT` 错峰启动（尽力而为，不保证只跑一次）），跨 `IDCA_LAW_WATCH_ALERT_THRESHOLD`（默认 2）与恢复时推 Webhook（单 URL 全局、无签名，投递记录与失败重试已由 CR-114 补上），未配置时只有来源状态与审计；不支持 JS 渲染、编码识别、ETag/Last-Modified 条件请求与代理配置；检测到变化默认不自动生成更新单（`IDCA_LAW_WATCH_AUTO_DRAFT` 开启后自动建待审单，同法规未动过会签的草稿会跨来源合并：草稿里仍是现行原文的条号换用新修订、两边修订不一致时保留先到版本并把冲突条号写进备注，人工更新单不参与；建单失败按同一告警通道推一次 `law_source_draft_failed` 并落投递记录）；变化判定时保存条文正文快照并生成条级字符级差异（CR-144：快照上限 200 KB、最多 10 条/段 60 段/段 300 字符/总 12000 字符，超限只给 `truncated`；快照超限即无 diff），多来源一致性只按条号先到先得、其余条号不交叉校验；来源只能停用不能删除，无租户隔离（变化历史由 CR-137 的脚本按保留期清理已确认记录）；进程内巡检（默认关闭）多副本会各跑一次（已支持启动错峰），仍需单副本或改用 cron 脚本保证严格只跑一次。
 - 数据地图内嵌字段级热力（单租户上限 2000 字段、单资产卡片最多 80 个方块、超出提示截断），字段热力无独立页面；地图可导出 CSV / Excel：资产汇总或字段明细（CR-280：字段明细一行一字段、复用台账列、支持按字段名不区分大小写筛选、上限 1 万条；热力快照 2000 上限不影响导出）；资产/字段无改名接口。

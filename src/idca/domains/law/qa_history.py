@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from idca.platform.models import LawQaRecord
+from idca.platform.models import LawQaRecord, LawQaSessionTitle
 
 # 差评原因分类：代码 → 中文标签。代码落库与统计聚合，标签供接口与页面展示。
 FEEDBACK_REASONS: dict[str, str] = {
@@ -175,6 +175,16 @@ async def list_sessions(
     for item in records:
         grouped.setdefault(item.session_id, []).append(item)
 
+    titles = {
+        row.session_id: row.title
+        for row in await session.scalars(
+            select(LawQaSessionTitle).where(
+                LawQaSessionTitle.tenant_id == tenant_id,
+                LawQaSessionTitle.session_id.in_(session_ids),
+            )
+        )
+    }
+
     summaries: list[dict] = []
     for session_id, _updated in page:
         items = grouped.get(session_id) or []
@@ -182,10 +192,12 @@ async def list_sessions(
             continue
         first = items[0]
         last = items[-1]
+        custom = titles.get(session_id) or ""
         summaries.append(
             {
                 "session_id": session_id,
-                "title": first.question[:120],
+                "title": custom or first.question[:120],
+                "custom_title": bool(custom),
                 "law_code": first.law_code,
                 "turns": len(items),
                 "last_status": last.status,
@@ -194,6 +206,66 @@ async def list_sessions(
             }
         )
     return summaries, int(total or 0)
+
+
+async def set_session_title(
+    session: AsyncSession,
+    tenant_id: str,
+    session_id: str,
+    title: str,
+    *,
+    actor: str = "",
+) -> str:
+    """为会话设置标题覆盖；会话不存在（租户内无记录）时抛 `LookupError`。
+
+    标题长度由路由层先行校验；这里只做去空格与兜底截断。
+    """
+    exists = await session.scalar(
+        select(func.count())
+        .select_from(LawQaRecord)
+        .where(
+            LawQaRecord.tenant_id == tenant_id,
+            LawQaRecord.session_id == session_id,
+        )
+    )
+    if not int(exists or 0):
+        raise LookupError("会话不存在")
+    clean = title.strip()[:60]
+    row = await session.scalar(
+        select(LawQaSessionTitle).where(
+            LawQaSessionTitle.tenant_id == tenant_id,
+            LawQaSessionTitle.session_id == session_id,
+        )
+    )
+    if row is None:
+        row = LawQaSessionTitle(
+            tenant_id=tenant_id,
+            session_id=session_id,
+            title=clean,
+            updated_by=(actor or "")[:120],
+        )
+        session.add(row)
+    else:
+        row.title = clean
+        row.updated_by = (actor or "")[:120]
+    await session.commit()
+    return clean
+
+
+async def clear_session_title(
+    session: AsyncSession, tenant_id: str, session_id: str
+) -> bool:
+    """清除会话标题覆盖，返回是否确有覆盖被删除（幂等）。"""
+    result = await session.execute(
+        delete(LawQaSessionTitle)
+        .where(
+            LawQaSessionTitle.tenant_id == tenant_id,
+            LawQaSessionTitle.session_id == session_id,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return bool(result.rowcount)
 
 
 async def record_feedback(
@@ -349,6 +421,15 @@ async def delete_session(
         .where(
             LawQaRecord.tenant_id == tenant_id,
             LawQaRecord.session_id == session_id,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    # 会话标题覆盖随会话一并清理，避免删除后重建同名会话时标题「复活」
+    await session.execute(
+        delete(LawQaSessionTitle)
+        .where(
+            LawQaSessionTitle.tenant_id == tenant_id,
+            LawQaSessionTitle.session_id == session_id,
         )
         .execution_options(synchronize_session=False)
     )

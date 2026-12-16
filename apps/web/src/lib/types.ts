@@ -752,6 +752,7 @@ export type LawQaSession = {
 export type LawQaSessionSummary = {
   session_id: string;
   title: string;
+  custom_title?: boolean;
   law_code: string;
   turns: number;
   last_status: "answered" | "refused";

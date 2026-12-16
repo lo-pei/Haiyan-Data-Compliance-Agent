@@ -770,6 +770,30 @@ class LawQaRecord(Base):
     )
 
 
+class LawQaSessionTitle(Base):
+    """法规问答会话标题覆盖：会话由记录聚合推导，重命名以覆盖表持久化。
+
+    按租户隔离；同一会话至多一行。会话记录全部删除后覆盖行不再被读取，
+    随会话删除接口一并清理。
+    """
+
+    __tablename__ = "law_qa_session_titles"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "session_id", name="uq_law_qa_session_titles_tenant_session"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    session_id: Mapped[str] = mapped_column(String(36))
+    title: Mapped[str] = mapped_column(String(60))
+    updated_by: Mapped[str] = mapped_column(String(120), default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class LawArticle(Base):
     """法规条文：全租户共享的公共参考数据，按「法规代码 + 条文号」唯一。
 
