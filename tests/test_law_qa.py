@@ -1029,6 +1029,99 @@ async def test_export_qa_session_report(client, tokens, session, monkeypatch):
     assert missing.status_code == 404
 
 
+async def test_delete_qa_session_scoped_and_audited(client, tokens, session, monkeypatch):
+    """整段删除：仅 law:write、租户内生效、返回条数与审计；其他会话保留。"""
+    from idca.domains.law.qa_history import save_record
+
+    _use_client(monkeypatch, _payload())
+    first = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    session_a = first.json()["data"]["session_id"]
+    assert session_a
+    second = await client.post(
+        ASK_PATH,
+        json={
+            "question": "向境外提供个人信息需要单独同意吗",
+            "law": "TESTQA",
+            "session_id": session_a,
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert second.status_code == 200, second.text
+    other = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的复制权如何实现", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    session_b = other.json()["data"]["session_id"]
+    assert session_b and session_b != session_a
+
+    # 无 law:write 的角色不能删除
+    denied = await client.delete(
+        f"/api/v1/law/qa-sessions/{session_a}", headers=auth_header(tokens["reviewer"])
+    )
+    assert denied.status_code == 403
+
+    # 跨租户会话对管理员不可见（404 且记录保留）
+    foreign = await save_record(
+        session,
+        tenant_id=TENANT_B,
+        created_by="outsider@idca.local",
+        question="其他租户的会话",
+        law_code="TESTQA",
+        result={"status": "answered"},
+        session_id="foreign-session",
+    )
+    cross = await client.delete(
+        "/api/v1/law/qa-sessions/foreign-session", headers=auth_header(tokens["admin"])
+    )
+    assert cross.status_code == 404
+    assert foreign.id  # 仍在库中（跨租户未删）
+
+    deleted = await client.delete(
+        f"/api/v1/law/qa-sessions/{session_a}", headers=auth_header(tokens["admin"])
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["data"] == {
+        "deleted": True,
+        "session_id": session_a,
+        "records": 2,
+    }
+
+    gone = await client.get(
+        f"/api/v1/law/qa-sessions/{session_a}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert gone.status_code == 404
+    kept = await client.get(
+        f"/api/v1/law/qa-sessions/{session_b}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert kept.status_code == 200
+    assert kept.json()["data"]["total"] == 1
+    missing = await client.delete(
+        f"/api/v1/law/qa-sessions/{session_a}", headers=auth_header(tokens["admin"])
+    )
+    assert missing.status_code == 404
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_session_deleted", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["session_id"] == session_a
+    assert rows[0].detail["records"] == 2
+    assert "question" not in rows[0].detail
+    assert "conclusion" not in rows[0].detail
+
+    # 清理跨租户种子记录，避免影响其他用例的租户隔离断言
+    await session.delete(foreign)
+    await session.commit()
+
+
 async def test_list_qa_sessions(client, tokens, monkeypatch):
     """会话列表按最近更新倒序：首条问题作标题、轮次与状态取最后一条。"""
     _use_client(monkeypatch, _payload())

@@ -1089,6 +1089,15 @@ export function downloadLawQaReport(recordId: string): Promise<void> {
   );
 }
 
+export function deleteLawQaSession(
+  sessionId: string,
+): Promise<{ deleted: boolean; session_id: string; records: number }> {
+  return request<{ deleted: boolean; session_id: string; records: number }>(
+    `/api/v1/law/qa-sessions/${sessionId}`,
+    { method: "DELETE" },
+  );
+}
+
 export function downloadLawQaSessionReport(sessionId: string): Promise<void> {
   return downloadFile(
     `/api/v1/law/qa-sessions/${sessionId}/report`,

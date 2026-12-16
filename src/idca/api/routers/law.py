@@ -400,6 +400,36 @@ async def get_qa_session(
     )
 
 
+@router.delete("/qa-sessions/{session_id}", response_model=ApiResponse[dict])
+async def delete_qa_session(
+    request: Request,
+    session: SessionDep,
+    user: LawWriteUser,
+    session_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,36}$")],
+) -> ApiResponse[dict]:
+    """删除整段多轮会话的全部问答记录（硬删除，写审计，不入归档）。
+
+    按留存期的大批量清理走 `scripts/purge_law_qa_records.py`（删除前先归档）；
+    审计只记会话编号与删除条数，问题与结论原文不入审计。
+    """
+    deleted = await qa_history.delete_session(session, user.tenant_id, session_id)
+    if deleted == 0:
+        raise NotFoundError("会话不存在")
+    await record_audit(
+        session,
+        event="law_qa_session_deleted",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"session_id": session_id, "records": deleted},
+    )
+    return ApiResponse(
+        data={"deleted": True, "session_id": session_id, "records": deleted},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
 @router.get("/qa-sessions/{session_id}/report")
 async def export_qa_session_report(
     request: Request,

@@ -16,6 +16,7 @@ import {
   createLawSource,
   decideLawCorpusRollback,
   deleteLawQaRecord,
+  deleteLawQaSession,
   discardLawCorpusUpdate,
   downloadLawQaReport,
   downloadLawQaSessionReport,
@@ -464,6 +465,7 @@ export default function LawPage() {
   const [qaDraft, setQaDraft] = useState<QaFilters>(() => ({ ...qaUrlState.filters }));
   const [qaFilters, setQaFilters] = useState<QaFilters>(qaUrlState.filters);
   const [deletingQaId, setDeletingQaId] = useState("");
+  const [deletingSessionId, setDeletingSessionId] = useState("");
 
   // 检索区：已应用筛选与草稿都从地址栏恢复，页码越界由加载后钳制
   const [draft, setDraft] = useState<Filters>(() => ({
@@ -815,6 +817,29 @@ export default function LawPage() {
       await downloadLawQaSessionReport(sessionId);
     } catch (err) {
       setAskSessionsError(err instanceof ApiError ? err.message : "导出会话失败");
+    }
+  }
+
+  /** 删除整段会话：连同全部轮次的问答记录，硬删除、不可恢复。 */
+  async function deleteAskSession(sessionId: string, turns: number) {
+    if (
+      !window.confirm(
+        `删除整段会话（${turns} 轮）及其全部问答记录？删除后不可恢复；如需留档请先导出。`,
+      )
+    ) {
+      return;
+    }
+    setDeletingSessionId(sessionId);
+    setAskSessionsError("");
+    try {
+      await deleteLawQaSession(sessionId);
+      if (askSessionId === sessionId) setAskSessionId("");
+      await loadAskSessions();
+      void loadQaRecords();
+    } catch (err) {
+      setAskSessionsError(err instanceof ApiError ? err.message : "删除会话失败");
+    } finally {
+      setDeletingSessionId("");
     }
   }
 
@@ -1662,6 +1687,20 @@ export default function LawPage() {
                           ? "恢复中…"
                           : "继续会话"}
                       </button>
+                      {canWrite ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void deleteAskSession(item.session_id, item.turns)
+                          }
+                          disabled={deletingSessionId === item.session_id}
+                          className="text-xs text-danger underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                        >
+                          {deletingSessionId === item.session_id
+                            ? "删除中…"
+                            : "删除会话"}
+                        </button>
+                      ) : null}
                     </div>
                   </li>
                 ))}

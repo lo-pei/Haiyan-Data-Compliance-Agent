@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import LawQaRecord
@@ -334,6 +334,26 @@ async def feedback_stats(
         "by_prompt": by_prompt,
         "by_reason": by_reason,
     }
+
+
+async def delete_session(
+    session: AsyncSession, tenant_id: str, session_id: str
+) -> int:
+    """删除整段会话的全部问答记录，返回删除条数；不存在返回 0。
+
+    与单条删除同一口径：硬删除、审计由调用方写入、不入归档；
+    按留存期的大批量清理仍走 [qa_retention.purge_records](qa_retention.py)。
+    """
+    result = await session.execute(
+        delete(LawQaRecord)
+        .where(
+            LawQaRecord.tenant_id == tenant_id,
+            LawQaRecord.session_id == session_id,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return int(result.rowcount or 0)
 
 
 async def get_record(
