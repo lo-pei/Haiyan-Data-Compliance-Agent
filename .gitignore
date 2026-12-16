@@ -51,3 +51,12 @@ Thumbs.db
 # 评测产物（时间戳报告不入库，封存报告作为质量证据入库）
 eval/reports/*
 !eval/reports/sealed-*.md
+
+# 抓取的第三方 skill 合集（data 主题 276 个，约 18 MB，本地参考资料不入库）
+data-legal-skills/
+
+# 本地代理/IDE 配置与一次性分析产物（不入库，保留在磁盘）
+.claude/
+data-legal-skills-review/
+docs/业务逻辑图-*.html
+docs/代码审核-原始结果-*.json
