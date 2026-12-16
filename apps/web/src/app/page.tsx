@@ -324,7 +324,9 @@ export default function WorkbenchPage() {
     try {
       const result = await batchCreateReviews(selectedDocIds);
       setSelectedDocIds([]);
-      await refresh();
+      // 新审查按创建时间倒序排在最前：回到第 1 页才能看到刚发起的记录
+      setPageIndex(0);
+      await refresh(0);
       const skipped = result.skipped.length
         ? `，跳过 ${result.skipped.length} 条（${result.skipped[0].reason}）`
         : "";
