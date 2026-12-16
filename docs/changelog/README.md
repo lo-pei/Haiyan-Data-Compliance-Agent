@@ -458,6 +458,7 @@ docs/changelog/
 | [CR-20261216-313](2026/CR-20261216-313-product-reviewer-note-unignore.md) | 2026-12-16 | v0.272.0 → v0.273.0 | feat | 复核意见忽略撤销：`unignore_notes`（整批校验、只清已忽略行的 `ignored_at`/`ignored_by`、未忽略幂等）+ `POST /product-reviews/{id}/reviewer-notes/unignore-batch`（`review:write`，1–100，审计 `product_reviewer_notes_unignored`）；产品审查页已忽略行新增「取消忽略」，与已处理互不影响；补幂等/整批/统计/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 | [CR-20261216-314](2026/CR-20261216-314-workbench-batch-page-reset.md) | 2026-12-16 | v0.273.0 → v0.274.0 | fix | 工作台批量发起后回到第 1 页：`runBatchReviews` 成功即 `setPageIndex(0)` 并显式 `refresh(0)`（避免旧闭包页码），URL 的 `page` 随既有回写清除；单条重试保持当前页（排序键 `created_at` 不变，按排序语义处理）；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261216-315](2026/CR-20261216-315-product-reviewer-note-unacknowledge.md) | 2026-12-16 | v0.274.0 → v0.275.0 | feat | 复核意见已处理撤销：`unacknowledge_notes`（整批校验、只清已处理行的 `acknowledged_at`/`acknowledged_by`、未处理幂等）+ `POST /product-reviews/{id}/reviewer-notes/unacknowledge-batch`（`review:write`，1–100，审计 `product_reviewer_notes_unacknowledged`）；产品审查页已处理行新增「撤销已处理」，与忽略互不影响；补幂等/整批/统计/审计用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261216-316](2026/CR-20261216-316-reviewer-note-run-level-undo.md) | 2026-12-16 | v0.275.0 → v0.276.0 | feat | 复核意见 run 级撤销：run 工具栏按状态分组渲染至多四个按钮（待处理非空：全部标记已处理/全部忽略；已处理非空：全部撤销已处理（n）；已忽略非空：全部撤销忽略（n）），复用既有 batch 端点与幂等语义；新增 run 级忙状态与全局互斥禁用；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

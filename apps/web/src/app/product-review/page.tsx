@@ -254,6 +254,9 @@ export default function ProductReviewPage() {
   const [unignoreBusy, setUnignoreBusy] = useState("");
   // 「撤销已处理」按意见记录忙状态，同上
   const [unackBusy, setUnackBusy] = useState("");
+  // run 级撤销忙状态（值为 runId），与 run 级标记共用互斥禁用
+  const [unackRunBusy, setUnackRunBusy] = useState("");
+  const [unignoreRunBusy, setUnignoreRunBusy] = useState("");
   const [retryBusy, setRetryBusy] = useState(false);
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
@@ -506,6 +509,34 @@ export default function ProductReviewPage() {
       setError(err instanceof ApiError ? err.message : "批量忽略复核意见失败");
     } finally {
       setIgnoreRunBusy("");
+    }
+  }
+
+  async function unacknowledgeRunNotes(runId: string, noteIds: string[]) {
+    if (!selected || noteIds.length === 0) return;
+    setUnackRunBusy(runId);
+    setError("");
+    try {
+      await unacknowledgeProductReviewerNotes(selected.id, noteIds);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量撤销已处理失败");
+    } finally {
+      setUnackRunBusy("");
+    }
+  }
+
+  async function unignoreRunNotes(runId: string, noteIds: string[]) {
+    if (!selected || noteIds.length === 0) return;
+    setUnignoreRunBusy(runId);
+    setError("");
+    try {
+      await unignoreProductReviewerNotes(selected.id, noteIds);
+      setSelected(await getProductReview(selected.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量撤销忽略失败");
+    } finally {
+      setUnignoreRunBusy("");
     }
   }
 
@@ -1114,66 +1145,102 @@ export default function ProductReviewPage() {
                       {group.model || "—"} · Prompt {group.promptVersion || "—"} ·{" "}
                       {formatTime(group.createdAt)} · {group.notes.length} 条
                     </summary>
-                    {group.notes.some(
-                      (note) => !note.acknowledged_at && !note.ignored_at,
-                    ) ? (
-                      <div className="mt-2 flex flex-wrap justify-end gap-3">
-                        <button
-                          type="button"
-                          disabled={
-                            Boolean(ackRunBusy) ||
-                            Boolean(ignoreRunBusy) ||
-                            Boolean(ackBusy)
-                          }
-                          onClick={() =>
-                            void acknowledgeRunNotes(
-                              group.runId,
-                              group.notes
-                                .filter(
-                                  (note) => !note.acknowledged_at && !note.ignored_at,
+                    {(() => {
+                      const pending = group.notes.filter(
+                        (note) => !note.acknowledged_at && !note.ignored_at,
+                      );
+                      const acknowledged = group.notes.filter(
+                        (note) => note.acknowledged_at,
+                      );
+                      const ignored = group.notes.filter((note) => note.ignored_at);
+                      if (
+                        pending.length === 0 &&
+                        acknowledged.length === 0 &&
+                        ignored.length === 0
+                      ) {
+                        return null;
+                      }
+                      const busy =
+                        Boolean(ackRunBusy) ||
+                        Boolean(ignoreRunBusy) ||
+                        Boolean(unackRunBusy) ||
+                        Boolean(unignoreRunBusy) ||
+                        Boolean(ackBusy) ||
+                        Boolean(unackBusy) ||
+                        Boolean(unignoreBusy);
+                      return (
+                        <div className="mt-2 flex flex-wrap justify-end gap-3">
+                          {pending.length > 0 ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void acknowledgeRunNotes(
+                                    group.runId,
+                                    pending.map((note) => note.id),
+                                  )
+                                }
+                                className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
+                              >
+                                {ackRunBusy === group.runId
+                                  ? "处理中…"
+                                  : `本 run 全部标记已处理（${pending.length}）`}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void ignoreRunNotes(
+                                    group.runId,
+                                    pending.map((note) => note.id),
+                                  )
+                                }
+                                className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                              >
+                                {ignoreRunBusy === group.runId
+                                  ? "处理中…"
+                                  : `本 run 全部忽略（${pending.length}）`}
+                              </button>
+                            </>
+                          ) : null}
+                          {acknowledged.length > 0 ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void unacknowledgeRunNotes(
+                                  group.runId,
+                                  acknowledged.map((note) => note.id),
                                 )
-                                .map((note) => note.id),
-                            )
-                          }
-                          className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
-                        >
-                          {ackRunBusy === group.runId
-                            ? "处理中…"
-                            : `本 run 全部标记已处理（${
-                                group.notes.filter(
-                                  (note) => !note.acknowledged_at && !note.ignored_at,
-                                ).length
-                              }）`}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            Boolean(ignoreRunBusy) ||
-                            Boolean(ackRunBusy) ||
-                            Boolean(ackBusy)
-                          }
-                          onClick={() =>
-                            void ignoreRunNotes(
-                              group.runId,
-                              group.notes
-                                .filter(
-                                  (note) => !note.acknowledged_at && !note.ignored_at,
+                              }
+                              className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                            >
+                              {unackRunBusy === group.runId
+                                ? "处理中…"
+                                : `本 run 全部撤销已处理（${acknowledged.length}）`}
+                            </button>
+                          ) : null}
+                          {ignored.length > 0 ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void unignoreRunNotes(
+                                  group.runId,
+                                  ignored.map((note) => note.id),
                                 )
-                                .map((note) => note.id),
-                            )
-                          }
-                          className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
-                        >
-                          {ignoreRunBusy === group.runId
-                            ? "处理中…"
-                            : `本 run 全部忽略（${
-                                group.notes.filter(
-                                  (note) => !note.acknowledged_at && !note.ignored_at,
-                                ).length
-                              }）`}
-                        </button>
-                      </div>
-                    ) : null}
+                              }
+                              className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                            >
+                              {unignoreRunBusy === group.runId
+                                ? "处理中…"
+                                : `本 run 全部撤销忽略（${ignored.length}）`}
+                            </button>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
                     <ul className="mt-2 space-y-2">
                       {group.notes.map((note) => (
                         <li key={note.id} className="border-l-2 border-line pl-3 text-[13px]">
