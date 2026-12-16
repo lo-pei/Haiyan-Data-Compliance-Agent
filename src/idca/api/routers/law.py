@@ -400,6 +400,40 @@ async def get_qa_session(
     )
 
 
+@router.get("/qa-sessions/{session_id}/report")
+async def export_qa_session_report(
+    request: Request,
+    session: SessionDep,
+    user: LawReadUser,
+    session_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,36}$")],
+) -> Response:
+    """导出整段多轮会话 Markdown：会话信息与逐轮问答，便于评审留档。
+
+    审计 `law_qa_session_exported` 只记会话编号与轮次，不含问题与结论原文。
+    """
+    records = await qa_history.list_session_records(
+        session, user.tenant_id, session_id, limit=50, ascending=True
+    )
+    if not records:
+        raise NotFoundError("会话不存在")
+    content = qa_history.session_report_markdown(records)
+    await record_audit(
+        session,
+        event="law_qa_session_exported",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"session_id": session_id, "records": len(records)},
+    )
+    filename = quote(f"法规问答会话-{session_id[:8]}.md")
+    return Response(
+        content=content,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
+
+
 @router.post(
     "/qa-records/{record_id}/feedback",
     response_model=ApiResponse[LawQaRecordDetail],

@@ -1089,6 +1089,14 @@ export function downloadLawQaReport(recordId: string): Promise<void> {
   );
 }
 
+export function downloadLawQaSessionReport(sessionId: string): Promise<void> {
+  return downloadFile(
+    `/api/v1/law/qa-sessions/${sessionId}/report`,
+    `法规问答会话-${sessionId.slice(0, 8)}.md`,
+    "导出会话失败",
+  );
+}
+
 export function deleteLawQaRecord(
   recordId: string,
 ): Promise<{ deleted: boolean; record_id: string }> {

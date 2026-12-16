@@ -18,6 +18,7 @@ import {
   deleteLawQaRecord,
   discardLawCorpusUpdate,
   downloadLawQaReport,
+  downloadLawQaSessionReport,
   getApprovalGroups,
   getLawCorpusUpdate,
   getLawQaFeedbackStats,
@@ -804,6 +805,16 @@ export default function LawPage() {
       );
     } finally {
       setResumingSessionId("");
+    }
+  }
+
+  /** 导出整段会话 Markdown：会话信息与逐轮问答，便于评审留档。 */
+  async function exportAskSession(sessionId: string) {
+    setAskSessionsError("");
+    try {
+      await downloadLawQaSessionReport(sessionId);
+    } catch (err) {
+      setAskSessionsError(err instanceof ApiError ? err.message : "导出会话失败");
     }
   }
 
@@ -1633,16 +1644,25 @@ export default function LawPage() {
                         {formatTime(item.updated_at)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void resumeAskSession(item.session_id)}
-                      disabled={resumingSessionId === item.session_id}
-                      className="shrink-0 text-xs text-accent underline underline-offset-4 hover:text-ink disabled:opacity-40"
-                    >
-                      {resumingSessionId === item.session_id
-                        ? "恢复中…"
-                        : "继续会话"}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void exportAskSession(item.session_id)}
+                        className="text-xs text-ink underline underline-offset-4 hover:text-accent"
+                      >
+                        导出会话
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void resumeAskSession(item.session_id)}
+                        disabled={resumingSessionId === item.session_id}
+                        className="text-xs text-accent underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                      >
+                        {resumingSessionId === item.session_id
+                          ? "恢复中…"
+                          : "继续会话"}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

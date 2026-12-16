@@ -971,6 +971,64 @@ async def test_multi_turn_session_context_and_restore(client, tokens, monkeypatc
     assert bad.status_code == 422
 
 
+async def test_export_qa_session_report(client, tokens, session, monkeypatch):
+    """整段会话导出：会话信息与逐轮问答；审计只记编号与轮次；跨租户 404。"""
+    _use_client(monkeypatch, _payload())
+    first = await client.post(
+        ASK_PATH,
+        json={"question": "个人信息的查阅权如何行使", "law": "TESTQA"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["data"]["session_id"]
+    assert session_id
+    second = await client.post(
+        ASK_PATH,
+        json={
+            "question": "向境外提供个人信息需要单独同意吗",
+            "law": "TESTQA",
+            "session_id": session_id,
+        },
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert second.status_code == 200, second.text
+
+    report = await client.get(
+        f"/api/v1/law/qa-sessions/{session_id}/report",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert report.status_code == 200, report.text
+    text = report.text
+    assert text.startswith("# 法规问答会话")
+    assert f"会话编号：{session_id}" in text
+    assert "轮次：2" in text
+    assert "## 第 1 轮" in text and "## 第 2 轮" in text
+    assert "个人信息的查阅权如何行使" in text
+    assert "应在设置页提供查阅与复制入口。" in text
+    assert "第四十五条" in text
+
+    rows, total = await list_audit_logs(
+        session, TENANT_A, event="law_qa_session_exported", limit=5
+    )
+    assert total >= 1
+    assert rows[0].detail["session_id"] == session_id
+    assert rows[0].detail["records"] == 2
+    # 审计不保存问题与结论原文
+    assert "question" not in rows[0].detail
+    assert "conclusion" not in rows[0].detail
+
+    outsider = await client.get(
+        f"/api/v1/law/qa-sessions/{session_id}/report",
+        headers=auth_header(tokens["outsider"]),
+    )
+    assert outsider.status_code == 404
+    missing = await client.get(
+        "/api/v1/law/qa-sessions/not-exist/report",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert missing.status_code == 404
+
+
 async def test_list_qa_sessions(client, tokens, monkeypatch):
     """会话列表按最近更新倒序：首条问题作标题、轮次与状态取最后一条。"""
     _use_client(monkeypatch, _payload())

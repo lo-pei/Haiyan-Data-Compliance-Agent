@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance.incident_alerts import (
     DEFAULT_EMAIL_BODY as INCIDENT_DEFAULT_EMAIL_BODY,
+)
+from idca.domains.compliance.incident_alerts import (
     DEFAULT_EMAIL_SUBJECT as INCIDENT_DEFAULT_EMAIL_SUBJECT,
 )
 from idca.domains.compliance.remediation import (

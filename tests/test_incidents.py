@@ -49,9 +49,8 @@ async def test_create_incident_and_sla(client, tokens):
 
 
 async def test_notify_incident_webhook_and_email(client, tokens, session, monkeypatch):
-    from sqlalchemy import select
-
     from conftest import TENANT_A
+    from sqlalchemy import select
 
     from idca.platform.audit import list_audit_logs
     from idca.platform.config import get_settings

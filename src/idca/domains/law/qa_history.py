@@ -415,3 +415,59 @@ def report_markdown(item: LawQaRecord) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def session_report_markdown(records: list[LawQaRecord]) -> str:
+    """导出整段多轮会话：会话信息 + 逐轮提问、结论/拒答、依据与记录元信息。
+
+    `records` 需按时间升序；空列表由调用方先行 404，不在此处兜底。
+    """
+    first, last = records[0], records[-1]
+    lines = [
+        "# 法规问答会话",
+        "",
+        "## 会话信息",
+        "",
+        f"- 会话编号：{first.session_id}",
+        f"- 法规范围：{first.law_code or '全部法规'}",
+        f"- 轮次：{len(records)}",
+        f"- 记录人：{first.created_by or '—'}",
+        (
+            "- 最近更新："
+            f"{last.created_at.strftime('%Y-%m-%d %H:%M UTC') if last.created_at else '—'}"
+        ),
+        "",
+    ]
+    for index, item in enumerate(records, start=1):
+        result = item.result or {}
+        lines += [f"## 第 {index} 轮", "", f"**提问**：{item.question}", ""]
+        if item.status == "answered":
+            lines += [f"**结论**：{result.get('conclusion') or '（无结论）'}", ""]
+            basis = result.get("basis") or []
+            if basis:
+                lines.append("**依据**：")
+                for entry in basis:
+                    lines.append(
+                        f"- {entry.get('article_no', '')}"
+                        f"《{entry.get('law_name', '')}》：{entry.get('quote', '')}"
+                    )
+                lines.append("")
+            for title, key in (
+                ("适用条件", "conditions"),
+                ("例外", "exceptions"),
+                ("建议", "advice"),
+            ):
+                value = (result.get(key) or "").strip()
+                if value:
+                    lines += [f"**{title}**：{value}", ""]
+        else:
+            lines += [f"**拒答**：{item.refusal_reason or '未检索到可支撑结论的条文'}", ""]
+        lines += [
+            (
+                f"- 记录编号：{item.id} · "
+                f"状态：{'已给出结论' if item.status == 'answered' else '拒答'} · "
+                f"置信度：{result.get('confidence', 0)}"
+            ),
+            "",
+        ]
+    return "\n".join(lines)

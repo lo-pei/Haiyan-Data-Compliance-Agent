@@ -14,7 +14,8 @@ from datetime import UTC, datetime
 import httpx
 
 from idca.domains.compliance.remediation_alerts import parse_recipients
-from idca.platform import alert_delivery, email as email_channel
+from idca.platform import alert_delivery
+from idca.platform import email as email_channel
 from idca.platform.config import get_settings
 from idca.platform.models import DataIncident
 

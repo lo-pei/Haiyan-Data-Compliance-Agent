@@ -453,6 +453,7 @@ docs/changelog/
 | [CR-20261214-308](2026/CR-20261214-308-law-qa-session-url.md) | 2026-12-14 | v0.267.0 → v0.268.0 | feat | 法规问答会话写入地址栏：`qaSession` 仅接受合法编号，挂载后按会话恢复轮次/答案/法规范围，失效编号清参数并提示；新会话与恢复失败移除参数，保留其他筛选与 hash；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261215-309](2026/CR-20261215-309-delivery-view-all-link.md) | 2026-12-15 | v0.268.0 → v0.269.0 | feat | 事件与整改详情的通知记录新增「查看全部」，带 `related=<对象 ID>` 直达投递页；复用既有 `related_id` 筛选；纯前端、无后端改动 | apps/web、docs | A | 生效 |
 | [CR-20261215-310](2026/CR-20261215-310-law-qa-session-list.md) | 2026-12-15 | v0.269.0 → v0.270.0 | feat | 法规问答会话列表：`GET /law/qa-sessions` 按最近更新倒序返回首问标题、轮次、法规与最后状态（读时聚合、分页、租户隔离）；`/law` 新增「最近会话」区块与「继续会话」；补排序/分页/隔离用例；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
+| [CR-20261216-311](2026/CR-20261216-311-law-qa-session-export.md) | 2026-12-16 | v0.270.0 → v0.271.0 | feat | 法规问答会话整段导出：`session_report_markdown`（会话信息 + 逐轮提问/结论/依据/条件/例外/建议/记录元信息）+ `GET /law/qa-sessions/{id}/report`（`law:read`，空会话 404，审计 `law_qa_session_exported` 只记编号与轮次）；`/law` 最近会话行新增「导出会话」；顺带 `ruff --fix` 整理 3 处既有导入排序；无迁移 | src/idca、tests、apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
