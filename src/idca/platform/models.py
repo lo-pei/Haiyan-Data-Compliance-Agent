@@ -1444,3 +1444,25 @@ class CrossBorderAssessment(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class UserAssistantPrefs(Base):
+    """账号级「助手偏好」：通用人设提示词、个性、常用行为风格（CR-352）。
+
+    每用户一行；三字段均为空串表示未设置。只按登录用户本人读写，
+    「优化提示词」时注入元提示，供模型判断改写后的语气与详略；
+    不读取他人或其它项目的记录。
+    """
+
+    __tablename__ = "user_assistant_prefs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    # 通用人设提示词（≤500 字）；个性（≤200 字）；常用行为风格（≤200 字）
+    persona_prompt: Mapped[str] = mapped_column(Text, default="")
+    personality: Mapped[str] = mapped_column(String(200), default="")
+    behavior_style: Mapped[str] = mapped_column(String(200), default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

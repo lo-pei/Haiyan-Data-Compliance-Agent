@@ -494,6 +494,7 @@ docs/changelog/
 | [CR-20261221-349](2026/CR-20261221-349-model-catalog-groups.md) | 2026-12-21 | v0.288.7 → v0.288.8 | feat | 模型目录 9→26（新增 DeepSeek-V4.1、Qwen3.5×2、Kimi K2.5、豆包、文心 5.0、Step-3、GPT-5.2×2、Claude 5.5×3、Gemini 3×2、Grok 4.1、Mistral、Llama），按通用/国产/海外分组；ModelMark 补齐 11 个厂商标识；默认模型抽为 `DEFAULT_MODEL_ID` 常量 | apps/web、docs | A | 生效 |
 | [CR-20261221-350](2026/CR-20261221-350-domestic-models-az-groups.md) | 2026-12-21 | v0.288.8 → v0.288.9 | feat | 模型目录仅保留国内模型并扩到 31 个，按首字母 B–Y 分组（Baichuan、DeepSeek×3、Doubao×2、GLM×3、Hy4×2、Kimi×2、LongCat、MiniMax×3、MiMo、Pangu、Qwen×4、Step/Spark/Skywork/SenseNova、文心、XVERSE、Yi×2）；移除均衡/极致与海外条目；ModelMark 新增 9 种标识 | apps/web、docs | A | 生效 |
 | [CR-20261221-351](2026/CR-20261221-351-no-focus-frame-popover-type.md) | 2026-12-21 | v0.288.9 → v0.288.10 | fix | 全局按钮/链接/summary/role=button/option 的 `:focus-visible` 描边设为 none（点击不再出现黑框，表单控件保留）；默认权限弹窗字号降到 12/11px（触发按钮 13px），弹窗高 214→195 | apps/web、docs | A | 生效 |
+| [CR-20261221-352](2026/CR-20261221-352-assistant-prefs.md) | 2026-12-21 | v0.288.10 → v0.289.0 | feat | 账号级「助手偏好」（通用人设提示词 ≤500 / 个性 ≤200 / 常用行为风格 ≤200）：迁移 0075 新建 `user_assistant_prefs`（每用户一行）；`GET/PUT /api/v1/auth/me/preferences`（仅本人、strip 入库、空串清空、超长 422、审计 `assistant_prefs.update` 只记字数）；`/account` 新增「助手偏好」区块；`test_assistant_prefs.py` 5 项（提示词优化按钮·阶段 1 CR-B） | src、apps/web、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

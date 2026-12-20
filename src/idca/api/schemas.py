@@ -100,6 +100,22 @@ class ProfileUpdateRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=100)
 
 
+class AssistantPrefsRead(BaseModel):
+    """账号级「助手偏好」：优化提示词时注入元提示的风格依据（CR-352）。"""
+
+    persona_prompt: str = ""
+    personality: str = ""
+    behavior_style: str = ""
+
+
+class AssistantPrefsUpdate(BaseModel):
+    """保存自己的助手偏好：三个字段均可为空串（表示清空）。"""
+
+    persona_prompt: str = Field(default="", max_length=500)
+    personality: str = Field(default="", max_length=200)
+    behavior_style: str = Field(default="", max_length=200)
+
+
 class RoleRead(BaseModel):
     code: str
     name: str

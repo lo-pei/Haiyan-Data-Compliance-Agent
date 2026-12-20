@@ -13,6 +13,7 @@ import type {
   AssetFieldPage,
   AssetImportResult,
   AssetStats,
+  AssistantPrefs,
   AttachmentLimits,
   AttachmentUsage,
   AuditEventCount,
@@ -237,6 +238,19 @@ export async function updateProfile(displayName: string): Promise<User> {
   // 通知页面外壳（AppShell）即时刷新头部显示名
   window.dispatchEvent(new CustomEvent("idca:user-updated"));
   return user;
+}
+
+/** 读取自己的助手偏好（人设提示词 / 个性 / 常用行为风格，CR-352）。 */
+export function getMyPreferences(): Promise<AssistantPrefs> {
+  return request<AssistantPrefs>("/api/v1/auth/me/preferences");
+}
+
+/** 保存自己的助手偏好；只作用于当前账号（CR-352）。 */
+export function updateMyPreferences(payload: AssistantPrefs): Promise<AssistantPrefs> {
+  return request<AssistantPrefs>("/api/v1/auth/me/preferences", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function listUserRoles(): Promise<RoleOption[]> {

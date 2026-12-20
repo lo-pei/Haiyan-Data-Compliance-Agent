@@ -1596,3 +1596,10 @@ export type RemediationStats = {
   reopen_pending: number;
   by_source: Record<string, number>;
 };
+
+/** 账号级助手偏好：优化提示词时参考的通用人设 / 个性 / 常用行为风格（CR-352）。 */
+export type AssistantPrefs = {
+  persona_prompt: string;
+  personality: string;
+  behavior_style: string;
+};

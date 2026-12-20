@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-21 · 对应版本 `v0.288.10` · 对应 CR [CR-20261221-351](2026/CR-20261221-351-no-focus-frame-popover-type.md)
+> 最后更新：2026-12-21 · 对应版本 `v0.289.0` · 对应 CR [CR-20261221-352](2026/CR-20261221-352-assistant-prefs.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.288.10` |
+| 当前版本 | `v0.289.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -39,7 +39,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0071，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0075，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -303,6 +303,7 @@
 | 输入框复刻 Codex | textarea 内联 `outline:none` 消除聚焦黑框（外框 `focus-within` 柔和高亮）；大圆角白框两段式——上输入、底工具条：左「选择项目文件夹」胶囊（showDirectoryPicker 优先 / webkitdirectory 回退，仅记录文件夹名、不上传文件）、右圆形 ↑ 发送键（禁用浅灰）；所选文件夹名显示在按钮上（CR-337） |
 | Codex 桌面版布局复刻 | 侧栏改浅色（`#f7f6f4` 令牌，激活项加粗、头像 `bg-ink/10`）；主区居中圆形终端 logo + 「今天我们要创造什么？」；输入框顶栏「此计算机 / 选择项目」（浅米底 `#f3f2ef`）、占位「随心输入」、底栏「+（占位）· 帮我批准（下拉：帮我批准/先问我/只读分派）· 合规分派 · 麦克风（SpeechRecognition 可用时语音转文字）· ↑（空输入浅蓝禁用）」；意图路由/对话态不变（CR-338） |
 | 输入框重排与模型选择器 | 删「此计算机」；灰条移到白卡下方（宽 94%、下圆角、被白卡叠压）且两组件改为「选择项目」「默认权限」（三档圆角列表）；「合规分派」换模型选择器——9 个内置模型（倍率/标签、选中✓）、底部「配置自定义模型」弹窗（名称/Base URL/API Key，存 localStorage `idca.customModel`）；模型偏好仅 UI 记录（CR-341） |
+| 账号级助手偏好 | 迁移 0075 新建 `user_assistant_prefs`（每用户一行：通用人设提示词 ≤500 / 个性 ≤200 / 常用行为风格 ≤200，strip 后入库、空串清空）；`GET/PUT /api/v1/auth/me/preferences`（仅本人、未登录 401、超长 422、审计 `assistant_prefs.update` 只记字数不记正文）；`/account` 新增「助手偏好」区块；`test_assistant_prefs.py` 5 项（CR-352，提示词优化按钮·阶段 1 CR-B） |
 
 ## 3. 接口清单
 
@@ -315,6 +316,8 @@
 | GET | `/api/v1/auth/me` | 已登录（Cookie 或 Bearer） |
 | PATCH | `/api/v1/auth/me` | 已登录，更新自己的显示名（1–100 字，strip 后非空）；审计 `profile_updated`（CR-331） |
 | POST | `/api/v1/auth/change-password` | 已登录，`current_password` + `new_password`（≥8 位、不得与当前相同），校验当前密码；审计 `password_changed`（CR-331） |
+| GET | `/api/v1/auth/me/preferences` | 已登录，读取自己的助手偏好 `{persona_prompt, personality, behavior_style}`（未设置返回空串）；只按登录用户本人定位（CR-352） |
+| PUT | `/api/v1/auth/me/preferences` | 已登录，保存自己的助手偏好（人设 ≤500 / 个性 ≤200 / 行为风格 ≤200，超限 422，strip 后入库、空串清空）；审计 `assistant_prefs.update` 只记字数（CR-352） |
 | GET | `/api/v1/users` | `admin:user`，租户内用户分页 `{items,total,limit,offset}`（`keyword` 匹配邮箱/显示名，`limit` 1–100、`offset` ≥0）；每项含角色码/角色名、`is_active`、`is_locked`、创建时间（CR-331） |
 | GET | `/api/v1/users/roles` | `admin:user`，内置角色选项 `[{code,name}]`（CR-331） |
 | POST | `/api/v1/users` | `admin:user`，新建用户：邮箱唯一 + 格式校验、密码 ≥8 位、至少一个角色；审计 `user_created`（CR-331） |
@@ -505,7 +508,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 813 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 818 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）

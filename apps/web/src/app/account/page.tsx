@@ -8,7 +8,9 @@ import {
   ApiError,
   changePassword,
   fetchMe,
+  getMyPreferences,
   getUser,
+  updateMyPreferences,
   updateProfile,
 } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -39,6 +41,14 @@ export default function AccountPage() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
 
+  // 助手偏好（CR-352）：优化提示词时参考的通用人设 / 个性 / 常用行为风格
+  const [personaPrompt, setPersonaPrompt] = useState("");
+  const [personality, setPersonality] = useState("");
+  const [behaviorStyle, setBehaviorStyle] = useState("");
+  const [prefsNotice, setPrefsNotice] = useState("");
+  const [prefsError, setPrefsError] = useState("");
+  const [prefsBusy, setPrefsBusy] = useState(false);
+
   // 管理中心：用户管理 / 平台设置 / 开放接口 收纳在账号设置里（CR-332）
   const roles = user?.roles ?? [];
   const canManage =
@@ -61,6 +71,13 @@ export default function AccountPage() {
       .then((me) => {
         setUser(me);
         setDisplayName(me.display_name);
+      })
+      .catch(() => undefined);
+    void getMyPreferences()
+      .then((prefs) => {
+        setPersonaPrompt(prefs.persona_prompt);
+        setPersonality(prefs.personality);
+        setBehaviorStyle(prefs.behavior_style);
       })
       .catch(() => undefined);
   }, []);
@@ -115,11 +132,33 @@ export default function AccountPage() {
     }
   }
 
+  async function savePreferences(event: React.FormEvent) {
+    event.preventDefault();
+    setPrefsNotice("");
+    setPrefsError("");
+    setPrefsBusy(true);
+    try {
+      const saved = await updateMyPreferences({
+        persona_prompt: personaPrompt,
+        personality,
+        behavior_style: behaviorStyle,
+      });
+      setPersonaPrompt(saved.persona_prompt);
+      setPersonality(saved.personality);
+      setBehaviorStyle(saved.behavior_style);
+      setPrefsNotice("已保存");
+    } catch (err) {
+      setPrefsError(err instanceof ApiError ? err.message : "保存失败，请稍后重试");
+    } finally {
+      setPrefsBusy(false);
+    }
+  }
+
   return (
     <AppShell active="account">
       <h1 className="font-serif text-2xl text-ink">账号设置</h1>
       <p className="mt-1 text-xs text-ink-muted">
-        管理你的显示名与登录密码；邮箱与角色由管理员维护。
+        管理你的显示名、登录密码与助手偏好；邮箱与角色由管理员维护。
       </p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
@@ -246,6 +285,71 @@ export default function AccountPage() {
           </form>
         </section>
       </div>
+
+      <section className="mt-6 border border-line rounded-card shadow-card bg-surface px-5 py-5">
+        <h2 className="font-serif text-lg text-ink">助手偏好</h2>
+        <p className="mt-1 text-xs text-ink-muted">
+          优化提示词时会参考这些偏好；只对当前账号生效，不会读取其他项目或其他人的对话。
+        </p>
+        <form onSubmit={savePreferences} className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="persona-prompt" className="block text-xs text-ink-muted">
+              通用人设提示词
+            </label>
+            <textarea
+              id="persona-prompt"
+              rows={3}
+              maxLength={500}
+              value={personaPrompt}
+              onChange={(event) => setPersonaPrompt(event.target.value)}
+              className="mt-1.5 min-h-[84px] w-full resize-y border border-line rounded-control bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+              placeholder="例如：你是严谨的企业合规专员，回答先给结论再列依据"
+            />
+            <p className="mt-1 text-xs text-ink-muted">最多 500 字，可留空。</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="personality" className="block text-xs text-ink-muted">
+                个性
+              </label>
+              <input
+                id="personality"
+                value={personality}
+                maxLength={200}
+                onChange={(event) => setPersonality(event.target.value)}
+                className={`mt-1.5 ${INPUT_CLASS}`}
+                placeholder="例如：细致、审慎，不夸大结论"
+              />
+            </div>
+            <div>
+              <label htmlFor="behavior-style" className="block text-xs text-ink-muted">
+                常用行为风格
+              </label>
+              <input
+                id="behavior-style"
+                value={behaviorStyle}
+                maxLength={200}
+                onChange={(event) => setBehaviorStyle(event.target.value)}
+                className={`mt-1.5 ${INPUT_CLASS}`}
+                placeholder="例如：简洁直答，先结论后步骤"
+              />
+            </div>
+          </div>
+          {prefsError ? (
+            <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+              {prefsError}
+            </p>
+          ) : null}
+          {prefsNotice ? <p className="text-xs text-ok">{prefsNotice}</p> : null}
+          <button
+            type="submit"
+            disabled={prefsBusy}
+            className="h-10 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+          >
+            {prefsBusy ? "保存中…" : "保存偏好"}
+          </button>
+        </form>
+      </section>
 
       {canManage || canOpenApi ? (
         <section className="mt-6 border border-line rounded-card shadow-card bg-surface px-5 py-5">

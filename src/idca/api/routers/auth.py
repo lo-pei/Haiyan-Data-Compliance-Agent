@@ -3,12 +3,15 @@ from fastapi import APIRouter, Request, Response
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import (
     ApiResponse,
+    AssistantPrefsRead,
+    AssistantPrefsUpdate,
     ChangePasswordRequest,
     LoginRequest,
     ProfileUpdateRequest,
     TokenRead,
     UserRead,
 )
+from idca.domains.auth.preferences import get_preferences, save_preferences
 from idca.domains.auth.service import AuthService
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
@@ -157,6 +160,59 @@ async def update_me(
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
     return ApiResponse(data=UserRead.from_user(updated), trace_id=_trace(request))
+
+
+@router.get("/me/preferences", response_model=ApiResponse[AssistantPrefsRead])
+async def get_my_preferences(
+    request: Request, session: SessionDep, user: CurrentUser
+) -> ApiResponse[AssistantPrefsRead]:
+    """读取自己的助手偏好（通用人设 / 个性 / 常用行为风格）；未设置返回空串（CR-352）。"""
+    row = await get_preferences(session, user.id)
+    data = AssistantPrefsRead(
+        persona_prompt=row.persona_prompt if row else "",
+        personality=row.personality if row else "",
+        behavior_style=row.behavior_style if row else "",
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.put("/me/preferences", response_model=ApiResponse[AssistantPrefsRead])
+async def update_my_preferences(
+    request: Request,
+    session: SessionDep,
+    user: CurrentUser,
+    payload: AssistantPrefsUpdate,
+) -> ApiResponse[AssistantPrefsRead]:
+    """保存自己的助手偏好；只作用于当前账号（按登录用户定位），空串表示清空（CR-352）。"""
+    row = await save_preferences(
+        session,
+        user,
+        persona_prompt=payload.persona_prompt,
+        personality=payload.personality,
+        behavior_style=payload.behavior_style,
+    )
+    await record_audit(
+        session,
+        event="assistant_prefs.update",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            # 只记字数，不记偏好正文
+            "persona_chars": len(row.persona_prompt),
+            "personality_chars": len(row.personality),
+            "behavior_style_chars": len(row.behavior_style),
+        },
+    )
+    return ApiResponse(
+        data=AssistantPrefsRead(
+            persona_prompt=row.persona_prompt,
+            personality=row.personality,
+            behavior_style=row.behavior_style,
+        ),
+        trace_id=_trace(request),
+    )
 
 
 @router.post("/change-password", response_model=ApiResponse[dict])
