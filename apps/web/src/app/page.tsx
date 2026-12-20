@@ -784,11 +784,11 @@ export default function ChatPage() {
                   className="absolute bottom-full left-0 z-30 mb-2 w-[358px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-2 shadow-card"
                 >
                   <div className="flex items-center justify-between gap-3 px-1.5 pb-1.5">
-                    <span className="text-xs text-ink-muted">应如何批准 IDCA 操作？</span>
+                    <span className="text-[12px] text-ink-muted">应如何批准 IDCA 操作？</span>
                     <button
                       type="button"
                       onClick={() => setApprovalHelp((value) => !value)}
-                      className={`shrink-0 text-xs underline decoration-ink-muted/50 underline-offset-2 transition-colors duration-150 hover:text-ink ${
+                      className={`shrink-0 text-[12px] underline decoration-ink-muted/50 underline-offset-2 transition-colors duration-150 hover:text-ink ${
                         approvalHelp ? "text-ink" : "text-ink-muted"
                       }`}
                     >
@@ -796,7 +796,7 @@ export default function ChatPage() {
                     </button>
                   </div>
                   {approvalHelp ? (
-                    <p className="mx-1 mb-1.5 rounded-control bg-accent-weak px-2.5 py-2 text-xs leading-relaxed text-ink-muted">
+                    <p className="mx-1 mb-1.5 rounded-control bg-accent-weak px-2.5 py-2 text-[11px] leading-relaxed text-ink-muted">
                       默认权限只决定助手在执行操作前何时向你确认，可随时修改，不会改变你在平台中的角色与权限。
                     </p>
                   ) : null}
@@ -822,14 +822,14 @@ export default function ChatPage() {
                           />
                           <span className="min-w-0 flex-1">
                             <span
-                              className={`block text-sm leading-snug ${
+                              className={`block text-[12px] leading-snug ${
                                 option.warn ? "text-[#b45309]" : "text-ink"
                               } ${selected ? "font-medium" : ""}`}
                             >
                               {option.label}
                             </span>
                             <span
-                              className={`mt-0.5 block text-xs leading-snug ${
+                              className={`mt-0.5 block text-[11px] leading-snug ${
                                 option.warn ? "text-[#b45309]/80" : "text-ink-muted"
                               }`}
                             >

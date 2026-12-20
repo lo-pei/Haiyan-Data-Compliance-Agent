@@ -76,6 +76,15 @@ body {
   outline-offset: 2px;
 }
 
+/* CR-351：点击按钮/链接不出现黑白焦点框（表单控件保留 :focus-visible 轮廓以便键盘填写） */
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="option"]:focus-visible {
+  outline: none;
+}
+
 /* 交互组件的文字默认不可选中（CR-335）：避免双击按钮/侧栏文字弹出翻译、搜索浮层；正文与引文保持可选中 */
 @layer base {
   button,
