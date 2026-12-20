@@ -10,20 +10,20 @@ type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
 type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
 
-// 模型选择器（CR-341）：内置模型 + 倍率/标签；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
-type ModelOption = { id: string; name: string; badge?: string; rate: string };
+// 模型选择器（CR-341）：内置模型 + 倍率；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
+type ModelOption = { id: string; name: string; rate: string };
 const MODEL_KEY = "idca.model";
 const CUSTOM_MODEL_KEY = "idca.customModel";
 const MODELS: ModelOption[] = [
   { id: "balanced", name: "均衡", rate: "0.50x" },
   { id: "ultimate", name: "极致", rate: "1.00x" },
   { id: "hy4", name: "Hy4", rate: "0.29x" },
-  { id: "hy4-flash", name: "Hy4 flash", badge: "限时免费", rate: "0.00x" },
-  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", badge: "夜间折扣", rate: "0.11x" },
+  { id: "hy4-flash", name: "Hy4 flash", rate: "0.00x" },
+  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", rate: "0.11x" },
   { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x" },
   { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x" },
-  { id: "glm-5.4", name: "GLM-5.4", badge: "订阅优先", rate: "0.69x" },
-  { id: "glm-5.3", name: "GLM-5.3", badge: "订阅优先", rate: "0.69x" },
+  { id: "glm-5.4", name: "GLM-5.4", rate: "0.69x" },
+  { id: "glm-5.3", name: "GLM-5.3", rate: "0.69x" },
 ];
 
 // 默认权限（CR-346）：按 Codex 审批模式菜单重做——标题 + 三档（请求批准 / 帮我批准 / 完全访问权限警告色）
@@ -502,17 +502,10 @@ export default function ChatPage() {
                               item.id === modelId ? "bg-accent-weak" : ""
                             }`}
                           >
-                            <span className="flex-1 truncate text-ink">
-                              {item.name}
-                              {item.badge ? (
-                                <span className="ml-1.5 rounded-full bg-[#e6f7f1] px-1.5 py-0.5 text-[11px] leading-none text-[#0a8f6c]">
-                                  {item.badge}
-                                </span>
-                              ) : null}
-                            </span>
+                            <span className="flex-1 truncate text-ink">{item.name}</span>
                             <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
                             {item.id === modelId ? (
-                              <span className="text-xs text-[#0a8f6c]">✓</span>
+                              <span className="text-xs text-ink">✓</span>
                             ) : (
                               <span className="w-[11px]" />
                             )}
@@ -536,7 +529,7 @@ export default function ChatPage() {
                             </span>
                             <span className="font-mono text-xs text-ink-muted">自定义</span>
                             {modelId === "custom" ? (
-                              <span className="text-xs text-[#0a8f6c]">✓</span>
+                              <span className="text-xs text-ink">✓</span>
                             ) : (
                               <span className="w-[11px]" />
                             )}
@@ -806,20 +799,7 @@ export default function ChatPage() {
     <AppShell active="chat">
       {!started ? (
         <div className="flex min-h-[calc(100vh-96px)] flex-col items-center lg:min-h-[calc(100vh-56px)]">
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-4 pt-2">
-            <svg
-              viewBox="0 0 48 48"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-10 w-10 text-ink-muted/50"
-              aria-hidden="true"
-            >
-              <circle cx="24" cy="24" r="18.5" />
-              <path d="M18 18.5l7 5.5-7 5.5M27.5 29.5h5" />
-            </svg>
+          <div className="flex flex-1 flex-col items-center justify-center pb-4 pt-2">
             <h1 className="select-none text-center text-[28px] font-medium leading-tight text-ink">
               今天我们要创造什么？
             </h1>
