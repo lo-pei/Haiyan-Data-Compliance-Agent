@@ -244,7 +244,7 @@ export default function DpiaPage() {
       </div>
 
       {allowed === false ? (
-        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+        <div className="mt-10 border border-line rounded-card shadow-card bg-surface px-6 py-12 text-center">
           <p className="text-sm text-ink">当前角色无权使用影响评估</p>
           <p className="mt-2 text-xs text-ink-muted">
             影响评估对合规专员、业务提交人与管理员开放，请联系管理员调整角色。
@@ -252,7 +252,7 @@ export default function DpiaPage() {
         </div>
       ) : (
         <div className="mt-8 grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
-          <section className="border border-line bg-surface px-5 py-5">
+          <section className="border border-line rounded-card shadow-card bg-surface px-5 py-5">
             <div className="flex items-center justify-between border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">
                 {reevaluateOf ? `再评估（基于 v${reevaluateOf.version}）` : "新建评估"}
@@ -260,7 +260,7 @@ export default function DpiaPage() {
               <span className="text-xs text-ink-muted">必答项缺失可先存为草稿</span>
             </div>
             {reevaluateOf ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line px-3 py-2">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line rounded-control px-3 py-2">
                 <p className="text-xs leading-5 text-ink-muted">
                   以「{reevaluateOf.title}」v{reevaluateOf.version} 为上一版本；场景需保持一致，提交后生成
                   v{reevaluateOf.version + 1}。
@@ -283,7 +283,7 @@ export default function DpiaPage() {
                   onChange={(event) => setTitle(event.target.value)}
                   maxLength={200}
                   placeholder="例如：体检数据用于健康管理的评估"
-                  className="h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -291,7 +291,7 @@ export default function DpiaPage() {
                 <select
                   value={scenario}
                   onChange={(event) => changeScenario(event.target.value)}
-                  className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   {(template?.scenarios ?? []).map((item) => (
                     <option key={item.code} value={item.code}>
@@ -379,7 +379,7 @@ export default function DpiaPage() {
 
           <section>
             {selected ? (
-              <article className="border border-line bg-surface px-5 py-5">
+              <article className="border border-line rounded-card shadow-card bg-surface px-5 py-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-mono text-xs text-ink-muted">
@@ -455,7 +455,7 @@ export default function DpiaPage() {
             ) : null}
 
             {selected && comparison && comparison.target.id === selected.id ? (
-              <div className="mt-4 border border-line bg-surface px-5 py-5">
+              <div className="mt-4 border border-line rounded-card shadow-card bg-surface px-5 py-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-mono text-xs text-ink-muted">
@@ -587,7 +587,7 @@ export default function DpiaPage() {
                         setPageSize(Number(event.target.value));
                         setPageIndex(0);
                       }}
-                      className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                      className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                     >
                       {PAGE_SIZES.map((size) => (
                         <option key={size} value={size}>
@@ -608,7 +608,7 @@ export default function DpiaPage() {
                       inputMode="numeric"
                       placeholder={String(pageIndex + 1)}
                       aria-label="跳转页码"
-                      className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                     <button
                       type="button"

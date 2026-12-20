@@ -468,7 +468,7 @@ export default function AuditPage() {
       </div>
 
       {allowed === false ? (
-        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+        <div className="mt-10 border border-line rounded-card shadow-card bg-surface px-6 py-12 text-center">
           <p className="text-sm text-ink">当前角色无权查看审计日志</p>
           <p className="mt-2 text-xs text-ink-muted">
             审计日志仅对租户管理员与只读审计员开放，请联系管理员调整角色。
@@ -476,13 +476,13 @@ export default function AuditPage() {
         </div>
       ) : (
         <>
-          <section className="mt-8 flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
+          <section className="mt-8 flex flex-wrap items-end gap-4 border border-line rounded-card shadow-card bg-surface px-5 py-4">
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
               事件
               <select
                 value={draft.event}
                 onChange={(event) => setDraft({ ...draft, event: event.target.value })}
-                className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
               >
                 {eventChoices.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -498,7 +498,7 @@ export default function AuditPage() {
                 value={draft.actorEmail}
                 onChange={(event) => setDraft({ ...draft, actorEmail: event.target.value })}
                 placeholder="完整邮箱"
-                className="h-9 w-[220px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-9 w-[220px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -508,7 +508,7 @@ export default function AuditPage() {
                 value={draft.ip}
                 onChange={(event) => setDraft({ ...draft, ip: event.target.value })}
                 placeholder="完整 IP"
-                className="h-9 w-[160px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-9 w-[160px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -518,7 +518,7 @@ export default function AuditPage() {
                 value={draft.traceId}
                 onChange={(event) => setDraft({ ...draft, traceId: event.target.value })}
                 placeholder="响应头 X-Trace-Id"
-                className="h-9 w-[260px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-9 w-[260px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -527,7 +527,7 @@ export default function AuditPage() {
                 type="date"
                 value={draft.since}
                 onChange={(event) => setDraft({ ...draft, since: event.target.value })}
-                className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -536,7 +536,7 @@ export default function AuditPage() {
                 type="date"
                 value={draft.until}
                 onChange={(event) => setDraft({ ...draft, until: event.target.value })}
-                className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <div className="flex items-center gap-3 pb-2 text-xs">
@@ -695,7 +695,7 @@ export default function AuditPage() {
                         inputMode="numeric"
                         placeholder={String(pageIndex + 1)}
                         aria-label="跳转页码"
-                        className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                        className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                       />
                       <button
                         type="button"

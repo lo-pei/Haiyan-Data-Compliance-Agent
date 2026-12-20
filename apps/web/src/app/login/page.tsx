@@ -96,7 +96,7 @@ export default function LoginPage() {
                 autoComplete="username"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="mt-1.5 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
                 placeholder="you@company.com"
               />
             </div>
@@ -112,7 +112,7 @@ export default function LoginPage() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="mt-1.5 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
                 placeholder="输入密码"
               />
             </div>
@@ -126,7 +126,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={pending}
-              className="h-11 w-full bg-accent text-sm text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
+              className="h-11 w-full bg-accent rounded-control text-sm text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
             >
               {pending ? "正在验证…" : "进入工作台"}
             </button>

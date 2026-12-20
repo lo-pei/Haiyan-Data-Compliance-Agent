@@ -532,7 +532,7 @@ export default function OpenApiPage() {
       </div>
 
       {allowed === false ? (
-        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+        <div className="mt-10 border border-line rounded-card shadow-card bg-surface px-6 py-12 text-center">
           <p className="text-sm text-ink">当前角色无权查看开放接口管理</p>
           <p className="mt-2 text-xs text-ink-muted">
             开放接口管理仅对平台管理员、租户管理员与只读审计员开放，请联系管理员调整角色。
@@ -540,7 +540,7 @@ export default function OpenApiPage() {
         </div>
       ) : (
         <>
-          <section className="mt-8 border border-line bg-surface px-5 py-4">
+          <section className="mt-8 border border-line rounded-card shadow-card bg-surface px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm text-ink">接入信息</h2>
               <span className="font-mono text-[11px] text-ink-muted">公开端点 · 无需 API Key</span>
@@ -608,7 +608,7 @@ export default function OpenApiPage() {
                 当前角色无权管理 API Key：签发、吊销与限流配置仅对平台管理员与租户管理员开放，你仍可查看下方的请求流水。
               </p>
             ) : keysDenied ? (
-              <div className="mt-4 border border-line bg-surface px-5 py-6 text-center">
+              <div className="mt-4 border border-line rounded-card shadow-card bg-surface px-5 py-6 text-center">
                 <p className="text-sm text-ink">当前账号缺少 Key 管理权限</p>
                 <p className="mt-2 text-xs text-ink-muted">
                   管理 API Key 需要 apikey:manage 权限，请联系平台管理员调整角色。
@@ -616,7 +616,7 @@ export default function OpenApiPage() {
               </div>
             ) : (
               <>
-                <div className="mt-4 border border-line bg-surface px-5 py-4">
+                <div className="mt-4 border border-line rounded-card shadow-card bg-surface px-5 py-4">
                   <p className="text-xs text-ink">签发新 Key</p>
                   <div className="mt-3 flex flex-wrap items-end gap-4">
                     <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -627,7 +627,7 @@ export default function OpenApiPage() {
                         onChange={(event) => setForm({ ...form, name: event.target.value })}
                         maxLength={100}
                         placeholder="如：CRM 集成"
-                        className="h-9 w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                        className="h-9 w-[200px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                       />
                     </label>
                     <div className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -655,7 +655,7 @@ export default function OpenApiPage() {
                         type="date"
                         value={form.expiresAt}
                         onChange={(event) => setForm({ ...form, expiresAt: event.target.value })}
-                        className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                        className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                       />
                     </label>
                     <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -667,7 +667,7 @@ export default function OpenApiPage() {
                         value={form.qps}
                         onChange={(event) => setForm({ ...form, qps: event.target.value })}
                         placeholder="跟随全局"
-                        className="h-9 w-[110px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                        className="h-9 w-[110px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                       />
                     </label>
                     <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -679,7 +679,7 @@ export default function OpenApiPage() {
                         value={form.quota}
                         onChange={(event) => setForm({ ...form, quota: event.target.value })}
                         placeholder="跟随全局"
-                        className="h-9 w-[130px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                        className="h-9 w-[130px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                       />
                     </label>
                     <button
@@ -804,7 +804,7 @@ export default function OpenApiPage() {
                                       }
                                       disabled={revoked}
                                       placeholder="全局"
-                                      className="h-8 w-[72px] border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
+                                      className="h-8 w-[72px] border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
                                     />
                                   </label>
                                   <label className="flex items-center gap-1 text-[11px] text-ink-muted">
@@ -819,7 +819,7 @@ export default function OpenApiPage() {
                                       }
                                       disabled={revoked}
                                       placeholder="全局"
-                                      className="h-8 w-[88px] border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
+                                      className="h-8 w-[88px] border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
                                     />
                                   </label>
                                   <button
@@ -903,7 +903,7 @@ export default function OpenApiPage() {
                                         onChange={(event) =>
                                           changeUsageTrendDays(Number(event.target.value))
                                         }
-                                        className="h-7 border border-line bg-surface px-1 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                        className="h-7 border border-line rounded-control bg-surface px-1 font-mono text-[11px] text-ink outline-none focus:border-ink"
                                       >
                                         {[7, 30, 90].map((value) => (
                                           <option key={value} value={value}>
@@ -981,7 +981,7 @@ export default function OpenApiPage() {
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
+            <div className="mt-4 flex flex-wrap items-end gap-4 border border-line rounded-card shadow-card bg-surface px-5 py-4">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 Key
                 {keys.length > 0 ? (
@@ -991,7 +991,7 @@ export default function OpenApiPage() {
                     onChange={(event) =>
                       setLogDraft({ ...logDraft, keyId: event.target.value })
                     }
-                    className="h-9 w-[230px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-9 w-[230px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   >
                     <option value="">全部 Key</option>
                     {keys.map((item) => (
@@ -1009,7 +1009,7 @@ export default function OpenApiPage() {
                       setLogDraft({ ...logDraft, keyId: event.target.value })
                     }
                     placeholder="可选，Key 的 ID"
-                    className="h-9 w-[230px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-9 w-[230px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 )}
               </label>
@@ -1020,7 +1020,7 @@ export default function OpenApiPage() {
                   onChange={(event) =>
                     setLogDraft({ ...logDraft, statusCode: event.target.value })
                   }
-                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   {STATUS_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1035,7 +1035,7 @@ export default function OpenApiPage() {
                   type="date"
                   value={logDraft.since}
                   onChange={(event) => setLogDraft({ ...logDraft, since: event.target.value })}
-                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -1044,7 +1044,7 @@ export default function OpenApiPage() {
                   type="date"
                   value={logDraft.until}
                   onChange={(event) => setLogDraft({ ...logDraft, until: event.target.value })}
-                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <div className="flex items-center gap-3 pb-0.5">
@@ -1150,7 +1150,7 @@ export default function OpenApiPage() {
                           setPageSize(Number(event.target.value));
                           setPageIndex(0);
                         }}
-                        className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                        className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                       >
                         {PAGE_SIZES.map((size) => (
                           <option key={size} value={size}>
@@ -1184,7 +1184,7 @@ export default function OpenApiPage() {
                         inputMode="numeric"
                         placeholder={String(pageIndex + 1)}
                         aria-label="跳转页码"
-                        className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                        className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                       />
                       <button
                         type="button"

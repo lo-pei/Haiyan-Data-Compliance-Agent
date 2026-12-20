@@ -416,7 +416,7 @@ export default function WorkbenchPage() {
         </div>
       </div>
 
-      <section className="mt-6 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-5">
+      <section className="mt-6 grid grid-cols-2 gap-px border border-line rounded-card shadow-card overflow-hidden bg-line sm:grid-cols-5">
         {[
           { label: "审查进行中", value: stats?.running ?? 0, tone: "text-warn" },
           { label: "排队中", value: stats?.queued ?? 0, tone: "text-ink-muted" },
@@ -473,7 +473,7 @@ export default function WorkbenchPage() {
           const file = event.dataTransfer.files?.[0];
           if (file) void ingest(file);
         }}
-        className={`mt-8 border border-dashed px-6 py-8 transition-colors duration-150 ${
+        className={`mt-8 rounded-card border border-dashed px-6 py-8 transition-colors duration-150 ${
           dragging ? "border-accent bg-accent-weak" : "border-line bg-surface"
         }`}
       >
@@ -493,7 +493,7 @@ export default function WorkbenchPage() {
                   type="button"
                   onClick={() => setScope(option.value)}
                   aria-pressed={scope === option.value}
-                  className={`h-8 border px-2 text-xs transition-colors duration-150 ${
+                  className={`h-8 rounded-control border px-2 text-xs transition-colors duration-150 ${
                     scope === option.value
                       ? "border-ink bg-ink text-paper"
                       : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -551,7 +551,7 @@ export default function WorkbenchPage() {
                 setStatusFilter(event.target.value);
                 setPageIndex(0);
               }}
-              className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               {REVIEW_STATUS_FILTERS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -569,7 +569,7 @@ export default function WorkbenchPage() {
                 setDocFilter(event.target.value);
                 setPageIndex(0);
               }}
-              className="h-8 max-w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 max-w-[200px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="">全部文档</option>
               {docFilter && !documents.some((item) => item.id === docFilter) ? (
@@ -593,12 +593,12 @@ export default function WorkbenchPage() {
                 if (event.key === "Enter") applyReviewSearch();
               }}
               placeholder="按文档文件名搜索"
-              className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 w-40 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             />
             <button
               type="button"
               onClick={applyReviewSearch}
-              className="h-8 border border-line px-3 text-xs text-ink-muted hover:border-ink hover:text-ink"
+              className="h-8 border border-line rounded-control px-3 text-xs text-ink-muted hover:border-ink hover:text-ink"
             >
               搜索
             </button>
@@ -625,7 +625,7 @@ export default function WorkbenchPage() {
                 setReviewPageSize(Number(event.target.value));
                 setPageIndex(0);
               }}
-              className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               {PAGE_SIZE_OPTIONS.map((option) => (
                 <option key={option} value={option}>
@@ -776,7 +776,7 @@ export default function WorkbenchPage() {
                   inputMode="numeric"
                   placeholder={String(pageIndex + 1)}
                   aria-label="跳转页码"
-                  className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                 />
                 <button
                   type="button"
@@ -811,12 +811,12 @@ export default function WorkbenchPage() {
                 if (event.key === "Enter") applyDocSearch();
               }}
               placeholder="按文件名搜索"
-              className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 w-40 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             />
             <button
               type="button"
               onClick={applyDocSearch}
-              className="h-8 border border-line px-3 text-xs text-ink-muted hover:border-ink hover:text-ink"
+              className="h-8 border border-line rounded-control px-3 text-xs text-ink-muted hover:border-ink hover:text-ink"
             >
               搜索
             </button>
@@ -843,7 +843,7 @@ export default function WorkbenchPage() {
                 setDocPageSize(Number(event.target.value));
                 setDocOffset(0);
               }}
-              className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               {PAGE_SIZE_OPTIONS.map((option) => (
                 <option key={option} value={option}>
@@ -961,7 +961,7 @@ export default function WorkbenchPage() {
                 type="button"
                 onClick={() => setDocOffset(Math.max(0, docOffset - docPageSize))}
                 disabled={docOffset === 0}
-                className="h-9 border border-line px-3 disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 上一页
               </button>
@@ -969,7 +969,7 @@ export default function WorkbenchPage() {
                 type="button"
                 onClick={() => setDocOffset(docOffset + docPageSize)}
                 disabled={!docHasMore}
-                className="h-9 border border-line px-3 disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 下一页
               </button>

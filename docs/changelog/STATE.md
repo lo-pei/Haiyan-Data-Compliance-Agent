@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-20 · 对应版本 `v0.282.7` · 对应 CR [CR-20261220-329](2026/CR-20261220-329-remediation-reopen-pending-unique.md)
+> 最后更新：2026-12-20 · 对应版本 `v0.283.0` · 对应 CR [CR-20261220-330](2026/CR-20261220-330-ui-theme-workbuddy.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.282.7` |
+| 当前版本 | `v0.283.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -292,6 +292,7 @@
 | 整改巡检原子领取 | `remediation_watch` 新增 `claim_escalation` / `claim_reminder` 条件更新（`WHERE status IN 开放 AND 标记为空`，仅 `rowcount=1` 才写审计与通知；状态复核并入同一条 UPDATE）；首轮扫描只取 id、领取后 `refresh` 读回、去死分支；补 `test_claim_escalation_is_atomic` 与 `test_claim_reminder_skips_closed_and_escalated`（带数据清理，任意文件顺序可跑）；审核报告 P1 #2/#10 + medium #46（CR-327） |
 | DPIA 再评估唯一约束 | 迁移 0073 加部分唯一索引 `uq_dpia_assessments_successor`（`(tenant_id, previous_id)` WHERE `previous_id IS NOT NULL`，同一评估最多一个后继、首评不受限）；模型同步索引；`dpia.create_assessment` 移除后继计数预检，改捕获 `IntegrityError` → rollback → 422「该评估已有后续版本，请基于最新版本再评估」；补 `test_dpia_successor_unique_constraint`（CR-328，审核报告 P1 #34） |
 | 重开申请 pending 唯一 | 迁移 0074 加部分唯一索引 `uq_remediation_reopen_requests_pending`（`(tenant_id, task_id)` WHERE `status='pending'`，同任务同刻最多一条待审申请；历史决定行不受限）；`transition` 待审申请提交捕获 `IntegrityError` → 422「该任务已有待审批的重开申请」；直接重开改条件更新原子领取（`status='closed'` 且未达上限才置位并自增 `reopen_count`，`rowcount=0` 重读区分上限/状态报错）；补 `test_pending_reopen_request_unique_constraint`（CR-329，审核报告 P1 #9） |
+| UI 主题刷新（WorkBuddy 配色） | `globals.css` 换色板（冷浅灰蓝底 `#f5f7f9`、藏蓝主色 `#1b3555`、金色点缀、警示 `#8f6212`、危险 `#b42318` 与主色分离、`color-scheme: light`）+ `@theme` 圆角/投影令牌 `rounded-card`(16px)/`rounded-control`(10px)/`shadow-card`；14 个页面 293 处卡片/控件 className 批量加圆角、22 处主按钮加圆角；DESIGN.md 色表/圆角/按钮规则同步；用户试用反馈「太方正、配色不适」（CR-330） |
 
 ## 3. 接口清单
 

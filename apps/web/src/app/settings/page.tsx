@@ -1355,7 +1355,7 @@ export default function ReportSettingsPage() {
         </p>
       </div>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <h2 className="text-sm text-ink">报告抬头与模板</h2>
         {loading ? (
           <p className="mt-4 text-sm text-ink-muted">读取中…</p>
@@ -1377,7 +1377,7 @@ export default function ReportSettingsPage() {
                 onChange={(event) => setForm({ ...form, report_org_name: event.target.value })}
                 maxLength={120}
                 placeholder={saved?.report_org_name || "IDCA 智能数据合规"}
-                className="mt-1.5 h-11 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               />
             </div>
 
@@ -1391,7 +1391,7 @@ export default function ReportSettingsPage() {
                 onChange={(event) => setForm({ ...form, report_title: event.target.value })}
                 maxLength={120}
                 placeholder={saved?.report_title || "个人信息保护合规审查报告"}
-                className="mt-1.5 h-11 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               />
             </div>
 
@@ -1407,7 +1407,7 @@ export default function ReportSettingsPage() {
                 }
                 maxLength={120}
                 placeholder={saved?.report_confidential || "内部资料 · 请勿外传"}
-                className="mt-1.5 h-11 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               />
             </div>
 
@@ -1419,7 +1419,7 @@ export default function ReportSettingsPage() {
                 id="template"
                 value={form.default_template}
                 onChange={(event) => setForm({ ...form, default_template: event.target.value })}
-                className="mt-1.5 h-11 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               >
                 {TEMPLATES.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -1439,7 +1439,7 @@ export default function ReportSettingsPage() {
               </p>
               <div className="mt-3 space-y-3">
                 {TEMPLATES.map((item) => (
-                  <fieldset key={item.value} className="border border-line px-4 py-3">
+                  <fieldset key={item.value} className="border border-line rounded-control px-4 py-3">
                     <legend className="px-1 text-xs text-ink-muted">{item.label}</legend>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <input
@@ -1450,7 +1450,7 @@ export default function ReportSettingsPage() {
                         }
                         maxLength={120}
                         placeholder={`标题：${saved?.report_title || "个人信息保护合规审查报告"}`}
-                        className="h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                        className="h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
                       />
                       <input
                         aria-label={`${item.label}保密声明`}
@@ -1460,7 +1460,7 @@ export default function ReportSettingsPage() {
                         }
                         maxLength={120}
                         placeholder={`保密声明：${saved?.report_confidential || "内部资料 · 请勿外传"}`}
-                        className="h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                        className="h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
                       />
                     </div>
                   </fieldset>
@@ -1483,7 +1483,7 @@ export default function ReportSettingsPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {busy ? "保存中…" : "保存"}
               </button>
@@ -1510,7 +1510,7 @@ export default function ReportSettingsPage() {
         </p>
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">封面附加文案</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -1539,7 +1539,7 @@ export default function ReportSettingsPage() {
                 maxLength={reportCover?.max_recipient ?? 80}
                 onChange={(event) => setCoverRecipient(event.target.value)}
                 placeholder="如 报送：集团合规委员会"
-                className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="block text-xs text-ink-muted">
@@ -1551,7 +1551,7 @@ export default function ReportSettingsPage() {
                 onChange={(event) => setCoverNote(event.target.value)}
                 rows={3}
                 placeholder="如 本报告仅用于内部合规审查，未经授权不得对外提供。"
-                className="mt-1.5 w-full border border-line bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 w-full border border-line rounded-control bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink"
               />
             </label>
             <p className="font-mono text-[11px] leading-5 text-ink-muted">
@@ -1582,7 +1582,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={coverBusy}
                 onClick={() => void submitReportCover()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {coverBusy ? "保存中…" : "保存封面文案"}
               </button>
@@ -1602,7 +1602,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">Word 报告版式</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -1672,7 +1672,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={wordLayoutBusy}
                 onClick={() => void submitWordLayout()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {wordLayoutBusy ? "保存中…" : "保存版式"}
               </button>
@@ -1684,7 +1684,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">附件存储上限</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -1728,7 +1728,7 @@ export default function ReportSettingsPage() {
                       ? `跟随全局（${limits.global_quota_mb} MB）`
                       : "跟随全局（不限制）"
                   }
-                  className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                  className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="block text-xs text-ink-muted">
@@ -1743,7 +1743,7 @@ export default function ReportSettingsPage() {
                       ? `跟随全局（${limits.global_limit} 个）`
                       : "跟随全局（不限制）"
                   }
-                  className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                  className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
                 />
               </label>
             </div>
@@ -1762,7 +1762,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={limitsBusy}
                 onClick={() => void submitLimits()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {limitsBusy ? "保存中…" : "保存附件上限"}
               </button>
@@ -1782,7 +1782,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">重开次数上限</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -1815,7 +1815,7 @@ export default function ReportSettingsPage() {
                     ? `跟随全局（${reopenLimit.global_limit} 次）`
                     : "跟随全局（不限制）"
                 }
-                className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               />
             </label>
             {reopenLimitError ? (
@@ -1833,7 +1833,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={reopenLimitBusy}
                 onClick={() => void submitReopenLimit()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {reopenLimitBusy ? "保存中…" : "保存重开上限"}
               </button>
@@ -1853,7 +1853,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">重开审批</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -1879,7 +1879,7 @@ export default function ReportSettingsPage() {
                 onChange={(event) =>
                   setReopenApprovalChoice(event.target.value as ReopenApprovalChoice)
                 }
-                className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               >
                 <option value="inherit">
                   跟随全局（{reopenApproval?.global_required ? "需审批" : "直接重开"}）
@@ -1903,7 +1903,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={reopenApprovalBusy}
                 onClick={() => void submitReopenApproval()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {reopenApprovalBusy ? "保存中…" : "保存重开审批"}
               </button>
@@ -1915,7 +1915,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">自动会签人</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -1953,7 +1953,7 @@ export default function ReportSettingsPage() {
                         ? `全局默认：${approvers.global_by_severity[item.value].join("、")}`
                         : "全局未配置；留空则不自动带出"
                     }
-                    className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                    className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
                   />
                 </label>
               ))}
@@ -1979,7 +1979,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={approversBusy}
                 onClick={() => void submitApprovers()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {approversBusy ? "保存中…" : "保存会签人"}
               </button>
@@ -1999,7 +1999,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">法规更新会签人</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -2038,7 +2038,7 @@ export default function ReportSettingsPage() {
                       )
                     }
                     placeholder="如 PIPL；* 为默认组"
-                    className="h-10 w-40 border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-10 w-40 border border-line rounded-control bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
@@ -2056,7 +2056,7 @@ export default function ReportSettingsPage() {
                       )
                     }
                     placeholder="approver1@example.com, approver2@example.com"
-                    className="h-10 w-full border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-10 w-full border border-line rounded-control bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <button
@@ -2106,7 +2106,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={lawApproversBusy}
                 onClick={() => void submitLawApprovers()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {lawApproversBusy ? "保存中…" : "保存法规会签人"}
               </button>
@@ -2126,7 +2126,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">审批组</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -2165,7 +2165,7 @@ export default function ReportSettingsPage() {
                       )
                     }
                     placeholder="如 法务会签组"
-                    className="h-10 w-full border border-line bg-paper px-3 text-xs text-ink outline-none focus:border-ink"
+                    className="h-10 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="flex flex-1 flex-col gap-1 text-xs text-ink-muted">
@@ -2183,7 +2183,7 @@ export default function ReportSettingsPage() {
                       )
                     }
                     placeholder="approver1@example.com, approver2@example.com"
-                    className="h-10 w-full border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-10 w-full border border-line rounded-control bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <button
@@ -2233,7 +2233,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={approvalGroupsBusy}
                 onClick={() => void submitApprovalGroups()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {approvalGroupsBusy ? "保存中…" : "保存审批组"}
               </button>
@@ -2253,7 +2253,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">整改告警接收人</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -2293,7 +2293,7 @@ export default function ReportSettingsPage() {
                         ? `全局默认：${alertRecipients.global_by_severity[item.value].join("、")}`
                         : "全局未配置；留空则不作为接收人"
                     }
-                    className="mt-1.5 h-10 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                    className="mt-1.5 h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
                   />
                 </label>
               ))}
@@ -2321,7 +2321,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={alertRecipientsBusy}
                 onClick={() => void submitAlertRecipients()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {alertRecipientsBusy ? "保存中…" : "保存接收人"}
               </button>
@@ -2341,7 +2341,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">整改通知邮件模板</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -2362,7 +2362,7 @@ export default function ReportSettingsPage() {
         ) : (
           <div className="mt-4 space-y-5">
             {EMAIL_TEMPLATE_EVENTS.map((item) => (
-              <div key={item.value} className="border border-line bg-paper px-4 py-4">
+              <div key={item.value} className="border border-line rounded-card shadow-card bg-paper px-4 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-ink">{item.label}</span>
                   <span className="font-mono text-[11px] text-ink-muted">
@@ -2384,7 +2384,7 @@ export default function ReportSettingsPage() {
                         },
                       }))
                     }
-                    className="mt-1.5 h-10 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                    className="mt-1.5 h-10 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="mt-3 block text-xs text-ink-muted">
@@ -2402,7 +2402,7 @@ export default function ReportSettingsPage() {
                         },
                       }))
                     }
-                    className="mt-1.5 w-full border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+                    className="mt-1.5 w-full border border-line rounded-control bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <div className="mt-3">
@@ -2416,7 +2416,7 @@ export default function ReportSettingsPage() {
                   </button>
                 </div>
                 {emailTemplatePreview?.event === item.value ? (
-                  <div className="mt-2 border border-line bg-surface px-3 py-2">
+                  <div className="mt-2 border border-line rounded-control bg-surface px-3 py-2">
                     <p className="text-[11px] tracking-wider text-ink-muted">
                       预览（固定样例任务，未发送）
                     </p>
@@ -2445,7 +2445,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={emailTemplatesBusy}
                 onClick={() => void submitEmailTemplates()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {emailTemplatesBusy ? "保存中…" : "保存模板"}
               </button>
@@ -2467,7 +2467,7 @@ export default function ReportSettingsPage() {
                 <select
                   value={emailTemplateTestEvent}
                   onChange={(event) => setEmailTemplateTestEvent(event.target.value)}
-                  className="h-9 min-w-[160px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 min-w-[160px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   {EMAIL_TEMPLATE_EVENTS.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -2483,14 +2483,14 @@ export default function ReportSettingsPage() {
                   value={emailTemplateTestTo}
                   onChange={(event) => setEmailTemplateTestTo(event.target.value)}
                   placeholder="verify@example.com"
-                  className="h-9 w-64 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-64 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <button
                 type="button"
                 disabled={emailTemplateTestBusy}
                 onClick={() => void sendEmailTemplateTest()}
-                className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
               >
                 {emailTemplateTestBusy ? "发送中…" : "测试发送"}
               </button>
@@ -2512,7 +2512,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">安全事件通知邮件模板</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -2544,7 +2544,7 @@ export default function ReportSettingsPage() {
                     subject: event.target.value,
                   }))
                 }
-                className="mt-1.5 h-10 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-10 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="block text-xs text-ink-muted">
@@ -2559,7 +2559,7 @@ export default function ReportSettingsPage() {
                     body: event.target.value,
                   }))
                 }
-                className="mt-1.5 w-full border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 w-full border border-line rounded-control bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-ink"
               />
             </label>
             {incidentTemplateError ? (
@@ -2577,7 +2577,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={incidentTemplateBusy}
                 onClick={() => void submitIncidentTemplate()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {incidentTemplateBusy ? "保存中…" : "保存模板"}
               </button>
@@ -2585,7 +2585,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={incidentPreviewBusy}
                 onClick={() => void previewIncidentTemplate()}
-                className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
               >
                 {incidentPreviewBusy ? "渲染中…" : "预览"}
               </button>
@@ -2602,7 +2602,7 @@ export default function ReportSettingsPage() {
               </span>
             </div>
             {incidentPreview ? (
-              <div className="border border-line bg-paper px-3 py-2">
+              <div className="border border-line rounded-control bg-paper px-3 py-2">
                 <p className="text-[11px] tracking-wider text-ink-muted">
                   预览（固定样例事件，未发送）
                 </p>
@@ -2620,14 +2620,14 @@ export default function ReportSettingsPage() {
                   value={incidentTestTo}
                   onChange={(event) => setIncidentTestTo(event.target.value)}
                   placeholder="verify@example.com"
-                  className="h-9 w-64 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-64 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <button
                 type="button"
                 disabled={incidentTestBusy}
                 onClick={() => void sendIncidentTemplateTest()}
-                className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
               >
                 {incidentTestBusy ? "发送中…" : "测试发送"}
               </button>
@@ -2649,7 +2649,7 @@ export default function ReportSettingsPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-[720px] border border-line bg-surface px-6 py-6">
+      <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">分级矩阵</h2>
           <p className="font-mono text-[11px] text-ink-muted">
@@ -2672,7 +2672,7 @@ export default function ReportSettingsPage() {
                 id="matrix"
                 value={matrix}
                 onChange={(event) => setMatrix(event.target.value)}
-                className="mt-1.5 h-11 w-full border border-line bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
+                className="mt-1.5 h-11 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink"
               >
                 {(matrixData?.templates ?? []).map((item) => (
                   <option key={item.id} value={item.id}>
@@ -2683,7 +2683,7 @@ export default function ReportSettingsPage() {
             </div>
 
             {selectedMatrix ? (
-              <div className="border border-line bg-paper px-4 py-3">
+              <div className="border border-line rounded-control bg-paper px-4 py-3">
                 <p className="text-xs text-ink">{selectedMatrix.name}</p>
                 <p className="mt-1 text-xs leading-5 text-ink-muted">
                   {selectedMatrix.description}
@@ -2711,7 +2711,7 @@ export default function ReportSettingsPage() {
                 type="button"
                 disabled={matrixBusy || !matrixData || matrix === matrixData.matrix}
                 onClick={() => void submitMatrix()}
-                className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
               >
                 {matrixBusy ? "切换中…" : "保存矩阵"}
               </button>
@@ -2727,7 +2727,7 @@ export default function ReportSettingsPage() {
                   type="button"
                   disabled={rules.length >= 20}
                   onClick={addRule}
-                  className="h-8 border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  className="h-8 border border-line rounded-control px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                 >
                   新增规则
                 </button>
@@ -2738,7 +2738,7 @@ export default function ReportSettingsPage() {
                 命中优先于内置规则，之后的导入与同步都会生效。
               </p>
               {rules.length === 0 ? (
-                <p className="mt-3 border border-dashed border-line px-3 py-4 text-xs text-ink-muted">
+                <p className="mt-3 border border-dashed border-line rounded-card shadow-card px-3 py-4 text-xs text-ink-muted">
                   尚未配置自定义规则；新增一条即可补充内置矩阵覆盖不到的字段。
                 </p>
               ) : (
@@ -2746,7 +2746,7 @@ export default function ReportSettingsPage() {
                   {rules.map((rule, index) => (
                     <li
                       key={index}
-                      className={`border border-line p-3 ${rule.enabled ? "" : "opacity-60"}`}
+                      className={`rounded-control border border-line p-3 ${rule.enabled ? "" : "opacity-60"}`}
                     >
                       <div className="flex items-center justify-between gap-3">
                         <span className="font-mono text-[11px] text-ink-muted">
@@ -2880,7 +2880,7 @@ export default function ReportSettingsPage() {
                   type="button"
                   disabled={rulesBusy || !matrixData}
                   onClick={() => void submitRules()}
-                  className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                 >
                   {rulesBusy ? "保存中…" : "保存规则"}
                 </button>
@@ -2950,7 +2950,7 @@ export default function ReportSettingsPage() {
                     type="button"
                     disabled={testBusy || !matrixData}
                     onClick={() => void runRuleTest()}
-                    className="h-8 border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                    className="h-8 border border-line rounded-control px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                   >
                     {testBusy ? "试跑中…" : "试跑"}
                   </button>
@@ -3012,7 +3012,7 @@ export default function ReportSettingsPage() {
                               : "预览恢复"}
                         </button>
                         {restorePreview && restorePreview.version === item.version ? (
-                          <div className="mt-2 border border-line bg-surface px-3 py-3">
+                          <div className="mt-2 border border-line rounded-control bg-surface px-3 py-3">
                             <p className="text-xs text-ink">
                               恢复预览：当前 {restorePreview.current_rule_count} 条规则 → 第{" "}
                               {restorePreview.version} 版{" "}
@@ -3054,7 +3054,7 @@ export default function ReportSettingsPage() {
                                 type="button"
                                 disabled={restoringVersion > 0}
                                 onClick={() => void restoreRuleVersion(item.version)}
-                                className="h-8 border border-ink bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                                className="h-8 border border-ink rounded-control bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
                               >
                                 {restoringVersion === item.version ? "恢复中…" : "确认恢复"}
                               </button>
@@ -3077,7 +3077,7 @@ export default function ReportSettingsPage() {
                     type="button"
                     disabled={historyBusy}
                     onClick={() => void loadHistory(ruleHistory.length, true)}
-                    className="mt-2 h-8 border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                    className="mt-2 h-8 border border-line rounded-control px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                   >
                     {historyBusy ? "加载中…" : "加载更早的变更"}
                   </button>

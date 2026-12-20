@@ -575,7 +575,7 @@ export default function ProductReviewPage() {
     if (!markDraft) return null;
     const label = markDraft.kind === "ack" ? "已处理" : "忽略";
     return (
-      <div className="mt-2 w-full border border-line px-3 py-2">
+      <div className="mt-2 w-full border border-line rounded-control px-3 py-2">
         <label className="text-[11px] text-ink-muted" htmlFor="mark-reason-input">
           {markDraft.kind === "ack" ? "处理说明" : "忽略原因"}（可选，≤200
           字，将随标记保存并写入报告）
@@ -587,7 +587,7 @@ export default function ProductReviewPage() {
           rows={2}
           onChange={(event) => setMarkReason(event.target.value)}
           placeholder="记录判定依据，便于后续审计追溯"
-          className="mt-1 w-full border border-line bg-surface px-2 py-1 text-[13px] text-ink"
+          className="mt-1 w-full border border-line rounded-control bg-surface px-2 py-1 text-[13px] text-ink"
         />
         <div className="mt-1 flex justify-end gap-3">
           <button
@@ -701,7 +701,7 @@ export default function ProductReviewPage() {
         <p className="font-mono text-xs text-ink-muted">共 {total} 条产品审查</p>
       </div>
 
-      <section className="mt-6 border border-line bg-surface px-6 py-6">
+      <section className="mt-6 border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <h2 className="text-sm text-ink">发起审查</h2>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div>
@@ -713,7 +713,7 @@ export default function ProductReviewPage() {
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="例如：示例商城 App"
-              className="mt-1 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+              className="mt-1 h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
             />
           </div>
           <div>
@@ -725,7 +725,7 @@ export default function ProductReviewPage() {
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               placeholder="https://example.com/"
-              className="mt-1 h-11 w-full border border-line bg-surface px-3 font-mono text-sm text-ink outline-none focus:border-ink"
+              className="mt-1 h-11 w-full border border-line rounded-control bg-surface px-3 font-mono text-sm text-ink outline-none focus:border-ink"
             />
           </div>
         </div>
@@ -739,7 +739,7 @@ export default function ProductReviewPage() {
             value={pastedText}
             onChange={(event) => setPastedText(event.target.value)}
             placeholder="粘贴产品页可读正文、产品介绍或隐私政策文本；基于粘贴文本时无法观测页面结构。"
-            className="mt-1 w-full border border-line bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
+            className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
           />
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -779,7 +779,7 @@ export default function ProductReviewPage() {
             <select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 min-w-[120px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="">全部</option>
               <option value="running">审查中</option>
@@ -792,7 +792,7 @@ export default function ProductReviewPage() {
             <select
               value={verdictFilter}
               onChange={(event) => setVerdictFilter(event.target.value)}
-              className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 min-w-[120px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="">全部</option>
               <option value="high_risk">发现高风险项</option>
@@ -806,7 +806,7 @@ export default function ProductReviewPage() {
             <select
               value={fetchFilter}
               onChange={(event) => setFetchFilter(event.target.value)}
-              className="h-9 min-w-[110px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 min-w-[110px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="">全部</option>
               <option value="ok">抓取成功</option>
@@ -819,7 +819,7 @@ export default function ProductReviewPage() {
             <select
               value={reviewerFilter}
               onChange={(event) => setReviewerFilter(event.target.value)}
-              className="h-9 min-w-[110px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 min-w-[110px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="">全部</option>
               <option value="none">尚未复核</option>
@@ -836,7 +836,7 @@ export default function ProductReviewPage() {
                 if (event.key === "Enter") applyFilters();
               }}
               placeholder="按标题筛选"
-              className="h-9 w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 w-[200px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             />
           </label>
           <button
@@ -940,7 +940,7 @@ export default function ProductReviewPage() {
                     setOffset(0);
                     offsetRef.current = 0;
                   }}
-                  className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                 >
                   {PAGE_SIZES.map((size) => (
                     <option key={size} value={size}>
@@ -956,7 +956,7 @@ export default function ProductReviewPage() {
                 type="button"
                 onClick={() => void loadList(Math.max(0, offset - pageSize))}
                 disabled={offset === 0}
-                className="h-9 border border-line px-3 disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 上一页
               </button>
@@ -975,7 +975,7 @@ export default function ProductReviewPage() {
                   inputMode="numeric"
                   placeholder={String(Math.floor(offset / pageSize) + 1)}
                   aria-label="跳转页码"
-                  className="h-9 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                 />
                 <button
                   type="button"
@@ -989,7 +989,7 @@ export default function ProductReviewPage() {
                 type="button"
                 onClick={() => void loadList(offset + pageSize)}
                 disabled={offset + pageSize >= total}
-                className="h-9 border border-line px-3 disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 下一页
               </button>
@@ -1030,7 +1030,7 @@ export default function ProductReviewPage() {
                 type="button"
                 onClick={() => void exportReport("md")}
                 disabled={Boolean(exporting) || selected.status !== "completed"}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
               >
                 {exporting === "md" ? "导出中…" : "导出 Markdown"}
               </button>
@@ -1038,7 +1038,7 @@ export default function ProductReviewPage() {
                 type="button"
                 onClick={() => void exportReport("docx")}
                 disabled={Boolean(exporting) || selected.status !== "completed"}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
               >
                 {exporting === "docx" ? "导出中…" : "导出 Word"}
               </button>
@@ -1046,7 +1046,7 @@ export default function ProductReviewPage() {
                 type="button"
                 onClick={() => void exportReport("pdf")}
                 disabled={Boolean(exporting) || selected.status !== "completed"}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
               >
                 {exporting === "pdf" ? "导出中…" : "导出 PDF"}
               </button>
@@ -1187,7 +1187,7 @@ export default function ProductReviewPage() {
               {latestRun && previousRun && runDiff ? (
                 <details
                   key={`${selected.id}-${latestRun.runId}-${previousRun.runId}`}
-                  className="mt-2 border border-line px-3 py-2"
+                  className="mt-2 border border-line rounded-control px-3 py-2"
                 >
                   <summary className="cursor-pointer text-xs text-ink-muted">
                     对比最近两次复核：{formatTime(previousRun.createdAt)} →{" "}
@@ -1237,7 +1237,7 @@ export default function ProductReviewPage() {
                   <details
                     key={group.runId}
                     open={groupIndex === 0}
-                    className="mt-2 border border-line px-3 py-2"
+                    className="mt-2 border border-line rounded-control px-3 py-2"
                   >
                     <summary className="cursor-pointer text-xs text-ink-muted">
                       {groupIndex === 0 ? "最近一次复核" : "历史复核"} ·{" "}

@@ -1514,7 +1514,7 @@ export default function LawPage() {
       </div>
 
       {allowed === false ? (
-        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+        <div className="mt-10 border border-line rounded-card shadow-card bg-surface px-6 py-12 text-center">
           <p className="text-sm text-ink">当前角色无权使用法规检索</p>
           <p className="mt-2 text-xs text-ink-muted">
             法规检索与问答对合规专员、审计员与管理员开放，请联系管理员调整角色。
@@ -1522,7 +1522,7 @@ export default function LawPage() {
         </div>
       ) : (
         <>
-          <section className="mt-8 border border-line bg-surface px-5 py-5">
+          <section className="mt-8 border border-line rounded-card shadow-card bg-surface px-5 py-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">提问</h2>
               <div className="flex items-center gap-3 text-xs text-ink-muted">
@@ -1552,7 +1552,7 @@ export default function LawPage() {
                   rows={3}
                   maxLength={500}
                   placeholder="例如：用户要求查阅并复制自己的个人信息，企业应当提供哪些途径？"
-                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                  className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                 />
               </label>
               <div className="flex flex-wrap items-end gap-4">
@@ -1561,7 +1561,7 @@ export default function LawPage() {
                   <select
                     value={askLawCode}
                     onChange={(event) => setAskLawCode(event.target.value)}
-                    className="h-11 min-w-[220px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 min-w-[220px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                   >
                     {laws.length === 0 ? (
                       <option value="PIPL">个人信息保护法</option>
@@ -1579,7 +1579,7 @@ export default function LawPage() {
                   <select
                     value={topK}
                     onChange={(event) => setTopK(Number(event.target.value))}
-                    className="h-11 min-w-[120px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 min-w-[120px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   >
                     {TOP_K_OPTIONS.map((value) => (
                       <option key={value} value={value}>
@@ -1606,7 +1606,7 @@ export default function LawPage() {
             ) : null}
 
             {priorAskTurns.length > 0 ? (
-              <div className="mt-4 border border-line bg-paper px-4 py-3">
+              <div className="mt-4 border border-line rounded-control bg-paper px-4 py-3">
                 <p className="text-[11px] tracking-wider text-ink-muted">
                   本次会话追问上下文
                 </p>
@@ -1805,7 +1805,7 @@ export default function LawPage() {
                   type="button"
                   disabled={askSessionPage === 0}
                   onClick={() => void loadAskSessions(askSessionPage - 1)}
-                  className="h-8 border border-line px-3 disabled:opacity-40"
+                  className="h-8 border border-line rounded-control px-3 disabled:opacity-40"
                 >
                   上一页
                 </button>
@@ -1819,7 +1819,7 @@ export default function LawPage() {
                     (askSessionPage + 1) * SESSION_PAGE_SIZE >= askSessionTotal
                   }
                   onClick={() => void loadAskSessions(askSessionPage + 1)}
-                  className="h-8 border border-line px-3 disabled:opacity-40"
+                  className="h-8 border border-line rounded-control px-3 disabled:opacity-40"
                 >
                   下一页
                 </button>
@@ -1847,7 +1847,7 @@ export default function LawPage() {
                     value={feedbackSince}
                     max={feedbackUntil || undefined}
                     onChange={(event) => setFeedbackSince(event.target.value)}
-                    className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="flex items-center gap-1">
@@ -1857,7 +1857,7 @@ export default function LawPage() {
                     value={feedbackUntil}
                     min={feedbackSince || undefined}
                     onChange={(event) => setFeedbackUntil(event.target.value)}
-                    className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <span>
@@ -1895,7 +1895,7 @@ export default function LawPage() {
                 <select
                   value={qaDraft.status}
                   onChange={(event) => setQaDraft({ ...qaDraft, status: event.target.value })}
-                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部</option>
                   <option value="answered">已给出结论</option>
@@ -1908,7 +1908,7 @@ export default function LawPage() {
                   value={qaDraft.lawCode}
                   onChange={(event) => setQaDraft({ ...qaDraft, lawCode: event.target.value })}
                   placeholder="如 PIPL"
-                  className="h-9 w-[140px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-[140px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -1917,7 +1917,7 @@ export default function LawPage() {
                   value={qaDraft.keyword}
                   onChange={(event) => setQaDraft({ ...qaDraft, keyword: event.target.value })}
                   placeholder="按问题原文匹配"
-                  className="h-9 w-[220px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-[220px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -1929,7 +1929,7 @@ export default function LawPage() {
                   onChange={(event) =>
                     setQaDraft({ ...qaDraft, since: event.target.value })
                   }
-                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -1941,7 +1941,7 @@ export default function LawPage() {
                   onChange={(event) =>
                     setQaDraft({ ...qaDraft, until: event.target.value })
                   }
-                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <div className="flex items-center gap-3 pb-0.5">
@@ -2044,7 +2044,7 @@ export default function LawPage() {
                             )
                           }
                           aria-label="差评原因"
-                          className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                          className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                         >
                           <option value="">未注明原因</option>
                           {QA_FEEDBACK_REASONS.map((reason) => (
@@ -2093,7 +2093,7 @@ export default function LawPage() {
                   <select
                     value={qaPageSize}
                     onChange={(event) => switchQaPageSize(Number(event.target.value))}
-                    className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   >
                     {QA_PAGE_SIZES.map((size) => (
                       <option key={size} value={size}>
@@ -2114,7 +2114,7 @@ export default function LawPage() {
                       inputMode="numeric"
                       placeholder={String(qaRecordPage + 1)}
                       aria-label="跳转页码"
-                      className="h-9 w-14 border border-line bg-surface px-2 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-9 w-14 border border-line rounded-control bg-surface px-2 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                     页
                   </label>
@@ -2129,7 +2129,7 @@ export default function LawPage() {
                     type="button"
                     onClick={() => setQaRecordPage((page) => Math.max(0, page - 1))}
                     disabled={qaRecordPage === 0}
-                    className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                    className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
                   >
                     上一页
                   </button>
@@ -2139,7 +2139,7 @@ export default function LawPage() {
                       setQaRecordPage((page) => Math.min(qaPageCount - 1, page + 1))
                     }
                     disabled={qaRecordPage >= qaPageCount - 1}
-                    className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                    className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
                   >
                     下一页
                   </button>
@@ -2150,14 +2150,14 @@ export default function LawPage() {
           </section>
 
           <section className="mt-8">
-            <div className="flex flex-wrap items-end gap-4 border border-line bg-surface px-5 py-4">
+            <div className="flex flex-wrap items-end gap-4 border border-line rounded-card shadow-card bg-surface px-5 py-4">
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
                 关键词
                 <input
                   value={draft.q}
                   onChange={(event) => setDraft({ ...draft, q: event.target.value })}
                   placeholder="空格或顿号分隔多个词"
-                  className="h-11 w-[260px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-[260px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2166,7 +2166,7 @@ export default function LawPage() {
                   value={draft.article}
                   onChange={(event) => setDraft({ ...draft, article: event.target.value })}
                   placeholder="如 第四十五条"
-                  className="h-11 w-[160px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-[160px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2174,7 +2174,7 @@ export default function LawPage() {
                 <select
                   value={draft.law}
                   onChange={(event) => setDraft({ ...draft, law: event.target.value })}
-                  className="h-11 min-w-[200px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 min-w-[200px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部法规</option>
                   {laws.map((item) => (
@@ -2209,7 +2209,7 @@ export default function LawPage() {
             ) : null}
 
             {selected ? (
-              <article className="mt-6 border border-line bg-surface px-5 py-5">
+              <article className="mt-6 border border-line rounded-card shadow-card bg-surface px-5 py-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-mono text-xs text-ink-muted">
@@ -2321,7 +2321,7 @@ export default function LawPage() {
                         inputMode="numeric"
                         placeholder={String(pageIndex + 1)}
                         aria-label="跳转条文页码"
-                        className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                        className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                       />
                       <button
                         type="button"
@@ -2347,7 +2347,7 @@ export default function LawPage() {
 
           {canWrite ? (
             <>
-            <section className="mt-8 border border-line bg-surface px-5 py-5">
+            <section className="mt-8 border border-line rounded-card shadow-card bg-surface px-5 py-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
                 <h2 className="font-serif text-lg text-ink">语料更新</h2>
                 <span className="text-xs text-ink-muted">
@@ -2365,7 +2365,7 @@ export default function LawPage() {
                   onChange={(event) => setUpdateYaml(event.target.value)}
                   rows={6}
                   placeholder={"law_code: PIPL\nlaw_name: 中华人民共和国个人信息保护法\ncorpus_version: 2026.12.2\narticles:\n  - article_no: 第四十五条\n    topic: 查阅、复制与可携带权\n    text: ……"}
-                  className="w-full resize-y border border-line bg-surface px-3 py-2 font-mono text-xs leading-5 text-ink outline-none focus:border-ink"
+                  className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 font-mono text-xs leading-5 text-ink outline-none focus:border-ink"
                 />
                 <div className="flex flex-wrap items-end gap-3">
                   <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2375,7 +2375,7 @@ export default function LawPage() {
                       onChange={(event) => setUpdateNote(event.target.value)}
                       maxLength={500}
                       placeholder="如：2026 年修订，来源全国人大官网"
-                      className="h-11 w-[320px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                      className="h-11 w-[320px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
                   {approvalGroups.length > 0 ? (
@@ -2389,7 +2389,7 @@ export default function LawPage() {
                           );
                           if (group) setUpdateApprovers(group.members.join(", "));
                         }}
-                        className="h-11 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                        className="h-11 w-40 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                       >
                         <option value="">从审批组填入…</option>
                         {approvalGroups.map((group) => (
@@ -2406,7 +2406,7 @@ export default function LawPage() {
                       value={updateApprovers}
                       onChange={(event) => setUpdateApprovers(event.target.value)}
                       placeholder="approver1@example.com, approver2@example.com"
-                      className="h-11 w-[320px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-11 w-[320px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2418,7 +2418,7 @@ export default function LawPage() {
                       value={updateThreshold}
                       onChange={(event) => setUpdateThreshold(event.target.value)}
                       placeholder="留空为全部通过"
-                      className="h-11 w-28 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-11 w-28 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
                   <button
@@ -2714,7 +2714,7 @@ export default function LawPage() {
                 )}
               </div>
             </section>
-            <section className="mt-8 border border-line bg-surface px-5 py-5">
+            <section className="mt-8 border border-line rounded-card shadow-card bg-surface px-5 py-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
                 <h2 className="font-serif text-lg text-ink">来源监听</h2>
                 <span className="text-xs text-ink-muted">
@@ -2734,7 +2734,7 @@ export default function LawPage() {
                     onChange={(event) =>
                       setSourceForm({ ...sourceForm, law_code: event.target.value })
                     }
-                    className="h-11 w-[120px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 w-[120px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2745,7 +2745,7 @@ export default function LawPage() {
                       setSourceForm({ ...sourceForm, law_name: event.target.value })
                     }
                     placeholder="选填"
-                    className="h-11 w-[180px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 w-[180px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2756,7 +2756,7 @@ export default function LawPage() {
                       setSourceForm({ ...sourceForm, url: event.target.value })
                     }
                     placeholder="https://www.gov.cn/…"
-                    className="h-11 w-[320px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 w-[320px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -2767,7 +2767,7 @@ export default function LawPage() {
                       setSourceForm({ ...sourceForm, interval: event.target.value })
                     }
                     inputMode="numeric"
-                    className="h-11 w-[120px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 w-[120px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                 </label>
                 <button
@@ -2954,7 +2954,7 @@ export default function LawPage() {
                                   onChange={(event) =>
                                     applyChangeWindow(item, "since", event.target.value)
                                   }
-                                  className="h-8 border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                  className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
                                 />
                               </label>
                               <label className="flex items-center gap-1">
@@ -2965,7 +2965,7 @@ export default function LawPage() {
                                   onChange={(event) =>
                                     applyChangeWindow(item, "until", event.target.value)
                                   }
-                                  className="h-8 border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                  className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
                                 />
                               </label>
                               {changeSince[item.id] || changeUntil[item.id] ? (
@@ -3115,7 +3115,7 @@ export default function LawPage() {
                                       inputMode="numeric"
                                       placeholder={String(changePage + 1)}
                                       aria-label="跳转变化历史页码"
-                                      className="h-7 w-12 border border-line bg-surface px-1 text-center font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                      className="h-7 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-[11px] text-ink outline-none focus:border-ink"
                                     />
                                     <button
                                       type="button"

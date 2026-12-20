@@ -355,7 +355,7 @@ export default function DeliveriesPage() {
         </header>
 
         {allowed !== false && stats ? (
-          <section className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border border-line bg-surface px-4 py-3 text-xs text-ink-muted">
+          <section className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border border-line rounded-control bg-surface px-4 py-3 text-xs text-ink-muted">
             <span className="font-mono">{rangeLabel}</span>
             <span>
               投递 <span className="font-mono text-ink">{stats.total}</span>
@@ -483,7 +483,7 @@ export default function DeliveriesPage() {
                     setStatus(input.target.value);
                     setPageIndex(0);
                   }}
-                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部</option>
                   <option value="sent">已送达</option>
@@ -498,7 +498,7 @@ export default function DeliveriesPage() {
                     setChannel(input.target.value);
                     setPageIndex(0);
                   }}
-                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部</option>
                   <option value="webhook">Webhook</option>
@@ -515,7 +515,7 @@ export default function DeliveriesPage() {
                     if (input.target.value) setStatus("failed");
                     setPageIndex(0);
                   }}
-                  className="h-9 min-w-[120px] border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 min-w-[120px] border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部</option>
                   {REASON_OPTIONS.map((option) => (
@@ -534,7 +534,7 @@ export default function DeliveriesPage() {
                     setPageIndex(0);
                   }}
                   placeholder="如 remediation_task_escalated"
-                  className="h-9 w-72 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-72 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -547,7 +547,7 @@ export default function DeliveriesPage() {
                   }}
                   maxLength={64}
                   placeholder="事件/整改任务/数据源 ID"
-                  className="h-9 w-64 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-64 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -560,7 +560,7 @@ export default function DeliveriesPage() {
                     setSince(input.target.value);
                     setPageIndex(0);
                   }}
-                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -573,7 +573,7 @@ export default function DeliveriesPage() {
                     setUntil(input.target.value);
                     setPageIndex(0);
                   }}
-                  className="h-9 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <div className="flex items-center gap-3 pb-2 text-xs">
@@ -626,7 +626,7 @@ export default function DeliveriesPage() {
                   type="button"
                   onClick={() => void retrySelected()}
                   disabled={selected.length === 0 || batchBusy}
-                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
                 >
                   {batchBusy ? "批量重投中…" : `批量重投（${selected.length}）`}
                 </button>
@@ -694,7 +694,7 @@ export default function DeliveriesPage() {
                       </p>
                     ) : null}
                     {openId === item.id ? (
-                      <div className="mt-3 border border-line bg-surface p-3">
+                      <div className="mt-3 border border-line rounded-control bg-surface p-3">
                         {detailLoading ? (
                           <p className="text-xs text-ink-muted">加载详情中…</p>
                         ) : detail ? (
@@ -721,7 +721,7 @@ export default function DeliveriesPage() {
                 type="button"
                 onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
                 disabled={pageIndex === 0 || loading}
-                className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
               >
                 上一页
               </button>
@@ -735,7 +735,7 @@ export default function DeliveriesPage() {
                       setPageSize(Number(event.target.value));
                       setPageIndex(0);
                     }}
-                    className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                    className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                   >
                     {PAGE_SIZES.map((size) => (
                       <option key={size} value={size}>
@@ -756,7 +756,7 @@ export default function DeliveriesPage() {
                     inputMode="numeric"
                     placeholder={String(pageIndex + 1)}
                     aria-label="跳转页码"
-                    className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                   <button
                     type="button"
@@ -773,7 +773,7 @@ export default function DeliveriesPage() {
                   setPageIndex((index) => Math.min(pageCount - 1, index + 1))
                 }
                 disabled={pageIndex >= pageCount - 1 || loading}
-                className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
               >
                 下一页
               </button>

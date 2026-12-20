@@ -927,7 +927,7 @@ export default function ReviewPage() {
                 setTemplate(event.target.value);
                 writeTemplate(event.target.value);
               }}
-              className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="standard">标准报告</option>
               <option value="executive">管理层摘要</option>
@@ -937,7 +937,7 @@ export default function ReviewPage() {
               type="button"
               onClick={() => void exportReport("md")}
               disabled={Boolean(exporting) || loading || !completed}
-              className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
             >
               {exporting === "md" ? "导出中…" : "导出 Markdown"}
             </button>
@@ -945,7 +945,7 @@ export default function ReviewPage() {
               type="button"
               onClick={() => void exportReport("docx")}
               disabled={Boolean(exporting) || loading || !completed}
-              className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
             >
               {exporting === "docx" ? "导出中…" : "导出 Word"}
             </button>
@@ -953,7 +953,7 @@ export default function ReviewPage() {
               type="button"
               onClick={() => void exportReport("pdf")}
               disabled={Boolean(exporting) || loading || !completed}
-              className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+              className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
             >
               {exporting === "pdf" ? "导出中…" : "导出 PDF"}
             </button>
@@ -970,7 +970,7 @@ export default function ReviewPage() {
       {loading ? (
         <p className="py-16 text-xs text-ink-muted">正在加载审查结果…</p>
       ) : review && review.status !== "completed" ? (
-        <section aria-live="polite" className="mt-6 border border-line bg-surface px-6 py-8">
+        <section aria-live="polite" className="mt-6 border border-line rounded-card shadow-card bg-surface px-6 py-8">
           {review.status === "failed" ? (
             <>
               <p className="text-sm text-ink">审查失败</p>
@@ -991,7 +991,7 @@ export default function ReviewPage() {
                 </button>
                 <Link
                   href="/"
-                  className="inline-block h-9 border border-line px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
+                  className="inline-block h-9 border border-line rounded-control px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
                 >
                   返回工作台
                 </Link>
@@ -1075,7 +1075,7 @@ export default function ReviewPage() {
                   id="category-filter"
                   value={category}
                   onChange={(event) => setCategory(event.target.value)}
-                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="all">全部（{findings.length}）</option>
                   {categories.map(([name, count]) => (
@@ -1091,7 +1091,7 @@ export default function ReviewPage() {
                   id="severity-filter"
                   value={severityFilter}
                   onChange={(event) => setSeverityFilter(event.target.value)}
-                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="all">全部</option>
                   <option value="high">高</option>
@@ -1105,7 +1105,7 @@ export default function ReviewPage() {
                   id="status-filter"
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value)}
-                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="all">全部</option>
                   <option value="pending">待复核</option>
@@ -1123,7 +1123,7 @@ export default function ReviewPage() {
             ) : null}
 
             {checkedIds.length > 0 ? (
-              <div className="mb-3 flex flex-wrap items-center gap-2 border border-line bg-surface px-2 py-2 text-xs">
+              <div className="mb-3 flex flex-wrap items-center gap-2 border border-line rounded-control bg-surface px-2 py-2 text-xs">
                 <span className="font-mono text-ink-muted">已选 {checkedIds.length} 项</span>
                 <input
                   aria-label="批量复核意见"
@@ -1133,7 +1133,7 @@ export default function ReviewPage() {
                     setBatchNote(event.target.value);
                     writeDraft(reviewId, BATCH_NOTE_KEY, event.target.value);
                   }}
-                  className="h-8 min-w-0 flex-1 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 min-w-0 flex-1 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 />
                 <button
                   type="button"
@@ -1147,7 +1147,7 @@ export default function ReviewPage() {
                   type="button"
                   onClick={() => void decideBatch("rejected")}
                   disabled={busy}
-                  className="h-8 border border-line px-3 text-xs text-ink-muted hover:text-ink disabled:opacity-40"
+                  className="h-8 border border-line rounded-control px-3 text-xs text-ink-muted hover:text-ink disabled:opacity-40"
                 >
                   批量驳回
                 </button>
@@ -1162,14 +1162,14 @@ export default function ReviewPage() {
             ) : null}
 
             {findings.length === 0 ? (
-              <div className="border border-line bg-surface p-5">
+              <div className="border border-line rounded-card shadow-card bg-surface p-5">
                 <p className="text-sm text-ink">内置规则未发现风险</p>
                 <p className="mt-2 text-xs leading-6 text-ink-muted">
                   这只代表当前规则集覆盖的检查项通过，不等同于整体合规。语义判定通道尚未接入。
                 </p>
               </div>
             ) : visibleFindings.length === 0 ? (
-              <p className="border border-line bg-surface px-4 py-6 text-xs text-ink-muted">
+              <p className="border border-line rounded-card shadow-card bg-surface px-4 py-6 text-xs text-ink-muted">
                 当前筛选条件下没有风险项，可放宽类别、严重度或状态后重试。
               </p>
             ) : (
@@ -1304,7 +1304,7 @@ export default function ReviewPage() {
                       writeDraft(reviewId, selected.id, event.target.value);
                     }}
                     placeholder="可选，记录采纳或驳回的理由"
-                    className="mt-1 w-full border border-line bg-surface p-2 text-[13px] text-ink outline-none focus:border-ink"
+                    className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-[13px] text-ink outline-none focus:border-ink"
                   />
                   <div className="mt-2 flex gap-2">
                     <button
@@ -1319,7 +1319,7 @@ export default function ReviewPage() {
                       type="button"
                       onClick={() => void decide("rejected")}
                       disabled={busy}
-                      className="h-9 border border-line px-4 text-xs text-ink-muted hover:text-ink disabled:opacity-40"
+                      className="h-9 border border-line rounded-control px-4 text-xs text-ink-muted hover:text-ink disabled:opacity-40"
                     >
                       驳回
                     </button>
@@ -1353,7 +1353,7 @@ export default function ReviewPage() {
                     type="button"
                     disabled={batchRestoring}
                     onClick={requestBatchRestore}
-                    className="h-8 border border-ink bg-ink px-3 font-sans text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                    className="h-8 border border-ink rounded-control bg-ink px-3 font-sans text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
                   >
                     {batchRestoring ? "恢复中…" : `恢复所选（${historyChecked.length}）`}
                   </button>
@@ -1377,7 +1377,7 @@ export default function ReviewPage() {
                     setHistoryChecked([]);
                     void loadHistory(0, { decision: next });
                   }}
-                  className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部</option>
                   <option value="accepted">采纳</option>
@@ -1395,7 +1395,7 @@ export default function ReviewPage() {
                       setHistoryPageSize(size);
                       void loadHistory(0, { size });
                     }}
-                    className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                    className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                   >
                     {HISTORY_PAGE_SIZES.map((size) => (
                       <option key={size} value={size}>
@@ -1418,7 +1418,7 @@ export default function ReviewPage() {
                   if (event.key === "Enter") applyHistoryFilters();
                 }}
                 placeholder="完整邮箱"
-                className="h-8 w-[200px] border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-8 w-[200px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-ink-muted">
@@ -1427,7 +1427,7 @@ export default function ReviewPage() {
                 type="date"
                 value={historySinceDraft}
                 onChange={(event) => setHistorySinceDraft(event.target.value)}
-                className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <label className="flex flex-col gap-1 text-ink-muted">
@@ -1436,7 +1436,7 @@ export default function ReviewPage() {
                 type="date"
                 value={historyUntilDraft}
                 onChange={(event) => setHistoryUntilDraft(event.target.value)}
-                className="h-8 border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
               />
             </label>
             <button
@@ -1460,7 +1460,7 @@ export default function ReviewPage() {
             </p>
           ) : null}
           {restorePreview ? (
-            <div className="mt-3 border border-line bg-surface px-4 py-4">
+            <div className="mt-3 border border-line rounded-card shadow-card bg-surface px-4 py-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-sm text-ink">恢复预览</p>
@@ -1538,7 +1538,7 @@ export default function ReviewPage() {
                   type="button"
                   onClick={() => void confirmRestorePreview()}
                   disabled={Boolean(restoringId) || batchRestoring}
-                  className="h-8 border border-ink bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                  className="h-8 border border-ink rounded-control bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
                 >
                   {restoringId || batchRestoring ? "恢复中…" : "确认恢复"}
                 </button>
@@ -1687,7 +1687,7 @@ export default function ReviewPage() {
                 type="button"
                 disabled={decisionPage === 0}
                 onClick={() => void loadHistory(decisionPage - 1)}
-                className="h-8 border border-line px-3 disabled:opacity-40"
+                className="h-8 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 上一页
               </button>
@@ -1704,7 +1704,7 @@ export default function ReviewPage() {
                     inputMode="numeric"
                     placeholder={String(decisionPage + 1)}
                     aria-label="跳转复核记录页码"
-                    className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                    className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                   />
                   <button
                     type="button"
@@ -1719,7 +1719,7 @@ export default function ReviewPage() {
                 type="button"
                 disabled={(decisionPage + 1) * historyPageSize >= decisionTotal}
                 onClick={() => void loadHistory(decisionPage + 1)}
-                className="h-8 border border-line px-3 disabled:opacity-40"
+                className="h-8 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 下一页
               </button>

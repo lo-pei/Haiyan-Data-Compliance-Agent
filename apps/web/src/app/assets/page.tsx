@@ -609,7 +609,7 @@ export default function AssetsPage() {
         </p>
       </div>
 
-      <section className="mt-6 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4">
+      <section className="mt-6 grid grid-cols-2 gap-px border border-line rounded-card shadow-card overflow-hidden bg-line sm:grid-cols-4">
         {[
           { label: "数据源", value: stats?.sources ?? 0 },
           { label: "数据资产", value: stats?.assets ?? 0 },
@@ -700,7 +700,7 @@ export default function AssetsPage() {
               onChange={(event) => setMapFieldQuery(event.target.value)}
               placeholder="按字段名筛选热力"
               aria-label="按字段名筛选数据地图"
-              className="h-8 w-40 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 w-40 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             />
             <label className="flex items-center gap-1 text-[11px] text-ink-muted">
               导出粒度
@@ -709,7 +709,7 @@ export default function AssetsPage() {
                 onChange={(event) =>
                   setMapGranularity(event.target.value === "field" ? "field" : "asset")
                 }
-                className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
               >
                 <option value="asset">资产汇总</option>
                 <option value="field">字段明细</option>
@@ -733,7 +733,7 @@ export default function AssetsPage() {
         </div>
         <div className="mt-4 space-y-5">
           {mapSources.map(({ source, assets }) => (
-            <div key={source.id} className="border border-line bg-surface px-4 py-4">
+            <div key={source.id} className="border border-line rounded-card shadow-card bg-surface px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm text-ink">{source.name}</span>
@@ -843,7 +843,7 @@ export default function AssetsPage() {
       {canWrite ? (
         <form
           onSubmit={submitSource}
-          className="mt-8 flex flex-wrap items-end gap-3 border border-line bg-surface px-5 py-4"
+          className="mt-8 flex flex-wrap items-end gap-3 border border-line rounded-card shadow-card bg-surface px-5 py-4"
         >
           <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs text-ink-muted">
             新建数据源
@@ -852,7 +852,7 @@ export default function AssetsPage() {
               onChange={(event) => setName(event.target.value)}
               maxLength={120}
               placeholder="例如：CRM 生产库"
-              className="h-9 border border-line bg-paper px-2 text-sm text-ink outline-none focus:border-ink"
+              className="h-9 border border-line rounded-control bg-paper px-2 text-sm text-ink outline-none focus:border-ink"
             />
           </label>
           <label className="flex min-w-[130px] flex-col gap-1 text-xs text-ink-muted">
@@ -862,7 +862,7 @@ export default function AssetsPage() {
               onChange={(event) =>
                 setKind(event.target.value as "csv" | "postgresql" | "mysql" | "sqlite")
               }
-              className="h-9 border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-9 border border-line rounded-control bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
             >
               <option value="csv">CSV 导入</option>
               <option value="postgresql">PostgreSQL</option>
@@ -879,7 +879,7 @@ export default function AssetsPage() {
                   onChange={(event) => setDsnEnv(event.target.value)}
                   maxLength={120}
                   placeholder="例如：IDCA_CONN_CRM_DSN"
-                  className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex min-w-[120px] flex-col gap-1 text-xs text-ink-muted">
@@ -889,7 +889,7 @@ export default function AssetsPage() {
                   onChange={(event) => setSchemaName(event.target.value)}
                   maxLength={64}
                   placeholder={kind === "mysql" ? "默认取 DSN 中的库" : "public"}
-                  className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex min-w-[130px] flex-col gap-1 text-xs text-ink-muted">
@@ -900,7 +900,7 @@ export default function AssetsPage() {
                   max={1440}
                   value={syncInterval}
                   onChange={(event) => setSyncInterval(event.target.value)}
-                  className="h-9 border border-line bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-paper px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
             </>
@@ -912,13 +912,13 @@ export default function AssetsPage() {
               onChange={(event) => setDescription(event.target.value)}
               maxLength={255}
               placeholder="负责人、系统用途等"
-              className="h-9 border border-line bg-paper px-2 text-sm text-ink outline-none focus:border-ink"
+              className="h-9 border border-line rounded-control bg-paper px-2 text-sm text-ink outline-none focus:border-ink"
             />
           </label>
           <button
             type="submit"
             disabled={creating}
-            className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+            className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
           >
             {creating ? "创建中…" : "创建"}
           </button>
@@ -950,7 +950,7 @@ export default function AssetsPage() {
               key={source.id}
               type="button"
               onClick={() => setActiveId(source.id)}
-              className={`border px-3 py-1.5 text-xs transition-colors duration-150 ${
+              className={`rounded-control border px-3 py-1.5 text-xs transition-colors duration-150 ${
                 source.id === activeId
                   ? "border-ink bg-ink text-paper"
                   : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -977,14 +977,14 @@ export default function AssetsPage() {
                     ref={fileRef}
                     type="file"
                     accept=".csv,text/csv"
-                    className="h-9 max-w-[320px] border border-line bg-surface px-2 text-xs text-ink file:mr-3 file:h-7 file:border-0 file:bg-paper file:text-xs file:text-ink"
+                    className="h-9 max-w-[320px] border border-line rounded-control bg-surface px-2 text-xs text-ink file:mr-3 file:h-7 file:border-0 file:bg-paper file:text-xs file:text-ink"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => void submitImport()}
                   disabled={importing}
-                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                 >
                   {importing ? "导入中…" : "导入"}
                 </button>
@@ -996,7 +996,7 @@ export default function AssetsPage() {
                   type="button"
                   onClick={() => void submitTest()}
                   disabled={testing}
-                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                 >
                   {testing ? "测试中…" : "测试连接"}
                 </button>
@@ -1004,7 +1004,7 @@ export default function AssetsPage() {
                   type="button"
                   onClick={() => void submitSync()}
                   disabled={syncing !== ""}
-                  className="h-9 border border-ink bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+                  className="h-9 border border-ink rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
                 >
                   {syncing === "incremental" ? "同步中…" : "同步元数据"}
                 </button>
@@ -1013,7 +1013,7 @@ export default function AssetsPage() {
                   onClick={() => void submitSync(true)}
                   disabled={syncing !== ""}
                   title="忽略表结构指纹，重新采样全部表并按当前矩阵识别"
-                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                 >
                   {syncing === "full" ? "全量同步中…" : "全量同步"}
                 </button>
@@ -1021,7 +1021,7 @@ export default function AssetsPage() {
                   type="button"
                   onClick={() => void toggleSyncs()}
                   aria-expanded={syncsOpen}
-                  className="h-9 border border-line bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-4 text-xs text-ink transition-colors duration-150 hover:border-ink"
                 >
                   {syncsOpen ? "收起同步记录" : "同步记录"}
                 </button>
@@ -1039,7 +1039,7 @@ export default function AssetsPage() {
               type="button"
               onClick={() => void submitExport("csv")}
               disabled={exporting !== ""}
-              className="ml-auto h-9 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              className="ml-auto h-9 border border-line rounded-control bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
             >
               {exporting === "csv" ? "导出中…" : "导出 CSV"}
             </button>
@@ -1047,7 +1047,7 @@ export default function AssetsPage() {
               type="button"
               onClick={() => void submitExport("xlsx")}
               disabled={exporting !== ""}
-              className="h-9 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              className="h-9 border border-line rounded-control bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
             >
               {exporting === "xlsx" ? "导出中…" : "导出 Excel"}
             </button>
@@ -1059,7 +1059,7 @@ export default function AssetsPage() {
                   setLevelFilter(event.target.value as "" | ClassificationLevel);
                   setPageIndex(0);
                 }}
-                className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
               >
                 <option value="">全部</option>
                 {LEVELS.map((item) => (
@@ -1073,7 +1073,7 @@ export default function AssetsPage() {
         ) : null}
 
         {syncsOpen && activeSource && DATABASE_KINDS.has(activeSource.kind) ? (
-          <div className="mt-3 border border-line bg-surface px-3 py-2">
+          <div className="mt-3 border border-line rounded-control bg-surface px-3 py-2">
             <p className="text-[11px] text-ink-muted">
               最近 5 次同步（成功与失败都留痕）
             </p>
@@ -1127,14 +1127,14 @@ export default function AssetsPage() {
         ) : null}
 
         {selectedIds.length > 0 ? (
-          <div className="mt-3 flex flex-wrap items-center gap-3 border border-line bg-surface px-3 py-2 text-xs">
+          <div className="mt-3 flex flex-wrap items-center gap-3 border border-line rounded-control bg-surface px-3 py-2 text-xs">
             <span className="text-ink-muted">已选 {selectedIds.length} 个字段</span>
             <select
               value={batchLevel}
               onChange={(event) =>
                 setBatchLevel(event.target.value as ClassificationLevel)
               }
-              className="h-8 border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
+              className="h-8 border border-line rounded-control bg-paper px-2 text-xs text-ink outline-none focus:border-ink"
             >
               {LEVELS.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -1146,7 +1146,7 @@ export default function AssetsPage() {
               type="button"
               onClick={() => void submitBatch()}
               disabled={batchBusy}
-              className="h-8 border border-ink bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
+              className="h-8 border border-ink rounded-control bg-ink px-3 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
             >
               {batchBusy ? "确认中…" : "批量确认"}
             </button>
@@ -1165,7 +1165,7 @@ export default function AssetsPage() {
           识别按样例值优先、字段名与注释其次，未命中落到「待确认」。
         </p>
 
-        <div className="mt-4 overflow-x-auto border border-line bg-surface">
+        <div className="mt-4 overflow-x-auto border border-line rounded-card shadow-card overflow-hidden bg-surface">
           <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-line text-ink-muted">
@@ -1247,7 +1247,7 @@ export default function AssetsPage() {
                             event.target.value as ClassificationLevel,
                           )
                         }
-                        className="h-8 border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink disabled:opacity-40"
+                        className="h-8 border border-line rounded-control bg-paper px-2 text-xs text-ink outline-none focus:border-ink disabled:opacity-40"
                       >
                         {LEVELS.map((item) => (
                           <option key={item.value} value={item.value}>
@@ -1287,7 +1287,7 @@ export default function AssetsPage() {
                   setPageSize(Number(event.target.value));
                   setPageIndex(0);
                 }}
-                className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
               >
                 {PAGE_SIZES.map((size) => (
                   <option key={size} value={size}>
@@ -1311,7 +1311,7 @@ export default function AssetsPage() {
                 inputMode="numeric"
                 placeholder={String(pageIndex + 1)}
                 aria-label="跳转页码"
-                className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
               />
               <button
                 type="button"
@@ -1325,7 +1325,7 @@ export default function AssetsPage() {
               type="button"
               disabled={pageIndex === 0 || fieldsLoading}
               onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
-              className="h-8 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              className="h-8 border border-line rounded-control bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
             >
               上一页
             </button>
@@ -1333,7 +1333,7 @@ export default function AssetsPage() {
               type="button"
               disabled={pageIndex + 1 >= pageCount || fieldsLoading}
               onClick={() => setPageIndex((index) => index + 1)}
-              className="h-8 border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+              className="h-8 border border-line rounded-control bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
             >
               下一页
             </button>

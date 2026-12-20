@@ -626,7 +626,7 @@ export default function RemediationPage() {
       </div>
 
       {allowed === false ? (
-        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+        <div className="mt-10 border border-line rounded-card shadow-card bg-surface px-6 py-12 text-center">
           <p className="text-sm text-ink">当前角色无权使用整改闭环</p>
           <p className="mt-2 text-xs text-ink-muted">
             整改闭环对合规专员、业务提交人与管理员开放，请联系管理员调整角色。
@@ -634,7 +634,7 @@ export default function RemediationPage() {
         </div>
       ) : (
         <div className="mt-8 grid gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-          <section className="border border-line bg-surface px-5 py-5">
+          <section className="border border-line rounded-card shadow-card bg-surface px-5 py-5">
             <div className="flex items-center justify-between border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">新建整改任务</h2>
               <span className="text-xs text-ink-muted">初始状态为待处理</span>
@@ -648,7 +648,7 @@ export default function RemediationPage() {
                   onChange={(event) => setTitle(event.target.value)}
                   maxLength={200}
                   placeholder="例如：补充第三方共享的单独同意与告知"
-                  className="h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -658,7 +658,7 @@ export default function RemediationPage() {
                   onChange={(event) =>
                     setSource(event.target.value as "manual" | "review" | "dpia" | "incident")
                   }
-                  className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="manual">手工登记</option>
                   <option value="review">合规审查</option>
@@ -673,7 +673,7 @@ export default function RemediationPage() {
                   onChange={(event) =>
                     setSeverity(event.target.value as "high" | "medium" | "low")
                   }
-                  className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="high">高</option>
                   <option value="medium">中</option>
@@ -687,7 +687,7 @@ export default function RemediationPage() {
                   value={ownerEmail}
                   onChange={(event) => setOwnerEmail(event.target.value)}
                   placeholder="owner@example.com"
-                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -696,7 +696,7 @@ export default function RemediationPage() {
                   type="datetime-local"
                   value={dueAt}
                   onChange={(event) => setDueAt(event.target.value)}
-                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               {approvalGroups.length > 0 ? (
@@ -710,7 +710,7 @@ export default function RemediationPage() {
                       );
                       if (group) setApproverInput(group.members.join(", "));
                     }}
-                    className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    className="h-11 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                   >
                     <option value="">从审批组填入…</option>
                     {approvalGroups.map((group) => (
@@ -727,7 +727,7 @@ export default function RemediationPage() {
                   value={approverInput}
                   onChange={(event) => setApproverInput(event.target.value)}
                   placeholder="approver1@example.com, approver2@example.com"
-                  className="h-11 w-full border border-line bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-3 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -739,7 +739,7 @@ export default function RemediationPage() {
                   value={thresholdInput}
                   onChange={(event) => setThresholdInput(event.target.value)}
                   placeholder="留空为全部通过"
-                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <p className="self-end text-[11px] leading-5 text-ink-muted">
@@ -753,7 +753,7 @@ export default function RemediationPage() {
                   rows={3}
                   maxLength={4000}
                   placeholder="写明需要补齐的措施、涉及条款与验收口径"
-                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                  className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                 />
               </label>
             </div>
@@ -778,7 +778,7 @@ export default function RemediationPage() {
 
           <section>
             {selected ? (
-              <article className="border border-line bg-surface px-5 py-5">
+              <article className="border border-line rounded-card shadow-card bg-surface px-5 py-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-mono text-xs text-ink-muted">
@@ -884,7 +884,7 @@ export default function RemediationPage() {
                       value={ownerDraft}
                       onChange={(event) => setOwnerDraft(event.target.value)}
                       placeholder="owner@example.com，留空表示未指定"
-                      className="h-9 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                      className="h-9 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -893,14 +893,14 @@ export default function RemediationPage() {
                       type="datetime-local"
                       value={dueDraft}
                       onChange={(event) => setDueDraft(event.target.value)}
-                      className="h-9 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-9 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                   </label>
                   <button
                     type="button"
                     onClick={() => void saveAdjustment()}
                     disabled={working}
-                    className="h-9 border border-line px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
+                    className="h-9 border border-line rounded-control px-4 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:opacity-40"
                   >
                     保存调整
                   </button>
@@ -1002,7 +1002,7 @@ export default function RemediationPage() {
                           ? "审批意见（驳回重开申请必填）"
                           : "会签意见 / 复验意见 / 驳回理由（驳回必填） / 重开理由（重开必填）"
                       }
-                      className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                      className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                     />
                   ) : null}
                   <div className="flex flex-wrap items-center gap-4">
@@ -1151,7 +1151,7 @@ export default function RemediationPage() {
                     </ul>
                   )}
                   {deliveryDetail ? (
-                    <div className="mt-2 border border-line bg-paper px-3 py-2 text-[11px] text-ink-muted">
+                    <div className="mt-2 border border-line rounded-control bg-paper px-3 py-2 text-[11px] text-ink-muted">
                       <p className="flex flex-wrap gap-x-3">
                         <span className="font-mono">目标 {deliveryDetail.target}</span>
                         <span className="font-mono">尝试 {deliveryDetail.attempts}</span>
@@ -1227,7 +1227,7 @@ export default function RemediationPage() {
                       setStatus(event.target.value);
                       setPageIndex(0);
                     }}
-                    className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                    className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                   >
                     <option value="">全部</option>
                     {Object.entries(STATUS_LABEL).map(([value, label]) => (
@@ -1241,7 +1241,7 @@ export default function RemediationPage() {
                   type="button"
                   onClick={() => void exportTasks("csv")}
                   disabled={exporting !== ""}
-                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
                 >
                   {exporting === "csv" ? "导出中…" : "导出 CSV"}
                 </button>
@@ -1249,7 +1249,7 @@ export default function RemediationPage() {
                   type="button"
                   onClick={() => void exportTasks("xlsx")}
                   disabled={exporting !== ""}
-                  className="h-9 border border-line px-4 text-xs text-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control px-4 text-xs text-ink disabled:opacity-40"
                 >
                   {exporting === "xlsx" ? "导出中…" : "导出 Excel"}
                 </button>
@@ -1257,7 +1257,7 @@ export default function RemediationPage() {
             </div>
 
             {selectableIds.length > 0 ? (
-              <div className="mt-3 flex flex-wrap items-center gap-3 border border-line bg-surface px-3 py-2">
+              <div className="mt-3 flex flex-wrap items-center gap-3 border border-line rounded-control bg-surface px-3 py-2">
                 <span className="text-xs text-ink-muted">已选 {batchSelected.length} 项</span>
                 <button
                   type="button"
@@ -1271,7 +1271,7 @@ export default function RemediationPage() {
                   onChange={(event) => setBatchOwner(event.target.value)}
                   placeholder="接收人邮箱"
                   aria-label="批量转派接收人邮箱"
-                  className="h-9 w-56 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-56 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 />
                 <button
                   type="button"
@@ -1367,7 +1367,7 @@ export default function RemediationPage() {
                         setPageSize(Number(event.target.value));
                         setPageIndex(0);
                       }}
-                      className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                      className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                     >
                       {PAGE_SIZES.map((size) => (
                         <option key={size} value={size}>
@@ -1388,7 +1388,7 @@ export default function RemediationPage() {
                       inputMode="numeric"
                       placeholder={String(pageIndex + 1)}
                       aria-label="跳转页码"
-                      className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                     <button
                       type="button"
@@ -1420,7 +1420,7 @@ export default function RemediationPage() {
           aria-label={`预览 ${previewAttachment.filename}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
         >
-          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col border border-line bg-paper">
+          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col border border-line rounded-card shadow-card bg-paper">
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
               <p className="truncate text-sm text-ink">{previewAttachment.filename}</p>
               <button

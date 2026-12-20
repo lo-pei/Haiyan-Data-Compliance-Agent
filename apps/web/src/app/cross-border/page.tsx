@@ -364,7 +364,7 @@ export default function CrossBorderPage() {
               value={textValue}
               maxLength={question.max_length ?? 500}
               onChange={(event) => setSingle(question.id, event.target.value)}
-              className="mt-1 w-full border border-line bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
+              className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
             />
           ) : (
             <input
@@ -372,7 +372,7 @@ export default function CrossBorderPage() {
               value={textValue}
               maxLength={question.max_length ?? 200}
               onChange={(event) => setSingle(question.id, event.target.value)}
-              className="mt-1 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+              className="mt-1 h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
             />
           )}
         </div>
@@ -389,7 +389,7 @@ export default function CrossBorderPage() {
           id={`cb-${question.id}`}
           value={singleValue}
           onChange={(event) => setSingle(question.id, event.target.value)}
-          className="mt-1 h-11 w-full border border-line bg-surface px-2 text-sm text-ink outline-none focus:border-ink"
+          className="mt-1 h-11 w-full border border-line rounded-control bg-surface px-2 text-sm text-ink outline-none focus:border-ink"
         >
           <option value="">请选择</option>
           {question.options.map((option) => (
@@ -422,10 +422,10 @@ export default function CrossBorderPage() {
         </p>
       </div>
 
-      <section className="mt-6 border border-line bg-surface px-6 py-6">
+      <section className="mt-6 border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <h2 className="text-sm text-ink">场景问卷</h2>
         {reevaluateOf ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line px-3 py-2">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line rounded-control px-3 py-2">
             <p className="text-xs leading-5 text-ink-muted">
               以「{reevaluateOf.title}」v{reevaluateOf.version} 为上一版本，提交后生成
               v{reevaluateOf.version + 1}；答案已回填，可修改后重新判定。
@@ -452,7 +452,7 @@ export default function CrossBorderPage() {
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder="例如：客户数据出境评估 2026Q4"
-                className="mt-1 h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink lg:w-2/3"
+                className="mt-1 h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink lg:w-2/3"
               />
             </div>
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
@@ -498,7 +498,7 @@ export default function CrossBorderPage() {
                   setStatusFilter(event.target.value);
                   setOffset(0);
                 }}
-                className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
               >
                 <option value="">全部</option>
                 <option value="completed">已完成</option>
@@ -513,7 +513,7 @@ export default function CrossBorderPage() {
                   setRouteFilter(event.target.value);
                   setOffset(0);
                 }}
-                className="h-8 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
               >
                 <option value="">全部</option>
                 <option value="security_assessment">安全评估</option>
@@ -605,7 +605,7 @@ export default function CrossBorderPage() {
                     setPageSize(Number(event.target.value));
                     setOffset(0);
                   }}
-                  className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                  className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                 >
                   {PAGE_SIZES.map((size) => (
                     <option key={size} value={size}>
@@ -621,7 +621,7 @@ export default function CrossBorderPage() {
                 type="button"
                 onClick={() => void loadList(Math.max(0, offset - pageSize))}
                 disabled={offset === 0}
-                className="h-9 border border-line px-3 disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 上一页
               </button>
@@ -640,7 +640,7 @@ export default function CrossBorderPage() {
                   inputMode="numeric"
                   placeholder={String(Math.floor(offset / pageSize) + 1)}
                   aria-label="跳转页码"
-                  className="h-9 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                 />
                 <button
                   type="button"
@@ -654,7 +654,7 @@ export default function CrossBorderPage() {
                 type="button"
                 onClick={() => void loadList(offset + pageSize)}
                 disabled={offset + pageSize >= total}
-                className="h-9 border border-line px-3 disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 disabled:opacity-40"
               >
                 下一页
               </button>
@@ -680,7 +680,7 @@ export default function CrossBorderPage() {
                 type="button"
                 onClick={() => void exportReport("md")}
                 disabled={Boolean(exporting)}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
               >
                 {exporting === "md" ? "导出中…" : "导出 Markdown"}
               </button>
@@ -688,7 +688,7 @@ export default function CrossBorderPage() {
                 type="button"
                 onClick={() => void exportReport("docx")}
                 disabled={Boolean(exporting)}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
               >
                 {exporting === "docx" ? "导出中…" : "导出 Word"}
               </button>
@@ -696,7 +696,7 @@ export default function CrossBorderPage() {
                 type="button"
                 onClick={() => void exportReport("pdf")}
                 disabled={Boolean(exporting)}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
               >
                 {exporting === "pdf" ? "导出中…" : "导出 PDF"}
               </button>
@@ -705,7 +705,7 @@ export default function CrossBorderPage() {
                   type="button"
                   onClick={() => void loadComparison(selected)}
                   disabled={comparing}
-                  className="h-9 border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                  className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
                 >
                   {comparing ? "正在对比…" : "与上一版本对比"}
                 </button>
@@ -713,7 +713,7 @@ export default function CrossBorderPage() {
               <button
                 type="button"
                 onClick={() => startReevaluate(selected)}
-                className="h-9 border border-line px-3 text-xs text-ink hover:border-ink"
+                className="h-9 border border-line rounded-control px-3 text-xs text-ink hover:border-ink"
               >
                 基于此版本再评估
               </button>
@@ -721,7 +721,7 @@ export default function CrossBorderPage() {
           </div>
 
           {selected && comparison && comparison.target.id === selected.id ? (
-            <div className="mt-4 border border-line bg-surface px-4 py-4">
+            <div className="mt-4 border border-line rounded-card shadow-card bg-surface px-4 py-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="font-mono text-xs text-ink-muted">

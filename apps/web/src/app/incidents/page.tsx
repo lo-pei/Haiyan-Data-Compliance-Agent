@@ -514,7 +514,7 @@ export default function IncidentsPage() {
       </div>
 
       {allowed === false ? (
-        <div className="mt-10 border border-line bg-surface px-6 py-12 text-center">
+        <div className="mt-10 border border-line rounded-card shadow-card bg-surface px-6 py-12 text-center">
           <p className="text-sm text-ink">当前角色无权使用事件响应</p>
           <p className="mt-2 text-xs text-ink-muted">
             事件登记与处置对合规专员、业务提交人与管理员开放，请联系管理员调整角色。
@@ -522,7 +522,7 @@ export default function IncidentsPage() {
         </div>
       ) : (
         <div className="mt-8 grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
-          <section className="border border-line bg-surface px-5 py-5">
+          <section className="border border-line rounded-card shadow-card bg-surface px-5 py-5">
             <div className="flex items-center justify-between border-b border-line pb-2">
               <h2 className="font-serif text-lg text-ink">登记事件</h2>
               <span className="text-xs text-ink-muted">发现时间决定 72 小时截止</span>
@@ -536,7 +536,7 @@ export default function IncidentsPage() {
                   onChange={(event) => setTitle(event.target.value)}
                   maxLength={200}
                   placeholder="例如：合作方接口未鉴权导致账号信息泄露"
-                  className="h-11 w-full border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -545,7 +545,7 @@ export default function IncidentsPage() {
                   type="datetime-local"
                   value={discoveredAt}
                   onChange={(event) => setDiscoveredAt(event.target.value)}
-                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -555,7 +555,7 @@ export default function IncidentsPage() {
                   min={0}
                   value={affectedCount}
                   onChange={(event) => setAffectedCount(Number(event.target.value))}
-                  className="h-11 w-full border border-line bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted">
@@ -565,7 +565,7 @@ export default function IncidentsPage() {
                   onChange={(event) =>
                     setSeverity(event.target.value as "high" | "medium" | "low")
                   }
-                  className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-11 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="high">高</option>
                   <option value="medium">中</option>
@@ -603,7 +603,7 @@ export default function IncidentsPage() {
                   rows={3}
                   maxLength={4000}
                   placeholder="说明数据流向、暴露范围与发现过程"
-                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                  className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
@@ -614,7 +614,7 @@ export default function IncidentsPage() {
                   rows={2}
                   maxLength={4000}
                   placeholder="例如：已冻结接口、轮换密钥、阻断异常调用"
-                  className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                  className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                 />
               </label>
             </div>
@@ -639,7 +639,7 @@ export default function IncidentsPage() {
 
           <section>
             {selected ? (
-              <article className="border border-line bg-surface px-5 py-5">
+              <article className="border border-line rounded-card shadow-card bg-surface px-5 py-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="font-mono text-xs text-ink-muted">
@@ -702,7 +702,7 @@ export default function IncidentsPage() {
                     <select
                       value={statusDraft}
                       onChange={(event) => setStatusDraft(event.target.value)}
-                      className="h-11 w-full border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                      className="h-11 w-full border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                     >
                       {Object.entries(STATUS_LABEL).map(([value, label]) => (
                         <option key={value} value={value}>
@@ -717,7 +717,7 @@ export default function IncidentsPage() {
                       value={measuresDraft}
                       onChange={(event) => setMeasuresDraft(event.target.value)}
                       rows={2}
-                      className="w-full resize-y border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
+                      className="w-full resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink"
                     />
                   </label>
                   <div className="flex flex-wrap items-center gap-4">
@@ -830,7 +830,7 @@ export default function IncidentsPage() {
                       </ul>
                     )}
                     {deliveryDetail ? (
-                      <div className="mt-2 border border-line bg-paper px-3 py-2 text-[11px] text-ink-muted">
+                      <div className="mt-2 border border-line rounded-control bg-paper px-3 py-2 text-[11px] text-ink-muted">
                         <p className="flex flex-wrap gap-x-3">
                           <span className="font-mono">目标 {deliveryDetail.target}</span>
                           <span className="font-mono">尝试 {deliveryDetail.attempts}</span>
@@ -882,7 +882,7 @@ export default function IncidentsPage() {
             ) : null}
 
             {stats ? (
-              <div className={`${selected ? "mt-6" : ""} border border-line bg-surface px-5 py-4`}>
+              <div className={`${selected ? "mt-6" : ""} rounded-card border border-line bg-surface px-5 py-4 shadow-card`}>
                 <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
                   <div>
                     <p className="text-[11px] text-ink-muted">事件总数</p>
@@ -1029,7 +1029,7 @@ export default function IncidentsPage() {
                     setCategory("");
                     setPageIndex(0);
                   }}
-                  className="h-9 border border-line px-3 text-xs text-ink"
+                  className="h-9 border border-line rounded-control px-3 text-xs text-ink"
                 >
                   类别：{category} ×
                 </button>
@@ -1042,7 +1042,7 @@ export default function IncidentsPage() {
                     setStatus(event.target.value);
                     setPageIndex(0);
                   }}
-                  className="h-9 border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="h-9 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="">全部</option>
                   {Object.entries(STATUS_LABEL).map(([value, label]) => (
@@ -1114,7 +1114,7 @@ export default function IncidentsPage() {
                         setPageSize(Number(event.target.value));
                         setPageIndex(0);
                       }}
-                      className="h-8 border border-line bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
+                      className="h-8 border border-line rounded-control bg-surface px-1 text-xs text-ink outline-none focus:border-ink"
                     >
                       {PAGE_SIZES.map((size) => (
                         <option key={size} value={size}>
@@ -1135,7 +1135,7 @@ export default function IncidentsPage() {
                       inputMode="numeric"
                       placeholder={String(pageIndex + 1)}
                       aria-label="跳转页码"
-                      className="h-8 w-12 border border-line bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
+                      className="h-8 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                     />
                     <button
                       type="button"
