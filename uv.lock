@@ -428,7 +428,7 @@ wheels = [
 
 [[package]]
 name = "idca"
-version = "0.288.7"
+version = "0.288.8"
 source = { editable = "." }
 dependencies = [
     { name = "aiomysql" },

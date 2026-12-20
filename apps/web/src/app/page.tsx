@@ -10,20 +10,47 @@ type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
 type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
 
-// 模型选择器（CR-341）：内置模型 + 倍率；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
-type ModelOption = { id: string; name: string; rate: string };
+// 模型选择器（CR-341/349）：内置模型 + 倍率，按「通用 / 国产 / 海外」分组；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
+type ModelGroupKey = "general" | "cn" | "global";
+type ModelOption = { id: string; name: string; rate: string; group: ModelGroupKey };
 const MODEL_KEY = "idca.model";
 const CUSTOM_MODEL_KEY = "idca.customModel";
+const DEFAULT_MODEL_ID = "deepseek-flash";
+const MODEL_GROUPS: { key: ModelGroupKey; label: string }[] = [
+  { key: "general", label: "通用" },
+  { key: "cn", label: "国产" },
+  { key: "global", label: "海外" },
+];
 const MODELS: ModelOption[] = [
-  { id: "balanced", name: "均衡", rate: "0.50x" },
-  { id: "ultimate", name: "极致", rate: "1.00x" },
-  { id: "hy4", name: "Hy4", rate: "0.29x" },
-  { id: "hy4-flash", name: "Hy4 flash", rate: "0.00x" },
-  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", rate: "0.11x" },
-  { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x" },
-  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x" },
-  { id: "glm-5.4", name: "GLM-5.4", rate: "0.69x" },
-  { id: "glm-5.3", name: "GLM-5.3", rate: "0.69x" },
+  // 通用
+  { id: "balanced", name: "均衡", rate: "0.50x", group: "general" },
+  { id: "ultimate", name: "极致", rate: "1.00x", group: "general" },
+  { id: "hy4", name: "Hy4", rate: "0.29x", group: "general" },
+  { id: "hy4-flash", name: "Hy4 flash", rate: "0.00x", group: "general" },
+  // 国产
+  { id: "deepseek-v4.1", name: "DeepSeek-V4.1", rate: "0.45x", group: "cn" },
+  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", rate: "0.11x", group: "cn" },
+  { id: "qwen3.5-max", name: "Qwen3.5-Max", rate: "0.60x", group: "cn" },
+  { id: "qwen3.5-plus", name: "Qwen3.5-Plus", rate: "0.25x", group: "cn" },
+  { id: "kimi-k2.5", name: "Kimi K2.5", rate: "0.40x", group: "cn" },
+  { id: "doubao-seed-2.0", name: "Doubao-Seed-2.0", rate: "0.22x", group: "cn" },
+  { id: "ernie-5.0", name: "文心 5.0", rate: "0.35x", group: "cn" },
+  { id: "step-3", name: "Step-3", rate: "0.20x", group: "cn" },
+  { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x", group: "cn" },
+  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x", group: "cn" },
+  { id: "glm-5.4", name: "GLM-5.4", rate: "0.69x", group: "cn" },
+  { id: "glm-5.3", name: "GLM-5.3", rate: "0.69x", group: "cn" },
+  // 海外
+  { id: "gpt-5.2", name: "GPT-5.2", rate: "1.20x", group: "global" },
+  { id: "gpt-5.2-mini", name: "GPT-5.2 mini", rate: "0.30x", group: "global" },
+  { id: "claude-opus-5.5", name: "Claude Opus 5.5", rate: "1.10x", group: "global" },
+  { id: "claude-sonnet-5.5", name: "Claude Sonnet 5.5", rate: "0.55x", group: "global" },
+  { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", rate: "0.15x", group: "global" },
+  { id: "gemini-3-pro", name: "Gemini 3 Pro", rate: "0.65x", group: "global" },
+  { id: "gemini-3-flash", name: "Gemini 3 Flash", rate: "0.12x", group: "global" },
+  { id: "grok-4.1", name: "Grok 4.1", rate: "0.70x", group: "global" },
+  { id: "mistral-large-3", name: "Mistral Large 3", rate: "0.50x", group: "global" },
+  { id: "llama-4.1-405b", name: "Llama 4.1 405B", rate: "0.40x", group: "global" },
 ];
 
 // 默认权限（CR-346）：按 Codex 审批模式菜单重做——标题 + 三档（请求批准 / 帮我批准 / 完全访问权限警告色）
@@ -208,11 +235,44 @@ function ModelMark({ id }: { id: string }) {
           <path d="M9.2 1.6L3.8 9h3.6L6.8 14.4 12.2 7H8.6z" />
         </svg>
       );
+    case "deepseek-v4.1":
     case "deepseek-flash": // DeepSeek：浪纹 + 圆点
       return (
         <svg {...props}>
           <path d="M1.8 10.6c2.1-4.1 4.1-4.1 6.2 0s4.1 4.1 6.2 0" />
           <circle cx="11.6" cy="4.6" r="1.3" />
+        </svg>
+      );
+    case "qwen3.5-max":
+    case "qwen3.5-plus": // 通义千问：圆环 + 尾钩（Q）
+      return (
+        <svg {...props}>
+          <circle cx="7.5" cy="7.8" r="4.6" />
+          <path d="M10.9 11.2l2.7 2.6" />
+        </svg>
+      );
+    case "kimi-k2.5": // Kimi：K
+      return (
+        <svg {...props}>
+          <path d="M4.2 2.8v10.4M4.4 8l6.8-5.2M4.4 8l7 5.2" />
+        </svg>
+      );
+    case "doubao-seed-2.0": // 豆包：豆形椭圆
+      return (
+        <svg {...props}>
+          <ellipse cx="8" cy="8" rx="4.9" ry="3.2" transform="rotate(-28 8 8)" />
+        </svg>
+      );
+    case "ernie-5.0": // 文心：文
+      return (
+        <svg {...props}>
+          <path d="M8 2.6v1.6M3.6 5.2h8.8M5.4 7.2l5.2 5.4M10.6 7.2l-5.2 5.4" />
+        </svg>
+      );
+    case "step-3": // Step：阶梯
+      return (
+        <svg {...props}>
+          <path d="M2.8 13h2.6V9.8h2.8V6.6h2.8V3.4h2.2" />
         </svg>
       );
     case "minimax-m4":
@@ -228,6 +288,46 @@ function ModelMark({ id }: { id: string }) {
       return (
         <svg {...props}>
           <path d="M3.8 3.4h8.4L3.8 12.6h8.4" />
+        </svg>
+      );
+    case "gpt-5.2":
+    case "gpt-5.2-mini": // GPT：双环结
+      return (
+        <svg {...props}>
+          <path d="M8 2.4a5.6 5.6 0 1 0 5.6 5.6M8 5.4a2.6 2.6 0 1 0 2.6 2.6" />
+        </svg>
+      );
+    case "claude-opus-5.5":
+    case "claude-sonnet-5.5":
+    case "claude-haiku-5.5": // Claude：六芒星号线
+      return (
+        <svg {...props}>
+          <path d="M8 2.2v11.6M3 5.1l10 5.8M13 5.1L3 10.9" />
+        </svg>
+      );
+    case "gemini-3-pro":
+    case "gemini-3-flash": // Gemini：四角星芒
+      return (
+        <svg {...props}>
+          <path d="M8 1.6c.5 3.5 2.9 5.9 6.4 6.4-3.5.5-5.9 2.9-6.4 6.4-.5-3.5-2.9-5.9-6.4-6.4 3.5-.5 5.9-2.9 6.4-6.4z" />
+        </svg>
+      );
+    case "grok-4.1": // Grok：交叉斜线
+      return (
+        <svg {...props}>
+          <path d="M3.6 3.2l8.8 9.6M12.4 3.2l-8.8 9.6" />
+        </svg>
+      );
+    case "mistral-large-3": // Mistral：三级条纹
+      return (
+        <svg {...props}>
+          <path d="M3 4.8h10M4.6 8h6.8M6.6 11.2h2.8" />
+        </svg>
+      );
+    case "llama-4.1-405b": // Llama：无限环
+      return (
+        <svg {...props}>
+          <path d="M8 8c-1.3-2.2-2.4-3.2-3.7-3.2-1.5 0-2.5 1.3-2.5 3.2s1 3.2 2.5 3.2C5.6 11.2 6.7 10.2 8 8zm0 0c1.3-2.2 2.4-3.2 3.7-3.2 1.5 0 2.5 1.3 2.5 3.2s-1 3.2-2.5 3.2c-1.3 0-2.4-1-3.7-3.2z" />
         </svg>
       );
     default: // 自定义模型：滑杆
@@ -328,7 +428,7 @@ export default function ChatPage() {
   const [approvalHelp, setApprovalHelp] = useState(false);
 
   // 模型选择 + 自定义模型（本地存储）
-  const [modelId, setModelId] = useState("deepseek-flash");
+  const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
   const [modelOpen, setModelOpen] = useState(false);
   const [editingModel, setEditingModel] = useState(false);
   const [customModel, setCustomModel] = useState<{
@@ -415,7 +515,9 @@ export default function ChatPage() {
     const currentModel =
       modelId === "custom" && customModel
         ? { id: "custom", name: customModel.name || "自定义模型", rate: "自定义" }
-        : MODELS.find((item) => item.id === modelId) ?? MODELS[4];
+        : MODELS.find((item) => item.id === modelId) ??
+          MODELS.find((item) => item.id === DEFAULT_MODEL_ID) ??
+          MODELS[0];
     const inputCls =
       "mt-1 h-9 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink";
     return (
@@ -488,28 +590,35 @@ export default function ChatPage() {
                       className="absolute bottom-full right-0 z-30 mb-1.5 w-72 rounded-card border border-line bg-surface p-1.5 shadow-card"
                     >
                       <div className="max-h-72 overflow-y-auto">
-                        {MODELS.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="option"
-                            aria-selected={item.id === modelId}
-                            onClick={() => {
-                              chooseModel(item.id);
-                              setModelOpen(false);
-                            }}
-                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
-                              item.id === modelId ? "bg-accent-weak" : ""
-                            }`}
-                          >
-                            <span className="flex-1 truncate text-ink">{item.name}</span>
-                            <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
-                            {item.id === modelId ? (
-                              <span className="text-xs text-ink">✓</span>
-                            ) : (
-                              <span className="w-[11px]" />
-                            )}
-                          </button>
+                        {MODEL_GROUPS.map((group) => (
+                          <div key={group.key}>
+                            <div className="px-2 pb-1 pt-1.5 text-[12px] leading-none text-ink-muted">
+                              {group.label}
+                            </div>
+                            {MODELS.filter((item) => item.group === group.key).map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                role="option"
+                                aria-selected={item.id === modelId}
+                                onClick={() => {
+                                  chooseModel(item.id);
+                                  setModelOpen(false);
+                                }}
+                                className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
+                                  item.id === modelId ? "bg-accent-weak" : ""
+                                }`}
+                              >
+                                <span className="flex-1 truncate text-ink">{item.name}</span>
+                                <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
+                                {item.id === modelId ? (
+                                  <span className="text-xs text-ink">✓</span>
+                                ) : (
+                                  <span className="w-[11px]" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
                         ))}
                         {customModel ? (
                           <button
