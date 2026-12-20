@@ -483,6 +483,7 @@ docs/changelog/
 | [CR-20261220-338](2026/CR-20261220-338-codex-desktop-clone.md) | 2026-12-20 | v0.286.3 → v0.287.0 | feat | 按 Codex 桌面版真实截图复刻：侧栏改浅色（#f7f6f4 令牌，去 text-white 硬编码）；主区居中圆形终端 logo + 「今天我们要创造什么？」；输入框顶栏「此计算机 / 选择项目」、占位「随心输入」、底栏「+ · 帮我批准（下拉三档）· 合规分派 · 麦克风（SpeechRecognition）· ↑」 | apps/web、docs | A | 生效 |
 | [CR-20261220-339](2026/CR-20261220-339-composer-tabbar-inset.md) | 2026-12-20 | v0.287.0 → v0.287.1 | fix | 输入框顶栏位置对齐 Codex：顶栏移出表单——宽 94% 居中、上圆角、z-0 且 -mb-2.5；白色输入卡 relative z-10 叠压顶栏下沿（约 21px 两侧内缩、重叠 38px） | apps/web、docs | A | 生效 |
 | [CR-20261220-340](2026/CR-20261220-340-custom-approval-dropdown.md) | 2026-12-20 | v0.287.1 → v0.287.2 | fix | 「帮我批准」由原生 select 换自定义圆角下拉（rounded-card 16px 列表、选中/悬停浅底、透明层点外关闭、listbox/option 语义）；原原生弹层方角灰高亮系系统绘制 | apps/web、docs | A | 生效 |
+| [CR-20261220-341](2026/CR-20261220-341-composer-model-selector.md) | 2026-12-20 | v0.287.2 → v0.288.0 | feat | 输入框重排：灰条移到白卡下方（z-0 被白卡叠压），删「此计算机」，灰条两组件改为「选择项目 / 默认权限」（三档自定义圆角列表）；「合规分派」换模型选择器（9 个内置模型 + 倍率/标签 + 选中✓，底部「配置自定义模型」弹窗填名称/Base URL/API Key，存本机 localStorage） | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 
@@ -9,6 +9,22 @@ import AppShell from "@/components/AppShell";
 type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
 type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
+
+// 模型选择器（CR-341）：内置模型 + 倍率/标签；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
+type ModelOption = { id: string; name: string; badge?: string; rate: string };
+const MODEL_KEY = "idca.model";
+const CUSTOM_MODEL_KEY = "idca.customModel";
+const MODELS: ModelOption[] = [
+  { id: "balanced", name: "均衡", rate: "0.50x" },
+  { id: "ultimate", name: "极致", rate: "1.00x" },
+  { id: "hy4", name: "Hy4", rate: "0.29x" },
+  { id: "hy4-flash", name: "Hy4 flash", badge: "限时免费", rate: "0.00x" },
+  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", badge: "夜间折扣", rate: "0.11x" },
+  { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x" },
+  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x" },
+  { id: "glm-5.4", name: "GLM-5.4", badge: "订阅优先", rate: "0.69x" },
+  { id: "glm-5.3", name: "GLM-5.3", badge: "订阅优先", rate: "0.69x" },
+];
 
 function routeIntent(raw: string): Reply {
   const text = raw.toLowerCase();
@@ -130,6 +146,54 @@ export default function ChatPage() {
   const [approval, setApproval] = useState("帮我批准");
   const [approvalOpen, setApprovalOpen] = useState(false);
 
+  // 模型选择 + 自定义模型（本地存储）
+  const [modelId, setModelId] = useState("deepseek-flash");
+  const [modelOpen, setModelOpen] = useState(false);
+  const [editingModel, setEditingModel] = useState(false);
+  const [customModel, setCustomModel] = useState<{
+    name: string;
+    baseUrl: string;
+    apiKey: string;
+  } | null>(null);
+  const [customDraft, setCustomDraft] = useState({ name: "", baseUrl: "", apiKey: "" });
+
+  useEffect(() => {
+    try {
+      const savedModel = window.localStorage.getItem(MODEL_KEY);
+      if (savedModel) setModelId(savedModel);
+      const savedCustom = window.localStorage.getItem(CUSTOM_MODEL_KEY);
+      if (savedCustom) setCustomModel(JSON.parse(savedCustom));
+    } catch {
+      // 本机存储不可用时忽略
+    }
+  }, []);
+
+  function chooseModel(id: string) {
+    setModelId(id);
+    try {
+      window.localStorage.setItem(MODEL_KEY, id);
+    } catch {
+      // 忽略
+    }
+  }
+
+  function saveCustomModel() {
+    const draft = {
+      name: customDraft.name.trim() || "自定义模型",
+      baseUrl: customDraft.baseUrl.trim(),
+      apiKey: customDraft.apiKey.trim(),
+    };
+    setCustomModel(draft);
+    setModelId("custom");
+    try {
+      window.localStorage.setItem(CUSTOM_MODEL_KEY, JSON.stringify(draft));
+      window.localStorage.setItem(MODEL_KEY, "custom");
+    } catch {
+      // 忽略
+    }
+    setEditingModel(false);
+  }
+
   function startVoice() {
     const w = window as unknown as {
       SpeechRecognition?: new () => {
@@ -165,40 +229,16 @@ export default function ChatPage() {
     setInput("");
   }
 
-// Codex 式输入框（CR-338）：顶栏「此计算机 / 选择项目」+ 输入区 + 底栏「+ 帮我批准 ｜ 合规分派 麦克风 ↑」
+  // Codex 式输入框（CR-341）：白卡在上（输入区 + 底栏 + / 模型选择 / 麦克风 / ↑），灰条在下（选择项目 / 默认权限）
   function composer(extraClass: string) {
-    const onComputer = !projectName;
+    const currentModel =
+      modelId === "custom" && customModel
+        ? { id: "custom", name: customModel.name || "自定义模型", rate: "自定义" }
+        : MODELS.find((item) => item.id === modelId) ?? MODELS[4];
+    const inputCls =
+      "mt-1 h-9 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink";
     return (
       <div className={`${extraClass} w-full`}>
-        {/* 顶栏：比输入框略窄、居中、上圆角，底部被白卡叠压（复刻 Codex） */}
-        <div className="relative z-0 mx-auto -mb-2.5 flex w-[94%] items-center gap-1 rounded-t-[16px] bg-[#f3f2ef] px-3 pb-4 pt-2">
-            <button
-              type="button"
-              onClick={() => setProjectName("")}
-              className={`select-none flex items-center gap-1.5 rounded-control px-2 py-1 text-xs transition-colors duration-150 ${
-                onComputer ? "font-medium text-ink" : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
-                <rect x="2.5" y="3.5" width="11" height="7" rx="1.2" />
-                <path d="M5.5 13h5M8 10.5V13" />
-              </svg>
-              此计算机
-            </button>
-            <button
-              type="button"
-              onClick={() => void pickFolder()}
-              title="选择本地文件夹作为项目（仅记录文件夹名，不上传任何文件）"
-              className={`select-none flex max-w-[60%] items-center gap-1.5 rounded-control px-2 py-1 text-xs transition-colors duration-150 ${
-                !onComputer ? "font-medium text-ink" : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-                <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
-              </svg>
-              <span className="truncate">{projectName || "选择项目"}</span>
-            </button>
-        </div>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -229,64 +269,115 @@ export default function ChatPage() {
               >
                 +
               </button>
-              {/* 自定义圆角下拉（原生 select 弹层由系统绘制，无法圆角化） */}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {/* 模型选择器 */}
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setApprovalOpen((value) => !value)}
+                  onClick={() => setModelOpen((value) => !value)}
                   aria-haspopup="listbox"
-                  aria-expanded={approvalOpen}
+                  aria-expanded={modelOpen}
                   className="flex select-none items-center gap-1 rounded-control px-2 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
                 >
-                  {approval}
-                  <svg
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="h-3 w-3"
-                    aria-hidden="true"
-                  >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <path d="M8 1.8l1.6 4.2 4.2 1.6-4.2 1.6L8 13.4 6.4 9.2 2.2 7.6l4.2-1.6z" />
+                  </svg>
+                  <span className="max-w-[130px] truncate">{currentModel.name}</span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
                     <path d="M4 6l4 4 4-4" />
                   </svg>
                 </button>
-                {approvalOpen ? (
+                {modelOpen ? (
                   <>
                     <div
                       className="fixed inset-0 z-20"
-                      onClick={() => setApprovalOpen(false)}
+                      onClick={() => setModelOpen(false)}
                       aria-hidden="true"
                     />
                     <div
                       role="listbox"
-                      className="absolute bottom-full left-0 z-30 mb-1.5 w-28 rounded-card border border-line bg-surface p-1 shadow-card"
+                      className="absolute bottom-full right-0 z-30 mb-1.5 w-72 rounded-card border border-line bg-surface p-1.5 shadow-card"
                     >
-                      {["帮我批准", "先问我", "只读分派"].map((option) => (
-                        <button
-                          key={option}
-                          type="button"
-                          role="option"
-                          aria-selected={option === approval}
-                          onClick={() => {
-                            setApproval(option);
-                            setApprovalOpen(false);
-                          }}
-                          className={`block w-full rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
-                            option === approval ? "bg-accent-weak font-medium text-ink" : "text-ink"
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      ))}
+                      <div className="max-h-72 overflow-y-auto">
+                        {MODELS.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={item.id === modelId}
+                            onClick={() => {
+                              chooseModel(item.id);
+                              setModelOpen(false);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
+                              item.id === modelId ? "bg-accent-weak" : ""
+                            }`}
+                          >
+                            <span className="flex-1 truncate text-ink">
+                              {item.name}
+                              {item.badge ? (
+                                <span className="ml-1.5 rounded-full bg-[#e6f7f1] px-1.5 py-0.5 text-[10px] text-[#0a8f6c]">
+                                  {item.badge}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="font-mono text-[11px] text-ink-muted">{item.rate}</span>
+                            {item.id === modelId ? (
+                              <span className="text-[11px] text-[#0a8f6c]">✓</span>
+                            ) : (
+                              <span className="w-[11px]" />
+                            )}
+                          </button>
+                        ))}
+                        {customModel ? (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={modelId === "custom"}
+                            onClick={() => {
+                              chooseModel("custom");
+                              setModelOpen(false);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
+                              modelId === "custom" ? "bg-accent-weak" : ""
+                            }`}
+                          >
+                            <span className="flex-1 truncate text-ink">
+                              {customModel.name || "自定义模型"}
+                            </span>
+                            <span className="font-mono text-[11px] text-ink-muted">自定义</span>
+                            {modelId === "custom" ? (
+                              <span className="text-[11px] text-[#0a8f6c]">✓</span>
+                            ) : (
+                              <span className="w-[11px]" />
+                            )}
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="my-1 border-t border-line" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomDraft({
+                            name: customModel?.name || "",
+                            baseUrl: customModel?.baseUrl || "",
+                            apiKey: customModel?.apiKey || "",
+                          });
+                          setEditingModel(true);
+                          setModelOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-accent-weak"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                          <path d="M11.3 2.5l2.2 2.2-7.6 7.6H3.7v-2.2z" />
+                        </svg>
+                        配置自定义模型
+                      </button>
                     </div>
                   </>
                 ) : null}
               </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="select-none text-xs text-ink-muted">合规分派</span>
               <button
                 type="button"
                 onClick={startVoice}
@@ -309,6 +400,145 @@ export default function ChatPage() {
             </div>
           </div>
         </form>
+
+        {/* 灰条在白卡下方（被白卡下沿叠压）：选择项目 / 默认权限 */}
+        <div className="relative z-0 -mt-2.5 mx-auto flex w-[94%] items-center gap-4 rounded-b-[16px] bg-[#f3f2ef] px-4 pb-2.5 pt-4">
+          <button
+            type="button"
+            onClick={() => void pickFolder()}
+            title="选择本地文件夹作为项目（仅记录文件夹名，不上传任何文件）"
+            className="flex max-w-[55%] select-none items-center gap-1.5 text-xs text-ink-muted transition-colors duration-150 hover:text-ink"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+              <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
+            </svg>
+            <span className="truncate">{projectName || "选择项目"}</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setApprovalOpen((value) => !value)}
+              aria-haspopup="listbox"
+              aria-expanded={approvalOpen}
+              className={`flex select-none items-center gap-1.5 text-xs transition-colors duration-150 hover:text-ink ${
+                approvalOpen ? "text-ink" : "text-ink-muted"
+              }`}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+                <path d="M5.5 8l1.8 1.8L10.8 6" />
+              </svg>
+              <span>默认权限</span>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+            {approvalOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setApprovalOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="listbox"
+                  className="absolute bottom-full left-0 z-30 mb-1.5 w-32 rounded-card border border-line bg-surface p-1 shadow-card"
+                >
+                  {["帮我批准", "先问我", "只读分派"].map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="option"
+                      aria-selected={option === approval}
+                      onClick={() => {
+                        setApproval(option);
+                        setApprovalOpen(false);
+                      }}
+                      className={`block w-full rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
+                        option === approval ? "bg-accent-weak font-medium text-ink" : "text-ink"
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {editingModel ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            onClick={() => setEditingModel(false)}
+          >
+            <div
+              className="w-full max-w-sm rounded-card border border-line bg-surface p-5 shadow-card"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h2 className="font-serif text-base text-ink">配置自定义模型</h2>
+              <p className="mt-1 text-[11px] text-ink-muted">
+                使用自己的 API：配置只保存在本机浏览器，不会上传服务器。
+              </p>
+              <div className="mt-3 space-y-2.5">
+                <label className="block text-xs text-ink-muted">
+                  模型名称
+                  <input
+                    value={customDraft.name}
+                    onChange={(event) =>
+                      setCustomDraft({ ...customDraft, name: event.target.value })
+                    }
+                    placeholder="例如 my-deepseek"
+                    className={inputCls}
+                  />
+                </label>
+                <label className="block text-xs text-ink-muted">
+                  API Base URL
+                  <input
+                    value={customDraft.baseUrl}
+                    onChange={(event) =>
+                      setCustomDraft({ ...customDraft, baseUrl: event.target.value })
+                    }
+                    placeholder="https://…/v1"
+                    className={inputCls}
+                  />
+                </label>
+                <label className="block text-xs text-ink-muted">
+                  API Key
+                  <input
+                    type="password"
+                    value={customDraft.apiKey}
+                    onChange={(event) =>
+                      setCustomDraft({ ...customDraft, apiKey: event.target.value })
+                    }
+                    placeholder="sk-…"
+                    className={inputCls}
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingModel(false)}
+                  className="h-9 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={saveCustomModel}
+                  className="h-9 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90"
+                >
+                  保存
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <input ref={dirInputRef} type="file" className="hidden" onChange={onDirPicked} />
       </div>
     );
