@@ -475,6 +475,7 @@ docs/changelog/
 | [CR-20261220-330](2026/CR-20261220-330-ui-theme-workbuddy.md) | 2026-12-20 | v0.282.7 → v0.283.0 | feat | UI 主题刷新（用户试用反馈：太方正、配色不适）：`globals.css` 换 WorkBuddy 色板（冷浅灰蓝底 `#f5f7f9`、藏蓝主色 `#1b3555`、金色点缀、语义色分离：警示 `#8f6212` / 危险 `#b42318`）+ 圆角令牌 `rounded-card 16px` / `rounded-control 10px` + `shadow-card` 柔影 + `color-scheme: light`；14 个页面 293 处卡片/控件 className 批量加圆角、22 处主按钮加圆角；DESIGN.md 色表/圆角/按钮规则同步 | apps/web、docs | A | 生效 |
 | [CR-20261220-331](2026/CR-20261220-331-account-login-enhancement.md) | 2026-12-20 | v0.283.0 → v0.284.0 | feat | 登录与账号设置完善：后端 `PATCH /auth/me`（改显示名）、`POST /auth/change-password`（≥8 位、校验当前密码）、管理员用户管理 `/users` 五个端点（`admin:user`：列表/角色选项/新建/改角色启停/重置密码并解锁；不能停用自己或改自己角色；审计 5 个事件）；前端登录页显示密码与记住邮箱、头部用户菜单、`/account` 账号设置页、`/users` 用户管理页（搜索分页/新建/行内编辑/重置）；新增 4 项测试 | src/idca、apps/web、tests、docs | A | 生效 |
 | [CR-20261220-332](2026/CR-20261220-332-appshell-codex-sidebar.md) | 2026-12-20 | v0.284.0 → v0.285.0 | feat | B 端布局重构（Codex 式侧边栏）：深色侧栏 248px（#171717）——品牌 / 对话 / 新建任务 / 「项目」模块区（9 个业务模块）/ 「历史对话」最近 5 条审查记录 / **账号固定左下角**（头像+显示名⋯菜单）；用户管理·平台设置·开放接口从主导航收纳到账号菜单与 `/account` 管理中心区；新增 `/new` 新建任务页；移动端顶栏菜单；DESIGN.md 同步 | apps/web、docs | A | 生效 |
+| [CR-20261220-333](2026/CR-20261220-333-dev-indicator-hidden.md) | 2026-12-20 | v0.285.0 → v0.285.1 | chore | 隐藏开发态 Next.js DevTools 指示器（左下角圆形 N，会盖住侧栏账号区）：`next.config.ts` 加 `devIndicators: false`（试过 position: bottom-right 无效）；仅开发态，生产无变化 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
