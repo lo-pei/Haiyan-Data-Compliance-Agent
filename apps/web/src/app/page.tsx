@@ -106,15 +106,85 @@ function routeIntent(raw: string): Reply {
 
 function TooltipHint({ label, shortcut }: { label: string; shortcut?: string }) {
   return (
-    <span className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 py-1 text-xs font-normal text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-      {label}
+    <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 inline-flex h-7 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 text-xs font-normal leading-none text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+      <span className="leading-none">{label}</span>
       {shortcut ? (
-        <span className="rounded-control bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-white/90">
+        <span className="inline-flex h-[18px] items-center rounded-[6px] bg-white/15 px-1.5 font-mono text-[11px] leading-none text-white/90">
           {shortcut}
         </span>
       ) : null}
     </span>
   );
+}
+
+// 模型标识（CR-345）：模型选择器收起为与其他按钮同尺寸的圆形，只显示当前模型的几何标识；展开列表才显示名称
+function ModelMark({ id }: { id: string }) {
+  const props = {
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    className: "h-4 w-4",
+    "aria-hidden": true,
+  };
+  switch (id) {
+    case "balanced": // 均衡：天平
+      return (
+        <svg {...props}>
+          <path d="M8 2.5v11M3.5 5h9M3.5 5L1.8 8.8a2 2 0 0 0 3.4 0zM12.5 5l-1.7 3.8a2 2 0 0 0 3.4 0zM6 13.5h4" />
+        </svg>
+      );
+    case "ultimate": // 极致：星芒
+      return (
+        <svg {...props}>
+          <path d="M8 1.8l1.8 3.8 4.2.6-3 3 .7 4.2L8 11.5l-3.7 1.9.7-4.2-3-3 4.2-.6z" />
+        </svg>
+      );
+    case "hy4": // Hy4：H
+      return (
+        <svg {...props}>
+          <path d="M4.2 3v10M11.8 3v10M4.2 8h7.6" />
+        </svg>
+      );
+    case "hy4-flash": // Hy4 flash：闪电
+      return (
+        <svg {...props}>
+          <path d="M9.2 1.6L3.8 9h3.6L6.8 14.4 12.2 7H8.6z" />
+        </svg>
+      );
+    case "deepseek-flash": // DeepSeek：浪纹 + 圆点
+      return (
+        <svg {...props}>
+          <path d="M1.8 10.6c2.1-4.1 4.1-4.1 6.2 0s4.1 4.1 6.2 0" />
+          <circle cx="11.6" cy="4.6" r="1.3" />
+        </svg>
+      );
+    case "minimax-m4":
+    case "minimax-m4-fast": // MiniMax：双峰 M（高速版加一条速度线）
+      return (
+        <svg {...props}>
+          <path d="M2.5 12V4.6l2.75 3.6L8 4.6l2.75 3.6L13.5 4.6V12" />
+          {id === "minimax-m4-fast" ? <path d="M3 14h10" /> : null}
+        </svg>
+      );
+    case "glm-5.4":
+    case "glm-5.3": // GLM：Z
+      return (
+        <svg {...props}>
+          <path d="M3.8 3.4h8.4L3.8 12.6h8.4" />
+        </svg>
+      );
+    default: // 自定义模型：滑杆
+      return (
+        <svg {...props}>
+          <path d="M2.5 5.2h11M2.5 10.8h11" />
+          <circle cx="6" cy="5.2" r="1.6" />
+          <circle cx="10" cy="10.8" r="1.6" />
+        </svg>
+      );
+  }
 }
 
 export default function ChatPage() {
@@ -152,6 +222,12 @@ export default function ChatPage() {
   // 全局快捷键：Ctrl+Shift+D 听写（与提示一致）
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setModelOpen(false);
+        setApprovalOpen(false);
+        setEditingModel(false);
+        return;
+      }
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
         event.preventDefault();
         startVoice();
@@ -293,7 +369,7 @@ export default function ChatPage() {
             event.preventDefault();
             send(input);
           }}
-          className="relative z-10 overflow-hidden rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
+          className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
           <textarea
             value={input}
@@ -315,7 +391,7 @@ export default function ChatPage() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="添加文件"
-                className="group relative flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M8 3v10M3 8h10" />
@@ -324,19 +400,25 @@ export default function ChatPage() {
               </button>
             </div>
             <div className="flex items-center gap-1.5">
-              {/* 模型选择器 */}
+              {/* 模型选择器：圆形按钮只显示当前模型标识，点击展开名称列表 */}
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setModelOpen((value) => !value)}
+                  onClick={() => {
+                    setModelOpen((value) => !value);
+                    setApprovalOpen(false);
+                  }}
+                  aria-label={`选择模型（当前 ${currentModel.name}）`}
                   aria-haspopup="listbox"
                   aria-expanded={modelOpen}
-                  className="flex select-none items-center gap-1 rounded-control px-2 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                  className={`group relative flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 ${
+                    modelOpen
+                      ? "bg-[#e6e6e3] text-ink"
+                      : "bg-[#f1f1ef] text-ink-muted hover:bg-[#e6e6e3] hover:text-ink"
+                  }`}
                 >
-                  <span className="max-w-[130px] truncate">{currentModel.name}</span>
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
-                    <path d="M4 6l4 4 4-4" />
-                  </svg>
+                  <ModelMark id={currentModel.id} />
+                  <TooltipHint label="选择模型" />
                 </button>
                 {modelOpen ? (
                   <>
@@ -367,7 +449,7 @@ export default function ChatPage() {
                             <span className="flex-1 truncate text-ink">
                               {item.name}
                               {item.badge ? (
-                                <span className="ml-1.5 rounded-full bg-[#e6f7f1] px-1.5 py-0.5 text-[10px] text-[#0a8f6c]">
+                                <span className="ml-1.5 rounded-full bg-[#e6f7f1] px-1.5 py-0.5 text-[11px] leading-none text-[#0a8f6c]">
                                   {item.badge}
                                 </span>
                               ) : null}
@@ -432,9 +514,9 @@ export default function ChatPage() {
                 type="button"
                 onClick={optimizePrompt}
                 aria-label="优化提示词"
-                className="group relative flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
                   <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
                   <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
@@ -447,7 +529,7 @@ export default function ChatPage() {
                 aria-label="听写"
                 className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <rect x="6" y="2" width="4" height="7" rx="2" />
                   <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14.5" />
                 </svg>
@@ -457,35 +539,40 @@ export default function ChatPage() {
                 type="submit"
                 disabled={!input.trim()}
                 aria-label="发送"
-                className="group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-base leading-none text-white transition-colors duration-150 hover:bg-accent/90 disabled:bg-accent/35"
+                className="group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-colors duration-150 hover:bg-accent/90 disabled:bg-accent/35"
               >
-                ↑
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />
+                </svg>
                 <TooltipHint label="发送" shortcut="Enter" />
               </button>
             </div>
           </div>
         </form>
 
-        {/* 灰条在白卡下方（被白卡下沿叠压）：选择项目 / 默认权限 */}
-        <div className="relative z-0 -mt-2.5 mx-auto flex w-[94%] items-center gap-4 rounded-b-[16px] bg-[#f3f2ef] px-4 pb-2.5 pt-4">
+        {/* 灰条在白卡下方（被白卡下沿叠压）：选择项目 / 默认权限。不设 z-index/层叠上下文，弹层才能盖过白卡 */}
+        <div className="relative -mt-2.5 mx-auto flex w-[94%] items-center gap-4 rounded-b-[16px] bg-[#f3f2ef] px-4 pb-2.5 pt-4">
           <button
             type="button"
             onClick={() => void pickFolder()}
-            title="选择本地文件夹作为项目（仅记录文件夹名，不上传任何文件）"
-            className="flex max-w-[55%] select-none items-center gap-1.5 text-xs text-ink-muted transition-colors duration-150 hover:text-ink"
+            className="group relative flex max-w-[55%] select-none items-center gap-1.5 text-xs text-ink-muted transition-colors duration-150 hover:text-ink"
           >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
               <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
             </svg>
             <span className="truncate">{projectName || "选择项目"}</span>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
               <path d="M4 6l4 4 4-4" />
             </svg>
+            <TooltipHint label="选择本地文件夹作为项目" />
           </button>
           <div className="relative">
             <button
               type="button"
-              onClick={() => setApprovalOpen((value) => !value)}
+              onClick={() => {
+                setApprovalOpen((value) => !value);
+                setModelOpen(false);
+              }}
               aria-haspopup="listbox"
               aria-expanded={approvalOpen}
               className={`flex select-none items-center gap-1.5 text-xs transition-colors duration-150 hover:text-ink ${
@@ -522,11 +609,14 @@ export default function ChatPage() {
                         setApproval(option);
                         setApprovalOpen(false);
                       }}
-                      className={`block w-full rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
+                      className={`flex w-full items-center justify-between rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
                         option === approval ? "bg-accent-weak font-medium text-ink" : "text-ink"
                       }`}
                     >
-                      {option}
+                      <span>{option}</span>
+                      {option === approval ? (
+                        <span className="text-xs text-[#0a8f6c]">✓</span>
+                      ) : null}
                     </button>
                   ))}
                 </div>

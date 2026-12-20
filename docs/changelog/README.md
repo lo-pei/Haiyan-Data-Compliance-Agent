@@ -487,6 +487,7 @@ docs/changelog/
 | [CR-20261220-342](2026/CR-20261220-342-composer-buttons-tooltip-optimize.md) | 2026-12-20 | v0.288.0 → v0.288.1 | fix | 输入框底栏细化：占位符「在此输入内容…」；添加文件（选文件→文件名入输入）、听写（浅灰 32px 圆底、快捷键 Ctrl+Shift+D）、发送（浅色禁用）三按钮统一 + Codex 式深色悬停提示 TooltipHint（含 kbd 快捷键块）；星标独立为「优化提示词」魔棒按钮（本地模板扩写输入）；模型选择器去掉星标 | apps/web、docs | A | 生效 |
 | [CR-20261220-343](2026/CR-20261220-343-typography-scale-sidebar-rule.md) | 2026-12-20 | v0.288.1 → v0.288.2 | fix | 字号整体抬高：`--text-xs 13px` / `--text-sm 15px`、body 15px，对话页与侧栏任意值小字统一（DESIGN.md 字号表同步，禁用 11px 以下）；对话页侧栏「对话」项不高亮（`active=false`，仅首页例外）；主区上下内边距与对话开始页纵向留白压缩 | apps/web、docs | A | 生效 |
 | [CR-20261221-344](2026/CR-20261221-344-logo-asset-direction-a.md) | 2026-12-21 | v0.288.2 → v0.288.3 | docs | Logo 方向 A 入库：`docs/design/logo/` 新增 matplotlib 生成脚本（原稿去掉未用 numpy、输出定位脚本目录）+ 300dpi PNG + SVG + 参考图 + README；matplotlib 不入依赖（uv 临时环境） | docs | A | 生效 |
+| [CR-20261221-345](2026/CR-20261221-345-composer-layers-model-mark.md) | 2026-12-21 | v0.288.3 → v0.288.4 | fix | 对话页输入框：去表单 `overflow-hidden` 与灰条 `z-0`、提示 z-50，修复模型列表/默认权限下拉/悬停提示被裁切遮挡；添加文件/模型/优化/听写统一 32px 圆按钮、发送换 SVG 箭头；模型选择器收起为圆形 `ModelMark` 标识、点击才展开名称；提示胶囊 h-7 居中同线；Esc 关闭弹层；徽标与快捷键 11px | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
