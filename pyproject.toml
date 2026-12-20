@@ -1,6 +1,6 @@
 [project]
 name = "idca"
-version = "0.282.6"
+version = "0.282.7"
 description = "Intelligent Data Compliance Agent"
 requires-python = ">=3.12,<3.14"
 dependencies = [

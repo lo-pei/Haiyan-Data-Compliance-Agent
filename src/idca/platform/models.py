@@ -1179,6 +1179,15 @@ class RemediationReopenRequest(Base):
             "ix_remediation_reopen_requests_tenant_status", "tenant_id", "status"
         ),
         Index("ix_remediation_reopen_requests_task_status", "task_id", "status"),
+        # 同一任务同一时刻最多一条 pending 申请（防并发重复申请，CR-329）
+        Index(
+            "uq_remediation_reopen_requests_pending",
+            "tenant_id",
+            "task_id",
+            unique=True,
+            sqlite_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

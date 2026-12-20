@@ -1,6 +1,7 @@
 """整改任务重开审批：租户开关、待审批申请、通过与驳回。"""
 
-from conftest import auth_header
+import pytest
+from conftest import TENANT_A, auth_header
 from test_remediation_reopen import _close, _create, _transition
 
 from idca.platform.config import get_settings
@@ -352,3 +353,32 @@ async def test_global_switch_applies_without_override(client, tokens, monkeypatc
     data = response.json()["data"]
     assert data["status"] == "closed"
     assert data["pending_reopen"] is True
+
+
+async def test_pending_reopen_request_unique_constraint(client, tokens, session):
+    """同一任务同一时刻最多一条 pending 重开申请（并发申请的最后防线，CR-329）。"""
+    from sqlalchemy.exc import IntegrityError
+
+    from idca.platform.models import RemediationReopenRequest
+
+    try:
+        await _write_setting(client, tokens["admin"], True)
+        task_id = await _create(client, tokens)
+        await _close(client, tokens, task_id)
+        first = await _transition(client, tokens, task_id, "reopen", "申请重开")
+        assert first.status_code == 200, first.text
+        await _pending_request(client, tokens, task_id)
+
+        duplicate = RemediationReopenRequest(
+            tenant_id=TENANT_A,
+            task_id=task_id,
+            requested_by="other@idca.local",
+            reason="并发重复申请",
+            status="pending",
+        )
+        session.add(duplicate)
+        with pytest.raises(IntegrityError):
+            await session.commit()
+        await session.rollback()
+    finally:
+        await _clear_setting(client, tokens["admin"])

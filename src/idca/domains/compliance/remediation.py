@@ -15,7 +15,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.config import get_settings
@@ -600,20 +601,67 @@ async def transition(
                         created_at=datetime.now(UTC),
                     )
                 )
-                await session.commit()
+                try:
+                    await session.commit()
+                except IntegrityError as exc:
+                    # 部分唯一索引兜底：并发申请同一任务时只有一个能落库（CR-329）
+                    await session.rollback()
+                    raise ValueError("该任务已有待审批的重开申请") from exc
                 await session.refresh(item)
                 return item
+            # 直接重开：条件更新原子领取（closed→open 且未达上限），并发/重入只成功一次
+            conditions = [
+                RemediationTask.id == item.id,
+                RemediationTask.status == "closed",
+            ]
+            if limit > 0:
+                conditions.append(
+                    func.coalesce(RemediationTask.reopen_count, 0) < limit
+                )
+            claimed = await session.execute(
+                update(RemediationTask)
+                .where(*conditions)
+                .values(
+                    status="open",
+                    reopen_count=func.coalesce(RemediationTask.reopen_count, 0) + 1,
+                    reminder_sent_at=None,
+                    escalated_at=None,
+                )
+            )
+            if claimed.rowcount != 1:
+                await session.rollback()
+                fresh = await session.get(
+                    RemediationTask, item.id, populate_existing=True
+                )
+                if (
+                    fresh is not None
+                    and limit > 0
+                    and (fresh.reopen_count or 0) >= limit
+                ):
+                    raise ValueError(f"重开次数已达上限 {limit} 次")
+                raise ValueError(f"任务状态已变化，不能执行 {ACTION_LABEL[action]}")
+            await session.refresh(item)
+            session.add(
+                RemediationEvent(
+                    tenant_id=item.tenant_id,
+                    task_id=item.id,
+                    action="reopen",
+                    from_status="closed",
+                    to_status="open",
+                    actor_email=actor_email,
+                    note=note.strip(),
+                    created_at=datetime.now(UTC),
+                )
+            )
+            await session.commit()
+            await session.refresh(item)
+            return item
         event_note = note.strip()
 
     previous = item.status
     item.status = target
     if action == "submit":
         await _reset_approvals(session, item)
-    if action == "reopen":
-        # 重开后重新纳入提醒/升级巡检，避免沿用关闭前的提醒标记；累计次数供上限校验与统计
-        item.reopen_count = (item.reopen_count or 0) + 1
-        item.reminder_sent_at = None
-        item.escalated_at = None
     if event_action == "approve":
         item.verification_note = event_note.strip()
         item.verified_by = actor_email
