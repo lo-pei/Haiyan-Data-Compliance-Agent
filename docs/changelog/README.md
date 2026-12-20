@@ -476,6 +476,7 @@ docs/changelog/
 | [CR-20261220-331](2026/CR-20261220-331-account-login-enhancement.md) | 2026-12-20 | v0.283.0 → v0.284.0 | feat | 登录与账号设置完善：后端 `PATCH /auth/me`（改显示名）、`POST /auth/change-password`（≥8 位、校验当前密码）、管理员用户管理 `/users` 五个端点（`admin:user`：列表/角色选项/新建/改角色启停/重置密码并解锁；不能停用自己或改自己角色；审计 5 个事件）；前端登录页显示密码与记住邮箱、头部用户菜单、`/account` 账号设置页、`/users` 用户管理页（搜索分页/新建/行内编辑/重置）；新增 4 项测试 | src/idca、apps/web、tests、docs | A | 生效 |
 | [CR-20261220-332](2026/CR-20261220-332-appshell-codex-sidebar.md) | 2026-12-20 | v0.284.0 → v0.285.0 | feat | B 端布局重构（Codex 式侧边栏）：深色侧栏 248px（#171717）——品牌 / 对话 / 新建任务 / 「项目」模块区（9 个业务模块）/ 「历史对话」最近 5 条审查记录 / **账号固定左下角**（头像+显示名⋯菜单）；用户管理·平台设置·开放接口从主导航收纳到账号菜单与 `/account` 管理中心区；新增 `/new` 新建任务页；移动端顶栏菜单；DESIGN.md 同步 | apps/web、docs | A | 生效 |
 | [CR-20261220-333](2026/CR-20261220-333-dev-indicator-hidden.md) | 2026-12-20 | v0.285.0 → v0.285.1 | chore | 隐藏开发态 Next.js DevTools 指示器（左下角圆形 N，会盖住侧栏账号区）：`next.config.ts` 加 `devIndicators: false`（试过 position: bottom-right 无效）；仅开发态，生产无变化 | apps/web、docs | A | 生效 |
+| [CR-20261220-334](2026/CR-20261220-334-chat-start-window.md) | 2026-12-20 | v0.285.1 → v0.286.0 | feat | 对话页（Codex 式 agent 开始窗口）：根路径 `/` 改为居中标题 + 大输入框 + 6 个建议 chips 的开始窗口，发送后进入对话态（用户气泡 + 意图识别卡 + 入口按钮），确定性关键词意图路由（出境/DPIA/产品/事件/整改/资产/审计/法规/文档）；原工作台 `page.tsx` 迁至 `/workbench` 并在侧栏「项目」新增「文档审查」；`reviews/[id]` 返回链接与 `/new` 同步；「对话」激活态改 `chat` | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

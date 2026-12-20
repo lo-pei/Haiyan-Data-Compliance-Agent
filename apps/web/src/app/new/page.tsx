@@ -24,7 +24,7 @@ const OPTIONS: TaskOption[] = [
     key: "review",
     title: "文档合规审查",
     desc: "上传隐私政策或数据协议，系统切分条款后执行内置规则集，输出可举证的风险清单并进入复核。",
-    href: "/",
+    href: "/workbench",
     cta: "去上传文档",
     group: "all",
   },

@@ -870,7 +870,7 @@ export default function ReviewPage() {
   return (
     <AppShell active="workbench">
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
-        <Link href="/" className="underline underline-offset-4 hover:text-ink">
+        <Link href="/workbench" className="underline underline-offset-4 hover:text-ink">
           返回工作台
         </Link>
         <span>/</span>
@@ -990,7 +990,7 @@ export default function ReviewPage() {
                   {busy ? "提交中…" : "重试审查"}
                 </button>
                 <Link
-                  href="/"
+                  href="/workbench"
                   className="inline-block h-9 border border-line rounded-control px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
                 >
                   返回工作台

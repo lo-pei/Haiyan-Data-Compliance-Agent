@@ -15,6 +15,7 @@ import type { ReviewSummary, User } from "@/lib/types";
 
 // Codex 式侧边栏（CR-332）：顶部「对话」+「新建任务」，下部「项目」模块与「历史对话」，账号固定在左下角。
 const MODULES = [
+  { key: "workbench", label: "文档审查", href: "/workbench", icon: "file" },
   { key: "law", label: "法规检索", href: "/law", icon: "book" },
   { key: "dpia", label: "影响评估", href: "/dpia", icon: "clipboard" },
   { key: "product-review", label: "产品审查", href: "/product-review", icon: "globe" },
@@ -50,6 +51,12 @@ function Icon({
 }) {
   const body: Record<string, React.ReactNode> = {
     chat: <path d="M3 4.5h10v7H8l-3.5 2.5v-2.5H3z" />,
+    file: (
+      <>
+        <path d="M4 2.5h5.5L12.5 5.5v8H4z" />
+        <path d="M9.5 2.5v3h3M6 8.5h4.5M6 11h3" />
+      </>
+    ),
     compose: (
       <>
         <path d="M8.5 3.5h-4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-4" />
@@ -367,7 +374,7 @@ export default function AppShell({
         </div>
 
         <div className="space-y-0.5 px-2.5">
-          <SideRow href="/" label="对话" icon="chat" active={active === "workbench"} />
+          <SideRow href="/" label="对话" icon="chat" active={active === "chat"} />
           <SideRow href="/new" label="新建任务" icon="compose" active={active === "new"} />
         </div>
 
