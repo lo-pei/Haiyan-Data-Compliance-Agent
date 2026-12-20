@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-20 · 对应版本 `v0.288.2` · 对应 CR [CR-20261220-343](2026/CR-20261220-343-typography-scale-sidebar-rule.md)
+> 最后更新：2026-12-21 · 对应版本 `v0.288.3` · 对应 CR [CR-20261221-344](2026/CR-20261221-344-logo-asset-direction-a.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.288.2` |
+| 当前版本 | `v0.288.3` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -26,6 +26,7 @@
 | --- | --- |
 | 需求与设计 | [项目开发计划书](../项目开发计划书.md) v1.1，17 章 |
 | 设计规范 | 反 AI 味 10 条、色彩/字体/栅格 token、8 项验收清单 |
+| 品牌 Logo | [design/logo](../design/logo/README.md)：方向 A「校验通过 + 数据流线」matplotlib 生成脚本 + 300dpi PNG + SVG + 参考图（CR-344）；尚未接入前端品牌位 |
 | 变更日志机制 | [changelog](README.md) 三件套 + [校验器](../../scripts/check_changelog.py) + CI |
 | 文档闭环 | 上传 → 解析（txt/md/pdf/docx）→ 条款切分（带偏移）→ 入库 |
 | 认证与 RBAC | JWT + Argon2id + 20 权限码 + 6 角色预设，租户取自令牌 |
@@ -613,6 +614,7 @@ docker compose up -d --build
 | [项目开发计划书.md](../项目开发计划书.md) | 设计依据：范围、架构、排期、验收 |
 | [决策与外部阻塞推进.md](../决策与外部阻塞推进.md) | B1–B6 推进包：决策对比与建议、排期重排草案、顾问入职材料、仓库治理步骤 |
 | [design/DESIGN.md](../design/DESIGN.md) | 设计规范：token、组件规则、验收清单 |
+| [design/logo/logo_direction_a.py](../design/logo/logo_direction_a.py) | Logo 方向 A 生成脚本（matplotlib，输出 PNG/SVG 到同目录，CR-344） |
 | [changelog/README.md](README.md) | 变更规则、条目模板、索引表 |
 | [src/idca/api/main.py](../../src/idca/api/main.py) | FastAPI 入口、CORS、中间件 |
 | [src/idca/api/deps.py](../../src/idca/api/deps.py) | 认证与权限依赖；客户端 IP 解析（受信代理 IP/CIDR 网段匹配、转发值非法回落直连、IPv6 归一，CR-212） |

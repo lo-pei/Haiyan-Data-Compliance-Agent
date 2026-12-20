@@ -486,6 +486,7 @@ docs/changelog/
 | [CR-20261220-341](2026/CR-20261220-341-composer-model-selector.md) | 2026-12-20 | v0.287.2 → v0.288.0 | feat | 输入框重排：灰条移到白卡下方（z-0 被白卡叠压），删「此计算机」，灰条两组件改为「选择项目 / 默认权限」（三档自定义圆角列表）；「合规分派」换模型选择器（9 个内置模型 + 倍率/标签 + 选中✓，底部「配置自定义模型」弹窗填名称/Base URL/API Key，存本机 localStorage） | apps/web、docs | A | 生效 |
 | [CR-20261220-342](2026/CR-20261220-342-composer-buttons-tooltip-optimize.md) | 2026-12-20 | v0.288.0 → v0.288.1 | fix | 输入框底栏细化：占位符「在此输入内容…」；添加文件（选文件→文件名入输入）、听写（浅灰 32px 圆底、快捷键 Ctrl+Shift+D）、发送（浅色禁用）三按钮统一 + Codex 式深色悬停提示 TooltipHint（含 kbd 快捷键块）；星标独立为「优化提示词」魔棒按钮（本地模板扩写输入）；模型选择器去掉星标 | apps/web、docs | A | 生效 |
 | [CR-20261220-343](2026/CR-20261220-343-typography-scale-sidebar-rule.md) | 2026-12-20 | v0.288.1 → v0.288.2 | fix | 字号整体抬高：`--text-xs 13px` / `--text-sm 15px`、body 15px，对话页与侧栏任意值小字统一（DESIGN.md 字号表同步，禁用 11px 以下）；对话页侧栏「对话」项不高亮（`active=false`，仅首页例外）；主区上下内边距与对话开始页纵向留白压缩 | apps/web、docs | A | 生效 |
+| [CR-20261221-344](2026/CR-20261221-344-logo-asset-direction-a.md) | 2026-12-21 | v0.288.2 → v0.288.3 | docs | Logo 方向 A 入库：`docs/design/logo/` 新增 matplotlib 生成脚本（原稿去掉未用 numpy、输出定位脚本目录）+ 300dpi PNG + SVG + 参考图 + README；matplotlib 不入依赖（uv 临时环境） | docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
