@@ -138,7 +138,7 @@ export default function ChatPage() {
           className="w-full resize-none bg-transparent text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
         />
         <div className="mt-1 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-ink-muted">
+          <span className="select-none text-[11px] text-ink-muted">
             IDCA 合规助手 · 只做任务分派，不会直接改动任何数据
           </span>
           <button
@@ -157,10 +157,10 @@ export default function ChatPage() {
     <AppShell active="chat">
       {!started ? (
         <div className="flex min-h-[calc(100vh-220px)] flex-col items-center justify-center py-8">
-          <h1 className="font-serif text-[28px] leading-tight text-ink">
+          <h1 className="select-none font-serif text-[28px] leading-tight text-ink">
             今天要处理什么合规任务？
           </h1>
-          <p className="mt-2 text-xs text-ink-muted">
+          <p className="mt-2 select-none text-xs text-ink-muted">
             描述你的任务，我会把你带到对应流程；也可以直接查询法规条文。
           </p>
           {composer("mt-8 max-w-[720px]")}
@@ -192,7 +192,7 @@ export default function ChatPage() {
                   key={message.id}
                   className="max-w-[620px] rounded-card border border-line bg-surface px-4 py-3 shadow-card"
                 >
-                  <div className="text-[11px] text-ink-muted">
+                  <div className="select-none text-[11px] text-ink-muted">
                     IDCA 合规助手 · 意图识别
                   </div>
                   <div className="mt-1 font-serif text-base text-ink">
@@ -222,7 +222,7 @@ export default function ChatPage() {
           </div>
           <div className="pb-2">
             {composer("")}
-            <p className="mt-1.5 text-center text-[11px] text-ink-muted">
+            <p className="mt-1.5 select-none text-center text-[11px] text-ink-muted">
               Enter 发送 · Shift+Enter 换行
             </p>
           </div>

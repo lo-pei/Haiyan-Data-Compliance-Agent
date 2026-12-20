@@ -424,23 +424,20 @@ export default function AppShell({
         </div>
 
         {/* 账号：固定在侧栏左下角 */}
-        <div className="border-t border-side-line p-2">
+        <div className="border-t border-side-line p-1.5">
           <details className="relative">
             <summary
-              className={`flex cursor-pointer list-none items-center gap-2 rounded-control px-2 py-2 hover:bg-side-hover ${
+              title={user?.email || ""}
+              className={`flex cursor-pointer list-none items-center gap-2 rounded-control px-2 py-1.5 hover:bg-side-hover ${
                 adminArea ? "bg-side-active" : ""
               }`}
             >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-medium text-white">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-[11px] font-medium text-white">
                 {avatarChar}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] text-side-ink">{displayName}</span>
-                <span className="block truncate text-[11px] text-side-muted">
-                  {user?.email || ""}
-                </span>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-side-ink">
+                {displayName}
               </span>
-              <Icon name="dots" className="h-4 w-4 shrink-0 text-side-muted" />
             </summary>
             <AccountMenu
               onLogout={() => void logout()}

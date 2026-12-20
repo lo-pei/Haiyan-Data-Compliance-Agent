@@ -70,6 +70,19 @@ body {
   outline-offset: 2px;
 }
 
+/* 交互组件的文字默认不可选中（CR-335）：避免双击按钮/侧栏文字弹出翻译、搜索浮层；正文与引文保持可选中 */
+@layer base {
+  button,
+  summary,
+  label,
+  nav,
+  aside,
+  header {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
 ::selection {
   background: var(--accent-weak);
 }
