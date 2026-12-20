@@ -104,6 +104,19 @@ function routeIntent(raw: string): Reply {
   };
 }
 
+function TooltipHint({ label, shortcut }: { label: string; shortcut?: string }) {
+  return (
+    <span className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 py-1 text-[11px] font-normal text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+      {label}
+      {shortcut ? (
+        <span className="rounded-control bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-white/90">
+          {shortcut}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -112,6 +125,42 @@ export default function ChatPage() {
   // Codex 式「选择项目文件夹」：只记录所选文件夹名作为项目上下文，不上传文件
   const [projectName, setProjectName] = useState("");
   const dirInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function onFilesPicked(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length > 0) {
+      const names = files.map((file) => `[文件：${file.name}]`).join(" ");
+      setInput((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${names}`);
+    }
+    event.target.value = "";
+  }
+
+  // 优化提示词：把口语化的输入扩写成结构化的任务描述（空输入给一个示例）
+  function optimizePrompt() {
+    const current = input.trim();
+    if (!current) {
+      setInput("请审查一份隐私政策文档，列出高风险条款并逐条说明法律依据和整改建议。");
+      return;
+    }
+    const prefix = "请以合规专员的视角处理以下任务：";
+    if (current.startsWith(prefix)) return;
+    const suffix = "。要求：先说明所属合规流程，再列出需要准备的材料与下一步操作。";
+    setInput(`${prefix}${current.replace(/[。.,，;；]+$/, "")}${suffix}`);
+  }
+
+  // 全局快捷键：Ctrl+Shift+D 听写（与提示一致）
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        startVoice();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function pickFolder() {
     const picker = (
@@ -256,7 +305,7 @@ export default function ChatPage() {
               }
             }}
             rows={2}
-            placeholder="随心输入"
+            placeholder="在此输入内容…"
             style={{ outline: "none" }}
             className="block max-h-56 w-full resize-none bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
           />
@@ -264,10 +313,14 @@ export default function ChatPage() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                title="添加附件/上下文（暂未开放）"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="添加文件"
+                className="group relative flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
               >
-                +
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M8 3v10M3 8h10" />
+                </svg>
+                <TooltipHint label="添加文件" />
               </button>
             </div>
             <div className="flex items-center gap-1.5">
@@ -280,9 +333,6 @@ export default function ChatPage() {
                   aria-expanded={modelOpen}
                   className="flex select-none items-center gap-1 rounded-control px-2 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
                 >
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
-                    <path d="M8 1.8l1.6 4.2 4.2 1.6-4.2 1.6L8 13.4 6.4 9.2 2.2 7.6l4.2-1.6z" />
-                  </svg>
                   <span className="max-w-[130px] truncate">{currentModel.name}</span>
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
                     <path d="M4 6l4 4 4-4" />
@@ -380,22 +430,37 @@ export default function ChatPage() {
               </div>
               <button
                 type="button"
+                onClick={optimizePrompt}
+                aria-label="优化提示词"
+                className="group relative flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
+                  <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
+                  <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
+                </svg>
+                <TooltipHint label="优化提示词" />
+              </button>
+              <button
+                type="button"
                 onClick={startVoice}
-                title="语音输入"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                aria-label="听写"
+                className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <rect x="6" y="2" width="4" height="7" rx="2" />
                   <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14.5" />
                 </svg>
+                <TooltipHint label="听写" shortcut="Ctrl+Shift+D" />
               </button>
               <button
                 type="submit"
                 disabled={!input.trim()}
                 aria-label="发送"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-base leading-none text-white transition-colors duration-150 hover:bg-accent/90 disabled:bg-accent/35"
+                className="group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-base leading-none text-white transition-colors duration-150 hover:bg-accent/90 disabled:bg-accent/35"
               >
                 ↑
+                <TooltipHint label="发送" shortcut="Enter" />
               </button>
             </div>
           </div>
@@ -540,6 +605,7 @@ export default function ChatPage() {
         ) : null}
 
         <input ref={dirInputRef} type="file" className="hidden" onChange={onDirPicked} />
+        <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onFilesPicked} />
       </div>
     );
   }
