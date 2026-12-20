@@ -1,11 +1,18 @@
 from fastapi import APIRouter, Request, Response
 
 from idca.api.deps import CurrentUser, SessionDep, audit_context
-from idca.api.schemas import ApiResponse, LoginRequest, TokenRead, UserRead
+from idca.api.schemas import (
+    ApiResponse,
+    ChangePasswordRequest,
+    LoginRequest,
+    ProfileUpdateRequest,
+    TokenRead,
+    UserRead,
+)
 from idca.domains.auth.service import AuthService
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
-from idca.platform.errors import UnauthorizedError
+from idca.platform.errors import InvalidPayloadError, UnauthorizedError
 from idca.platform.models import User
 from idca.platform.security import (
     ACCESS_COOKIE,
@@ -134,3 +141,37 @@ async def me(request: Request, user: CurrentUser) -> ApiResponse[UserRead]:
         data=UserRead.from_user(user),
         trace_id=_trace(request),
     )
+
+
+@router.patch("/me", response_model=ApiResponse[UserRead])
+async def update_me(
+    request: Request,
+    session: SessionDep,
+    user: CurrentUser,
+    payload: ProfileUpdateRequest,
+) -> ApiResponse[UserRead]:
+    """更新自己的显示名（账号设置，CR-331）。"""
+    service = AuthService(session, audit_context(request))
+    try:
+        updated = await service.update_profile(user, payload.display_name)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(data=UserRead.from_user(updated), trace_id=_trace(request))
+
+
+@router.post("/change-password", response_model=ApiResponse[dict])
+async def change_password(
+    request: Request,
+    session: SessionDep,
+    user: CurrentUser,
+    payload: ChangePasswordRequest,
+) -> ApiResponse[dict]:
+    """修改自己的密码：校验当前密码 + 新密码至少 8 位（CR-331）。"""
+    service = AuthService(session, audit_context(request))
+    try:
+        await service.change_password(
+            user, payload.current_password, payload.new_password
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(data={"changed": True}, trace_id=_trace(request))

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-20 · 对应版本 `v0.283.0` · 对应 CR [CR-20261220-330](2026/CR-20261220-330-ui-theme-workbuddy.md)
+> 最后更新：2026-12-20 · 对应版本 `v0.284.0` · 对应 CR [CR-20261220-331](2026/CR-20261220-331-account-login-enhancement.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.283.0` |
+| 当前版本 | `v0.284.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -293,6 +293,7 @@
 | DPIA 再评估唯一约束 | 迁移 0073 加部分唯一索引 `uq_dpia_assessments_successor`（`(tenant_id, previous_id)` WHERE `previous_id IS NOT NULL`，同一评估最多一个后继、首评不受限）；模型同步索引；`dpia.create_assessment` 移除后继计数预检，改捕获 `IntegrityError` → rollback → 422「该评估已有后续版本，请基于最新版本再评估」；补 `test_dpia_successor_unique_constraint`（CR-328，审核报告 P1 #34） |
 | 重开申请 pending 唯一 | 迁移 0074 加部分唯一索引 `uq_remediation_reopen_requests_pending`（`(tenant_id, task_id)` WHERE `status='pending'`，同任务同刻最多一条待审申请；历史决定行不受限）；`transition` 待审申请提交捕获 `IntegrityError` → 422「该任务已有待审批的重开申请」；直接重开改条件更新原子领取（`status='closed'` 且未达上限才置位并自增 `reopen_count`，`rowcount=0` 重读区分上限/状态报错）；补 `test_pending_reopen_request_unique_constraint`（CR-329，审核报告 P1 #9） |
 | UI 主题刷新（WorkBuddy 配色） | `globals.css` 换色板（冷浅灰蓝底 `#f5f7f9`、藏蓝主色 `#1b3555`、金色点缀、警示 `#8f6212`、危险 `#b42318` 与主色分离、`color-scheme: light`）+ `@theme` 圆角/投影令牌 `rounded-card`(16px)/`rounded-control`(10px)/`shadow-card`；14 个页面 293 处卡片/控件 className 批量加圆角、22 处主按钮加圆角；DESIGN.md 色表/圆角/按钮规则同步；用户试用反馈「太方正、配色不适」（CR-330） |
+| 登录与账号设置完善 | 后端：`PATCH /auth/me`（显示名 strip ≤100）、`POST /auth/change-password`（校验当前密码、≥8 位、不得与当前相同、清锁定）、管理员用户管理 `/users`（`admin:user`：列表(关键词/分页)/角色选项/新建(邮箱唯一、密码策略、≥1 角色)/PATCH(显示名·角色·启停；不能停用自己或改自己角色；跨租户 404)/重置密码并解锁；审计 `password_changed`/`profile_updated`/`user_created`/`user_updated`/`user_password_reset`）；前端：登录页显示/隐藏密码与记住邮箱、头部用户菜单（账号设置/用户管理/退出）、`/account` 账号设置页、`/users` 用户管理页；补 `test_account_users.py` 4 项（CR-331） |
 
 ## 3. 接口清单
 
@@ -303,6 +304,13 @@
 | POST | `/api/v1/auth/refresh` | 公开（凭刷新 Cookie），校验 jti 未吊销后重新签发并轮换；旧 refresh 立即失效 |
 | POST | `/api/v1/auth/logout` | 公开，吊销当前刷新令牌 jti 并清除两个 Cookie |
 | GET | `/api/v1/auth/me` | 已登录（Cookie 或 Bearer） |
+| PATCH | `/api/v1/auth/me` | 已登录，更新自己的显示名（1–100 字，strip 后非空）；审计 `profile_updated`（CR-331） |
+| POST | `/api/v1/auth/change-password` | 已登录，`current_password` + `new_password`（≥8 位、不得与当前相同），校验当前密码；审计 `password_changed`（CR-331） |
+| GET | `/api/v1/users` | `admin:user`，租户内用户分页 `{items,total,limit,offset}`（`keyword` 匹配邮箱/显示名，`limit` 1–100、`offset` ≥0）；每项含角色码/角色名、`is_active`、`is_locked`、创建时间（CR-331） |
+| GET | `/api/v1/users/roles` | `admin:user`，内置角色选项 `[{code,name}]`（CR-331） |
+| POST | `/api/v1/users` | `admin:user`，新建用户：邮箱唯一 + 格式校验、密码 ≥8 位、至少一个角色；审计 `user_created`（CR-331） |
+| PATCH | `/api/v1/users/{id}` | `admin:user`，修改显示名/角色/启停；不能停用自己或改自己的角色；跨租户 404；审计 `user_updated`（CR-331） |
+| POST | `/api/v1/users/{id}/reset-password` | `admin:user`，重置密码（≥8 位）并清除登录失败计数与锁定；审计 `user_password_reset`（CR-331） |
 | POST | `/api/v1/documents` | `document:write`，表单 `file` + 可选 `scope`（auto/full/fragment） |
 | GET | `/api/v1/documents` | `document:read` |
 | GET | `/api/v1/documents/{id}` | `document:read` |
@@ -488,7 +496,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 809 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 813 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）

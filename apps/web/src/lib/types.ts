@@ -7,6 +7,30 @@ export type User = {
   is_superuser: boolean;
 };
 
+export type AdminUser = {
+  id: string;
+  email: string;
+  display_name: string;
+  roles: string[];
+  role_names: string[];
+  is_superuser: boolean;
+  is_active: boolean;
+  is_locked: boolean;
+  created_at: string | null;
+};
+
+export type AdminUserPage = {
+  items: AdminUser[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type RoleOption = {
+  code: string;
+  name: string;
+};
+
 export type DocumentItem = {
   id: string;
   tenant_id: string;

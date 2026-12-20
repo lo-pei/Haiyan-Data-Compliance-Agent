@@ -75,6 +75,7 @@ SettingsWriteUser = Annotated[User, Depends(require("settings:write"))]
 WorkflowReadUser = Annotated[User, Depends(require("workflow:read"))]
 WorkflowWriteUser = Annotated[User, Depends(require("workflow:write"))]
 ApiKeyManageUser = Annotated[User, Depends(require("apikey:manage"))]
+UserManageUser = Annotated[User, Depends(require("admin:user"))]
 
 
 @dataclass(frozen=True)

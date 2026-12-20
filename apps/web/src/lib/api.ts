@@ -94,6 +94,9 @@ import type {
   SourceSyncPage,
   SyncAlert,
   User,
+  AdminUser,
+  AdminUserPage,
+  RoleOption,
 } from "@/lib/types";
 
 const CONFIGURED_BASE = process.env.NEXT_PUBLIC_API_BASE;
@@ -210,6 +213,76 @@ export async function logout(): Promise<void> {
 
 export function fetchMe(): Promise<User> {
   return request<User>("/api/v1/auth/me");
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await request<{ changed: boolean }>("/api/v1/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+}
+
+export async function updateProfile(displayName: string): Promise<User> {
+  const user = await request<User>("/api/v1/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify({ display_name: displayName }),
+  });
+  window.localStorage.setItem(USER_KEY, JSON.stringify(user));
+  // 通知页面外壳（AppShell）即时刷新头部显示名
+  window.dispatchEvent(new CustomEvent("idca:user-updated"));
+  return user;
+}
+
+export function listUserRoles(): Promise<RoleOption[]> {
+  return request<RoleOption[]>("/api/v1/users/roles");
+}
+
+export function listUsers(
+  params: { keyword?: string; limit?: number; offset?: number } = {},
+): Promise<AdminUserPage> {
+  const query = new URLSearchParams();
+  if (params.keyword) query.set("keyword", params.keyword);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<AdminUserPage>(`/api/v1/users?${query.toString()}`);
+}
+
+export function createUser(payload: {
+  email: string;
+  display_name?: string;
+  password: string;
+  role_codes: string[];
+}): Promise<AdminUser> {
+  return request<AdminUser>("/api/v1/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateUser(
+  userId: string,
+  payload: { display_name?: string; role_codes?: string[]; is_active?: boolean },
+): Promise<AdminUser> {
+  return request<AdminUser>(`/api/v1/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resetUserPassword(
+  userId: string,
+  newPassword: string,
+): Promise<AdminUser> {
+  return request<AdminUser>(`/api/v1/users/${userId}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  });
 }
 
 export function listDocuments(

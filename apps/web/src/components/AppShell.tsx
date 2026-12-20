@@ -21,6 +21,7 @@ const NAV = [
   { key: "open-api", label: "开放接口", href: "/open-api" },
   { key: "audit", label: "审计日志", href: "/audit" },
   { key: "settings", label: "平台设置", href: "/settings" },
+  { key: "users", label: "用户管理", href: "/users" },
 ] as const;
 
 const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
@@ -47,6 +48,13 @@ export default function AppShell({
         .then(setUser)
         .catch(() => undefined);
     }
+    // 账号设置页保存显示名后，头部即时刷新
+    const onUserUpdated = () => {
+      const next = getUser();
+      if (next) setUser(next);
+    };
+    window.addEventListener("idca:user-updated", onUserUpdated);
+    return () => window.removeEventListener("idca:user-updated", onUserUpdated);
   }, []);
 
   // 报告设置只对租户/平台管理员展示；其余角色沿用只读页面，避免点进去就 403
@@ -65,7 +73,7 @@ export default function AppShell({
   const canOpenApi =
     Boolean(user?.is_superuser) || roles.some((role) => OPEN_API_ROLES.includes(role));
   const nav = NAV.filter((item) => {
-    if (item.key === "settings") return canManage;
+    if (item.key === "settings" || item.key === "users") return canManage;
     if (item.key === "assets") return canReadAssets;
     if (item.key === "open-api") return canOpenApi;
     if (item.key === "law") return canAskLaw;
@@ -98,18 +106,45 @@ export default function AppShell({
             <span className="text-line">/</span>
             <span className="font-serif text-[15px] text-ink">智能数据合规工作台</span>
           </div>
-          <div className="flex items-center gap-4">
-            <span className="hidden text-xs text-ink-muted sm:inline">
-              {user?.display_name || user?.email || ""}
-            </span>
-            <button
-              type="button"
-              onClick={logout}
-              className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
-            >
-              退出
-            </button>
-          </div>
+          <details className="relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-control px-2.5 py-1.5 text-xs text-ink-muted hover:bg-accent-weak hover:text-ink">
+              <span className="hidden max-w-[160px] truncate sm:inline">
+                {user?.display_name || user?.email || "账号"}
+              </span>
+              <span aria-hidden="true">▾</span>
+            </summary>
+            <div className="absolute right-0 z-30 mt-2 w-60 rounded-card border border-line bg-surface p-1.5 shadow-card">
+              <div className="border-b border-line px-2 pb-2 pt-1">
+                <div className="truncate text-sm text-ink">
+                  {user?.display_name || "—"}
+                </div>
+                <div className="truncate text-[11px] text-ink-muted">
+                  {user?.email || ""}
+                </div>
+              </div>
+              <Link
+                href="/account"
+                className="mt-1 block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
+              >
+                账号设置
+              </Link>
+              {canManage ? (
+                <Link
+                  href="/users"
+                  className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
+                >
+                  用户管理
+                </Link>
+              ) : null}
+              <button
+                type="button"
+                onClick={logout}
+                className="block w-full rounded-control px-2 py-1.5 text-left text-xs text-danger hover:bg-accent-weak"
+              >
+                退出登录
+              </button>
+            </div>
+          </details>
         </div>
       </header>
 

@@ -1,7 +1,7 @@
 import math
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.audit import AuditContext, record_audit
@@ -10,6 +10,24 @@ from idca.platform.errors import UnauthorizedError
 from idca.platform.models import RevokedToken, Role, User, UserRole
 from idca.platform.permissions import ROLE_NAMES, ROLE_PRESETS
 from idca.platform.security import hash_password, verify_password
+
+PASSWORD_MIN_LENGTH = 8
+
+
+def _check_password_policy(password: str) -> str:
+    """新密码的基础策略：至少 8 位、不超过 128 位（CR-331）。"""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        raise ValueError(f"密码至少 {PASSWORD_MIN_LENGTH} 位")
+    if len(password) > 128:
+        raise ValueError("密码不能超过 128 位")
+    return password
+
+
+def is_user_locked(user: User, now: datetime | None = None) -> bool:
+    locked_until = _aware(user.locked_until)
+    if locked_until is None:
+        return False
+    return locked_until > (now or datetime.now(UTC))
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -275,3 +293,192 @@ class AuthService:
             role_codes=("tenant_admin",),
             is_superuser=True,
         )
+
+    async def change_password(
+        self, user: User, current_password: str, new_password: str
+    ) -> None:
+        """修改自己的密码：校验当前密码与新密码策略（CR-331）。"""
+        if not verify_password(current_password or "", user.password_hash):
+            raise ValueError("当前密码不正确")
+        _check_password_policy(new_password)
+        if verify_password(new_password, user.password_hash):
+            raise ValueError("新密码不能与当前密码相同")
+        user.password_hash = hash_password(new_password)
+        user.failed_attempts = 0
+        user.locked_until = None
+        await self.session.commit()
+        await self._audit(
+            "password_changed",
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+        )
+
+    async def update_profile(self, user: User, display_name: str) -> User:
+        """更新自己的显示名（CR-331）。"""
+        name = (display_name or "").strip()
+        if not name:
+            raise ValueError("显示名不能为空")
+        user.display_name = name[:100]
+        await self.session.commit()
+        await self._audit(
+            "profile_updated",
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={"display_name": user.display_name},
+        )
+        return user
+
+    async def list_users(
+        self,
+        tenant_id: str,
+        *,
+        keyword: str = "",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[User], int]:
+        """租户内用户列表（管理员视角），按创建时间升序（CR-331）。"""
+        conditions = [User.tenant_id == tenant_id]
+        kw = (keyword or "").strip()
+        if kw:
+            like = f"%{kw}%"
+            conditions.append(or_(User.email.ilike(like), User.display_name.ilike(like)))
+        total = await self.session.scalar(
+            select(func.count()).select_from(User).where(*conditions)
+        )
+        rows = list(
+            await self.session.scalars(
+                select(User)
+                .where(*conditions)
+                .order_by(User.created_at.asc(), User.email.asc())
+                .limit(limit)
+                .offset(offset)
+            )
+        )
+        return rows, int(total or 0)
+
+    async def list_roles(self, tenant_id: str) -> list[Role]:
+        roles = await self.ensure_roles(tenant_id)
+        order = {code: i for i, code in enumerate(ROLE_PRESETS)}
+        return sorted(roles.values(), key=lambda r: (order.get(r.code, 99), r.code))
+
+    @staticmethod
+    def role_names() -> dict[str, str]:
+        return dict(ROLE_NAMES)
+
+    async def admin_update_user(
+        self,
+        tenant_id: str,
+        user_id: str,
+        *,
+        actor: User,
+        display_name: str | None = None,
+        role_codes: list[str] | None = None,
+        is_active: bool | None = None,
+    ) -> User:
+        """管理员修改用户（显示名 / 角色 / 启停）；不能停用或改自己的角色（CR-331）。"""
+        target = await self.session.get(User, user_id)
+        if target is None or target.tenant_id != tenant_id:
+            raise LookupError("用户不存在")
+        if display_name is not None:
+            name = display_name.strip()
+            if not name:
+                raise ValueError("显示名不能为空")
+            target.display_name = name[:100]
+        if is_active is not None:
+            if target.id == actor.id and not is_active:
+                raise ValueError("不能停用当前登录的账号")
+            target.is_active = is_active
+        if role_codes is not None:
+            codes = list(dict.fromkeys(role_codes))
+            if not codes:
+                raise ValueError("至少保留一个角色")
+            current = sorted(role.code for role in target.roles)
+            if target.id == actor.id and sorted(codes) != current:
+                raise ValueError("不能修改自己的角色")
+            roles = await self.ensure_roles(tenant_id)
+            unknown = [code for code in codes if code not in roles]
+            if unknown:
+                raise ValueError(f"未知角色：{', '.join(unknown)}")
+            await self.session.execute(
+                delete(UserRole).where(UserRole.user_id == target.id)
+            )
+            for code in codes:
+                self.session.add(UserRole(user_id=target.id, role_id=roles[code].id))
+        await self.session.commit()
+        await self.session.refresh(target)
+        await self._audit(
+            "user_updated",
+            tenant_id=tenant_id,
+            actor_id=actor.id,
+            actor_email=actor.email,
+            detail={
+                "target_user_id": target.id,
+                "target_email": target.email,
+                "display_name": target.display_name,
+                "is_active": target.is_active,
+                "roles": [role.code for role in target.roles],
+            },
+        )
+        return target
+
+    async def admin_create_user(
+        self,
+        tenant_id: str,
+        *,
+        actor: User,
+        email: str,
+        password: str,
+        display_name: str = "",
+        role_codes: list[str],
+    ) -> User:
+        """管理员新建用户（CR-331）：校验邮箱格式与密码策略，角色至少一个。"""
+        normalized = (email or "").strip().lower()
+        if "@" not in normalized or len(normalized) > 255:
+            raise ValueError("邮箱格式不正确")
+        _check_password_policy(password)
+        codes = list(dict.fromkeys(role_codes))
+        if not codes:
+            raise ValueError("至少选择一个角色")
+        user = await self.create_user(
+            tenant_id=tenant_id,
+            email=normalized,
+            password=password,
+            display_name=(display_name or "").strip()[:100],
+            role_codes=tuple(codes),
+        )
+        await self._audit(
+            "user_created",
+            tenant_id=tenant_id,
+            actor_id=actor.id,
+            actor_email=actor.email,
+            detail={
+                "target_user_id": user.id,
+                "target_email": user.email,
+                "roles": [role.code for role in user.roles],
+            },
+        )
+        return user
+
+    async def reset_user_password(
+        self, tenant_id: str, user_id: str, *, actor: User, new_password: str
+    ) -> User:
+        """管理员重置用户密码：同时解除登录锁定（CR-331）。"""
+        target = await self.session.get(User, user_id)
+        if target is None or target.tenant_id != tenant_id:
+            raise LookupError("用户不存在")
+        _check_password_policy(new_password)
+        target.password_hash = hash_password(new_password)
+        target.failed_attempts = 0
+        target.locked_until = None
+        await self.session.commit()
+        await self.session.refresh(target)
+        await self._audit(
+            "user_password_reset",
+            tenant_id=tenant_id,
+            actor_id=actor.id,
+            actor_email=actor.email,
+            detail={"target_user_id": target.id, "target_email": target.email},
+        )
+        return target

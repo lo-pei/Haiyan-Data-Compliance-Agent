@@ -89,6 +89,76 @@ class TokenRead(BaseModel):
     user: UserRead
 
 
+class ChangePasswordRequest(BaseModel):
+    """修改自己的密码：需提供当前密码（CR-331）。"""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=1, max_length=128)
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+
+
+class RoleRead(BaseModel):
+    code: str
+    name: str
+
+
+class AdminUserRead(BaseModel):
+    id: str
+    email: str
+    display_name: str
+    roles: list[str]
+    role_names: list[str] = []
+    is_superuser: bool
+    is_active: bool
+    is_locked: bool = False
+    created_at: datetime | None = None
+
+    @classmethod
+    def from_user(
+        cls, user: User, *, role_names: dict[str, str] | None = None, is_locked: bool = False
+    ) -> "AdminUserRead":
+        names = role_names or {}
+        codes = [role.code for role in user.roles]
+        return cls(
+            id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            roles=codes,
+            role_names=[names.get(code, code) for code in codes],
+            is_superuser=user.is_superuser,
+            is_active=user.is_active,
+            is_locked=is_locked,
+            created_at=user.created_at,
+        )
+
+
+class AdminUserCreate(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    display_name: str = Field(default="", max_length=100)
+    password: str = Field(min_length=1, max_length=128)
+    role_codes: list[str] = Field(min_length=1, max_length=6)
+
+
+class AdminUserUpdate(BaseModel):
+    display_name: str | None = Field(default=None, max_length=100)
+    role_codes: list[str] | None = Field(default=None, max_length=6)
+    is_active: bool | None = None
+
+
+class PasswordResetRequest(BaseModel):
+    new_password: str = Field(min_length=1, max_length=128)
+
+
+class AdminUserPage(BaseModel):
+    items: list[AdminUserRead] = []
+    total: int = 0
+    limit: int = 20
+    offset: int = 0
+
+
 class ReviewCreate(BaseModel):
     document_id: str
 

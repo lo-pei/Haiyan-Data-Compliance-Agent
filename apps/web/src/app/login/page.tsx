@@ -9,11 +9,18 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    // Cookie 仍然有效时直接进工作台；未登录交给登录表单
+    // 记住上次登录的邮箱；Cookie 仍然有效时直接进工作台
+    try {
+      const last = window.localStorage.getItem("idca.lastEmail");
+      if (last) setEmail(last);
+    } catch {
+      // 忽略本地存储不可用
+    }
     void fetchMe()
       .then(() => router.replace("/"))
       .catch(() => undefined);
@@ -25,6 +32,11 @@ export default function LoginPage() {
     setError("");
     try {
       await login(email, password);
+      try {
+        window.localStorage.setItem("idca.lastEmail", email.trim());
+      } catch {
+        // 忽略本地存储不可用
+      }
       router.replace("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "登录失败");
@@ -105,16 +117,26 @@ export default function LoginPage() {
               <label htmlFor="password" className="block text-xs text-ink-muted">
                 密码
               </label>
-              <input
-                id="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="mt-1.5 h-11 w-full border border-line rounded-control bg-surface px-3 text-sm text-ink outline-none focus:border-ink"
-                placeholder="输入密码"
-              />
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="mt-1.5 h-11 w-full border border-line rounded-control bg-surface px-3 pr-14 text-sm text-ink outline-none focus:border-ink"
+                  placeholder="输入密码"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                  className="absolute right-2 top-1/2 mt-[3px] -translate-y-1/2 rounded-control px-2 py-1 text-xs text-ink-muted hover:text-ink"
+                >
+                  {showPassword ? "隐藏" : "显示"}
+                </button>
+              </div>
             </div>
 
             {error ? (
