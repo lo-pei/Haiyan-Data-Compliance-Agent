@@ -805,7 +805,7 @@ export default function ChatPage() {
   return (
     <AppShell active="chat">
       {!started ? (
-        <div className="flex min-h-[calc(100vh-96px)] flex-col items-center">
+        <div className="flex min-h-[calc(100vh-96px)] flex-col items-center lg:min-h-[calc(100vh-56px)]">
           <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-4 pt-2">
             <svg
               viewBox="0 0 48 48"
