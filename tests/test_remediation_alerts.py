@@ -3,10 +3,14 @@
 from datetime import UTC, datetime, timedelta
 
 from conftest import TENANT_A, auth_header
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from idca.domains.compliance import remediation_alerts
-from idca.domains.compliance.remediation_watch import run_remediation_watch
+from idca.domains.compliance.remediation_watch import (
+    claim_escalation,
+    claim_reminder,
+    run_remediation_watch,
+)
 from idca.platform import email as email_channel
 from idca.platform.audit import list_audit_logs
 from idca.platform.config import get_settings
@@ -291,3 +295,59 @@ async def test_email_failure_is_recorded_for_retry(client, tokens, session, monk
         if row.detail.get("notify_event") == "remediation_task_escalated"
     )
     assert latest.detail["channels"] == {"email": False}
+
+
+async def test_claim_escalation_is_atomic(client, tokens, session):
+    """条件更新领取：同一任务只有第一次领取成功，重复/并发领取不再命中（CR-327）。"""
+    task_id = await _create_task(
+        client,
+        tokens,
+        title="升级原子领取",
+        due_at=(datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+    )
+    now = datetime.now(UTC)
+    assert await claim_escalation(session, task_id, now) is True
+    assert await claim_escalation(session, task_id, now) is False
+    async with get_session_factory()() as db:
+        row = await db.get(RemediationTask, task_id)
+        assert row.escalated_at is not None
+        # 清理本用例数据，避免共享测试库按不同文件顺序运行时影响其它用例
+        await db.execute(delete(RemediationTask).where(RemediationTask.id == task_id))
+        await db.commit()
+
+
+async def test_claim_reminder_skips_closed_and_escalated(client, tokens, session):
+    """已关闭或已升级的任务不能被「提醒」领取（扫描与处理间隙的状态变化不会误通知）。"""
+    now = datetime.now(UTC)
+    closed_id = await _create_task(
+        client,
+        tokens,
+        title="已关闭-不可领取",
+        due_at=(now + timedelta(hours=2)).isoformat(),
+    )
+    async with get_session_factory()() as db:
+        await db.execute(
+            update(RemediationTask)
+            .where(RemediationTask.id == closed_id)
+            .values(status="closed")
+        )
+        await db.commit()
+    assert await claim_reminder(session, closed_id, now) is False
+    assert await claim_escalation(session, closed_id, now) is False
+
+    escalated_id = await _create_task(
+        client,
+        tokens,
+        title="已升级-不可再提醒",
+        due_at=(now + timedelta(hours=2)).isoformat(),
+    )
+    assert await claim_escalation(session, escalated_id, now) is True
+    assert await claim_reminder(session, escalated_id, now) is False
+    # 清理本用例数据（closed 任务会破坏其它用例「closed 筛选为空」的断言）
+    async with get_session_factory()() as db:
+        await db.execute(
+            delete(RemediationTask).where(
+                RemediationTask.id.in_([closed_id, escalated_id])
+            )
+        )
+        await db.commit()

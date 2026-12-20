@@ -13,7 +13,7 @@ import logging
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.compliance import remediation_alerts
@@ -35,6 +35,10 @@ OPEN_STATUSES = ("open", "in_progress", "pending_review")
 def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _aware_due(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
@@ -146,6 +150,41 @@ async def _notify(
     summary["notified" if delivered_any else "notify_failed"] += 1
 
 
+async def claim_escalation(session: AsyncSession, task_id: str, now: datetime) -> bool:
+    """原子领取「升级」置位：条件更新只命中开放且从未升级的任务（CR-327）。
+
+    并发巡检（多副本或重入）同时读到未置位时，只有一个 UPDATE 能命中行；
+    其余 rowcount=0 直接跳过，不会再写审计或重复推送通知。
+    """
+    result = await session.execute(
+        update(RemediationTask)
+        .where(
+            RemediationTask.id == task_id,
+            RemediationTask.status.in_(OPEN_STATUSES),
+            RemediationTask.escalated_at.is_(None),
+        )
+        .values(escalated_at=now)
+    )
+    await session.commit()
+    return result.rowcount == 1
+
+
+async def claim_reminder(session: AsyncSession, task_id: str, now: datetime) -> bool:
+    """原子领取「提醒」置位：仅开放、未提醒且未升级的任务能被置位（CR-327）。"""
+    result = await session.execute(
+        update(RemediationTask)
+        .where(
+            RemediationTask.id == task_id,
+            RemediationTask.status.in_(OPEN_STATUSES),
+            RemediationTask.reminder_sent_at.is_(None),
+            RemediationTask.escalated_at.is_(None),
+        )
+        .values(reminder_sent_at=now)
+    )
+    await session.commit()
+    return result.rowcount == 1
+
+
 async def run_remediation_watch(
     *, now: datetime | None = None, reminder_hours: int | None = None
 ) -> dict[str, int]:
@@ -158,27 +197,27 @@ async def run_remediation_watch(
     summary = {"reminded": 0, "escalated": 0, "notified": 0, "notify_failed": 0}
 
     async with get_session_factory()() as session:
-        rows = list(
+        # 只取 id：每个任务按需在独立会话里重读，避免整轮巡检把全部任务实体载入内存
+        task_ids = list(
             await session.scalars(
-                select(RemediationTask).where(
+                select(RemediationTask.id).where(
                     RemediationTask.status.in_(OPEN_STATUSES),
                     RemediationTask.due_at.is_not(None),
                 )
             )
         )
 
-    for task_id in [item.id for item in rows]:
+    for task_id in task_ids:
         async with get_session_factory()() as session:
             item = await session.get(RemediationTask, task_id)
             if item is None or item.due_at is None:
                 continue
-            due = _aware(item.due_at)
-            if due is None:
-                continue
+            due = _aware_due(item.due_at)
             try:
-                if due < now and item.escalated_at is None:
-                    item.escalated_at = now
-                    await session.commit()
+                if due < now:
+                    # 领取即校验：期间被关闭/已升级的任务 rowcount=0，不解锁审计与通知
+                    if not await claim_escalation(session, task_id, now):
+                        continue
                     await session.refresh(item)
                     detail = {"overdue_hours": round((now - due).total_seconds() / 3600, 1)}
                     await _audit(
@@ -193,13 +232,9 @@ async def run_remediation_watch(
                         detail=detail,
                         summary=summary,
                     )
-                elif (
-                    now <= due <= window_end
-                    and item.reminder_sent_at is None
-                    and item.escalated_at is None
-                ):
-                    item.reminder_sent_at = now
-                    await session.commit()
+                elif now <= due <= window_end:
+                    if not await claim_reminder(session, task_id, now):
+                        continue
                     await session.refresh(item)
                     detail = {"hours_left": round((due - now).total_seconds() / 3600, 1)}
                     await _audit(
