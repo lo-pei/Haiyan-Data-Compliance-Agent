@@ -173,7 +173,7 @@ function SideRow({
   return (
     <Link
       href={href}
-      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-sm transition-colors duration-150 ${
+      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[14px] transition-colors duration-150 ${
         active
           ? "bg-side-active font-medium text-ink"
           : muted
@@ -369,7 +369,7 @@ export default function AppShell({
         <div className="flex items-center justify-between px-4 pb-2 pt-4">
           <Link href="/" className="flex items-baseline gap-2">
             <span className="font-mono text-[15px] tracking-[0.2em] text-ink">IDCA</span>
-            <span className="text-xs text-side-muted">智能数据合规</span>
+            <span className="text-[12px] text-side-muted">智能数据合规</span>
           </Link>
         </div>
 
@@ -380,7 +380,7 @@ export default function AppShell({
         </div>
 
         <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
-          <div className="px-2.5 pb-1 text-xs text-side-muted">项目</div>
+          <div className="px-2.5 pb-1 text-[12px] text-side-muted">项目</div>
           <div className="space-y-0.5">
             {modules.map((item) => (
               <SideRow
@@ -395,7 +395,7 @@ export default function AppShell({
 
           {history.length > 0 ? (
             <>
-              <div className="mt-5 px-2.5 pb-1 text-xs text-side-muted">历史对话</div>
+              <div className="mt-5 px-2.5 pb-1 text-[12px] text-side-muted">历史对话</div>
               <div className="space-y-0.5">
                 {history.map((item) => (
                   <Link
@@ -436,7 +436,7 @@ export default function AppShell({
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink/10 text-xs font-medium text-ink">
                 {avatarChar}
               </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-side-ink">
+              <span className="min-w-0 flex-1 truncate text-[14px] text-side-ink">
                 {displayName}
               </span>
             </summary>

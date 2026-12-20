@@ -26,6 +26,60 @@ const MODELS: ModelOption[] = [
   { id: "glm-5.3", name: "GLM-5.3", badge: "订阅优先", rate: "0.69x" },
 ];
 
+// 默认权限（CR-346）：按 Codex 审批模式菜单重做——标题 + 三档（请求批准 / 帮我批准 / 完全访问权限警告色）
+type ApprovalOption = {
+  id: "ask" | "auto" | "full";
+  label: string;
+  desc: string;
+  icon: "hand" | "shield" | "warning";
+  warn?: boolean;
+};
+const APPROVAL_OPTIONS: ApprovalOption[] = [
+  { id: "ask", label: "请求批准", desc: "读取外部文件和使用互联网时始终询问", icon: "hand" },
+  { id: "auto", label: "帮我批准", desc: "仅对检测到的风险操作请求批准", icon: "shield" },
+  {
+    id: "full",
+    label: "完全访问权限",
+    desc: "可不受限制地访问互联网和你设备上的任何文件",
+    icon: "warning",
+    warn: true,
+  },
+];
+
+function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; className: string }) {
+  const props = {
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.3,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    className,
+    "aria-hidden": true,
+  };
+  if (name === "hand") {
+    return (
+      <svg {...props}>
+        <path d="M5.2 8.7V4.3a.9.9 0 0 1 1.8 0v3.4M7 7.3V3.5a.9.9 0 0 1 1.8 0v3.7M8.8 7.2V4a.9.9 0 0 1 1.8 0v3.6M10.6 7.6V5a.9.9 0 0 1 1.8 0v4.6a3.6 3.6 0 0 1-3.6 3.6H8a3.5 3.5 0 0 1-2.9-1.5L3 9.6a1 1 0 0 1 1.6-1.2l.6.7" />
+      </svg>
+    );
+  }
+  if (name === "shield") {
+    return (
+      <svg {...props}>
+        <path d="M8 2.2l4.6 2.6v6.4L8 13.8l-4.6-2.6V4.8z" />
+        <path d="M6.2 6.5L8 8.3l-1.8 1.8M8.5 10.1h1.8" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...props}>
+      <path d="M8 2.2l4.6 2.6v6.4L8 13.8l-4.6-2.6V4.8z" />
+      <path d="M8 5.6v3.2M8 10.9v.2" />
+    </svg>
+  );
+}
+
 function routeIntent(raw: string): Reply {
   const text = raw.toLowerCase();
   if (/出境|跨境|境外|海外|transfer|标准合同|安全评估/.test(text)) {
@@ -225,6 +279,7 @@ export default function ChatPage() {
       if (event.key === "Escape") {
         setModelOpen(false);
         setApprovalOpen(false);
+        setApprovalHelp(false);
         setEditingModel(false);
         return;
       }
@@ -268,8 +323,9 @@ export default function ChatPage() {
     event.target.value = "";
   }
 
-  const [approval, setApproval] = useState("帮我批准");
+  const [approval, setApproval] = useState<ApprovalOption["id"]>("auto");
   const [approvalOpen, setApprovalOpen] = useState(false);
+  const [approvalHelp, setApprovalHelp] = useState(false);
 
   // 模型选择 + 自定义模型（本地存储）
   const [modelId, setModelId] = useState("deepseek-flash");
@@ -592,33 +648,79 @@ export default function ChatPage() {
               <>
                 <div
                   className="fixed inset-0 z-20"
-                  onClick={() => setApprovalOpen(false)}
+                  onClick={() => {
+                    setApprovalOpen(false);
+                    setApprovalHelp(false);
+                  }}
                   aria-hidden="true"
                 />
                 <div
                   role="listbox"
-                  className="absolute bottom-full left-0 z-30 mb-1.5 w-32 rounded-card border border-line bg-surface p-1 shadow-card"
+                  aria-label="默认权限"
+                  className="absolute bottom-full left-0 z-30 mb-2 w-[358px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-2 shadow-card"
                 >
-                  {["帮我批准", "先问我", "只读分派"].map((option) => (
+                  <div className="flex items-center justify-between gap-3 px-1.5 pb-1.5">
+                    <span className="text-xs text-ink-muted">应如何批准 IDCA 操作？</span>
                     <button
-                      key={option}
                       type="button"
-                      role="option"
-                      aria-selected={option === approval}
-                      onClick={() => {
-                        setApproval(option);
-                        setApprovalOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
-                        option === approval ? "bg-accent-weak font-medium text-ink" : "text-ink"
+                      onClick={() => setApprovalHelp((value) => !value)}
+                      className={`shrink-0 text-xs underline decoration-ink-muted/50 underline-offset-2 transition-colors duration-150 hover:text-ink ${
+                        approvalHelp ? "text-ink" : "text-ink-muted"
                       }`}
                     >
-                      <span>{option}</span>
-                      {option === approval ? (
-                        <span className="text-xs text-[#0a8f6c]">✓</span>
-                      ) : null}
+                      了解更多
                     </button>
-                  ))}
+                  </div>
+                  {approvalHelp ? (
+                    <p className="mx-1 mb-1.5 rounded-control bg-accent-weak px-2.5 py-2 text-xs leading-relaxed text-ink-muted">
+                      默认权限只决定助手在执行操作前何时向你确认，可随时修改，不会改变你在平台中的角色与权限。
+                    </p>
+                  ) : null}
+                  <div className="space-y-0.5">
+                    {APPROVAL_OPTIONS.map((option) => {
+                      const selected = option.id === approval;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            setApproval(option.id);
+                            setApprovalOpen(false);
+                            setApprovalHelp(false);
+                          }}
+                          className="flex w-full items-start gap-2.5 rounded-control px-1.5 py-2 text-left transition-colors duration-150 hover:bg-accent-weak"
+                        >
+                          <ApprovalIcon
+                            name={option.icon}
+                            className={`mt-0.5 h-5 w-5 shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span
+                              className={`block text-sm leading-snug ${
+                                option.warn ? "text-[#b45309]" : "text-ink"
+                              } ${selected ? "font-medium" : ""}`}
+                            >
+                              {option.label}
+                            </span>
+                            <span
+                              className={`mt-0.5 block text-xs leading-snug ${
+                                option.warn ? "text-[#b45309]/80" : "text-ink-muted"
+                              }`}
+                            >
+                              {option.desc}
+                            </span>
+                          </span>
+                          {selected ? (
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="mt-1 h-4 w-4 shrink-0 text-ink" aria-hidden="true">
+                              <path d="M3.2 8.4l3.1 3.1 6.5-7" />
+                            </svg>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </>
             ) : null}
@@ -703,7 +805,7 @@ export default function ChatPage() {
   return (
     <AppShell active="chat">
       {!started ? (
-        <div className="flex min-h-[calc(100vh-170px)] flex-col items-center">
+        <div className="flex min-h-[calc(100vh-96px)] flex-col items-center">
           <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-4 pt-2">
             <svg
               viewBox="0 0 48 48"
