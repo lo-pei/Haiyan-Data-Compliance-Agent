@@ -12,6 +12,12 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
+  --color-side: var(--sidebar-bg);
+  --color-side-ink: var(--sidebar-ink);
+  --color-side-muted: var(--sidebar-muted);
+  --color-side-line: var(--sidebar-line);
+  --color-side-hover: var(--sidebar-hover);
+  --color-side-active: var(--sidebar-active);
 
   --radius-card: 16px;
   --radius-control: 10px;
@@ -36,6 +42,13 @@
   --ok: #2f6b3f;
   --warn: #8f6212;
   --danger: #b42318;
+  /* Codex 式深色侧栏（CR-332）：近黑底 + 圆角行 + 灰度层级 */
+  --sidebar-bg: #171717;
+  --sidebar-ink: #ececec;
+  --sidebar-muted: #9b9b9b;
+  --sidebar-line: rgba(255, 255, 255, 0.08);
+  --sidebar-hover: #212121;
+  --sidebar-active: #2f2f2f;
 }
 
 html,

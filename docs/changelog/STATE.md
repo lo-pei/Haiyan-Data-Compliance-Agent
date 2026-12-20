@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-20 · 对应版本 `v0.284.0` · 对应 CR [CR-20261220-331](2026/CR-20261220-331-account-login-enhancement.md)
+> 最后更新：2026-12-20 · 对应版本 `v0.285.0` · 对应 CR [CR-20261220-332](2026/CR-20261220-332-appshell-codex-sidebar.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.284.0` |
+| 当前版本 | `v0.285.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -294,6 +294,7 @@
 | 重开申请 pending 唯一 | 迁移 0074 加部分唯一索引 `uq_remediation_reopen_requests_pending`（`(tenant_id, task_id)` WHERE `status='pending'`，同任务同刻最多一条待审申请；历史决定行不受限）；`transition` 待审申请提交捕获 `IntegrityError` → 422「该任务已有待审批的重开申请」；直接重开改条件更新原子领取（`status='closed'` 且未达上限才置位并自增 `reopen_count`，`rowcount=0` 重读区分上限/状态报错）；补 `test_pending_reopen_request_unique_constraint`（CR-329，审核报告 P1 #9） |
 | UI 主题刷新（WorkBuddy 配色） | `globals.css` 换色板（冷浅灰蓝底 `#f5f7f9`、藏蓝主色 `#1b3555`、金色点缀、警示 `#8f6212`、危险 `#b42318` 与主色分离、`color-scheme: light`）+ `@theme` 圆角/投影令牌 `rounded-card`(16px)/`rounded-control`(10px)/`shadow-card`；14 个页面 293 处卡片/控件 className 批量加圆角、22 处主按钮加圆角；DESIGN.md 色表/圆角/按钮规则同步；用户试用反馈「太方正、配色不适」（CR-330） |
 | 登录与账号设置完善 | 后端：`PATCH /auth/me`（显示名 strip ≤100）、`POST /auth/change-password`（校验当前密码、≥8 位、不得与当前相同、清锁定）、管理员用户管理 `/users`（`admin:user`：列表(关键词/分页)/角色选项/新建(邮箱唯一、密码策略、≥1 角色)/PATCH(显示名·角色·启停；不能停用自己或改自己角色；跨租户 404)/重置密码并解锁；审计 `password_changed`/`profile_updated`/`user_created`/`user_updated`/`user_password_reset`）；前端：登录页显示/隐藏密码与记住邮箱、头部用户菜单（账号设置/用户管理/退出）、`/account` 账号设置页、`/users` 用户管理页；补 `test_account_users.py` 4 项（CR-331） |
+| Codex 式侧边栏与账号入口收纳 | AppShell 重构：深色侧栏 248px（`#171717` 等侧栏令牌）——品牌 / 「对话」(/) / 「新建任务」(`/new`) / 「项目」9 个业务模块（沿用角色过滤，去掉「规则库·未开放」占位）/ 「历史对话」最近 5 条审查记录（状态圆点）/ **账号固定左下角**（头像+显示名⋯：账号设置/用户管理/平台设置/开放接口/退出登录）；用户管理·平台设置·开放接口从主导航收纳进账号菜单与 `/account`「管理中心」区；新增 `/new` 新建任务页（6 类任务卡片）；移动端顶栏菜单；主区独立滚动；DESIGN.md 同步（CR-332） |
 
 ## 3. 接口清单
 

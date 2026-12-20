@@ -4,30 +4,232 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { clearSession, fetchMe, getUser, logout as signOut } from "@/lib/api";
-import type { User } from "@/lib/types";
+import {
+  clearSession,
+  fetchMe,
+  getUser,
+  listReviews,
+  logout as signOut,
+} from "@/lib/api";
+import type { ReviewSummary, User } from "@/lib/types";
 
-const NAV = [
-  { key: "workbench", label: "工作台", href: "/" },
-  { key: "law", label: "法规检索", href: "/law" },
-  { key: "dpia", label: "影响评估", href: "/dpia" },
-  { key: "product-review", label: "产品审查", href: "/product-review" },
-  { key: "cross-border", label: "数据出境", href: "/cross-border" },
-  { key: "incidents", label: "安全事件", href: "/incidents" },
-  { key: "remediation", label: "整改闭环", href: "/remediation" },
-  { key: "deliveries", label: "通知投递", href: "/deliveries" },
-  { key: "rules", label: "规则库", href: null },
-  { key: "assets", label: "数据资产", href: "/assets" },
-  { key: "open-api", label: "开放接口", href: "/open-api" },
-  { key: "audit", label: "审计日志", href: "/audit" },
-  { key: "settings", label: "平台设置", href: "/settings" },
-  { key: "users", label: "用户管理", href: "/users" },
+// Codex 式侧边栏（CR-332）：顶部「对话」+「新建任务」，下部「项目」模块与「历史对话」，账号固定在左下角。
+const MODULES = [
+  { key: "law", label: "法规检索", href: "/law", icon: "book" },
+  { key: "dpia", label: "影响评估", href: "/dpia", icon: "clipboard" },
+  { key: "product-review", label: "产品审查", href: "/product-review", icon: "globe" },
+  { key: "cross-border", label: "数据出境", href: "/cross-border", icon: "send" },
+  { key: "incidents", label: "安全事件", href: "/incidents", icon: "alert" },
+  { key: "remediation", label: "整改闭环", href: "/remediation", icon: "check" },
+  { key: "deliveries", label: "通知投递", href: "/deliveries", icon: "inbox" },
+  { key: "assets", label: "数据资产", href: "/assets", icon: "db" },
+  { key: "audit", label: "审计日志", href: "/audit", icon: "list" },
 ] as const;
+
+const WORKFLOW_KEYS = [
+  "dpia",
+  "product-review",
+  "cross-border",
+  "incidents",
+  "remediation",
+  "deliveries",
+];
 
 const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
 const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
+const REVIEW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+
+function Icon({
+  name,
+  className = "h-4 w-4",
+}: {
+  name: string;
+  className?: string;
+}) {
+  const body: Record<string, React.ReactNode> = {
+    chat: <path d="M3 4.5h10v7H8l-3.5 2.5v-2.5H3z" />,
+    compose: (
+      <>
+        <path d="M8.5 3.5h-4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-4" />
+        <path d="M11.8 2.4l1.8 1.8-5.3 5.3H6.5V7.7z" />
+      </>
+    ),
+    book: (
+      <>
+        <path d="M3.5 3.5h4a2 2 0 0 1 2 2v7a2 2 0 0 0-2-2h-4z" />
+        <path d="M12.5 3.5h-1a2 2 0 0 0-2 2v7a2 2 0 0 1 2-2h1z" />
+      </>
+    ),
+    clipboard: (
+      <>
+        <rect x="3.5" y="4" width="9" height="9.5" rx="1.5" />
+        <path d="M6 4V3h4v1M5.5 7.5h5M5.5 10h3.5" />
+      </>
+    ),
+    globe: (
+      <>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="M2.5 8h11M8 2.5c-3 3-3 8 0 11M8 2.5c3 3 3 8 0 11" />
+      </>
+    ),
+    send: <path d="M2.5 8l11-5-3.5 10-2-3.8z" />,
+    alert: (
+      <>
+        <path d="M8 2.8l5.6 10H2.4z" />
+        <path d="M8 6.5v2.5M8 10.8v.4" />
+      </>
+    ),
+    check: (
+      <>
+        <rect x="3" y="3" width="10" height="10" rx="2" />
+        <path d="M5.5 8l2 2 3.5-4" />
+      </>
+    ),
+    inbox: (
+      <>
+        <path d="M2.5 9.5h3l1 1.5h3l1-1.5h3" />
+        <path d="M3.5 9.5L5 3.5h6l1.5 6v3H3.5z" />
+      </>
+    ),
+    db: (
+      <>
+        <ellipse cx="8" cy="4" rx="4.5" ry="1.8" />
+        <path d="M3.5 4v8c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8V4M3.5 8c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8" />
+      </>
+    ),
+    list: <path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.7 4.5h.1M2.7 8h.1M2.7 11.5h.1" />,
+    user: (
+      <>
+        <circle cx="8" cy="5.5" r="2.5" />
+        <path d="M3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4" />
+      </>
+    ),
+    users: (
+      <>
+        <circle cx="6" cy="5.5" r="2" />
+        <path d="M2.5 13c0-2 1.6-3.5 3.5-3.5S9.5 11 9.5 13" />
+        <circle cx="11" cy="5.5" r="1.5" />
+        <path d="M10.5 9.6c1.5.2 3 1.2 3 3.4" />
+      </>
+    ),
+    settings: (
+      <>
+        <circle cx="8" cy="8" r="2.2" />
+        <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
+      </>
+    ),
+    key: (
+      <>
+        <circle cx="5.5" cy="9.5" r="2.5" />
+        <path d="M7.3 7.7L12.5 2.5M10.5 4.5l1.8 1.8" />
+      </>
+    ),
+    dots: (
+      <>
+        <circle cx="3.5" cy="8" r="0.8" fill="currentColor" stroke="none" />
+        <circle cx="8" cy="8" r="0.8" fill="currentColor" stroke="none" />
+        <circle cx="12.5" cy="8" r="0.8" fill="currentColor" stroke="none" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {body[name] ?? <circle cx="8" cy="8" r="4" />}
+    </svg>
+  );
+}
+
+function SideRow({
+  href,
+  label,
+  icon,
+  active,
+  muted = false,
+}: {
+  href: string;
+  label: string;
+  icon: string;
+  active: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] transition-colors duration-150 ${
+        active
+          ? "bg-side-active text-white"
+          : muted
+            ? "text-side-muted hover:bg-side-hover hover:text-side-ink"
+            : "text-side-ink hover:bg-side-hover"
+      }`}
+    >
+      <Icon name={icon} className="h-4 w-4 shrink-0" />
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+}
+
+function AccountMenu({
+  onLogout,
+  canManage,
+  canOpenApi,
+  className,
+}: {
+  onLogout: () => void;
+  canManage: boolean;
+  canOpenApi: boolean;
+  className: string;
+}) {
+  const item =
+    "flex items-center gap-2 rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak";
+  return (
+    <div
+      className={`z-40 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card ${className}`}
+    >
+      <Link href="/account" className={item}>
+        <Icon name="user" className="h-3.5 w-3.5 text-ink-muted" />
+        账号设置
+      </Link>
+      {canManage ? (
+        <Link href="/users" className={item}>
+          <Icon name="users" className="h-3.5 w-3.5 text-ink-muted" />
+          用户管理
+        </Link>
+      ) : null}
+      {canManage ? (
+        <Link href="/settings" className={item}>
+          <Icon name="settings" className="h-3.5 w-3.5 text-ink-muted" />
+          平台设置
+        </Link>
+      ) : null}
+      {canOpenApi ? (
+        <Link href="/open-api" className={item}>
+          <Icon name="key" className="h-3.5 w-3.5 text-ink-muted" />
+          开放接口
+        </Link>
+      ) : null}
+      <div className="my-1 border-t border-line" />
+      <button
+        type="button"
+        onClick={onLogout}
+        className="block w-full rounded-control px-2 py-1.5 text-left text-xs text-danger hover:bg-accent-weak"
+      >
+        退出登录
+      </button>
+    </div>
+  );
+}
 
 export default function AppShell({
   active,
@@ -38,6 +240,7 @@ export default function AppShell({
 }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [history, setHistory] = useState<ReviewSummary[]>([]);
 
   useEffect(() => {
     const cached = getUser();
@@ -48,7 +251,7 @@ export default function AppShell({
         .then(setUser)
         .catch(() => undefined);
     }
-    // 账号设置页保存显示名后，头部即时刷新
+    // 账号设置页保存显示名后，侧栏即时刷新
     const onUserUpdated = () => {
       const next = getUser();
       if (next) setUser(next);
@@ -57,37 +260,49 @@ export default function AppShell({
     return () => window.removeEventListener("idca:user-updated", onUserUpdated);
   }, []);
 
-  // 报告设置只对租户/平台管理员展示；其余角色沿用只读页面，避免点进去就 403
+  // 历史对话 = 最近审查记录（需要 review:read）
+  useEffect(() => {
+    if (!user) return;
+    const roles = user.roles ?? [];
+    const canRead =
+      user.is_superuser || roles.some((role) => REVIEW_ROLES.includes(role));
+    if (!canRead) return;
+    let cancelled = false;
+    void listReviews(5, 0)
+      .then((page) => {
+        if (!cancelled) setHistory(page.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const roles = user?.roles ?? [];
   const canManage =
     Boolean(user?.is_superuser) ||
-    (user?.roles ?? []).some(
-      (role) => role === "tenant_admin" || role === "platform_admin",
-    );
+    roles.some((role) => role === "tenant_admin" || role === "platform_admin");
   const canReadAssets =
     Boolean(user?.is_superuser) ||
-    (user?.roles ?? []).some((role) => ASSET_ROLES.includes(role));
-  const roles = user?.roles ?? [];
-  const canAskLaw = Boolean(user?.is_superuser) || roles.some((role) => LAW_ROLES.includes(role));
+    roles.some((role) => ASSET_ROLES.includes(role));
+  const canAskLaw =
+    Boolean(user?.is_superuser) || roles.some((role) => LAW_ROLES.includes(role));
   const canUseWorkflow =
-    Boolean(user?.is_superuser) || roles.some((role) => WORKFLOW_ROLES.includes(role));
+    Boolean(user?.is_superuser) ||
+    roles.some((role) => WORKFLOW_ROLES.includes(role));
   const canOpenApi =
     Boolean(user?.is_superuser) || roles.some((role) => OPEN_API_ROLES.includes(role));
-  const nav = NAV.filter((item) => {
-    if (item.key === "settings" || item.key === "users") return canManage;
+
+  const modules = MODULES.filter((item) => {
     if (item.key === "assets") return canReadAssets;
-    if (item.key === "open-api") return canOpenApi;
     if (item.key === "law") return canAskLaw;
-    if (
-      item.key === "dpia" ||
-      item.key === "product-review" ||
-      item.key === "cross-border" ||
-      item.key === "incidents" ||
-      item.key === "remediation" ||
-      item.key === "deliveries"
-    )
-      return canUseWorkflow;
+    if ((WORKFLOW_KEYS as readonly string[]).includes(item.key)) return canUseWorkflow;
     return true;
   });
+
+  const adminArea = ["settings", "users", "open-api"].includes(active);
+  const displayName = user?.display_name || user?.email || "账号";
+  const avatarChar = displayName.trim().slice(0, 1).toUpperCase();
 
   async function logout() {
     await signOut();
@@ -96,90 +311,145 @@ export default function AppShell({
   }
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-8 xl:px-12">
-          <div className="flex items-baseline gap-3">
-            <Link href="/" className="font-mono text-sm tracking-[0.18em] text-ink">
-              IDCA
+    <div className="flex h-screen flex-col overflow-hidden lg:flex-row">
+      {/* 移动端顶栏（<1024 隐藏侧栏，改为菜单） */}
+      <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 lg:hidden">
+        <Link href="/" className="flex items-baseline gap-2">
+          <span className="font-mono text-sm tracking-[0.18em] text-ink">IDCA</span>
+          <span className="text-xs text-ink-muted">智能数据合规</span>
+        </Link>
+        <details className="relative">
+          <summary className="cursor-pointer list-none rounded-control border border-line px-3 py-1.5 text-xs text-ink">
+            菜单
+          </summary>
+          <div className="absolute right-0 z-40 mt-2 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card">
+            <Link href="/" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
+              对话
             </Link>
-            <span className="text-line">/</span>
-            <span className="font-serif text-[15px] text-ink">智能数据合规工作台</span>
-          </div>
-          <details className="relative">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-control px-2.5 py-1.5 text-xs text-ink-muted hover:bg-accent-weak hover:text-ink">
-              <span className="hidden max-w-[160px] truncate sm:inline">
-                {user?.display_name || user?.email || "账号"}
-              </span>
-              <span aria-hidden="true">▾</span>
-            </summary>
-            <div className="absolute right-0 z-30 mt-2 w-60 rounded-card border border-line bg-surface p-1.5 shadow-card">
-              <div className="border-b border-line px-2 pb-2 pt-1">
-                <div className="truncate text-sm text-ink">
-                  {user?.display_name || "—"}
-                </div>
-                <div className="truncate text-[11px] text-ink-muted">
-                  {user?.email || ""}
-                </div>
-              </div>
-              <Link
-                href="/account"
-                className="mt-1 block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
-              >
-                账号设置
-              </Link>
-              {canManage ? (
-                <Link
-                  href="/users"
-                  className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
-                >
-                  用户管理
-                </Link>
-              ) : null}
-              <button
-                type="button"
-                onClick={logout}
-                className="block w-full rounded-control px-2 py-1.5 text-left text-xs text-danger hover:bg-accent-weak"
-              >
-                退出登录
-              </button>
-            </div>
-          </details>
-        </div>
-      </header>
-
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-0 px-4 sm:px-6 lg:flex-row lg:px-8 xl:px-12">
-        <nav className="flex shrink-0 gap-6 overflow-x-auto border-line py-3 lg:w-[232px] lg:flex-col lg:gap-1 lg:overflow-visible lg:border-r lg:py-8 lg:pr-6">
-          {nav.map((item) =>
-            item.href ? (
+            <Link href="/new" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
+              新建任务
+            </Link>
+            <div className="my-1 border-t border-line" />
+            <div className="px-2 pb-1 pt-0.5 text-[11px] text-ink-muted">项目</div>
+            {modules.map((item) => (
               <Link
                 key={item.key}
                 href={item.href}
-                className={`flex shrink-0 items-center justify-between whitespace-nowrap py-2 text-sm ${
-                  item.key === active
-                    ? "text-ink lg:border-l-2 lg:border-accent lg:pl-3"
-                    : "text-ink-muted hover:text-ink lg:pl-3"
+                className={`block rounded-control px-2 py-1.5 text-xs hover:bg-accent-weak ${
+                  item.key === active ? "text-accent" : "text-ink"
                 }`}
               >
                 {item.label}
               </Link>
-            ) : (
-              <span
+            ))}
+            <div className="my-1 border-t border-line" />
+            <Link href="/account" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
+              账号设置
+            </Link>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="block w-full rounded-control px-2 py-1.5 text-left text-xs text-danger hover:bg-accent-weak"
+            >
+              退出登录
+            </button>
+          </div>
+        </details>
+      </header>
+
+      {/* Codex 式深色侧栏 */}
+      <aside className="hidden w-[248px] shrink-0 flex-col bg-side text-side-ink lg:flex">
+        <div className="flex items-center justify-between px-4 pb-2 pt-4">
+          <Link href="/" className="flex items-baseline gap-2">
+            <span className="font-mono text-[15px] tracking-[0.2em] text-white">IDCA</span>
+            <span className="text-[11px] text-side-muted">智能数据合规</span>
+          </Link>
+        </div>
+
+        <div className="space-y-0.5 px-2.5">
+          <SideRow href="/" label="对话" icon="chat" active={active === "workbench"} />
+          <SideRow href="/new" label="新建任务" icon="compose" active={active === "new"} />
+        </div>
+
+        <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
+          <div className="px-2.5 pb-1 text-[11px] text-side-muted">项目</div>
+          <div className="space-y-0.5">
+            {modules.map((item) => (
+              <SideRow
                 key={item.key}
-                className="flex shrink-0 items-center justify-between gap-2 whitespace-nowrap py-2 text-sm text-ink-muted lg:pl-3"
-                title="尚未开放"
-              >
-                {item.label}
-                <span className="hidden font-mono text-[11px] tracking-wider sm:inline">
-                  未开放
+                href={item.href}
+                label={item.label}
+                icon={item.icon}
+                active={active === item.key}
+              />
+            ))}
+          </div>
+
+          {history.length > 0 ? (
+            <>
+              <div className="mt-5 px-2.5 pb-1 text-[11px] text-side-muted">历史对话</div>
+              <div className="space-y-0.5">
+                {history.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={`/reviews/${item.id}`}
+                    title={item.document_filename}
+                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[12px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-white"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        item.status === "completed"
+                          ? "bg-emerald-400"
+                          : item.status === "failed"
+                            ? "bg-red-400"
+                            : "bg-side-muted"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {item.document_filename || `审查 ${item.id.slice(0, 8)}`}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        {/* 账号：固定在侧栏左下角 */}
+        <div className="border-t border-side-line p-2">
+          <details className="relative">
+            <summary
+              className={`flex cursor-pointer list-none items-center gap-2 rounded-control px-2 py-2 hover:bg-side-hover ${
+                adminArea ? "bg-side-active" : ""
+              }`}
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-medium text-white">
+                {avatarChar}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] text-side-ink">{displayName}</span>
+                <span className="block truncate text-[11px] text-side-muted">
+                  {user?.email || ""}
                 </span>
               </span>
-            ),
-          )}
-        </nav>
+              <Icon name="dots" className="h-4 w-4 shrink-0 text-side-muted" />
+            </summary>
+            <AccountMenu
+              onLogout={() => void logout()}
+              canManage={canManage}
+              canOpenApi={canOpenApi}
+              className="absolute bottom-full left-0 mb-1.5"
+            />
+          </details>
+        </div>
+      </aside>
 
-        <main className="min-w-0 flex-1 py-8 lg:py-10 lg:pl-8">{children}</main>
-      </div>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10 xl:px-12">
+          {children}
+        </div>
+      </main>
     </div>
   );
 }

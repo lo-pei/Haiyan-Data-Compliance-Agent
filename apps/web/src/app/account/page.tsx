@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
@@ -37,6 +38,18 @@ export default function AccountPage() {
   const [passwordNotice, setPasswordNotice] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
+
+  // 管理中心：用户管理 / 平台设置 / 开放接口 收纳在账号设置里（CR-332）
+  const roles = user?.roles ?? [];
+  const canManage =
+    Boolean(user?.is_superuser) ||
+    roles.some((role) => role === "tenant_admin" || role === "platform_admin");
+  const canOpenApi =
+    Boolean(user?.is_superuser) ||
+    roles.some(
+      (role) =>
+        role === "platform_admin" || role === "tenant_admin" || role === "auditor",
+    );
 
   useEffect(() => {
     const cached = getUser();
@@ -233,6 +246,50 @@ export default function AccountPage() {
           </form>
         </section>
       </div>
+
+      {canManage || canOpenApi ? (
+        <section className="mt-6 border border-line rounded-card shadow-card bg-surface px-5 py-5">
+          <h2 className="font-serif text-lg text-ink">管理中心</h2>
+          <p className="mt-1 text-xs text-ink-muted">
+            管理类功能收纳在账号设置中：用户管理、平台设置与开放接口仅对相应管理员角色可见。
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {canManage ? (
+              <Link
+                href="/users"
+                className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+              >
+                <div className="text-sm text-ink">用户管理</div>
+                <div className="mt-1 text-xs text-ink-muted">
+                  新建用户、分配角色、启停账号、重置密码
+                </div>
+              </Link>
+            ) : null}
+            {canManage ? (
+              <Link
+                href="/settings"
+                className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+              >
+                <div className="text-sm text-ink">平台设置</div>
+                <div className="mt-1 text-xs text-ink-muted">
+                  报告抬头、分级矩阵、通知模板与审批组
+                </div>
+              </Link>
+            ) : null}
+            {canOpenApi ? (
+              <Link
+                href="/open-api"
+                className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+              >
+                <div className="text-sm text-ink">开放接口</div>
+                <div className="mt-1 text-xs text-ink-muted">
+                  API Key 管理、限流配额与请求流水
+                </div>
+              </Link>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
     </AppShell>
   );
 }

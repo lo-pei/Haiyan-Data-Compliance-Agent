@@ -1,0 +1,119 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import AppShell from "@/components/AppShell";
+import { getUser } from "@/lib/api";
+import type { User } from "@/lib/types";
+
+const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
+const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+
+type TaskOption = {
+  key: string;
+  title: string;
+  desc: string;
+  href: string;
+  cta: string;
+  group: "workflow" | "law" | "all";
+};
+
+const OPTIONS: TaskOption[] = [
+  {
+    key: "review",
+    title: "文档合规审查",
+    desc: "上传隐私政策或数据协议，系统切分条款后执行内置规则集，输出可举证的风险清单并进入复核。",
+    href: "/",
+    cta: "去上传文档",
+    group: "all",
+  },
+  {
+    key: "product",
+    title: "产品 / 平台合规审查",
+    desc: "输入产品网址或粘贴页面正文，系统抓取取证、给出页面观测与隐私政策内容审查，并可由独立复核角色出意见。",
+    href: "/product-review",
+    cta: "发起产品审查",
+    group: "workflow",
+  },
+  {
+    key: "cross-border",
+    title: "数据出境评估",
+    desc: "按场景问卷判定应走安全评估 / 标准合同备案或认证 / 豁免哪条路径，并给出义务清单与缺项。",
+    href: "/cross-border",
+    cta: "填写出境问卷",
+    group: "workflow",
+  },
+  {
+    key: "dpia",
+    title: "影响评估（DPIA）",
+    desc: "按场景问卷作答，系统按选项分值给出风险等级与结论；支持基于上一版本再评估与差异对比。",
+    href: "/dpia",
+    cta: "新建评估",
+    group: "workflow",
+  },
+  {
+    key: "remediation",
+    title: "整改任务",
+    desc: "登记或推进整改任务：五状态流转、会签、转派、附件与逾期提醒。",
+    href: "/remediation",
+    cta: "新建整改任务",
+    group: "workflow",
+  },
+  {
+    key: "law",
+    title: "法规检索与问答",
+    desc: "检索三部法律 210 条条文；可基于语料发起多轮法规问答并留存会话。",
+    href: "/law",
+    cta: "去检索法规",
+    group: "law",
+  },
+];
+
+export default function NewTaskPage() {
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    setUser(getUser());
+  }, []);
+
+  const roles = user?.roles ?? [];
+  const canUseWorkflow =
+    Boolean(user?.is_superuser) ||
+    roles.some((role) => WORKFLOW_ROLES.includes(role));
+  const canAskLaw =
+    Boolean(user?.is_superuser) || roles.some((role) => LAW_ROLES.includes(role));
+
+  const options = OPTIONS.filter((item) => {
+    if (item.group === "workflow") return canUseWorkflow;
+    if (item.group === "law") return canAskLaw;
+    return true;
+  });
+
+  return (
+    <AppShell active="new">
+      <h1 className="font-serif text-2xl text-ink">新建任务</h1>
+      <p className="mt-1 text-xs text-ink-muted">
+        选择要发起的合规任务类型；所有任务的结果都绑定证据、可复核、可导出报告。
+      </p>
+
+      <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {options.map((item) => (
+          <Link
+            key={item.key}
+            href={item.href}
+            className="group flex flex-col border border-line rounded-card shadow-card bg-surface px-5 py-5 transition-colors duration-150 hover:border-accent"
+          >
+            <h2 className="font-serif text-lg text-ink">{item.title}</h2>
+            <p className="mt-2 flex-1 text-xs leading-relaxed text-ink-muted">
+              {item.desc}
+            </p>
+            <span className="mt-4 text-xs text-accent underline underline-offset-4">
+              {item.cta} →
+            </span>
+          </Link>
+        ))}
+      </div>
+    </AppShell>
+  );
+}
