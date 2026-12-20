@@ -480,6 +480,7 @@ docs/changelog/
 | [CR-20261220-335](2026/CR-20261220-335-ui-select-none-account-compact.md) | 2026-12-20 | v0.286.0 → v0.286.1 | fix | 交互文字不可选中：`@layer base` 对 button/summary/label/nav/aside/header 设 `user-select:none`，对话页标题/提示加 `select-none`（双击不再弹翻译浮层，正文仍可选中）；账号区去掉「⋯」并改单行紧凑（24px 头像 + 仅显示名，行高 ~54→36px，邮箱移入 title）；DESIGN.md 增「文字选中规范」 | apps/web、docs | A | 生效 |
 | [CR-20261220-336](2026/CR-20261220-336-chat-page-minimal.md) | 2026-12-20 | v0.286.1 → v0.286.2 | fix | 对话开始窗口极简化（奥卡姆剃刀）：去掉副标题、免责小字、6 个建议 chips、Enter 提示，只留一句标题「今天要处理什么合规任务？」+ 单行输入框 + 圆形 ↑ 发送键（placeholder「有什么合规任务需要处理？」）；意图路由与对话态不变 | apps/web、docs | A | 生效 |
 | [CR-20261220-337](2026/CR-20261220-337-composer-codex-clone.md) | 2026-12-20 | v0.286.2 → v0.286.3 | fix | 对话输入框复刻 Codex：textarea 内联 outline:none 去焦点黑框（外框 focus-within 柔和聚焦态）；大圆角白框两段式布局——上部输入、底部工具条（左「选择项目文件夹」胶囊按钮 + 文件夹图标，showDirectoryPicker 优先 / webkitdirectory 回退，仅记录文件夹名不上传；右圆形 ↑ 发送键禁用浅灰） | apps/web、docs | A | 生效 |
+| [CR-20261220-338](2026/CR-20261220-338-codex-desktop-clone.md) | 2026-12-20 | v0.286.3 → v0.287.0 | feat | 按 Codex 桌面版真实截图复刻：侧栏改浅色（#f7f6f4 令牌，去 text-white 硬编码）；主区居中圆形终端 logo + 「今天我们要创造什么？」；输入框顶栏「此计算机 / 选择项目」、占位「随心输入」、底栏「+ · 帮我批准（下拉三档）· 合规分派 · 麦克风（SpeechRecognition）· ↑」 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

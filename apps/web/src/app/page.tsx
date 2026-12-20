@@ -127,6 +127,31 @@ export default function ChatPage() {
     event.target.value = "";
   }
 
+  const [approval, setApproval] = useState("帮我批准");
+
+  function startVoice() {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        start: () => void;
+      };
+    };
+    const SR = w.SpeechRecognition;
+    if (!SR) return;
+    try {
+      const recognizer = new SR();
+      recognizer.lang = "zh-CN";
+      recognizer.onresult = (event) => {
+        const said = event.results?.[0]?.[0]?.transcript || "";
+        if (said) setInput((prev) => (prev ? `${prev}${said}` : said));
+      };
+      recognizer.start();
+    } catch {
+      // 浏览器不支持或未授权时静默
+    }
+  }
+
   function send(raw: string) {
     const text = raw.trim();
     if (!text) return;
@@ -139,8 +164,9 @@ export default function ChatPage() {
     setInput("");
   }
 
-  // Codex 式输入框（CR-337）：大圆角白框；上部输入，底部工具条（左：选择项目文件夹，右：圆形 ↑ 发送）
+// Codex 式输入框（CR-338）：顶栏「此计算机 / 选择项目」+ 输入区 + 底栏「+ 帮我批准 ｜ 合规分派 麦克风 ↑」
   function composer(extraClass: string) {
+    const onComputer = !projectName;
     return (
       <div className={`${extraClass} w-full`}>
         <form
@@ -148,8 +174,36 @@ export default function ChatPage() {
             event.preventDefault();
             send(input);
           }}
-          className="rounded-[26px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/25"
+          className="overflow-hidden rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
+          <div className="flex items-center gap-1 bg-[#f3f2ef] px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setProjectName("")}
+              className={`select-none flex items-center gap-1.5 rounded-control px-2 py-1 text-xs transition-colors duration-150 ${
+                onComputer ? "font-medium text-ink" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <rect x="2.5" y="3.5" width="11" height="7" rx="1.2" />
+                <path d="M5.5 13h5M8 10.5V13" />
+              </svg>
+              此计算机
+            </button>
+            <button
+              type="button"
+              onClick={() => void pickFolder()}
+              title="选择本地文件夹作为项目（仅记录文件夹名，不上传任何文件）"
+              className={`select-none flex max-w-[60%] items-center gap-1.5 rounded-control px-2 py-1 text-xs transition-colors duration-150 ${
+                !onComputer ? "font-medium text-ink" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
+              </svg>
+              <span className="truncate">{projectName || "选择项目"}</span>
+            </button>
+          </div>
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -160,51 +214,55 @@ export default function ChatPage() {
               }
             }}
             rows={2}
-            placeholder="有什么合规任务需要处理？"
+            placeholder="随心输入"
             style={{ outline: "none" }}
-            className="block max-h-56 w-full resize-none bg-transparent px-5 pb-1 pt-4 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
+            className="block max-h-56 w-full resize-none bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
           />
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => void pickFolder()}
-              title="选择本地文件夹作为项目（仅记录文件夹名，不上传任何文件）"
-              className={`flex max-w-[60%] items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors duration-150 hover:border-ink hover:text-ink ${
-                projectName
-                  ? "border-ink/30 text-ink"
-                  : "border-line text-ink-muted"
-              }`}
-            >
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
+          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="添加附件/上下文（暂未开放）"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-lg leading-none text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
               >
-                <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
-              </svg>
-              <span className="truncate">{projectName || "选择项目文件夹"}</span>
-            </button>
-            <button
-              type="submit"
-              disabled={!input.trim()}
-              aria-label="发送"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-base leading-none text-white transition-colors duration-150 hover:bg-ink/90 disabled:bg-line disabled:text-ink-muted"
-            >
-              ↑
-            </button>
+                +
+              </button>
+              <select
+                value={approval}
+                onChange={(event) => setApproval(event.target.value)}
+                aria-label="执行方式"
+                className="cursor-pointer select-none rounded-control border-0 bg-transparent px-1 py-1 text-xs text-ink-muted outline-none hover:text-ink"
+              >
+                <option>帮我批准</option>
+                <option>先问我</option>
+                <option>只读分派</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="select-none text-xs text-ink-muted">合规分派</span>
+              <button
+                type="button"
+                onClick={startVoice}
+                title="语音输入"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <rect x="6" y="2" width="4" height="7" rx="2" />
+                  <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14.5" />
+                </svg>
+              </button>
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                aria-label="发送"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-base leading-none text-white transition-colors duration-150 hover:bg-accent/90 disabled:bg-accent/35"
+              >
+                ↑
+              </button>
+            </div>
           </div>
         </form>
-        <input
-          ref={dirInputRef}
-          type="file"
-          className="hidden"
-          onChange={onDirPicked}
-        />
+        <input ref={dirInputRef} type="file" className="hidden" onChange={onDirPicked} />
       </div>
     );
   }
@@ -212,11 +270,26 @@ export default function ChatPage() {
   return (
     <AppShell active="chat">
       {!started ? (
-        <div className="flex min-h-[calc(100vh-220px)] flex-col items-center justify-center pb-16">
-          <h1 className="select-none font-serif text-[30px] leading-tight text-ink">
-            今天要处理什么合规任务？
-          </h1>
-          {composer("mt-8 max-w-[720px]")}
+        <div className="flex min-h-[calc(100vh-200px)] flex-col items-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-5 pb-10">
+            <svg
+              viewBox="0 0 48 48"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-12 w-12 text-ink-muted/50"
+              aria-hidden="true"
+            >
+              <circle cx="24" cy="24" r="18.5" />
+              <path d="M18 18.5l7 5.5-7 5.5M27.5 29.5h5" />
+            </svg>
+            <h1 className="select-none text-center text-[28px] font-medium leading-tight text-ink">
+              今天我们要创造什么？
+            </h1>
+          </div>
+          {composer("max-w-[760px]")}
         </div>
       ) : (
         <div className="mx-auto flex min-h-[calc(100vh-200px)] w-full max-w-[760px] flex-col">

@@ -175,7 +175,7 @@ function SideRow({
       href={href}
       className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] transition-colors duration-150 ${
         active
-          ? "bg-side-active text-white"
+          ? "bg-side-active font-medium text-ink"
           : muted
             ? "text-side-muted hover:bg-side-hover hover:text-side-ink"
             : "text-side-ink hover:bg-side-hover"
@@ -365,10 +365,10 @@ export default function AppShell({
       </header>
 
       {/* Codex 式深色侧栏 */}
-      <aside className="hidden w-[248px] shrink-0 flex-col bg-side text-side-ink lg:flex">
+      <aside className="hidden w-[248px] shrink-0 flex-col border-r border-side-line bg-side text-side-ink lg:flex">
         <div className="flex items-center justify-between px-4 pb-2 pt-4">
           <Link href="/" className="flex items-baseline gap-2">
-            <span className="font-mono text-[15px] tracking-[0.2em] text-white">IDCA</span>
+            <span className="font-mono text-[15px] tracking-[0.2em] text-ink">IDCA</span>
             <span className="text-[11px] text-side-muted">智能数据合规</span>
           </Link>
         </div>
@@ -401,7 +401,7 @@ export default function AppShell({
                     key={item.id}
                     href={`/reviews/${item.id}`}
                     title={item.document_filename}
-                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[12px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-white"
+                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[12px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
                   >
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -432,7 +432,7 @@ export default function AppShell({
                 adminArea ? "bg-side-active" : ""
               }`}
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-[11px] font-medium text-white">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink/10 text-[11px] font-medium text-ink">
                 {avatarChar}
               </span>
               <span className="min-w-0 flex-1 truncate text-[13px] text-side-ink">
