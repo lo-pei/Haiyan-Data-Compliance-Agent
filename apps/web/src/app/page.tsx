@@ -169,14 +169,8 @@ export default function ChatPage() {
     const onComputer = !projectName;
     return (
       <div className={`${extraClass} w-full`}>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            send(input);
-          }}
-          className="overflow-hidden rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
-        >
-          <div className="flex items-center gap-1 bg-[#f3f2ef] px-3 py-2">
+        {/* 顶栏：比输入框略窄、居中、上圆角，底部被白卡叠压（复刻 Codex） */}
+        <div className="relative z-0 mx-auto -mb-2.5 flex w-[94%] items-center gap-1 rounded-t-[16px] bg-[#f3f2ef] px-3 pb-4 pt-2">
             <button
               type="button"
               onClick={() => setProjectName("")}
@@ -203,7 +197,14 @@ export default function ChatPage() {
               </svg>
               <span className="truncate">{projectName || "选择项目"}</span>
             </button>
-          </div>
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            send(input);
+          }}
+          className="relative z-10 overflow-hidden rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
+        >
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
