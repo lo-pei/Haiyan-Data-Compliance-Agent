@@ -482,6 +482,7 @@ docs/changelog/
 | [CR-20261220-337](2026/CR-20261220-337-composer-codex-clone.md) | 2026-12-20 | v0.286.2 → v0.286.3 | fix | 对话输入框复刻 Codex：textarea 内联 outline:none 去焦点黑框（外框 focus-within 柔和聚焦态）；大圆角白框两段式布局——上部输入、底部工具条（左「选择项目文件夹」胶囊按钮 + 文件夹图标，showDirectoryPicker 优先 / webkitdirectory 回退，仅记录文件夹名不上传；右圆形 ↑ 发送键禁用浅灰） | apps/web、docs | A | 生效 |
 | [CR-20261220-338](2026/CR-20261220-338-codex-desktop-clone.md) | 2026-12-20 | v0.286.3 → v0.287.0 | feat | 按 Codex 桌面版真实截图复刻：侧栏改浅色（#f7f6f4 令牌，去 text-white 硬编码）；主区居中圆形终端 logo + 「今天我们要创造什么？」；输入框顶栏「此计算机 / 选择项目」、占位「随心输入」、底栏「+ · 帮我批准（下拉三档）· 合规分派 · 麦克风（SpeechRecognition）· ↑」 | apps/web、docs | A | 生效 |
 | [CR-20261220-339](2026/CR-20261220-339-composer-tabbar-inset.md) | 2026-12-20 | v0.287.0 → v0.287.1 | fix | 输入框顶栏位置对齐 Codex：顶栏移出表单——宽 94% 居中、上圆角、z-0 且 -mb-2.5；白色输入卡 relative z-10 叠压顶栏下沿（约 21px 两侧内缩、重叠 38px） | apps/web、docs | A | 生效 |
+| [CR-20261220-340](2026/CR-20261220-340-custom-approval-dropdown.md) | 2026-12-20 | v0.287.1 → v0.287.2 | fix | 「帮我批准」由原生 select 换自定义圆角下拉（rounded-card 16px 列表、选中/悬停浅底、透明层点外关闭、listbox/option 语义）；原原生弹层方角灰高亮系系统绘制 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

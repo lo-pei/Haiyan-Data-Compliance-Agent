@@ -128,6 +128,7 @@ export default function ChatPage() {
   }
 
   const [approval, setApproval] = useState("帮我批准");
+  const [approvalOpen, setApprovalOpen] = useState(false);
 
   function startVoice() {
     const w = window as unknown as {
@@ -228,16 +229,61 @@ export default function ChatPage() {
               >
                 +
               </button>
-              <select
-                value={approval}
-                onChange={(event) => setApproval(event.target.value)}
-                aria-label="执行方式"
-                className="cursor-pointer select-none rounded-control border-0 bg-transparent px-1 py-1 text-xs text-ink-muted outline-none hover:text-ink"
-              >
-                <option>帮我批准</option>
-                <option>先问我</option>
-                <option>只读分派</option>
-              </select>
+              {/* 自定义圆角下拉（原生 select 弹层由系统绘制，无法圆角化） */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setApprovalOpen((value) => !value)}
+                  aria-haspopup="listbox"
+                  aria-expanded={approvalOpen}
+                  className="flex select-none items-center gap-1 rounded-control px-2 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                >
+                  {approval}
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-3 w-3"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </button>
+                {approvalOpen ? (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setApprovalOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div
+                      role="listbox"
+                      className="absolute bottom-full left-0 z-30 mb-1.5 w-28 rounded-card border border-line bg-surface p-1 shadow-card"
+                    >
+                      {["帮我批准", "先问我", "只读分派"].map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          role="option"
+                          aria-selected={option === approval}
+                          onClick={() => {
+                            setApproval(option);
+                            setApprovalOpen(false);
+                          }}
+                          className={`block w-full rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
+                            option === approval ? "bg-accent-weak font-medium text-ink" : "text-ink"
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+              </div>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="select-none text-xs text-ink-muted">合规分派</span>
