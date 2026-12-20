@@ -93,6 +93,39 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const seq = useRef(1);
   const started = messages.length > 0;
+  // Codex 式「选择项目文件夹」：只记录所选文件夹名作为项目上下文，不上传文件
+  const [projectName, setProjectName] = useState("");
+  const dirInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function pickFolder() {
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker?: (options?: { mode?: string }) => Promise<{ name: string }>;
+      }
+    ).showDirectoryPicker;
+    if (picker) {
+      try {
+        const handle = await picker.call(window, { mode: "read" });
+        setProjectName(handle.name);
+      } catch {
+        // 用户取消选择
+      }
+      return;
+    }
+    const el = dirInputRef.current;
+    if (el) {
+      el.setAttribute("webkitdirectory", "");
+      el.setAttribute("directory", "");
+      el.click();
+    }
+  }
+
+  function onDirPicked(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    const name = file?.webkitRelativePath?.split("/")[0] || "";
+    if (name) setProjectName(name);
+    event.target.value = "";
+  }
 
   function send(raw: string) {
     const text = raw.trim();
@@ -106,37 +139,73 @@ export default function ChatPage() {
     setInput("");
   }
 
+  // Codex 式输入框（CR-337）：大圆角白框；上部输入，底部工具条（左：选择项目文件夹，右：圆形 ↑ 发送）
   function composer(extraClass: string) {
     return (
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          send(input);
-        }}
-        className={`${extraClass} flex w-full items-end gap-2 rounded-[22px] border border-line bg-surface py-2.5 pl-4 pr-2.5 shadow-card`}
-      >
-        <textarea
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              send(input);
-            }
+      <div className={`${extraClass} w-full`}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            send(input);
           }}
-          rows={1}
-          placeholder="有什么合规任务需要处理？"
-          className="max-h-40 min-h-[24px] w-full flex-1 resize-none bg-transparent py-1 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
-        />
-        <button
-          type="submit"
-          disabled={!input.trim()}
-          aria-label="发送"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-base leading-none text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-30"
+          className="rounded-[26px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/25"
         >
-          ↑
-        </button>
-      </form>
+          <textarea
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                send(input);
+              }
+            }}
+            rows={2}
+            placeholder="有什么合规任务需要处理？"
+            style={{ outline: "none" }}
+            className="block max-h-56 w-full resize-none bg-transparent px-5 pb-1 pt-4 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
+          />
+          <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => void pickFolder()}
+              title="选择本地文件夹作为项目（仅记录文件夹名，不上传任何文件）"
+              className={`flex max-w-[60%] items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors duration-150 hover:border-ink hover:text-ink ${
+                projectName
+                  ? "border-ink/30 text-ink"
+                  : "border-line text-ink-muted"
+              }`}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              >
+                <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
+              </svg>
+              <span className="truncate">{projectName || "选择项目文件夹"}</span>
+            </button>
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              aria-label="发送"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-base leading-none text-white transition-colors duration-150 hover:bg-ink/90 disabled:bg-line disabled:text-ink-muted"
+            >
+              ↑
+            </button>
+          </div>
+        </form>
+        <input
+          ref={dirInputRef}
+          type="file"
+          className="hidden"
+          onChange={onDirPicked}
+        />
+      </div>
     );
   }
 
