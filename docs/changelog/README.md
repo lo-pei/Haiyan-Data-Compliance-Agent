@@ -470,6 +470,7 @@ docs/changelog/
 | [CR-20261217-325](2026/CR-20261217-325-readme-rewrite.md) | 2026-12-17 | v0.282.2 → v0.282.3 | docs | 重写根目录 README：12 节结构、当前基线（规则集 2026.12.18 / 43 表 / 72 迁移 / 175 路由 / 98 测试文件 795 测试函数 / 23 数据集 / 45 报告 / 325 CR）、快速开始、权限与数据边界、已知限制；新增 README 文件，无接口与迁移变化 | README、docs | A | 生效 |
 | [CR-20261217-326](2026/CR-20261217-326-readme-template-alignment.md) | 2026-12-17 | v0.282.3 → v0.282.4 | docs | 按同账号项目 README 模板重排根目录 README：加粗标语 + shields.io badges + 锚点导航 + 核心约束引用块；12 节与 LexiNote 对齐并补 1.3 当前状态、常用命令/语义通道配置/评测数字表；`---` 分隔、`:---` 表头对齐、结尾署名句；内容同步到规则集 2026.12.18 / 43 表 / 72 迁移 / 175 路由 / 98 测试文件 795 函数 / 326 CR | README、docs | A | 生效 |
 | [CR-20261220-327](2026/CR-20261220-327-remediation-watch-atomic-claim.md) | 2026-12-20 | v0.282.4 → v0.282.5 | fix | 整改巡检原子领取与状态复核（审核报告 P1）：新增 `claim_escalation` / `claim_reminder` 条件更新（`UPDATE … WHERE status IN 开放 AND 标记为空`，仅 `rowcount=1` 才写审计与通知，消除并发重复提醒/升级）；首轮扫描只取 id、领取后 `refresh` 读回、去掉死分支；补原子领取与关闭/已升级跳过用例 | src/idca、tests | A | 生效 |
+| [CR-20261220-328](2026/CR-20261220-328-dpia-successor-unique.md) | 2026-12-20 | v0.282.5 → v0.282.6 | fix | DPIA 再评估版本唯一约束（审核报告 P1 #34）：迁移 0073 加部分唯一索引 `uq_dpia_assessments_successor`（`(tenant_id, previous_id)` WHERE `previous_id IS NOT NULL`，同一评估最多一个后继，首评不受限）；`create_assessment` 移除后继计数预检，改捕获 `IntegrityError` → 422「该评估已有后续版本」；模型同步索引；补唯一约束用例 | src/idca、alembic、tests | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

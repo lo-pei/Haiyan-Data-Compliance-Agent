@@ -360,3 +360,46 @@ async def test_dpia_report_pdf_export(client, tokens, session, monkeypatch):
     )
     assert missing.status_code == 503
     assert missing.json()["code"] == 1009
+
+
+async def test_dpia_successor_unique_constraint(client, session):
+    """数据库层唯一约束：同一评估不允许两个后继版本（并发分叉的最后防线，CR-328）。"""
+    from sqlalchemy import delete
+    from sqlalchemy.exc import IntegrityError
+
+    from idca.platform.models import DpiaAssessment
+
+    base = DpiaAssessment(tenant_id=TENANT_A, title="唯一约束-初评", scenario="general")
+    session.add(base)
+    await session.commit()
+    await session.refresh(base)
+    base_id = base.id
+    first = DpiaAssessment(
+        tenant_id=TENANT_A,
+        title="唯一约束-再评甲",
+        scenario="general",
+        previous_id=base_id,
+        version=2,
+    )
+    session.add(first)
+    await session.commit()
+    await session.refresh(first)
+    first_id = first.id
+
+    duplicate = DpiaAssessment(
+        tenant_id=TENANT_A,
+        title="唯一约束-再评乙",
+        scenario="general",
+        previous_id=base_id,
+        version=2,
+    )
+    session.add(duplicate)
+    with pytest.raises(IntegrityError):
+        await session.commit()
+    await session.rollback()
+
+    # 清理本用例数据，避免影响共享测试库中的其它评估
+    await session.execute(
+        delete(DpiaAssessment).where(DpiaAssessment.id.in_([base_id, first_id]))
+    )
+    await session.commit()

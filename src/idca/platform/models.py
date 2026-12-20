@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -1012,6 +1013,15 @@ class DpiaAssessment(Base):
     __tablename__ = "dpia_assessments"
     __table_args__ = (
         Index("ix_dpia_assessments_tenant_created", "tenant_id", "created_at"),
+        # 一个评估最多一个后继版本（防并发分叉，CR-328）；首评 previous_id 为空不受约束
+        Index(
+            "uq_dpia_assessments_successor",
+            "tenant_id",
+            "previous_id",
+            unique=True,
+            sqlite_where=text("previous_id IS NOT NULL"),
+            postgresql_where=text("previous_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

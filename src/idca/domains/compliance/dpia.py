@@ -13,6 +13,7 @@ from pathlib import Path
 
 import yaml
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.reviews.report import (
@@ -147,16 +148,6 @@ async def create_assessment(
             raise LookupError("上一次评估不存在")
         if previous.scenario != scenario:
             raise ValueError("再评估需保持与原评估相同的场景")
-        successors = await session.scalar(
-            select(func.count())
-            .select_from(DpiaAssessment)
-            .where(
-                DpiaAssessment.tenant_id == tenant_id,
-                DpiaAssessment.previous_id == previous.id,
-            )
-        )
-        if int(successors or 0) > 0:
-            raise ValueError("该评估已有后续版本，请基于最新版本再评估")
         version = int(previous.version or 1) + 1
 
     payload = evaluate(template or load_template(), scenario, answers)
@@ -176,7 +167,12 @@ async def create_assessment(
         created_by=created_by,
     )
     session.add(item)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        # 部分唯一索引 uq_dpia_assessments_successor 兜底：并发再评估时只有一个能落库
+        await session.rollback()
+        raise ValueError("该评估已有后续版本，请基于最新版本再评估") from exc
     await session.refresh(item)
     return item
 
