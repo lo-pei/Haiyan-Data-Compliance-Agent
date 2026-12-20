@@ -106,7 +106,7 @@ function routeIntent(raw: string): Reply {
 
 function TooltipHint({ label, shortcut }: { label: string; shortcut?: string }) {
   return (
-    <span className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 py-1 text-[11px] font-normal text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+    <span className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 py-1 text-xs font-normal text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
       {label}
       {shortcut ? (
         <span className="rounded-control bg-white/15 px-1.5 py-0.5 font-mono text-[10px] text-white/90">
@@ -372,9 +372,9 @@ export default function ChatPage() {
                                 </span>
                               ) : null}
                             </span>
-                            <span className="font-mono text-[11px] text-ink-muted">{item.rate}</span>
+                            <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
                             {item.id === modelId ? (
-                              <span className="text-[11px] text-[#0a8f6c]">✓</span>
+                              <span className="text-xs text-[#0a8f6c]">✓</span>
                             ) : (
                               <span className="w-[11px]" />
                             )}
@@ -396,9 +396,9 @@ export default function ChatPage() {
                             <span className="flex-1 truncate text-ink">
                               {customModel.name || "自定义模型"}
                             </span>
-                            <span className="font-mono text-[11px] text-ink-muted">自定义</span>
+                            <span className="font-mono text-xs text-ink-muted">自定义</span>
                             {modelId === "custom" ? (
-                              <span className="text-[11px] text-[#0a8f6c]">✓</span>
+                              <span className="text-xs text-[#0a8f6c]">✓</span>
                             ) : (
                               <span className="w-[11px]" />
                             )}
@@ -545,7 +545,7 @@ export default function ChatPage() {
               onClick={(event) => event.stopPropagation()}
             >
               <h2 className="font-serif text-base text-ink">配置自定义模型</h2>
-              <p className="mt-1 text-[11px] text-ink-muted">
+              <p className="mt-1 text-xs text-ink-muted">
                 使用自己的 API：配置只保存在本机浏览器，不会上传服务器。
               </p>
               <div className="mt-3 space-y-2.5">
@@ -613,8 +613,8 @@ export default function ChatPage() {
   return (
     <AppShell active="chat">
       {!started ? (
-        <div className="flex min-h-[calc(100vh-200px)] flex-col items-center">
-          <div className="flex flex-1 flex-col items-center justify-center gap-5 pb-10">
+        <div className="flex min-h-[calc(100vh-170px)] flex-col items-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-4 pt-2">
             <svg
               viewBox="0 0 48 48"
               fill="none"
@@ -622,7 +622,7 @@ export default function ChatPage() {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="h-12 w-12 text-ink-muted/50"
+              className="h-10 w-10 text-ink-muted/50"
               aria-hidden="true"
             >
               <circle cx="24" cy="24" r="18.5" />
@@ -635,8 +635,8 @@ export default function ChatPage() {
           {composer("max-w-[760px]")}
         </div>
       ) : (
-        <div className="mx-auto flex min-h-[calc(100vh-200px)] w-full max-w-[760px] flex-col">
-          <div className="flex-1 space-y-4 py-2">
+        <div className="mx-auto flex min-h-[calc(100vh-180px)] w-full max-w-[760px] flex-col">
+          <div className="flex-1 space-y-3 py-1">
             {messages.map((message) =>
               message.role === "user" ? (
                 <div key={message.id} className="flex justify-end">
@@ -649,13 +649,13 @@ export default function ChatPage() {
                   key={message.id}
                   className="max-w-[620px] rounded-card border border-line bg-surface px-4 py-3 shadow-card"
                 >
-                  <div className="select-none text-[11px] text-ink-muted">
+                  <div className="select-none text-xs text-ink-muted">
                     IDCA 合规助手 · 意图识别
                   </div>
                   <div className="mt-1 font-serif text-base text-ink">
                     {message.reply?.title}
                   </div>
-                  <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
+                  <p className="mt-1 text-sm leading-relaxed text-ink-muted">
                     {message.reply?.body}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -677,7 +677,7 @@ export default function ChatPage() {
               ),
             )}
           </div>
-          <div className="pb-2">{composer("")}</div>
+          <div className="pb-1">{composer("")}</div>
         </div>
       )}
     </AppShell>

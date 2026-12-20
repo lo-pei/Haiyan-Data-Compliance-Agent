@@ -173,7 +173,7 @@ function SideRow({
   return (
     <Link
       href={href}
-      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] transition-colors duration-150 ${
+      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-sm transition-colors duration-150 ${
         active
           ? "bg-side-active font-medium text-ink"
           : muted
@@ -337,7 +337,7 @@ export default function AppShell({
               新建任务
             </Link>
             <div className="my-1 border-t border-line" />
-            <div className="px-2 pb-1 pt-0.5 text-[11px] text-ink-muted">项目</div>
+            <div className="px-2 pb-1 pt-0.5 text-xs text-ink-muted">项目</div>
             {modules.map((item) => (
               <Link
                 key={item.key}
@@ -369,17 +369,18 @@ export default function AppShell({
         <div className="flex items-center justify-between px-4 pb-2 pt-4">
           <Link href="/" className="flex items-baseline gap-2">
             <span className="font-mono text-[15px] tracking-[0.2em] text-ink">IDCA</span>
-            <span className="text-[11px] text-side-muted">智能数据合规</span>
+            <span className="text-xs text-side-muted">智能数据合规</span>
           </Link>
         </div>
 
         <div className="space-y-0.5 px-2.5">
-          <SideRow href="/" label="对话" icon="chat" active={active === "chat"} />
+          <SideRow href="/" label="对话" icon="chat" active={false} />
+          {/* CR-343：仅对话页例外——「对话」项不加重背景 */}
           <SideRow href="/new" label="新建任务" icon="compose" active={active === "new"} />
         </div>
 
         <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
-          <div className="px-2.5 pb-1 text-[11px] text-side-muted">项目</div>
+          <div className="px-2.5 pb-1 text-xs text-side-muted">项目</div>
           <div className="space-y-0.5">
             {modules.map((item) => (
               <SideRow
@@ -394,14 +395,14 @@ export default function AppShell({
 
           {history.length > 0 ? (
             <>
-              <div className="mt-5 px-2.5 pb-1 text-[11px] text-side-muted">历史对话</div>
+              <div className="mt-5 px-2.5 pb-1 text-xs text-side-muted">历史对话</div>
               <div className="space-y-0.5">
                 {history.map((item) => (
                   <Link
                     key={item.id}
                     href={`/reviews/${item.id}`}
                     title={item.document_filename}
-                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[12px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-xs text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
                   >
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -432,10 +433,10 @@ export default function AppShell({
                 adminArea ? "bg-side-active" : ""
               }`}
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink/10 text-[11px] font-medium text-ink">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink/10 text-xs font-medium text-ink">
                 {avatarChar}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[13px] text-side-ink">
+              <span className="min-w-0 flex-1 truncate text-sm text-side-ink">
                 {displayName}
               </span>
             </summary>
@@ -450,7 +451,7 @@ export default function AppShell({
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10 xl:px-12">
+        <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">
           {children}
         </div>
       </main>

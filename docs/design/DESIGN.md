@@ -72,11 +72,11 @@
 | --- | --- | --- | --- |
 | 页面标题 | `"Noto Serif SC", "Songti SC", serif` | 28 / 1.3 | 600 |
 | 区块标题 | 同上 | 18 / 1.4 | 600 |
-| 正文 | `"Noto Sans SC", system-ui, sans-serif` | 14 / 1.6 | 400 |
-| 辅助说明 | 同上 | 12 / 1.5 | 400 |
+| 正文 | `"Noto Sans SC", system-ui, sans-serif` | 15 / 1.6 | 400 |
+| 辅助说明 | 同上 | 13 / 1.5 | 400 |
 | 条款号 / 数据 | `ui-monospace, "SFMono-Regular", monospace` | 13 / 1.5 | 500 |
 
-衬线标题 + 无衬线正文，表达「法律文本」的权威感；编号等宽，方便逐条比对。这与 Impeccable 反对的「全站 Inter」是相反方向。
+衬线标题 + 无衬线正文，表达「法律文本」的权威感；编号等宽，方便逐条比对。这与 Impeccable 反对的「全站 Inter」是相反方向。字号令牌统一抬高（CR-343）：`--text-xs 13px`、`--text-sm 15px`，正文基准 15px；组件不得再用 11px 以下小字。
 
 ---
 

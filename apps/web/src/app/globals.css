@@ -26,6 +26,12 @@
   --font-serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
   --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  /* 字号整体抬高（CR-343）：正文 15、辅助 13（原 14 / 12） */
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-xl: 22px;
+  --text-2xl: 26px;
 }
 
 /* WorkBuddy 配色（CR-330）：冷浅灰蓝底 + 藏蓝主色 + 金色点缀；语义色与主色分离 */
@@ -60,7 +66,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
