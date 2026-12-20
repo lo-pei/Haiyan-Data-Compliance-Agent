@@ -478,6 +478,7 @@ docs/changelog/
 | [CR-20261220-333](2026/CR-20261220-333-dev-indicator-hidden.md) | 2026-12-20 | v0.285.0 → v0.285.1 | chore | 隐藏开发态 Next.js DevTools 指示器（左下角圆形 N，会盖住侧栏账号区）：`next.config.ts` 加 `devIndicators: false`（试过 position: bottom-right 无效）；仅开发态，生产无变化 | apps/web、docs | A | 生效 |
 | [CR-20261220-334](2026/CR-20261220-334-chat-start-window.md) | 2026-12-20 | v0.285.1 → v0.286.0 | feat | 对话页（Codex 式 agent 开始窗口）：根路径 `/` 改为居中标题 + 大输入框 + 6 个建议 chips 的开始窗口，发送后进入对话态（用户气泡 + 意图识别卡 + 入口按钮），确定性关键词意图路由（出境/DPIA/产品/事件/整改/资产/审计/法规/文档）；原工作台 `page.tsx` 迁至 `/workbench` 并在侧栏「项目」新增「文档审查」；`reviews/[id]` 返回链接与 `/new` 同步；「对话」激活态改 `chat` | apps/web、docs | A | 生效 |
 | [CR-20261220-335](2026/CR-20261220-335-ui-select-none-account-compact.md) | 2026-12-20 | v0.286.0 → v0.286.1 | fix | 交互文字不可选中：`@layer base` 对 button/summary/label/nav/aside/header 设 `user-select:none`，对话页标题/提示加 `select-none`（双击不再弹翻译浮层，正文仍可选中）；账号区去掉「⋯」并改单行紧凑（24px 头像 + 仅显示名，行高 ~54→36px，邮箱移入 title）；DESIGN.md 增「文字选中规范」 | apps/web、docs | A | 生效 |
+| [CR-20261220-336](2026/CR-20261220-336-chat-page-minimal.md) | 2026-12-20 | v0.286.1 → v0.286.2 | fix | 对话开始窗口极简化（奥卡姆剃刀）：去掉副标题、免责小字、6 个建议 chips、Enter 提示，只留一句标题「今天要处理什么合规任务？」+ 单行输入框 + 圆形 ↑ 发送键（placeholder「有什么合规任务需要处理？」）；意图路由与对话态不变 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

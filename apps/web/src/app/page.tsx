@@ -5,19 +5,10 @@ import { useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 
-// Codex 式「对话」开始窗口（CR-334）：描述任务 → 意图识别 → 带到对应流程入口
+// Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
 type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
 type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
-
-const SUGGESTIONS = [
-  { label: "审查一份隐私政策", text: "审查一份隐私政策文档" },
-  { label: "检查产品网页是否合规", text: "检查一个产品网站的个人信息收集是否合规" },
-  { label: "数据出境走什么路径", text: "我们的数据要出境到新加坡，应该走安全评估还是标准合同备案？" },
-  { label: "做一次影响评估", text: "新建一次个人信息保护影响评估（DPIA）" },
-  { label: "查个人信息保护法条文", text: "查一下个人信息保护法第 13 条" },
-  { label: "处理一起安全事件", text: "发生了一起数据泄露事件，需要登记并判断是否要通知监管" },
-];
 
 function routeIntent(raw: string): Reply {
   const text = raw.toLowerCase();
@@ -122,7 +113,7 @@ export default function ChatPage() {
           event.preventDefault();
           send(input);
         }}
-        className={`${extraClass} w-full rounded-[22px] border border-line bg-surface px-4 pb-3 pt-3 shadow-card`}
+        className={`${extraClass} flex w-full items-end gap-2 rounded-[22px] border border-line bg-surface py-2.5 pl-4 pr-2.5 shadow-card`}
       >
         <textarea
           value={input}
@@ -133,22 +124,18 @@ export default function ChatPage() {
               send(input);
             }
           }}
-          rows={2}
-          placeholder="描述你的合规任务，例如：审查一份隐私政策 / 检查某网站的个人信息收集 / 数据出境走什么路径…"
-          className="w-full resize-none bg-transparent text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
+          rows={1}
+          placeholder="有什么合规任务需要处理？"
+          className="max-h-40 min-h-[24px] w-full flex-1 resize-none bg-transparent py-1 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
         />
-        <div className="mt-1 flex items-center justify-between gap-3">
-          <span className="select-none text-[11px] text-ink-muted">
-            IDCA 合规助手 · 只做任务分派，不会直接改动任何数据
-          </span>
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            className="h-8 shrink-0 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
-          >
-            发送
-          </button>
-        </div>
+        <button
+          type="submit"
+          disabled={!input.trim()}
+          aria-label="发送"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-base leading-none text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-30"
+        >
+          ↑
+        </button>
       </form>
     );
   }
@@ -156,26 +143,11 @@ export default function ChatPage() {
   return (
     <AppShell active="chat">
       {!started ? (
-        <div className="flex min-h-[calc(100vh-220px)] flex-col items-center justify-center py-8">
-          <h1 className="select-none font-serif text-[28px] leading-tight text-ink">
+        <div className="flex min-h-[calc(100vh-220px)] flex-col items-center justify-center pb-16">
+          <h1 className="select-none font-serif text-[30px] leading-tight text-ink">
             今天要处理什么合规任务？
           </h1>
-          <p className="mt-2 select-none text-xs text-ink-muted">
-            描述你的任务，我会把你带到对应流程；也可以直接查询法规条文。
-          </p>
           {composer("mt-8 max-w-[720px]")}
-          <div className="mt-5 flex max-w-[720px] flex-wrap justify-center gap-2">
-            {SUGGESTIONS.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => send(item.text)}
-                className="rounded-full border border-line px-3 py-1.5 text-xs text-ink-muted transition-colors duration-150 hover:border-ink hover:text-ink"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
         </div>
       ) : (
         <div className="mx-auto flex min-h-[calc(100vh-200px)] w-full max-w-[760px] flex-col">
@@ -220,12 +192,7 @@ export default function ChatPage() {
               ),
             )}
           </div>
-          <div className="pb-2">
-            {composer("")}
-            <p className="mt-1.5 select-none text-center text-[11px] text-ink-muted">
-              Enter 发送 · Shift+Enter 换行
-            </p>
-          </div>
+          <div className="pb-2">{composer("")}</div>
         </div>
       )}
     </AppShell>
