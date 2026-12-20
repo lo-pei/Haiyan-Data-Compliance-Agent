@@ -10,48 +10,45 @@ type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
 type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
 
-// 模型选择器（CR-341/349）：内置模型 + 倍率，按「通用 / 国产 / 海外」分组；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
-type ModelGroupKey = "general" | "cn" | "global";
-type ModelOption = { id: string; name: string; rate: string; group: ModelGroupKey };
+// 模型选择器（CR-341/349/350）：内置模型 + 倍率，目前只展示国内模型，按首字母 A–Z 分组；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
+type ModelOption = { id: string; name: string; rate: string; letter: string };
 const MODEL_KEY = "idca.model";
 const CUSTOM_MODEL_KEY = "idca.customModel";
 const DEFAULT_MODEL_ID = "deepseek-flash";
-const MODEL_GROUPS: { key: ModelGroupKey; label: string }[] = [
-  { key: "general", label: "通用" },
-  { key: "cn", label: "国产" },
-  { key: "global", label: "海外" },
-];
 const MODELS: ModelOption[] = [
-  // 通用
-  { id: "balanced", name: "均衡", rate: "0.50x", group: "general" },
-  { id: "ultimate", name: "极致", rate: "1.00x", group: "general" },
-  { id: "hy4", name: "Hy4", rate: "0.29x", group: "general" },
-  { id: "hy4-flash", name: "Hy4 flash", rate: "0.00x", group: "general" },
-  // 国产
-  { id: "deepseek-v4.1", name: "DeepSeek-V4.1", rate: "0.45x", group: "cn" },
-  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", rate: "0.11x", group: "cn" },
-  { id: "qwen3.5-max", name: "Qwen3.5-Max", rate: "0.60x", group: "cn" },
-  { id: "qwen3.5-plus", name: "Qwen3.5-Plus", rate: "0.25x", group: "cn" },
-  { id: "kimi-k2.5", name: "Kimi K2.5", rate: "0.40x", group: "cn" },
-  { id: "doubao-seed-2.0", name: "Doubao-Seed-2.0", rate: "0.22x", group: "cn" },
-  { id: "ernie-5.0", name: "文心 5.0", rate: "0.35x", group: "cn" },
-  { id: "step-3", name: "Step-3", rate: "0.20x", group: "cn" },
-  { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x", group: "cn" },
-  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x", group: "cn" },
-  { id: "glm-5.4", name: "GLM-5.4", rate: "0.69x", group: "cn" },
-  { id: "glm-5.3", name: "GLM-5.3", rate: "0.69x", group: "cn" },
-  // 海外
-  { id: "gpt-5.2", name: "GPT-5.2", rate: "1.20x", group: "global" },
-  { id: "gpt-5.2-mini", name: "GPT-5.2 mini", rate: "0.30x", group: "global" },
-  { id: "claude-opus-5.5", name: "Claude Opus 5.5", rate: "1.10x", group: "global" },
-  { id: "claude-sonnet-5.5", name: "Claude Sonnet 5.5", rate: "0.55x", group: "global" },
-  { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", rate: "0.15x", group: "global" },
-  { id: "gemini-3-pro", name: "Gemini 3 Pro", rate: "0.65x", group: "global" },
-  { id: "gemini-3-flash", name: "Gemini 3 Flash", rate: "0.12x", group: "global" },
-  { id: "grok-4.1", name: "Grok 4.1", rate: "0.70x", group: "global" },
-  { id: "mistral-large-3", name: "Mistral Large 3", rate: "0.50x", group: "global" },
-  { id: "llama-4.1-405b", name: "Llama 4.1 405B", rate: "0.40x", group: "global" },
+  { id: "baichuan-4", name: "Baichuan-4", rate: "0.16x", letter: "B" },
+  { id: "deepseek-v4.1", name: "DeepSeek-V4.1", rate: "0.45x", letter: "D" },
+  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", rate: "0.11x", letter: "D" },
+  { id: "deepseek-r2", name: "DeepSeek-R2", rate: "0.55x", letter: "D" },
+  { id: "doubao-seed-2.0", name: "Doubao-Seed-2.0", rate: "0.22x", letter: "D" },
+  { id: "doubao-seed-2.0-mini", name: "Doubao-Seed-2.0-mini", rate: "0.08x", letter: "D" },
+  { id: "glm-5.4", name: "GLM-5.4", rate: "0.69x", letter: "G" },
+  { id: "glm-5.3", name: "GLM-5.3", rate: "0.69x", letter: "G" },
+  { id: "glm-5.4-air", name: "GLM-5.4-Air", rate: "0.25x", letter: "G" },
+  { id: "hy4", name: "Hy4", rate: "0.29x", letter: "H" },
+  { id: "hy4-flash", name: "Hy4 flash", rate: "0.00x", letter: "H" },
+  { id: "kimi-k2.5", name: "Kimi K2.5", rate: "0.40x", letter: "K" },
+  { id: "kimi-k2.5-thinking", name: "Kimi K2.5-Thinking", rate: "0.90x", letter: "K" },
+  { id: "longcat-flash", name: "LongCat-Flash", rate: "0.10x", letter: "L" },
+  { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x", letter: "M" },
+  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x", letter: "M" },
+  { id: "minimax-m4-pro", name: "MiniMax-M4-Pro", rate: "0.80x", letter: "M" },
+  { id: "mimo-7b", name: "MiMo-7B", rate: "0.06x", letter: "M" },
+  { id: "pangu-5", name: "Pangu-5", rate: "0.30x", letter: "P" },
+  { id: "qwen3.5-max", name: "Qwen3.5-Max", rate: "0.60x", letter: "Q" },
+  { id: "qwen3.5-plus", name: "Qwen3.5-Plus", rate: "0.25x", letter: "Q" },
+  { id: "qwen3.5-flash", name: "Qwen3.5-Flash", rate: "0.12x", letter: "Q" },
+  { id: "qwen3.5-coder", name: "Qwen3.5-Coder", rate: "0.30x", letter: "Q" },
+  { id: "step-3", name: "Step-3", rate: "0.20x", letter: "S" },
+  { id: "spark-5.0", name: "Spark-5.0", rate: "0.25x", letter: "S" },
+  { id: "skywork-3", name: "Skywork-3", rate: "0.28x", letter: "S" },
+  { id: "sensenova-v6", name: "SenseNova-V6", rate: "0.33x", letter: "S" },
+  { id: "ernie-5.0", name: "文心 5.0", rate: "0.35x", letter: "W" },
+  { id: "xverse-a5", name: "XVERSE-A5", rate: "0.18x", letter: "X" },
+  { id: "yi-large", name: "Yi-Large", rate: "0.30x", letter: "Y" },
+  { id: "yi-lightning", name: "Yi-Lightning", rate: "0.10x", letter: "Y" },
 ];
+const MODEL_LETTERS = Array.from(new Set(MODELS.map((item) => item.letter))).sort();
 
 // 默认权限（CR-346）：按 Codex 审批模式菜单重做——标题 + 三档（请求批准 / 帮我批准 / 完全访问权限警告色）
 type ApprovalOption = {
@@ -236,28 +233,39 @@ function ModelMark({ id }: { id: string }) {
         </svg>
       );
     case "deepseek-v4.1":
-    case "deepseek-flash": // DeepSeek：浪纹 + 圆点
+    case "deepseek-flash":
+    case "deepseek-r2": // DeepSeek：浪纹 + 圆点
       return (
         <svg {...props}>
           <path d="M1.8 10.6c2.1-4.1 4.1-4.1 6.2 0s4.1 4.1 6.2 0" />
           <circle cx="11.6" cy="4.6" r="1.3" />
         </svg>
       );
+    case "baichuan-4": // 百川：三条竖流
+      return (
+        <svg {...props}>
+          <path d="M5 3.2v9.6M8 4.2v8M11 3.2v9.6" />
+        </svg>
+      );
     case "qwen3.5-max":
-    case "qwen3.5-plus": // 通义千问：圆环 + 尾钩（Q）
+    case "qwen3.5-plus":
+    case "qwen3.5-flash":
+    case "qwen3.5-coder": // 通义千问：圆环 + 尾钩（Q）
       return (
         <svg {...props}>
           <circle cx="7.5" cy="7.8" r="4.6" />
           <path d="M10.9 11.2l2.7 2.6" />
         </svg>
       );
-    case "kimi-k2.5": // Kimi：K
+    case "kimi-k2.5":
+    case "kimi-k2.5-thinking": // Kimi：K
       return (
         <svg {...props}>
           <path d="M4.2 2.8v10.4M4.4 8l6.8-5.2M4.4 8l7 5.2" />
         </svg>
       );
-    case "doubao-seed-2.0": // 豆包：豆形椭圆
+    case "doubao-seed-2.0":
+    case "doubao-seed-2.0-mini": // 豆包：豆形椭圆
       return (
         <svg {...props}>
           <ellipse cx="8" cy="8" rx="4.9" ry="3.2" transform="rotate(-28 8 8)" />
@@ -276,7 +284,8 @@ function ModelMark({ id }: { id: string }) {
         </svg>
       );
     case "minimax-m4":
-    case "minimax-m4-fast": // MiniMax：双峰 M（高速版加一条速度线）
+    case "minimax-m4-fast":
+    case "minimax-m4-pro": // MiniMax：双峰 M（高速版加一条速度线）
       return (
         <svg {...props}>
           <path d="M2.5 12V4.6l2.75 3.6L8 4.6l2.75 3.6L13.5 4.6V12" />
@@ -284,50 +293,63 @@ function ModelMark({ id }: { id: string }) {
         </svg>
       );
     case "glm-5.4":
-    case "glm-5.3": // GLM：Z
+    case "glm-5.3":
+    case "glm-5.4-air": // GLM：Z
       return (
         <svg {...props}>
           <path d="M3.8 3.4h8.4L3.8 12.6h8.4" />
         </svg>
       );
-    case "gpt-5.2":
-    case "gpt-5.2-mini": // GPT：双环结
+    case "longcat-flash": // 美团 LongCat：猫头轮廓
       return (
         <svg {...props}>
-          <path d="M8 2.4a5.6 5.6 0 1 0 5.6 5.6M8 5.4a2.6 2.6 0 1 0 2.6 2.6" />
+          <path d="M3.6 6.4L4.4 3l3.1 2.2h1L11.6 3l.8 3.4v2.9a4.1 4.1 0 0 1-4.1 4.1h-.6A4.1 4.1 0 0 1 3.6 9.3z" />
+          <path d="M6.4 8.4v.2M9.6 8.4v.2" />
         </svg>
       );
-    case "claude-opus-5.5":
-    case "claude-sonnet-5.5":
-    case "claude-haiku-5.5": // Claude：六芒星号线
+    case "mimo-7b": // 小米 MiMo：芯片
       return (
         <svg {...props}>
-          <path d="M8 2.2v11.6M3 5.1l10 5.8M13 5.1L3 10.9" />
+          <rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.6" />
+          <path d="M8 2.2v2M8 11.8v2M2.2 8h2M11.8 8h2" />
         </svg>
       );
-    case "gemini-3-pro":
-    case "gemini-3-flash": // Gemini：四角星芒
+    case "pangu-5": // 华为盘古：P
       return (
         <svg {...props}>
-          <path d="M8 1.6c.5 3.5 2.9 5.9 6.4 6.4-3.5.5-5.9 2.9-6.4 6.4-.5-3.5-2.9-5.9-6.4-6.4 3.5-.5 5.9-2.9 6.4-6.4z" />
+          <path d="M5 13V3.4h3.1a2.5 2.5 0 0 1 0 5H5" />
         </svg>
       );
-    case "grok-4.1": // Grok：交叉斜线
+    case "spark-5.0": // 讯飞星火：四角星
+      return (
+        <svg {...props}>
+          <path d="M8 2l1.4 4.6L14 8l-4.6 1.4L8 14l-1.4-4.6L2 8l4.6-1.4z" />
+        </svg>
+      );
+    case "skywork-3": // 天工：云
+      return (
+        <svg {...props}>
+          <path d="M3.2 11.6h8.4a2.2 2.2 0 0 0 .3-4.4 4 4 0 0 0-7.6-1A2.6 2.6 0 0 0 3.2 11.6z" />
+        </svg>
+      );
+    case "sensenova-v6": // 商汤日日新：太阳
+      return (
+        <svg {...props}>
+          <circle cx="8" cy="8" r="2.2" />
+          <path d="M8 2.4v1.6M8 12v1.6M2.4 8h1.6M12 8h1.6M4.2 4.2l1.1 1.1M10.7 10.7l1.1 1.1M11.8 4.2l-1.1 1.1M5.3 10.7l-1.1 1.1" />
+        </svg>
+      );
+    case "xverse-a5": // 元象 XVERSE：X
       return (
         <svg {...props}>
           <path d="M3.6 3.2l8.8 9.6M12.4 3.2l-8.8 9.6" />
         </svg>
       );
-    case "mistral-large-3": // Mistral：三级条纹
+    case "yi-large":
+    case "yi-lightning": // 零一万物 Yi：Y
       return (
         <svg {...props}>
-          <path d="M3 4.8h10M4.6 8h6.8M6.6 11.2h2.8" />
-        </svg>
-      );
-    case "llama-4.1-405b": // Llama：无限环
-      return (
-        <svg {...props}>
-          <path d="M8 8c-1.3-2.2-2.4-3.2-3.7-3.2-1.5 0-2.5 1.3-2.5 3.2s1 3.2 2.5 3.2C5.6 11.2 6.7 10.2 8 8zm0 0c1.3-2.2 2.4-3.2 3.7-3.2 1.5 0 2.5 1.3 2.5 3.2s-1 3.2-2.5 3.2c-1.3 0-2.4-1-3.7-3.2z" />
+          <path d="M3.6 3L8 8.2 12.4 3M8 8.2V13" />
         </svg>
       );
     default: // 自定义模型：滑杆
@@ -590,12 +612,12 @@ export default function ChatPage() {
                       className="absolute bottom-full right-0 z-30 mb-1.5 w-72 rounded-card border border-line bg-surface p-1.5 shadow-card"
                     >
                       <div className="max-h-72 overflow-y-auto">
-                        {MODEL_GROUPS.map((group) => (
-                          <div key={group.key}>
+                        {MODEL_LETTERS.map((letter) => (
+                          <div key={letter}>
                             <div className="px-2 pb-1 pt-1.5 text-[12px] leading-none text-ink-muted">
-                              {group.label}
+                              {letter}
                             </div>
-                            {MODELS.filter((item) => item.group === group.key).map((item) => (
+                            {MODELS.filter((item) => item.letter === letter).map((item) => (
                               <button
                                 key={item.id}
                                 type="button"
