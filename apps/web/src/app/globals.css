@@ -127,3 +127,54 @@ a:focus-visible,
     animation: none;
   }
 }
+
+/* 进入程序的开屏画面（CR-358）：固定盖住全屏，离开时淡出；减少动态偏好下不动画 */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  transition:
+    opacity 300ms ease,
+    visibility 300ms ease;
+}
+
+.app-splash-leaving {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.app-splash-mark {
+  animation: splash-float 900ms ease-in-out infinite alternate;
+}
+
+.app-splash-arc {
+  transform-origin: 24px 24px;
+  animation: splash-spin 900ms linear infinite;
+}
+
+@keyframes splash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splash-float {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-splash-mark,
+  .app-splash-arc {
+    animation: none;
+  }
+}
