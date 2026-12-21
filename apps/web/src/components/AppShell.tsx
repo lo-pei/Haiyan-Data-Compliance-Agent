@@ -212,26 +212,26 @@ function AccountAvatar({
   );
 }
 
-// 剩余额度环（CR-357）：圈内弧长 = 剩余比例；使用未过半蓝色、过半橙色、剩余 ≤25% 橙红色
+// 剩余额度环（CR-357/360）：圈内弧长 = 剩余比例；使用未过半蓝色、过半橙色、剩余 ≤25% 橙红色；尺寸缩小到 14px
 function QuotaRing({ quota }: { quota: AccountQuota | null }) {
   if (!quota || quota.optimize_daily_quota <= 0) return null;
   const limit = quota.optimize_daily_quota;
   const usedRatio = Math.min(1, Math.max(0, quota.optimize_used_today / limit));
   const remainingRatio = 1 - usedRatio;
   const color = usedRatio >= 0.75 ? "#e0531f" : usedRatio >= 0.5 ? "#d98a1c" : "#3d7fd6";
-  const radius = 8;
+  const radius = 6;
   const circumference = 2 * Math.PI * radius;
   return (
-    <span className="group relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 20 20" className="h-5 w-5 -rotate-90" aria-hidden="true">
-        <circle cx="10" cy="10" r={radius} fill="none" stroke="#e6e2db" strokeWidth="2.4" />
+    <span className="group relative inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90" aria-hidden="true">
+        <circle cx="8" cy="8" r={radius} fill="none" stroke="#e6e2db" strokeWidth="2" />
         <circle
-          cx="10"
-          cy="10"
+          cx="8"
+          cy="8"
           r={radius}
           fill="none"
           stroke={color}
-          strokeWidth="2.4"
+          strokeWidth="2"
           strokeLinecap="round"
           strokeDasharray={`${circumference * remainingRatio} ${circumference}`}
         />
@@ -521,8 +521,8 @@ export default function AppShell({
               aria-haspopup="menu"
               aria-expanded={accountOpen}
               title={user?.email || ""}
-              className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-side-hover ${
-                accountOpen ? "bg-side-active" : ""
+              className={`flex w-full items-center gap-2 rounded-[12px] border bg-white px-2.5 py-2 text-left transition-colors duration-150 ${
+                accountOpen ? "border-[#2f6fe0]" : "border-side-line hover:border-[#c9c5bd]"
               }`}
             >
               <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
