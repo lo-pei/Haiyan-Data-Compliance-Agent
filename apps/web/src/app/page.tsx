@@ -131,108 +131,18 @@ const APPROVAL_OPTIONS: ApprovalOption[] = [
 const PERMISSION_KEY = "idca.permission";
 
 // 快捷操作 · MCP 连接器默认列表（CR-359）：开关状态存本机 localStorage（idca.mcpConnectors）
-// 图标（CR-361）用自绘线性图形的圆角方块（McpLogo），不复用第三方商标
+// 图标（CR-363）：改用各官网正版 favicon / logo，本地打包在 apps/web/public/mcp-logos/（不依赖外链）
 const MCP_KEY = "idca.mcpConnectors";
 const MCP_CONNECTORS = [
-  { id: "pkulaw", name: "北大法宝 · 法律智能检索", glyph: "法", tint: "#b42318" },
-  { id: "qcc", name: "企查查", glyph: "企", tint: "#2563eb" },
-  { id: "huayu", name: "华宇元典法律数据", glyph: "华", tint: "#0e8fa8" },
-  { id: "ima", name: "ima 知识库", glyph: "i", tint: "#10a25a" },
-  { id: "tencent-docs", name: "腾讯文档", glyph: "文", tint: "#3478f6" },
-  { id: "tencent-meeting", name: "腾讯会议", glyph: "会", tint: "#2b7fff" },
-  { id: "github", name: "GitHub", glyph: "G", tint: "#24292f" },
-  { id: "tdx", name: "通达信", glyph: "信", tint: "#c0392b" },
+  { id: "pkulaw", name: "北大法宝 · 法律智能检索", logo: "/mcp-logos/pkulaw.png" },
+  { id: "qcc", name: "企查查", logo: "/mcp-logos/qcc.png" },
+  { id: "huayu", name: "华宇元典法律数据", logo: "/mcp-logos/huayu.png" },
+  { id: "ima", name: "ima 知识库", logo: "/mcp-logos/ima.svg" },
+  { id: "tencent-docs", name: "腾讯文档", logo: "/mcp-logos/tencent-docs.png" },
+  { id: "tencent-meeting", name: "腾讯会议", logo: "/mcp-logos/tencent-meeting.png" },
+  { id: "github", name: "GitHub", logo: "/mcp-logos/github.png" },
+  { id: "tdx", name: "通达信", logo: "/mcp-logos/tdx.png" },
 ];
-
-function McpLogo({ id, tint, glyph }: { id: string; tint: string; glyph: string }) {
-  const props = {
-    viewBox: "0 0 16 16",
-    fill: "none",
-    stroke: "#ffffff",
-    strokeWidth: 1.4,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    className: "h-3 w-3",
-    "aria-hidden": true,
-  };
-  let mark: React.ReactNode;
-  switch (id) {
-    case "pkulaw": // 天平
-      mark = (
-        <svg {...props}>
-          <path d="M8 2.8v9.4M5 12.2h6M8 4.2L3.8 5.6M8 4.2l4.2 1.4" />
-          <path d="M3.8 5.6L2.3 8.8h3zM12.2 5.6l-1.5 3.2h3z" />
-        </svg>
-      );
-      break;
-    case "qcc": // 放大镜
-      mark = (
-        <svg {...props}>
-          <circle cx="7" cy="7" r="3.4" />
-          <path d="M9.6 9.6L13 13" />
-        </svg>
-      );
-      break;
-    case "huayu": // 法典书页
-      mark = (
-        <svg {...props}>
-          <path d="M3 3.6h3.8A1.6 1.6 0 0 1 8.4 5.2v7.2a1.3 1.3 0 0 0-1.3-1.2H3z" />
-          <path d="M13 3.6H9.2a1.6 1.6 0 0 0-1.6 1.6v7.2a1.3 1.3 0 0 1 1.3-1.2H13z" />
-        </svg>
-      );
-      break;
-    case "ima": // 知识星点
-      mark = (
-        <svg {...props}>
-          <path d="M8 2.4l1.2 3.1 3.1 1.2-3.1 1.2L8 11l-1.2-3.1L3.7 6.7l3.1-1.2z" />
-          <path d="M12.4 10.6l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z" />
-        </svg>
-      );
-      break;
-    case "tencent-docs": // 文档
-      mark = (
-        <svg {...props}>
-          <rect x="3.2" y="2.6" width="9.6" height="10.8" rx="1.6" />
-          <path d="M5.6 6h4.8M5.6 8.4h4.8M5.6 10.8h2.8" />
-        </svg>
-      );
-      break;
-    case "tencent-meeting": // 摄像机
-      mark = (
-        <svg {...props}>
-          <rect x="2.4" y="4.4" width="7.4" height="7.2" rx="1.8" />
-          <path d="M9.8 7.2l3.8-2v5.6l-3.8-2z" />
-        </svg>
-      );
-      break;
-    case "github": // 代码括号
-      mark = (
-        <svg {...props}>
-          <path d="M5.8 5L2.8 8l3 3M10.2 5l3 3-3 3" />
-        </svg>
-      );
-      break;
-    case "tdx": // K 线
-      mark = (
-        <svg {...props}>
-          <path d="M4 12V6.4M8 12V8.2M12 12V4.6" />
-          <path d="M2.8 9h2.4M6.8 10.2h2.4M10.8 7h2.4" />
-        </svg>
-      );
-      break;
-    default:
-      mark = <span className="text-[11px] font-medium leading-none text-white">{glyph}</span>;
-  }
-  return (
-    <span
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px]"
-      style={{ backgroundColor: tint }}
-      aria-hidden="true"
-    >
-      {mark}
-    </span>
-  );
-}
 
 // 级联菜单安全三角（CR-361）：判断点 (px,py) 是否在三角形 (A,B,C) 内
 function pointInTriangle(
@@ -1185,7 +1095,13 @@ export default function ChatPage() {
                                 const on = connectors[item.id] !== false;
                                 return (
                                   <div key={item.id} className="flex items-center gap-2 rounded-control px-2 py-1.5">
-                                    <McpLogo id={item.id} tint={item.tint} glyph={item.glyph} />
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={item.logo}
+                                      alt=""
+                                      draggable={false}
+                                      className="h-5 w-5 shrink-0 rounded-[5px] object-contain"
+                                    />
                                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{item.name}</span>
                                     <button
                                       type="button"
