@@ -310,6 +310,30 @@ export default function AppShell({
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [quota, setQuota] = useState<AccountQuota | null>(null);
+  // 侧边栏收起（CR-361）：左上角按钮切换，状态存本机 localStorage
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("idca.sidebarCollapsed") === "1") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // 本机存储不可用时忽略
+    }
+  }, []);
+
+  function toggleSidebar() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("idca.sidebarCollapsed", next ? "1" : "0");
+      } catch {
+        // 本机存储不可用时忽略
+      }
+      return next;
+    });
+  }
 
   // 剩余额度：挂载取一次；优化提示词成功后由对话页派发 idca:quota-updated 刷新
   useEffect(() => {
@@ -452,13 +476,25 @@ export default function AppShell({
         </details>
       </header>
 
-      {/* Codex 式深色侧栏 */}
+      {/* Codex 式侧栏（CR-361：左上角可收起） */}
+      {sidebarCollapsed ? null : (
       <aside className="hidden w-[248px] shrink-0 flex-col border-r border-side-line bg-side text-side-ink lg:flex">
-        <div className="flex items-center justify-between px-4 pb-2 pt-4">
+        <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4">
           <Link href="/" className="flex items-baseline gap-2">
             <span className="font-mono text-[15px] tracking-[0.2em] text-ink">IDCA</span>
             <span className="text-[12px] text-side-muted">智能数据合规</span>
           </Link>
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="收起侧边栏"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-ink"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="2" />
+              <path d="M6 2.5v11" />
+            </svg>
+          </button>
         </div>
 
         <div className="space-y-0.5 px-2.5">
@@ -556,9 +592,25 @@ export default function AppShell({
           </div>
         </div>
       </aside>
+      )}
 
       <main className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">
+          {sidebarCollapsed ? (
+            <div className="mb-3 hidden lg:flex">
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label="展开侧边栏"
+                className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-line bg-surface text-ink-muted shadow-card transition-colors duration-150 hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <rect x="2" y="2.5" width="12" height="11" rx="2" />
+                  <path d="M6 2.5v11" />
+                </svg>
+              </button>
+            </div>
+          ) : null}
           {children}
         </div>
       </main>

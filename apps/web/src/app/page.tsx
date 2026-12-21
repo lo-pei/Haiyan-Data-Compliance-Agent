@@ -100,7 +100,6 @@ const MODELS: ModelOption[] = [
   { id: "yi-large", name: "Yi-Large", rate: "0.30x", letter: "Y" },
   { id: "yi-lightning", name: "Yi-Lightning", rate: "0.10x", letter: "Y" },
 ];
-const MODEL_LETTERS = Array.from(new Set(MODELS.map((item) => item.letter))).sort();
 
 // 底部权限（CR-359）：四档——仅可查看 / 工作区内修改 / 完全权限（需二次确认）/ 自动审查（EXP）
 type ApprovalOption = {
@@ -132,17 +131,127 @@ const APPROVAL_OPTIONS: ApprovalOption[] = [
 const PERMISSION_KEY = "idca.permission";
 
 // 快捷操作 · MCP 连接器默认列表（CR-359）：开关状态存本机 localStorage（idca.mcpConnectors）
+// 图标（CR-361）用自绘线性图形的圆角方块（McpLogo），不复用第三方商标
 const MCP_KEY = "idca.mcpConnectors";
 const MCP_CONNECTORS = [
   { id: "pkulaw", name: "北大法宝 · 法律智能检索", glyph: "法", tint: "#b42318" },
   { id: "qcc", name: "企查查", glyph: "企", tint: "#2563eb" },
   { id: "huayu", name: "华宇元典法律数据", glyph: "华", tint: "#0e8fa8" },
-  { id: "ima", name: "ima 知识库", glyph: "i", tint: "#0f9d58" },
+  { id: "ima", name: "ima 知识库", glyph: "i", tint: "#10a25a" },
   { id: "tencent-docs", name: "腾讯文档", glyph: "文", tint: "#3478f6" },
   { id: "tencent-meeting", name: "腾讯会议", glyph: "会", tint: "#2b7fff" },
   { id: "github", name: "GitHub", glyph: "G", tint: "#24292f" },
   { id: "tdx", name: "通达信", glyph: "信", tint: "#c0392b" },
 ];
+
+function McpLogo({ id, tint, glyph }: { id: string; tint: string; glyph: string }) {
+  const props = {
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "#ffffff",
+    strokeWidth: 1.4,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    className: "h-3 w-3",
+    "aria-hidden": true,
+  };
+  let mark: React.ReactNode;
+  switch (id) {
+    case "pkulaw": // 天平
+      mark = (
+        <svg {...props}>
+          <path d="M8 2.8v9.4M5 12.2h6M8 4.2L3.8 5.6M8 4.2l4.2 1.4" />
+          <path d="M3.8 5.6L2.3 8.8h3zM12.2 5.6l-1.5 3.2h3z" />
+        </svg>
+      );
+      break;
+    case "qcc": // 放大镜
+      mark = (
+        <svg {...props}>
+          <circle cx="7" cy="7" r="3.4" />
+          <path d="M9.6 9.6L13 13" />
+        </svg>
+      );
+      break;
+    case "huayu": // 法典书页
+      mark = (
+        <svg {...props}>
+          <path d="M3 3.6h3.8A1.6 1.6 0 0 1 8.4 5.2v7.2a1.3 1.3 0 0 0-1.3-1.2H3z" />
+          <path d="M13 3.6H9.2a1.6 1.6 0 0 0-1.6 1.6v7.2a1.3 1.3 0 0 1 1.3-1.2H13z" />
+        </svg>
+      );
+      break;
+    case "ima": // 知识星点
+      mark = (
+        <svg {...props}>
+          <path d="M8 2.4l1.2 3.1 3.1 1.2-3.1 1.2L8 11l-1.2-3.1L3.7 6.7l3.1-1.2z" />
+          <path d="M12.4 10.6l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z" />
+        </svg>
+      );
+      break;
+    case "tencent-docs": // 文档
+      mark = (
+        <svg {...props}>
+          <rect x="3.2" y="2.6" width="9.6" height="10.8" rx="1.6" />
+          <path d="M5.6 6h4.8M5.6 8.4h4.8M5.6 10.8h2.8" />
+        </svg>
+      );
+      break;
+    case "tencent-meeting": // 摄像机
+      mark = (
+        <svg {...props}>
+          <rect x="2.4" y="4.4" width="7.4" height="7.2" rx="1.8" />
+          <path d="M9.8 7.2l3.8-2v5.6l-3.8-2z" />
+        </svg>
+      );
+      break;
+    case "github": // 代码括号
+      mark = (
+        <svg {...props}>
+          <path d="M5.8 5L2.8 8l3 3M10.2 5l3 3-3 3" />
+        </svg>
+      );
+      break;
+    case "tdx": // K 线
+      mark = (
+        <svg {...props}>
+          <path d="M4 12V6.4M8 12V8.2M12 12V4.6" />
+          <path d="M2.8 9h2.4M6.8 10.2h2.4M10.8 7h2.4" />
+        </svg>
+      );
+      break;
+    default:
+      mark = <span className="text-[11px] font-medium leading-none text-white">{glyph}</span>;
+  }
+  return (
+    <span
+      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px]"
+      style={{ backgroundColor: tint }}
+      aria-hidden="true"
+    >
+      {mark}
+    </span>
+  );
+}
+
+// 级联菜单安全三角（CR-361）：判断点 (px,py) 是否在三角形 (A,B,C) 内
+function pointInTriangle(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+): boolean {
+  const s1 = (px - cx) * (ay - cy) - (ax - cx) * (py - cy);
+  const s2 = (px - ax) * (by - ay) - (bx - ax) * (py - ay);
+  const s3 = (px - bx) * (cy - by) - (cx - bx) * (py - by);
+  const hasNeg = s1 < 0 || s2 < 0 || s3 < 0;
+  const hasPos = s1 > 0 || s2 > 0 || s3 > 0;
+  return !(hasNeg && hasPos);
+}
 
 function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; className: string }) {
   const props = {
@@ -469,6 +578,10 @@ export default function ChatPage() {
   const [contextOpen, setContextOpen] = useState(false);
   const [fullConfirmOpen, setFullConfirmOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // 级联菜单安全三角（CR-361）：飞层面板引用与延迟关闭状态
+  const skillFlyRef = useRef<HTMLDivElement | null>(null);
+  const mcpFlyRef = useRef<HTMLDivElement | null>(null);
+  const safeLeaveRef = useRef<{ timer: number | null; cleanup: (() => void) | null } | null>(null);
   const compressable = Math.max(0, messages.length - 2);
   const optimizeSeq = useRef(0);
   const inputRef = useRef(input);
@@ -525,11 +638,74 @@ export default function ChatPage() {
   function applySkill(prompt: string) {
     setOptimizeError("");
     setInput(prompt);
+    cancelSafeLeave();
     setQuickOpen(false);
     setFlyout(null);
     setConnectorNote("");
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   }
+
+  // 级联菜单安全三角（CR-361）：从菜单项斜向移向右侧飞层时，指针只要还在
+  // 「离开点 → 飞层左侧上下两角」三角形内就不关闭；越出三角或超时才收起
+  function cancelSafeLeave() {
+    const state = safeLeaveRef.current;
+    if (!state) return;
+    if (state.timer !== null) window.clearTimeout(state.timer);
+    if (state.cleanup) state.cleanup();
+    safeLeaveRef.current = null;
+  }
+
+  function handleFlyoutLeave(kind: "skill" | "mcp", event: React.MouseEvent) {
+    const holder = kind === "skill" ? skillFlyRef.current : mcpFlyRef.current;
+    const panel = holder ? (holder.firstElementChild as HTMLElement | null) : null;
+    if (!panel) {
+      setFlyout(null);
+      return;
+    }
+    const rect = panel.getBoundingClientRect();
+    const ox = event.clientX;
+    const oy = event.clientY;
+    // 从飞层自身移出：直接关闭（移回菜单项会由 mouseenter 重新打开）
+    if (ox >= rect.left && ox <= rect.right && oy >= rect.top && oy <= rect.bottom) {
+      cancelSafeLeave();
+      setFlyout(null);
+      return;
+    }
+    // 窄屏内联飞层没有右侧可去，直接关闭
+    if (window.innerWidth < 640) {
+      cancelSafeLeave();
+      setFlyout(null);
+      return;
+    }
+    cancelSafeLeave();
+    const onMove = (moveEvent: MouseEvent) => {
+      const inside = pointInTriangle(
+        moveEvent.clientX,
+        moveEvent.clientY,
+        ox,
+        oy,
+        rect.left,
+        rect.top,
+        rect.left,
+        rect.bottom,
+      );
+      if (!inside) {
+        cancelSafeLeave();
+        setFlyout(null);
+      }
+    };
+    document.addEventListener("mousemove", onMove);
+    const timer = window.setTimeout(() => {
+      cancelSafeLeave();
+      setFlyout(null);
+    }, 800);
+    safeLeaveRef.current = {
+      timer,
+      cleanup: () => document.removeEventListener("mousemove", onMove),
+    };
+  }
+
+  useEffect(() => () => cancelSafeLeave(), []);
 
   function toggleConnector(id: string) {
     setConnectors((prev) => {
@@ -592,6 +768,7 @@ export default function ChatPage() {
       },
     };
     setMessages([summary, ...keep]);
+    cancelSafeLeave();
     setQuickOpen(false);
     setFlyout(null);
     setConnectorNote("");
@@ -653,6 +830,7 @@ export default function ChatPage() {
         setApprovalOpen(false);
         setEditingModel(false);
         setQuickOpen(false);
+        cancelSafeLeave();
         setFlyout(null);
         setConnectorNote("");
         setContextOpen(false);
@@ -892,6 +1070,7 @@ export default function ChatPage() {
               <button
                 type="button"
                 onClick={() => {
+                  cancelSafeLeave();
                   setQuickOpen((value) => !value);
                   setFlyout(null);
                   setConnectorNote("");
@@ -913,6 +1092,7 @@ export default function ChatPage() {
                   <div
                     className="fixed inset-0 z-20"
                     onClick={() => {
+                      cancelSafeLeave();
                       setQuickOpen(false);
                       setFlyout(null);
                       setConnectorNote("");
@@ -926,8 +1106,11 @@ export default function ChatPage() {
                   >
                     <div
                       className="relative"
-                      onMouseEnter={() => setFlyout("skill")}
-                      onMouseLeave={() => setFlyout(null)}
+                      onMouseEnter={() => {
+                        cancelSafeLeave();
+                        setFlyout("skill");
+                      }}
+                      onMouseLeave={(event) => handleFlyoutLeave("skill", event)}
                     >
                       <button
                         type="button"
@@ -946,7 +1129,10 @@ export default function ChatPage() {
                         </svg>
                       </button>
                       {flyout === "skill" ? (
-                        <div className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1">
+                        <div
+                          ref={skillFlyRef}
+                          className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
+                        >
                           <div className="w-56 rounded-card border border-line bg-surface p-1.5 shadow-card">
                             {SKILLS.map((skill) => (
                               <button
@@ -966,8 +1152,11 @@ export default function ChatPage() {
                     </div>
                     <div
                       className="relative"
-                      onMouseEnter={() => setFlyout("mcp")}
-                      onMouseLeave={() => setFlyout(null)}
+                      onMouseEnter={() => {
+                        cancelSafeLeave();
+                        setFlyout("mcp");
+                      }}
+                      onMouseLeave={(event) => handleFlyoutLeave("mcp", event)}
                     >
                       <button
                         type="button"
@@ -986,20 +1175,17 @@ export default function ChatPage() {
                         </svg>
                       </button>
                       {flyout === "mcp" ? (
-                        <div className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1">
+                        <div
+                          ref={mcpFlyRef}
+                          className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
+                        >
                           <div className="w-64 rounded-card border border-line bg-surface p-1.5 shadow-card">
                             <div className="max-h-64 overflow-y-auto">
                               {MCP_CONNECTORS.map((item) => {
                                 const on = connectors[item.id] !== false;
                                 return (
                                   <div key={item.id} className="flex items-center gap-2 rounded-control px-2 py-1.5">
-                                    <span
-                                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium text-white"
-                                      style={{ backgroundColor: item.tint }}
-                                      aria-hidden="true"
-                                    >
-                                      {item.glyph}
-                                    </span>
+                                    <McpLogo id={item.id} tint={item.tint} glyph={item.glyph} />
                                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{item.name}</span>
                                     <button
                                       type="button"
@@ -1072,7 +1258,7 @@ export default function ChatPage() {
                   }`}
                 >
                   <ModelMark id={currentModel.id} className="h-4 w-4 shrink-0" />
-                  <span className="max-w-[96px] truncate text-xs text-ink sm:max-w-[150px]">
+                  <span className="whitespace-nowrap text-xs text-ink max-sm:max-w-[112px] max-sm:truncate">
                     {currentModel.name}
                   </span>
                   {modelOpen ? null : <TooltipHint label="选择模型" />}
@@ -1089,36 +1275,29 @@ export default function ChatPage() {
                       className="absolute bottom-full right-0 z-30 mb-1.5 w-72 rounded-card border border-line bg-surface p-1.5 shadow-card"
                     >
                       <div className="max-h-72 overflow-y-auto">
-                        {MODEL_LETTERS.map((letter) => (
-                          <div key={letter}>
-                            <div className="px-2 pb-1 pt-1.5 text-[12px] leading-none text-ink-muted">
-                              {letter}
-                            </div>
-                            {MODELS.filter((item) => item.letter === letter).map((item) => (
-                              <button
-                                key={item.id}
-                                type="button"
-                                role="option"
-                                aria-selected={item.id === modelId}
-                                onClick={() => {
-                                  chooseModel(item.id);
-                                  setModelOpen(false);
-                                }}
-                                className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
-                                  item.id === modelId ? "bg-[#f1f0ed]" : ""
-                                }`}
-                              >
-                                <ModelMark id={item.id} className="h-4 w-4 shrink-0 text-ink-muted" />
-                                <span className="flex-1 truncate text-ink">{item.name}</span>
-                                <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
-                                {item.id === modelId ? (
-                                  <span className="text-xs text-ink">✓</span>
-                                ) : (
-                                  <span className="w-[11px]" />
-                                )}
-                              </button>
-                            ))}
-                          </div>
+                        {MODELS.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={item.id === modelId}
+                            onClick={() => {
+                              chooseModel(item.id);
+                              setModelOpen(false);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
+                              item.id === modelId ? "bg-[#f1f0ed]" : ""
+                            }`}
+                          >
+                            <ModelMark id={item.id} className="h-4 w-4 shrink-0 text-ink-muted" />
+                            <span className="flex-1 whitespace-nowrap text-ink">{item.name}</span>
+                            <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
+                            {item.id === modelId ? (
+                              <span className="text-xs text-ink">✓</span>
+                            ) : (
+                              <span className="w-[11px]" />
+                            )}
+                          </button>
                         ))}
                         {customModel ? (
                           <button

@@ -503,6 +503,7 @@ docs/changelog/
 | [CR-20261221-358](2026/CR-20261221-358-entry-splash-animation.md) | 2026-12-21 | v0.291.1 → v0.291.2 | feat | 进入程序开屏画面：`AppSplash` 挂到 RootLayout（全屏 `--paper` + 圆环旋转弧 vs 终端标记 + 「正在进入工作台…」），SSR 即渲染、约 0.5s 后淡出卸载；`prefers-reduced-motion` 不动画 | apps/web、docs | A | 生效 |
 | [CR-20261221-359](2026/CR-20261221-359-composer-permissions-mcp-context.md) | 2026-12-21 | v0.291.2 → v0.291.3 | feat | 对话页底栏：圆钮回调 30px；权限四档（仅可查看/工作区内修改/完全权限/自动审查 EXP）+ 底栏文字随所选变化 + 完全权限二次确认弹窗；快捷操作菜单展开隐藏悬停提示，Skill / MCP 悬停右侧 flyout（不覆盖菜单；MCP 8 个连接器开关 + 管理连接器）、压缩上下文；模型选择器药丸显示 logo+名称、列表带 logo；灰条最右上下文使用小环 + 明细弹层（堆叠条 + 分类估算） | apps/web、docs | A | 生效 |
 | [CR-20261221-360](2026/CR-20261221-360-account-card-quota-ring.md) | 2026-12-21 | v0.291.3 → v0.291.4 | fix | 侧栏左下账户改圆角卡片（白底 + 边框，展开 / 选中蓝边 `#2f6fe0`）；额度环 20→14px（颜色阈值与提示不变） | apps/web、docs | A | 生效 |
+| [CR-20261221-361](2026/CR-20261221-361-sidebar-collapse-safe-triangle-mcp-logo.md) | 2026-12-21 | v0.291.4 → v0.291.5 | feat | 左上角「收起/展开侧边栏」按钮（localStorage 记忆）；快捷操作 Skill / MCP 右侧飞层加三角安全区（防斜向移动时误关）；MCP 连接器自绘彩色图标；模型选择器去字母分组、完整展示模型名称 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
