@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-21 · 对应版本 `v0.291.2` · 对应 CR [CR-20261221-358](2026/CR-20261221-358-entry-splash-animation.md)
+> 最后更新：2026-12-21 · 对应版本 `v0.291.3` · 对应 CR [CR-20261221-359](2026/CR-20261221-359-composer-permissions-mcp-context.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.291.2` |
+| 当前版本 | `v0.291.3` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -310,6 +310,7 @@
 | 账号资料扩展与每日优化额度 | 迁移 0076：`users` 加 `avatar`（头像 data URL，≤200KB）/ `phone`(30) / `wechat`(60)，新表 `prompt_optimize_usage`（user+day 唯一）；`PATCH /auth/me` 扩展为可选字段（显示名 / 邮箱（格式 + 唯一）/ 手机号 / 微信，仅改显式传入字段）；`PUT/DELETE /auth/me/avatar`（PNG/JPEG/WebP data URL，非法 / 超 200KB 422，审计只记字数 / 清除标记）；`GET /auth/me/quota`（每日优化上限 / 已用 / 剩余，-1 不限额）；`POST /prompts/optimize` 接入每日额度（`IDCA_PROMPT_OPTIMIZE_DAILY_QUOTA` 默认 50，超限 429 + Retry-After 到 UTC 日界；按用户隔离）；审计均只记元数据；新增测试 5 项（CR-356） |
 | 侧栏账号区与账号设置弹窗 | 左下账号区：头像（图片 / 首字母）+ 账号名称 + 剩余额度环（SVG 环，弧长 = 剩余比例；使用 <50% 蓝 `#3d7fd6`、≥50% 橙 `#d98a1c`、≥75%（剩余 ≤25%）橙红 `#e0531f`；TooltipHint「今日剩余额度 N/limit」；`GET /auth/me/quota`，优化成功后派发 `idca:quota-updated` 刷新；不限额不显示）；账号菜单改受控（点外关闭）、缩小（w-48 / 12px / py-1）、悬停去蓝改中性灰；**「账号设置」打开居中弹窗**（遮罩 + max-w 720 / max-h 86vh 滚动 + 关闭 × + Esc），其余三项仍跳转；`/account` 内容抽为 `components/AccountSettings.tsx`（page / modal 两态），增强：头像上传（PNG/JPEG/WebP）→ 240px 圆形裁剪弹窗（拖动调位置、滑杆 1–3× 调大小、偏移夹紧、Esc 只关裁剪框）→ 导出 256×256 JPEG、`PUT /auth/me/avatar`、移除头像；账号名称 / 绑定邮箱 / 绑定手机号 / 绑定微信 + 「保存资料」；`TooltipHint` 抽为共用组件（CR-357） |
 | 进入程序开屏画面 | `components/AppSplash.tsx` + `layout.tsx` 挂载（覆盖所有页面入口）：全屏 `--paper` 底 + 终端标记 SVG（圆环 + 旋转弧 + 提示符）+ 「IDCA / 正在进入工作台…」；SSR 首屏即渲染，水合后约 0.52s 淡出（300ms 过渡）并卸载；`prefers-reduced-motion` 下不动画、仅约 0.12s 停留；`aria-hidden` 不干扰读屏（CR-358） |
+| 底栏权限四档 / 快捷操作右侧展开 / 模型选择器 logo / 上下文使用 | 底栏圆钮 28→30px（图标 16px）、状态条 13px；**权限四档**：仅可查看 / 工作区内修改（默认）/ 完全权限 / 自动审查 EXP，菜单紧凑行（盾图标 + EXP 徽标 + ✓），选择后灰条文字改为所选名称（`localStorage.idca.permission`）；选「完全权限」弹居中确认弹窗（风险说明 + 取消 / 我已知晓，仍要启用）；**快捷操作**：菜单展开时不显示悬停提示；三项 Skill · 技能 / MCP · 连接器 / 压缩上下文，前两项悬停（或点击）在右侧展开 flyout（不覆盖菜单；<640px 内联）：Skill 5 项；MCP 8 个连接器（北大法宝·法律智能检索 / 企查查 / 华宇元典法律数据 / ima / 腾讯文档 / 腾讯会议 / GitHub / 通达信，字母圆标 + `role=switch` 开关，`localStorage.idca.mcpConnectors`，底部「管理连接器」提示即将开放）；**模型选择器**：药丸按钮显示 ModelMark logo + 模型名称/版本，列表每项带 logo，hover/选中改中性灰；**上下文使用**：灰条最右小环 + 百分比，点击弹层（已用 %、~用量 / 1M、堆叠条、对话消息 / MCP 工具 / 工具定义 9.8K / 系统提示词 1.9K / 技能 3.6K / 剩余空间，估算说明）（CR-359） |
 
 ## 3. 接口清单
 

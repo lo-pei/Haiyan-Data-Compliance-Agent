@@ -501,6 +501,7 @@ docs/changelog/
 | [CR-20261221-356](2026/CR-20261221-356-account-profile-quota.md) | 2026-12-21 | v0.290.2 → v0.291.0 | feat | 账号资料扩展与每日优化额度：迁移 0076（`users` 加 `avatar/phone/wechat`；新表 `prompt_optimize_usage`）；`PATCH /auth/me` 可选字段（显示名/邮箱/手机号/微信）；`PUT/DELETE /auth/me/avatar`（data URL ≤200KB）；`GET /auth/me/quota` + 优化接口每日额度（默认 50，超限 429 + Retry-After）；测试 +5 | src、apps/web、tests、docs | A | 生效 |
 | [CR-20261221-357](2026/CR-20261221-357-account-area-modal-settings.md) | 2026-12-21 | v0.291.0 → v0.291.1 | feat | 侧栏账号区：头像 + 账号名称 + 剩余额度环（使用 <50% 蓝 / ≥50% 橙 / ≥75% 橙红，优化后自动刷新）；账号菜单缩小去蓝、点「账号设置」打开居中弹窗（Esc 关闭）；`/account` 抽为 `AccountSettings` 组件（page/modal），新增头像上传 + 240px 圆形裁剪（拖动/滑杆缩放 → 256 JPEG）、账号名称/绑定邮箱/手机号/微信保存；`TooltipHint` 抽为共用组件 | apps/web、docs | A | 生效 |
 | [CR-20261221-358](2026/CR-20261221-358-entry-splash-animation.md) | 2026-12-21 | v0.291.1 → v0.291.2 | feat | 进入程序开屏画面：`AppSplash` 挂到 RootLayout（全屏 `--paper` + 圆环旋转弧 vs 终端标记 + 「正在进入工作台…」），SSR 即渲染、约 0.5s 后淡出卸载；`prefers-reduced-motion` 不动画 | apps/web、docs | A | 生效 |
+| [CR-20261221-359](2026/CR-20261221-359-composer-permissions-mcp-context.md) | 2026-12-21 | v0.291.2 → v0.291.3 | feat | 对话页底栏：圆钮回调 30px；权限四档（仅可查看/工作区内修改/完全权限/自动审查 EXP）+ 底栏文字随所选变化 + 完全权限二次确认弹窗；快捷操作菜单展开隐藏悬停提示，Skill / MCP 悬停右侧 flyout（不覆盖菜单；MCP 8 个连接器开关 + 管理连接器）、压缩上下文；模型选择器药丸显示 logo+名称、列表带 logo；灰条最右上下文使用小环 + 明细弹层（堆叠条 + 分类估算） | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

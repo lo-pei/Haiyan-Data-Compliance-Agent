@@ -56,9 +56,9 @@ const SKILLS = [
   },
 ];
 
-// 底栏圆钮统一样式（CR-355）：默认无背景，悬停加深；选中 / 展开再加深一档，不再用蓝色底
+// 底栏圆钮统一样式（CR-359）：尺寸回调到 30px；默认无背景，悬停加深；选中 / 展开再加深一档
 const TOOL_BTN =
-  "group relative flex h-7 w-7 items-center justify-center rounded-full transition-colors duration-150";
+  "group relative flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors duration-150";
 const TOOL_BTN_IDLE = "bg-transparent text-ink-muted hover:bg-[#eceae6] hover:text-ink";
 const TOOL_BTN_ACTIVE = "bg-[#e2e0db] text-ink";
 
@@ -102,24 +102,46 @@ const MODELS: ModelOption[] = [
 ];
 const MODEL_LETTERS = Array.from(new Set(MODELS.map((item) => item.letter))).sort();
 
-// 默认权限（CR-346）：按 Codex 审批模式菜单重做——标题 + 三档（请求批准 / 帮我批准 / 完全访问权限警告色）
+// 底部权限（CR-359）：四档——仅可查看 / 工作区内修改 / 完全权限（需二次确认）/ 自动审查（EXP）
 type ApprovalOption = {
-  id: "ask" | "auto" | "full";
+  id: "view" | "workspace" | "full" | "auto_review";
   label: string;
   desc: string;
-  icon: "hand" | "shield" | "warning";
+  icon: "view" | "workspace" | "full" | "auto_review";
   warn?: boolean;
+  exp?: boolean;
 };
 const APPROVAL_OPTIONS: ApprovalOption[] = [
-  { id: "ask", label: "请求批准", desc: "读取外部文件和使用互联网时始终询问", icon: "hand" },
-  { id: "auto", label: "帮我批准", desc: "仅对检测到的风险操作请求批准", icon: "shield" },
+  { id: "view", label: "仅可查看", desc: "只能读取与分析内容，不做任何修改", icon: "view" },
+  { id: "workspace", label: "工作区内修改", desc: "仅可在当前项目工作区内修改文件", icon: "workspace" },
   {
     id: "full",
-    label: "完全访问权限",
+    label: "完全权限",
     desc: "可不受限制地访问互联网和你设备上的任何文件",
-    icon: "warning",
+    icon: "full",
     warn: true,
   },
+  {
+    id: "auto_review",
+    label: "自动审查",
+    desc: "每次操作前自动审查，低风险自动放行、高风险请求批准",
+    icon: "auto_review",
+    exp: true,
+  },
+];
+const PERMISSION_KEY = "idca.permission";
+
+// 快捷操作 · MCP 连接器默认列表（CR-359）：开关状态存本机 localStorage（idca.mcpConnectors）
+const MCP_KEY = "idca.mcpConnectors";
+const MCP_CONNECTORS = [
+  { id: "pkulaw", name: "北大法宝 · 法律智能检索", glyph: "法", tint: "#b42318" },
+  { id: "qcc", name: "企查查", glyph: "企", tint: "#2563eb" },
+  { id: "huayu", name: "华宇元典法律数据", glyph: "华", tint: "#0e8fa8" },
+  { id: "ima", name: "ima 知识库", glyph: "i", tint: "#0f9d58" },
+  { id: "tencent-docs", name: "腾讯文档", glyph: "文", tint: "#3478f6" },
+  { id: "tencent-meeting", name: "腾讯会议", glyph: "会", tint: "#2b7fff" },
+  { id: "github", name: "GitHub", glyph: "G", tint: "#24292f" },
+  { id: "tdx", name: "通达信", glyph: "信", tint: "#c0392b" },
 ];
 
 function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; className: string }) {
@@ -133,25 +155,35 @@ function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; class
     className,
     "aria-hidden": true,
   };
-  if (name === "hand") {
+  const shield = <path d="M8 2.2l4.6 2.6v6.4L8 13.8l-4.6-2.6V4.8z" />;
+  if (name === "view") {
     return (
       <svg {...props}>
-        <path d="M5.2 8.7V4.3a.9.9 0 0 1 1.8 0v3.4M7 7.3V3.5a.9.9 0 0 1 1.8 0v3.7M8.8 7.2V4a.9.9 0 0 1 1.8 0v3.6M10.6 7.6V5a.9.9 0 0 1 1.8 0v4.6a3.6 3.6 0 0 1-3.6 3.6H8a3.5 3.5 0 0 1-2.9-1.5L3 9.6a1 1 0 0 1 1.6-1.2l.6.7" />
+        {shield}
+        <path d="M5.9 8.1l1.5 1.5 2.8-3" />
       </svg>
     );
   }
-  if (name === "shield") {
+  if (name === "workspace") {
     return (
       <svg {...props}>
-        <path d="M8 2.2l4.6 2.6v6.4L8 13.8l-4.6-2.6V4.8z" />
-        <path d="M6.2 6.5L8 8.3l-1.8 1.8M8.5 10.1h1.8" />
+        {shield}
+        <path d="M5.6 6.8h4.8M5.6 9.2h2.6M10.6 9.2h.4" />
+      </svg>
+    );
+  }
+  if (name === "full") {
+    return (
+      <svg {...props}>
+        {shield}
+        <path d="M8 5.6v3.2M8 10.9v.2" />
       </svg>
     );
   }
   return (
     <svg {...props}>
-      <path d="M8 2.2l4.6 2.6v6.4L8 13.8l-4.6-2.6V4.8z" />
-      <path d="M8 5.6v3.2M8 10.9v.2" />
+      {shield}
+      <path d="M6.2 10.4L8 6l1.8 4.4M6.9 9.1h2.2" />
     </svg>
   );
 }
@@ -429,9 +461,13 @@ export default function ChatPage() {
   const [optimizeStatus, setOptimizeStatus] = useState<"idle" | "loading">("idle");
   const [optimizeResult, setOptimizeResult] = useState<PromptOptimizeResult | null>(null);
   const [optimizeError, setOptimizeError] = useState("");
-  // 快捷操作（CR-355）：加号旁的快捷入口；菜单默认 Skill / 压缩上下文，可扩展
+  // 快捷操作（CR-359）：加号旁的快捷入口；默认 Skill / MCP / 压缩上下文，Skill 与 MCP 悬停右侧展开
   const [quickOpen, setQuickOpen] = useState(false);
-  const [skillOpen, setSkillOpen] = useState(false);
+  const [flyout, setFlyout] = useState<"skill" | "mcp" | null>(null);
+  const [connectorNote, setConnectorNote] = useState("");
+  const [connectors, setConnectors] = useState<Record<string, boolean>>({});
+  const [contextOpen, setContextOpen] = useState(false);
+  const [fullConfirmOpen, setFullConfirmOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const compressable = Math.max(0, messages.length - 2);
   const optimizeSeq = useRef(0);
@@ -490,8 +526,46 @@ export default function ChatPage() {
     setOptimizeError("");
     setInput(prompt);
     setQuickOpen(false);
-    setSkillOpen(false);
+    setFlyout(null);
+    setConnectorNote("");
     window.setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  function toggleConnector(id: string) {
+    setConnectors((prev) => {
+      const next = { ...prev, [id]: !(prev[id] !== false) };
+      try {
+        window.localStorage.setItem(MCP_KEY, JSON.stringify(next));
+      } catch {
+        // 本机存储不可用时忽略
+      }
+      return next;
+    });
+  }
+
+  function savePermission(id: ApprovalOption["id"]) {
+    try {
+      window.localStorage.setItem(PERMISSION_KEY, id);
+    } catch {
+      // 本机存储不可用时忽略
+    }
+  }
+
+  // 选择权限（CR-359）：完全权限需二次确认（弹窗解释后再次确认才生效）
+  function chooseApproval(option: ApprovalOption) {
+    setApprovalOpen(false);
+    if (option.id === "full") {
+      setFullConfirmOpen(true);
+      return;
+    }
+    setApproval(option.id);
+    savePermission(option.id);
+  }
+
+  function confirmFullPermission() {
+    setApproval("full");
+    savePermission("full");
+    setFullConfirmOpen(false);
   }
 
   // 快捷操作 · 压缩上下文（CR-355）：本地把较早消息折叠为一条摘要，保留最近 2 条原样
@@ -519,7 +593,8 @@ export default function ChatPage() {
     };
     setMessages([summary, ...keep]);
     setQuickOpen(false);
-    setSkillOpen(false);
+    setFlyout(null);
+    setConnectorNote("");
   }
 
   async function handleOptimizeClick() {
@@ -576,10 +651,12 @@ export default function ChatPage() {
       if (event.key === "Escape") {
         setModelOpen(false);
         setApprovalOpen(false);
-        setApprovalHelp(false);
         setEditingModel(false);
         setQuickOpen(false);
-        setSkillOpen(false);
+        setFlyout(null);
+        setConnectorNote("");
+        setContextOpen(false);
+        setFullConfirmOpen(false);
         return;
       }
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
@@ -622,9 +699,8 @@ export default function ChatPage() {
     event.target.value = "";
   }
 
-  const [approval, setApproval] = useState<ApprovalOption["id"]>("auto");
+  const [approval, setApproval] = useState<ApprovalOption["id"]>("workspace");
   const [approvalOpen, setApprovalOpen] = useState(false);
-  const [approvalHelp, setApprovalHelp] = useState(false);
 
   // 模型选择 + 自定义模型（本地存储）
   const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
@@ -643,6 +719,12 @@ export default function ChatPage() {
       if (savedModel) setModelId(savedModel);
       const savedCustom = window.localStorage.getItem(CUSTOM_MODEL_KEY);
       if (savedCustom) setCustomModel(JSON.parse(savedCustom));
+      const savedPermission = window.localStorage.getItem(PERMISSION_KEY);
+      if (savedPermission && APPROVAL_OPTIONS.some((item) => item.id === savedPermission)) {
+        setApproval(savedPermission as ApprovalOption["id"]);
+      }
+      const savedConnectors = window.localStorage.getItem(MCP_KEY);
+      if (savedConnectors) setConnectors(JSON.parse(savedConnectors));
     } catch {
       // 本机存储不可用时忽略
     }
@@ -722,6 +804,35 @@ export default function ChatPage() {
       "mt-1 h-9 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink";
     const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
     const optimizeLoading = optimizeStatus === "loading";
+    const currentApproval =
+      APPROVAL_OPTIONS.find((option) => option.id === approval) ?? APPROVAL_OPTIONS[1];
+    // 上下文使用估算（CR-359）：窗口按 1M tokens；对话消息按字符数 ×0.7 近似
+    const enabledConnectors = MCP_CONNECTORS.filter(
+      (item) => connectors[item.id] !== false,
+    ).length;
+    const messageChars = messages.reduce(
+      (sum, message) =>
+        sum +
+        (message.text?.length || 0) +
+        (message.reply ? message.reply.title.length + message.reply.body.length : 0),
+      0,
+    );
+    const contextRows = [
+      { key: "messages", label: "对话消息", color: "#3b82f6", tokens: Math.round(messageChars * 0.7) },
+      { key: "mcp", label: "MCP 工具", color: "#f97316", tokens: enabledConnectors * 380 },
+      { key: "tools", label: "工具定义", color: "#10b981", tokens: 9800 },
+      { key: "system", label: "系统提示词", color: "#6b7280", tokens: 1900 },
+      { key: "skills", label: "技能", color: "#8b5cf6", tokens: 3600 },
+    ];
+    const contextWindow = 1_000_000;
+    const contextUsed = contextRows.reduce((sum, row) => sum + row.tokens, 0);
+    const contextPct = Math.min(100, Math.round((contextUsed / contextWindow) * 100));
+    const fmtTokens = (value: number) =>
+      value >= 1_000_000
+        ? `${(value / 1_000_000).toFixed(1)}M`
+        : value >= 1000
+          ? `${(value / 1000).toFixed(1)}K`
+          : `${value}`;
     return (
       <div className={`${extraClass} w-full`}>
         <form
@@ -732,7 +843,7 @@ export default function ChatPage() {
           className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
           {optimizeActive ? (
-            <div className="flex min-w-0 items-center px-4 pt-2.5 text-[12px] leading-none text-ink-muted">
+            <div className="flex min-w-0 items-center px-4 pt-2.5 text-xs leading-none text-ink-muted">
               <span className="group relative inline-flex min-w-0 max-w-full cursor-default select-none items-center">
                 <span className="truncate">
                   已优化 · {optimizeEngineLabel(optimizeResult)} · 再点魔棒还原
@@ -764,7 +875,7 @@ export default function ChatPage() {
               {optimizeError}
             </p>
           ) : null}
-          <div className="flex items-center justify-between gap-2 px-3 pb-2">
+          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
             <div className="relative flex items-center gap-1">
               <button
                 type="button"
@@ -772,17 +883,18 @@ export default function ChatPage() {
                 aria-label="添加文件"
                 className={`${TOOL_BTN} ${TOOL_BTN_IDLE}`}
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M8 3v10M3 8h10" />
                 </svg>
                 <TooltipHint label="添加文件" />
               </button>
-              {/* 快捷操作（CR-355）：默认选项 Skill / 压缩上下文，可扩展 */}
+              {/* 快捷操作（CR-359）：菜单展开时不显示悬停提示；Skill / MCP 悬停右侧展开，压缩上下文点击执行 */}
               <button
                 type="button"
                 onClick={() => {
                   setQuickOpen((value) => !value);
-                  setSkillOpen(false);
+                  setFlyout(null);
+                  setConnectorNote("");
                   setModelOpen(false);
                   setApprovalOpen(false);
                 }}
@@ -791,10 +903,10 @@ export default function ChatPage() {
                 aria-expanded={quickOpen}
                 className={`${TOOL_BTN} ${quickOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE}`}
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M9 1.8L3.6 9H7.2L7 14.2 12.4 7H8.8z" />
                 </svg>
-                <TooltipHint label="快捷操作" />
+                {quickOpen ? null : <TooltipHint label="快捷操作" />}
               </button>
               {quickOpen ? (
                 <>
@@ -802,7 +914,8 @@ export default function ChatPage() {
                     className="fixed inset-0 z-20"
                     onClick={() => {
                       setQuickOpen(false);
-                      setSkillOpen(false);
+                      setFlyout(null);
+                      setConnectorNote("");
                     }}
                     aria-hidden="true"
                   />
@@ -811,71 +924,138 @@ export default function ChatPage() {
                     aria-label="快捷操作"
                     className="absolute bottom-full left-0 z-30 mb-1.5 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card"
                   >
-                    {skillOpen ? (
-                      <>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => setSkillOpen(false)}
-                          className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-[11px] text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed]"
-                        >
-                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
-                            <path d="M10 3.5L5 8l5 4.5" />
-                          </svg>
-                          返回 · Skill
-                        </button>
-                        {SKILLS.map((skill) => (
-                          <button
-                            key={skill.name}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => applySkill(skill.prompt)}
-                            className="flex w-full flex-col items-start rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[#f1f0ed]"
-                          >
-                            <span className="text-xs text-ink">{skill.name}</span>
-                            <span className="text-[11px] text-ink-muted">{skill.desc}</span>
-                          </button>
-                        ))}
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => setSkillOpen(true)}
-                          className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
-                        >
-                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
-                            <path d="M8 2l1.3 3.2L12.5 6.5 9.3 7.8 8 11 6.7 7.8 3.5 6.5 6.7 5.2z" />
-                          </svg>
-                          <span className="flex-1">Skill · 技能</span>
-                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 text-ink-muted" aria-hidden="true">
-                            <path d="M6 4l4 4-4 4" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={compressable === 0}
-                          onClick={compressContext}
-                          className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed] disabled:opacity-40 disabled:hover:bg-transparent"
-                        >
-                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
-                            <path d="M3 5.5h10M3 10.5h10M6 2.8l2 2 2-2M6 13.2l2-2 2 2" />
-                          </svg>
-                          <span className="flex-1">压缩上下文</span>
-                          {compressable > 0 ? (
-                            <span className="font-mono text-[11px] text-ink-muted">{compressable} 条</span>
-                          ) : null}
-                        </button>
-                      </>
-                    )}
+                    <div
+                      className="relative"
+                      onMouseEnter={() => setFlyout("skill")}
+                      onMouseLeave={() => setFlyout(null)}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-haspopup="menu"
+                        aria-expanded={flyout === "skill"}
+                        onClick={() => setFlyout("skill")}
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                          <path d="M8 2l1.3 3.2L12.5 6.5 9.3 7.8 8 11 6.7 7.8 3.5 6.5 6.7 5.2z" />
+                        </svg>
+                        <span className="flex-1">Skill · 技能</span>
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 text-ink-muted" aria-hidden="true">
+                          <path d="M6 4l4 4-4 4" />
+                        </svg>
+                      </button>
+                      {flyout === "skill" ? (
+                        <div className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1">
+                          <div className="w-56 rounded-card border border-line bg-surface p-1.5 shadow-card">
+                            {SKILLS.map((skill) => (
+                              <button
+                                key={skill.name}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => applySkill(skill.prompt)}
+                                className="flex w-full flex-col items-start rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[#f1f0ed]"
+                              >
+                                <span className="text-xs text-ink">{skill.name}</span>
+                                <span className="text-[11px] text-ink-muted">{skill.desc}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                    <div
+                      className="relative"
+                      onMouseEnter={() => setFlyout("mcp")}
+                      onMouseLeave={() => setFlyout(null)}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-haspopup="menu"
+                        aria-expanded={flyout === "mcp"}
+                        onClick={() => setFlyout("mcp")}
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                          <path d="M6.2 9.8l3.6-3.6M5.4 6.8L3.6 8.6a2 2 0 0 0 2.8 2.8l1.8-1.8M9.6 3.6a2 2 0 0 0-2.8 2.8l1.8 1.8" />
+                        </svg>
+                        <span className="flex-1">MCP · 连接器</span>
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 text-ink-muted" aria-hidden="true">
+                          <path d="M6 4l4 4-4 4" />
+                        </svg>
+                      </button>
+                      {flyout === "mcp" ? (
+                        <div className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1">
+                          <div className="w-64 rounded-card border border-line bg-surface p-1.5 shadow-card">
+                            <div className="max-h-64 overflow-y-auto">
+                              {MCP_CONNECTORS.map((item) => {
+                                const on = connectors[item.id] !== false;
+                                return (
+                                  <div key={item.id} className="flex items-center gap-2 rounded-control px-2 py-1.5">
+                                    <span
+                                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium text-white"
+                                      style={{ backgroundColor: item.tint }}
+                                      aria-hidden="true"
+                                    >
+                                      {item.glyph}
+                                    </span>
+                                    <span className="min-w-0 flex-1 truncate text-xs text-ink">{item.name}</span>
+                                    <button
+                                      type="button"
+                                      role="switch"
+                                      aria-checked={on}
+                                      aria-label={`${item.name} 连接器`}
+                                      onClick={() => toggleConnector(item.id)}
+                                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 ${on ? "bg-[#12a37b]" : "bg-[#d6d3cd]"}`}
+                                    >
+                                      <span
+                                        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${on ? "left-3.5" : "left-0.5"}`}
+                                      />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="my-1 border-t border-line" />
+                            <button
+                              type="button"
+                              onClick={() => setConnectorNote("连接器管理即将开放，敬请期待")}
+                              className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-[12px] text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                            >
+                              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                                <path d="M5 11L11 5M6.5 5H11v4.5" />
+                              </svg>
+                              管理连接器
+                            </button>
+                            {connectorNote ? (
+                              <p className="px-2 pb-1 pt-0.5 text-[11px] text-ink-muted">{connectorNote}</p>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={compressable === 0}
+                      onClick={compressContext}
+                      className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed] disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                        <path d="M3 5.5h10M3 10.5h10M6 2.8l2 2 2-2M6 13.2l2-2 2 2" />
+                      </svg>
+                      <span className="flex-1">压缩上下文</span>
+                      {compressable > 0 ? (
+                        <span className="font-mono text-[11px] text-ink-muted">{compressable} 条</span>
+                      ) : null}
+                    </button>
                   </div>
                 </>
               ) : null}
             </div>
-            <div className="flex items-center gap-1">
-              {/* 模型选择器：圆形按钮只显示当前模型标识，点击展开名称列表 */}
+            <div className="flex items-center gap-1.5">
+              {/* 模型选择器（CR-359）：按钮显示模型 logo + 名称/版本，列表项同样带 logo */}
               <div className="relative">
                 <button
                   type="button"
@@ -887,10 +1067,15 @@ export default function ChatPage() {
                   aria-label={`选择模型（当前 ${currentModel.name}）`}
                   aria-haspopup="listbox"
                   aria-expanded={modelOpen}
-                  className={`${TOOL_BTN} ${modelOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE}`}
+                  className={`group relative flex h-[30px] items-center gap-1.5 rounded-full px-2.5 transition-colors duration-150 ${
+                    modelOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE
+                  }`}
                 >
-                  <ModelMark id={currentModel.id} className="h-3.5 w-3.5" />
-                  <TooltipHint label="选择模型" />
+                  <ModelMark id={currentModel.id} className="h-4 w-4 shrink-0" />
+                  <span className="max-w-[96px] truncate text-xs text-ink sm:max-w-[150px]">
+                    {currentModel.name}
+                  </span>
+                  {modelOpen ? null : <TooltipHint label="选择模型" />}
                 </button>
                 {modelOpen ? (
                   <>
@@ -919,10 +1104,11 @@ export default function ChatPage() {
                                   chooseModel(item.id);
                                   setModelOpen(false);
                                 }}
-                                className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
-                                  item.id === modelId ? "bg-accent-weak" : ""
+                                className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
+                                  item.id === modelId ? "bg-[#f1f0ed]" : ""
                                 }`}
                               >
+                                <ModelMark id={item.id} className="h-4 w-4 shrink-0 text-ink-muted" />
                                 <span className="flex-1 truncate text-ink">{item.name}</span>
                                 <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
                                 {item.id === modelId ? (
@@ -943,10 +1129,11 @@ export default function ChatPage() {
                               chooseModel("custom");
                               setModelOpen(false);
                             }}
-                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent-weak ${
-                              modelId === "custom" ? "bg-accent-weak" : ""
+                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
+                              modelId === "custom" ? "bg-[#f1f0ed]" : ""
                             }`}
                           >
+                            <ModelMark id="custom" className="h-4 w-4 shrink-0 text-ink-muted" />
                             <span className="flex-1 truncate text-ink">
                               {customModel.name || "自定义模型"}
                             </span>
@@ -971,7 +1158,7 @@ export default function ChatPage() {
                           setEditingModel(true);
                           setModelOpen(false);
                         }}
-                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-accent-weak"
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
                       >
                         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
                           <path d="M11.3 2.5l2.2 2.2-7.6 7.6H3.7v-2.2z" />
@@ -993,11 +1180,11 @@ export default function ChatPage() {
                 }`}
               >
                 {optimizeLoading ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5 animate-spin" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4 animate-spin" aria-hidden="true">
                     <path d="M8 2.2a5.8 5.8 0 1 0 5.8 5.8" />
                   </svg>
                 ) : (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                     <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
                     <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
                     <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
@@ -1013,20 +1200,20 @@ export default function ChatPage() {
                 aria-label="听写"
                 className={`${TOOL_BTN} ${TOOL_BTN_IDLE}`}
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <rect x="6" y="2" width="4" height="7" rx="2" />
                   <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14.5" />
                 </svg>
                 <TooltipHint label="听写" shortcut="Ctrl+Shift+D" />
               </button>
-              {/* 发送（CR-355）：全底栏唯一有默认背景的按钮——浅蓝色 */}
+              {/* 发送（CR-355/359）：全底栏唯一有默认背景的按钮——浅蓝色 */}
               <button
                 type="submit"
                 disabled={!input.trim()}
                 aria-label="发送"
-                className="group relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#9cc2ee] text-white transition-colors duration-150 hover:bg-[#86b2e7] disabled:bg-[#cfdbea] disabled:text-white"
+                className="group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[#9cc2ee] text-white transition-colors duration-150 hover:bg-[#86b2e7] disabled:bg-[#cfdbea] disabled:text-white"
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />
                 </svg>
                 <TooltipHint label="发送" shortcut="Enter" />
@@ -1051,6 +1238,7 @@ export default function ChatPage() {
             </svg>
             <TooltipHint label="选择本地文件夹作为项目" />
           </button>
+          {/* 底部权限（CR-359）：四档菜单；选择后底栏文字同步为所选名称；完全权限需二次确认 */}
           <div className="relative">
             <button
               type="button"
@@ -1058,6 +1246,7 @@ export default function ChatPage() {
                 setApprovalOpen((value) => !value);
                 setModelOpen(false);
                 setQuickOpen(false);
+                setContextOpen(false);
               }}
               aria-haspopup="listbox"
               aria-expanded={approvalOpen}
@@ -1065,11 +1254,8 @@ export default function ChatPage() {
                 approvalOpen ? "text-ink" : "text-ink-muted"
               }`}
             >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
-                <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
-                <path d="M5.5 8l1.8 1.8L10.8 6" />
-              </svg>
-              <span>默认权限</span>
+              <ApprovalIcon name={currentApproval.icon} className="h-3.5 w-3.5 shrink-0" />
+              <span>{currentApproval.label}</span>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
                 <path d="M4 6l4 4 4-4" />
               </svg>
@@ -1078,79 +1264,133 @@ export default function ChatPage() {
               <>
                 <div
                   className="fixed inset-0 z-20"
-                  onClick={() => {
-                    setApprovalOpen(false);
-                    setApprovalHelp(false);
-                  }}
+                  onClick={() => setApprovalOpen(false)}
                   aria-hidden="true"
                 />
                 <div
                   role="listbox"
-                  aria-label="默认权限"
-                  className="absolute bottom-full left-0 z-30 mb-2 w-[358px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-2 shadow-card"
+                  aria-label="权限"
+                  className="absolute bottom-full left-0 z-30 mb-2 w-52 rounded-card border border-line bg-surface p-1.5 shadow-card"
                 >
-                  <div className="flex items-center justify-between gap-3 px-1.5 pb-1.5">
-                    <span className="text-[12px] text-ink-muted">应如何批准 IDCA 操作？</span>
-                    <button
-                      type="button"
-                      onClick={() => setApprovalHelp((value) => !value)}
-                      className={`shrink-0 text-[12px] underline decoration-ink-muted/50 underline-offset-2 transition-colors duration-150 hover:text-ink ${
-                        approvalHelp ? "text-ink" : "text-ink-muted"
-                      }`}
-                    >
-                      了解更多
-                    </button>
-                  </div>
-                  {approvalHelp ? (
-                    <p className="mx-1 mb-1.5 rounded-control bg-accent-weak px-2.5 py-2 text-[11px] leading-relaxed text-ink-muted">
-                      默认权限只决定助手在执行操作前何时向你确认，可随时修改，不会改变你在平台中的角色与权限。
-                    </p>
-                  ) : null}
-                  <div className="space-y-0.5">
-                    {APPROVAL_OPTIONS.map((option) => {
-                      const selected = option.id === approval;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          onClick={() => {
-                            setApproval(option.id);
-                            setApprovalOpen(false);
-                            setApprovalHelp(false);
-                          }}
-                          className="flex w-full items-start gap-2.5 rounded-control px-1.5 py-2 text-left transition-colors duration-150 hover:bg-accent-weak"
-                        >
-                          <ApprovalIcon
-                            name={option.icon}
-                            className={`mt-0.5 h-5 w-5 shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span
-                              className={`block text-[12px] leading-snug ${
-                                option.warn ? "text-[#b45309]" : "text-ink"
-                              } ${selected ? "font-medium" : ""}`}
-                            >
-                              {option.label}
-                            </span>
-                            <span
-                              className={`mt-0.5 block text-[11px] leading-snug ${
-                                option.warn ? "text-[#b45309]/80" : "text-ink-muted"
-                              }`}
-                            >
-                              {option.desc}
-                            </span>
+                  {APPROVAL_OPTIONS.map((option) => {
+                    const selected = option.id === approval;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => chooseApproval(option)}
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-[13px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                      >
+                        <ApprovalIcon
+                          name={option.icon}
+                          className={`h-4 w-4 shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
+                        />
+                        <span className="flex-1">{option.label}</span>
+                        {option.exp ? (
+                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-[11px] leading-none text-ink-muted">
+                            EXP
                           </span>
-                          {selected ? (
-                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="mt-1 h-4 w-4 shrink-0 text-ink" aria-hidden="true">
-                              <path d="M3.2 8.4l3.1 3.1 6.5-7" />
-                            </svg>
-                          ) : null}
-                        </button>
-                      );
-                    })}
+                        ) : null}
+                        {selected ? (
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0 text-ink" aria-hidden="true">
+                            <path d="M3.2 8.4l3.1 3.1 6.5-7" />
+                          </svg>
+                        ) : (
+                          <span className="w-3.5" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : null}
+          </div>
+          {/* 上下文使用情况（CR-359）：灰条最右侧的小环 + 百分比，点击看明细 */}
+          <div className="relative ml-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setContextOpen((value) => !value);
+                setApprovalOpen(false);
+                setModelOpen(false);
+                setQuickOpen(false);
+              }}
+              aria-label={`上下文使用情况（已用 ${contextPct}%）`}
+              aria-expanded={contextOpen}
+              className={`flex select-none items-center gap-1.5 text-xs transition-colors duration-150 hover:text-ink ${
+                contextOpen ? "text-ink" : "text-ink-muted"
+              }`}
+            >
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.5" fill="none" stroke="#ddd9d2" strokeWidth="2" />
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="5.5"
+                  fill="none"
+                  stroke="#3b82f6"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray={`${(2 * Math.PI * 5.5 * contextPct) / 100} ${2 * Math.PI * 5.5}`}
+                />
+              </svg>
+              <span className="font-mono">{contextPct}%</span>
+            </button>
+            {contextOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setContextOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="dialog"
+                  aria-label="上下文使用情况"
+                  className="absolute bottom-full right-0 z-30 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-[13px] text-ink">上下文已用 {contextPct}%</span>
+                    <span className="font-mono text-[12px] text-ink-muted">
+                      ~{fmtTokens(contextUsed)} / 1M
+                    </span>
                   </div>
+                  <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[#eceae6]">
+                    {contextRows.map((row) => (
+                      <span
+                        key={row.key}
+                        style={{
+                          width: `${(row.tokens / contextWindow) * 100}%`,
+                          backgroundColor: row.color,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-3 space-y-1.5">
+                    {contextRows.map((row) => (
+                      <div key={row.key} className="flex items-center gap-2 text-xs text-ink-muted">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-[3px]"
+                          style={{ backgroundColor: row.color }}
+                        />
+                        <span className="flex-1">{row.label}</span>
+                        <span className="font-mono text-[12px] text-ink-muted">
+                          ~{fmtTokens(row.tokens)}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2 border-t border-line pt-1.5 text-xs text-ink-muted">
+                      <span className="h-2 w-2 shrink-0 rounded-[3px] bg-[#eceae6]" />
+                      <span className="flex-1">剩余空间</span>
+                      <span className="font-mono text-[12px]">
+                        ~{fmtTokens(Math.max(0, contextWindow - contextUsed))}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[11px] text-ink-muted">
+                    估算值：按字符数近似换算；上下文窗口 1M tokens。
+                  </p>
                 </div>
               </>
             ) : null}
@@ -1220,6 +1460,47 @@ export default function ChatPage() {
                   className="h-9 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90"
                 >
                   保存
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* 完全权限确认弹窗（CR-359）：解释该模式，需用户再次确认 */}
+        {fullConfirmOpen ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            onClick={() => setFullConfirmOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="启用完全权限"
+              className="w-full max-w-sm rounded-card border border-line bg-surface p-5 shadow-card"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h2 className="font-serif text-base text-ink">启用「完全权限」？</h2>
+              <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+                完全权限模式下，IDCA 助手可不受限制地访问互联网以及你设备上的任何文件，可能修改或删除重要文件、向外部发送数据，期间不会逐项向你请求批准。
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-muted">
+                <li>仅在你完全信任当前任务与工作环境时启用。</li>
+                <li>可随时在底部权限菜单改回「工作区内修改」或「仅可查看」。</li>
+              </ul>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFullConfirmOpen(false)}
+                  className="h-9 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmFullPermission}
+                  className="h-9 rounded-control bg-[#b45309] px-4 text-xs text-white transition-colors duration-150 hover:bg-[#9a4708]"
+                >
+                  我已知晓，仍要启用
                 </button>
               </div>
             </div>
