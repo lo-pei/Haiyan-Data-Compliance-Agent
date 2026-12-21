@@ -3,21 +3,29 @@
 import httpx
 import pytest_asyncio
 from conftest import TENANT_A, auth_header
+from sqlalchemy import delete
 
 from idca.domains.prompts.ratelimit import reset_windows
 from idca.llm import LLMError, PromptOptimizerChannel
 from idca.llm.prompt_optimizer import PROMPT_VERSION
 from idca.platform.audit import list_audit_logs
 from idca.platform.config import Settings
+from idca.platform.db import get_session_factory
+from idca.platform.models import PromptOptimizeUsage
 
 OPTIMIZE = "/api/v1/prompts/optimize"
 PREFS = "/api/v1/auth/me/preferences"
+QUOTA = "/api/v1/auth/me/quota"
 EMPTY_PREFS = {"persona_prompt": "", "personality": "", "behavior_style": ""}
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def _fresh_rate_windows():
+async def _fresh_rate_windows(client):
+    # 每分钟窗口 + 每日额度计数都按用例清零，避免相互影响
     reset_windows()
+    async with get_session_factory()() as db:
+        await db.execute(delete(PromptOptimizeUsage))
+        await db.commit()
     yield
     reset_windows()
 
@@ -465,3 +473,47 @@ async def test_template_fallback_idempotent(client, tokens, monkeypatch):
     data = response.json()["data"]
     assert data["engine"] == "template"
     assert data["optimized"] == prefixed
+
+
+async def test_optimize_daily_quota_enforced(client, tokens, monkeypatch):
+    """每日额度（CR-356）：超限 429 + Retry-After，且按用户隔离。"""
+    _use_no_llm(monkeypatch)
+    monkeypatch.setattr(
+        "idca.api.routers.prompts.get_settings",
+        lambda: Settings(
+            prompt_optimize_daily_quota=1, prompt_optimize_rate_limit_per_minute=0
+        ),
+    )
+    headers = auth_header(tokens["reviewer"])
+    first = await client.post(OPTIMIZE, json={"content": "帮我看一"}, headers=headers)
+    assert first.status_code == 200, first.text
+    second = await client.post(OPTIMIZE, json={"content": "帮我看二"}, headers=headers)
+    assert second.status_code == 429
+    assert "今日优化额度已用尽" in second.json()["message"]
+    assert int(second.headers.get("retry-after", "0")) >= 1
+    # 另一个用户不受影响
+    other = await client.post(
+        OPTIMIZE,
+        json={"content": "帮我看三"},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert other.status_code == 200
+
+
+async def test_my_quota_endpoint(client, tokens, monkeypatch):
+    """账号额度接口（CR-356）：默认每日 50 次，优化一次后已用 +1、剩余 -1。"""
+    _use_no_llm(monkeypatch)
+    headers = auth_header(tokens["reviewer"])
+    before = await client.get(QUOTA, headers=headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["data"] == {
+        "optimize_daily_quota": 50,
+        "optimize_used_today": 0,
+        "optimize_remaining": 50,
+    }
+    ok = await client.post(OPTIMIZE, json={"content": "帮我看一"}, headers=headers)
+    assert ok.status_code == 200, ok.text
+    after = await client.get(QUOTA, headers=headers)
+    data = after.json()["data"]
+    assert data["optimize_used_today"] == 1
+    assert data["optimize_remaining"] == 49

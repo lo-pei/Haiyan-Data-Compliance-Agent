@@ -35,6 +35,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[str] = mapped_column(String(100), default="")
+    # 账号资料扩展（CR-356）：头像 data URL（≤200KB）、绑定手机号 / 微信（自述信息，未做外部验证）
+    avatar: Mapped[str] = mapped_column(Text, default="")
+    phone: Mapped[str] = mapped_column(String(30), default="")
+    wechat: Mapped[str] = mapped_column(String(60), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False)
     # 连续登录失败次数；达到阈值写入 locked_until，成功登录清零
@@ -1466,3 +1470,22 @@ class UserAssistantPrefs(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class PromptOptimizeUsage(Base):
+    """提示词每日优化额度计数：按用户 + UTC 日期累计，跨副本共享（CR-356）。
+
+    每用户每日一行；`count` 为该 UTC 日已放行（已计费）的优化请求次数。
+    额度取自 `IDCA_PROMPT_OPTIMIZE_DAILY_QUOTA`（0 表示不限制）。
+    """
+
+    __tablename__ = "prompt_optimize_usage"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day", name="uq_prompt_optimize_usage_user_day"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    day: Mapped[str] = mapped_column(String(10))
+    count: Mapped[int] = mapped_column(Integer, default=0)

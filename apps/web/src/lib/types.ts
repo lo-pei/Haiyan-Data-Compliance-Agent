@@ -5,6 +5,9 @@ export type User = {
   display_name: string;
   roles: string[];
   is_superuser: boolean;
+  avatar?: string;
+  phone?: string;
+  wechat?: string;
 };
 
 export type AdminUser = {
@@ -1602,6 +1605,13 @@ export type AssistantPrefs = {
   persona_prompt: string;
   personality: string;
   behavior_style: string;
+};
+
+/** 账号当日额度：优化提示词每日上限 / 已用 / 剩余（剩余 -1 表示不限额，CR-356）。 */
+export type AccountQuota = {
+  optimize_daily_quota: number;
+  optimize_used_today: number;
+  optimize_remaining: number;
 };
 
 /** 优化提示词的受限上下文：当前项目名与本次对话摘录（CR-354）。 */

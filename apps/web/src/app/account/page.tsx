@@ -93,7 +93,7 @@ export default function AccountPage() {
     }
     setProfileBusy(true);
     try {
-      const updated = await updateProfile(name);
+      const updated = await updateProfile({ display_name: name });
       setUser(updated);
       setDisplayName(updated.display_name);
       setProfileNotice("已保存");

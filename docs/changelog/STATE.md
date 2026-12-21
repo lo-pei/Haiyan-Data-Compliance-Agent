@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-21 · 对应版本 `v0.290.2` · 对应 CR [CR-20261221-355](2026/CR-20261221-355-composer-toolbar-quick-actions.md)
+> 最后更新：2026-12-21 · 对应版本 `v0.291.0` · 对应 CR [CR-20261221-356](2026/CR-20261221-356-account-profile-quota.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.290.2` |
+| 当前版本 | `v0.291.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -39,7 +39,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0075，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0076，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -307,6 +307,7 @@
 | 提示词优化接口（优化提示词·阶段 1） | `POST /api/v1/prompts/optimize`（已登录）：入参 `content`（≤2000 字，空/超长 422）+ 可选 `context`（当前项目名 ≤100、当前对话摘录 ≤6 条 / ≤2000 字，服务端再截断；请求体里的 user_id/project_id 等身份字段忽略）；元提示改写为主（`llm/prompts/prompt_optimize_v1.md`，`prompt-optimize-v1`，`PromptOptimizerChannel` 输出 optimized/changes/questions/intent 并清洗：围栏剥除、changes ≤5×20 字、questions ≤3×40 字、intent 非法回落 other），`IDCA_LLM_ENABLED=false` 或模型失败（`degraded_reason=model_error|invalid_output`）时降级模板引擎（`template-v1`，与 CR-342 文案一致、带前缀幂等）；账号偏好按登录用户本人读取注入（`preferences_used`）；按用户限流 10 次/分（429 + Retry-After）；审计 `prompt.optimize` 只记元数据（不记草稿/上下文/偏好/结果正文）；6 个新配置 `IDCA_PROMPT_OPTIMIZE_*`；`test_prompt_optimize.py` 16 项（CR-353，阶段 1 CR-A） |
 | 对话页优化提示词接入（阶段 1） | 魔棒按钮改为调 `POST /api/v1/prompts/optimize`：点击**就地改写**、**再次点击还原优化前原稿**（第三次点击切回缓存优化稿，不重复调用）、手动编辑 / 发送 / 清空即清缓存；状态条「已优化 · 模型生成 · {model} / 模板扩写（模型暂不可用） · 再点魔棒还原」+ 透明说明 TooltipHint + 按钮激活态（`aria-label` 还原优化前的提示词 / `aria-pressed` / loading 旋转环 / 行内错误）；上送 `context` = 当前会话 messages 最近 6 条 / 2000 字（assistant 取 `reply.title\\nreply.body`）+ 所选项目名（不送审查记录 / 其它数据）；结果与原文相同不进入往返态；等待期间输入被改动则丢弃结果；删除前端本地模板扩写（空输入填示例保留）（CR-354，阶段 1 CR-C） |
 | 输入框底栏缩小与快捷操作 | 底栏圆钮 32→28px（图标 14px）、间距收紧；所有圆钮默认无背景、悬停加深（`#eceae6`）、选中 / 展开再加深一档（`#e2e0db`，替换原蓝色选中底）；**发送按钮全底栏唯一默认背景 = 浅蓝**（`#9cc2ee`，悬停 `#86b2e7`，禁用 `#cfdbea`）；加号旁新增「快捷操作」按钮（闪电图标）+ 菜单：**Skill · 技能**（二级列表 5 个技能，选中把起始提示词填入输入框并聚焦）/ **压缩上下文**（本地把较早消息折叠为一条摘要、保留最近 2 条，无对话时禁用）；状态条字号 13→12px（CR-355） |
+| 账号资料扩展与每日优化额度 | 迁移 0076：`users` 加 `avatar`（头像 data URL，≤200KB）/ `phone`(30) / `wechat`(60)，新表 `prompt_optimize_usage`（user+day 唯一）；`PATCH /auth/me` 扩展为可选字段（显示名 / 邮箱（格式 + 唯一）/ 手机号 / 微信，仅改显式传入字段）；`PUT/DELETE /auth/me/avatar`（PNG/JPEG/WebP data URL，非法 / 超 200KB 422，审计只记字数 / 清除标记）；`GET /auth/me/quota`（每日优化上限 / 已用 / 剩余，-1 不限额）；`POST /prompts/optimize` 接入每日额度（`IDCA_PROMPT_OPTIMIZE_DAILY_QUOTA` 默认 50，超限 429 + Retry-After 到 UTC 日界；按用户隔离）；审计均只记元数据；新增测试 5 项（CR-356） |
 
 ## 3. 接口清单
 
@@ -317,8 +318,11 @@
 | POST | `/api/v1/auth/refresh` | 公开（凭刷新 Cookie），校验 jti 未吊销后重新签发并轮换；旧 refresh 立即失效 |
 | POST | `/api/v1/auth/logout` | 公开，吊销当前刷新令牌 jti 并清除两个 Cookie |
 | GET | `/api/v1/auth/me` | 已登录（Cookie 或 Bearer） |
-| PATCH | `/api/v1/auth/me` | 已登录，更新自己的显示名（1–100 字，strip 后非空）；审计 `profile_updated`（CR-331） |
+| PATCH | `/api/v1/auth/me` | 已登录，更新自己的资料（可选字段：显示名 1–100 字 strip 后非空、邮箱格式与唯一性校验、手机号 ≤30、微信 ≤60）；审计 `profile_updated`（CR-331/CR-356） |
 | POST | `/api/v1/auth/change-password` | 已登录，`current_password` + `new_password`（≥8 位、不得与当前相同），校验当前密码；审计 `password_changed`（CR-331） |
+| PUT | `/api/v1/auth/me/avatar` | 已登录，上传 / 替换头像（`avatar` 为 data URL：PNG / JPEG / WebP，解码后 ≤200 KB，校验失败 422）；审计 `profile_updated` 只记 `avatar_chars`（CR-356） |
+| DELETE | `/api/v1/auth/me/avatar` | 已登录，移除头像（`avatar=""`）；审计 `profile_updated`（`avatar_cleared`）（CR-356） |
+| GET | `/api/v1/auth/me/quota` | 已登录，账号当日额度：`{optimize_daily_quota, optimize_used_today, optimize_remaining}`（剩余 -1 表示不限额；默认每日 50 次）（CR-356） |
 | GET | `/api/v1/auth/me/preferences` | 已登录，读取自己的助手偏好 `{persona_prompt, personality, behavior_style}`（未设置返回空串）；只按登录用户本人定位（CR-352） |
 | PUT | `/api/v1/auth/me/preferences` | 已登录，保存自己的助手偏好（人设 ≤500 / 个性 ≤200 / 行为风格 ≤200，超限 422，strip 后入库、空串清空）；审计 `assistant_prefs.update` 只记字数（CR-352） |
 | GET | `/api/v1/users` | `admin:user`，租户内用户分页 `{items,total,limit,offset}`（`keyword` 匹配邮箱/显示名，`limit` 1–100、`offset` ≥0）；每项含角色码/角色名、`is_active`、`is_locked`、创建时间（CR-331） |
@@ -512,7 +516,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 834 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 839 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）

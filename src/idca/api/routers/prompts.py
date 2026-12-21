@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import ApiResponse, PromptOptimizeRead, PromptOptimizeRequest
 from idca.domains.prompts import service
+from idca.domains.prompts.quota import consume_daily_quota
 from idca.domains.prompts.ratelimit import check_user_rate_limit
 from idca.llm import LLMError, build_prompt_optimizer
 from idca.platform.audit import record_audit
@@ -50,6 +51,13 @@ async def optimize_prompt(
 
     # 按用户限流：放行即计数，失败也计数，避免对故障模型的连续敲击
     check_user_rate_limit(user.id, settings.prompt_optimize_rate_limit_per_minute)
+    # 每日额度（CR-356）：超限 429（Retry-After 到 UTC 日界）；放行即自增
+    await consume_daily_quota(
+        session,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+        quota=settings.prompt_optimize_daily_quota,
+    )
 
     started = perf_counter()
     channel = build_prompt_optimizer() if settings.prompt_optimize_enabled else None

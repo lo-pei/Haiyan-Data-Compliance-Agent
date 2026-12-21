@@ -2,9 +2,11 @@ from fastapi import APIRouter, Request, Response
 
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import (
+    AccountQuotaRead,
     ApiResponse,
     AssistantPrefsRead,
     AssistantPrefsUpdate,
+    AvatarUpdateRequest,
     ChangePasswordRequest,
     LoginRequest,
     ProfileUpdateRequest,
@@ -13,6 +15,7 @@ from idca.api.schemas import (
 )
 from idca.domains.auth.preferences import get_preferences, save_preferences
 from idca.domains.auth.service import AuthService
+from idca.domains.prompts.quota import daily_used, quota_snapshot
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.errors import InvalidPayloadError, UnauthorizedError
@@ -153,13 +156,64 @@ async def update_me(
     user: CurrentUser,
     payload: ProfileUpdateRequest,
 ) -> ApiResponse[UserRead]:
-    """更新自己的显示名（账号设置，CR-331）。"""
+    """更新自己的资料（账号名称 / 邮箱 / 手机号 / 微信），仅改显式传入的字段（CR-331/CR-356）。"""
     service = AuthService(session, audit_context(request))
     try:
-        updated = await service.update_profile(user, payload.display_name)
+        updated = await service.update_profile(
+            user,
+            payload.display_name,
+            email=payload.email,
+            phone=payload.phone,
+            wechat=payload.wechat,
+        )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
     return ApiResponse(data=UserRead.from_user(updated), trace_id=_trace(request))
+
+
+@router.put("/me/avatar", response_model=ApiResponse[UserRead])
+async def update_my_avatar(
+    request: Request,
+    session: SessionDep,
+    user: CurrentUser,
+    payload: AvatarUpdateRequest,
+) -> ApiResponse[UserRead]:
+    """上传 / 替换自己的头像（data URL：PNG / JPEG / WebP，解码后 ≤200KB；CR-356）。"""
+    service = AuthService(session, audit_context(request))
+    try:
+        updated = await service.update_avatar(user, payload.avatar)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(data=UserRead.from_user(updated), trace_id=_trace(request))
+
+
+@router.delete("/me/avatar", response_model=ApiResponse[UserRead])
+async def delete_my_avatar(
+    request: Request, session: SessionDep, user: CurrentUser
+) -> ApiResponse[UserRead]:
+    """移除自己的头像（CR-356）。"""
+    service = AuthService(session, audit_context(request))
+    updated = await service.clear_avatar(user)
+    return ApiResponse(data=UserRead.from_user(updated), trace_id=_trace(request))
+
+
+@router.get("/me/quota", response_model=ApiResponse[AccountQuotaRead])
+async def get_my_quota(
+    request: Request, session: SessionDep, user: CurrentUser
+) -> ApiResponse[AccountQuotaRead]:
+    """账号当日额度：优化提示词每日上限 / 已用 / 剩余（剩余 -1 表示不限额；CR-356）。"""
+    used = await daily_used(session, user.id)
+    limit, used, remaining = quota_snapshot(
+        used, get_settings().prompt_optimize_daily_quota
+    )
+    return ApiResponse(
+        data=AccountQuotaRead(
+            optimize_daily_quota=limit,
+            optimize_used_today=used,
+            optimize_remaining=remaining,
+        ),
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/me/preferences", response_model=ApiResponse[AssistantPrefsRead])

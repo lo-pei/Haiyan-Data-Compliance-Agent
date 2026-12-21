@@ -291,6 +291,8 @@ class Settings(BaseSettings):
     prompt_optimize_max_input_chars: int = 2000
     prompt_optimize_max_output_chars: int = 2000
     prompt_optimize_rate_limit_per_minute: int = 10
+    # 每用户每日优化额度（次数，0 表示不限制）；超限 429，左下角额度环按此显示
+    prompt_optimize_daily_quota: int = 50
     # 当前对话摘录注入元提示的预算（条数与总字数，服务端再次截断）
     prompt_optimize_context_max_chars: int = 2000
     prompt_optimize_context_max_turns: int = 6

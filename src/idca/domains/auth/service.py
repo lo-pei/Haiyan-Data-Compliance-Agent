@@ -1,4 +1,7 @@
+import base64
+import binascii
 import math
+import re
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, or_, select
@@ -12,6 +15,16 @@ from idca.platform.permissions import ROLE_NAMES, ROLE_PRESETS
 from idca.platform.security import hash_password, verify_password
 
 PASSWORD_MIN_LENGTH = 8
+
+# 资料字段校验（CR-356）：邮箱形态、头像 data URL 前缀与解码后大小上限
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_AVATAR_PREFIXES = (
+    "data:image/png;base64,",
+    "data:image/jpeg;base64,",
+    "data:image/jpg;base64,",
+    "data:image/webp;base64,",
+)
+AVATAR_MAX_BYTES = 200 * 1024
 
 
 def _check_password_policy(password: str) -> str:
@@ -314,19 +327,89 @@ class AuthService:
             actor_email=user.email,
         )
 
-    async def update_profile(self, user: User, display_name: str) -> User:
-        """更新自己的显示名（CR-331）。"""
-        name = (display_name or "").strip()
-        if not name:
-            raise ValueError("显示名不能为空")
-        user.display_name = name[:100]
+    async def update_profile(
+        self,
+        user: User,
+        display_name: str | None = None,
+        *,
+        email: str | None = None,
+        phone: str | None = None,
+        wechat: str | None = None,
+    ) -> User:
+        """更新自己的资料（CR-331/CR-356）：账号名称 / 邮箱 / 手机号 / 微信。
+
+        仅更新显式传入（非 None）的字段；邮箱须合法且未被其他账号占用。
+        """
+        detail: dict = {}
+        if display_name is not None:
+            name = display_name.strip()
+            if not name:
+                raise ValueError("显示名不能为空")
+            user.display_name = name[:100]
+            detail["display_name"] = user.display_name
+        if email is not None:
+            address = email.strip().lower()
+            if not _EMAIL_RE.match(address):
+                raise ValueError("邮箱格式不正确")
+            if address != user.email:
+                taken = await self.session.scalar(
+                    select(User.id).where(User.email == address, User.id != user.id)
+                )
+                if taken:
+                    raise ValueError("该邮箱已被其他账号使用")
+                user.email = address
+                detail["email_changed"] = True
+        if phone is not None:
+            user.phone = phone.strip()[:30]
+            detail["phone_chars"] = len(user.phone)
+        if wechat is not None:
+            user.wechat = wechat.strip()[:60]
+            detail["wechat_chars"] = len(user.wechat)
         await self.session.commit()
         await self._audit(
             "profile_updated",
             tenant_id=user.tenant_id,
             actor_id=user.id,
             actor_email=user.email,
-            detail={"display_name": user.display_name},
+            detail=detail,
+        )
+        return user
+
+    async def update_avatar(self, user: User, avatar: str) -> User:
+        """上传 / 替换头像（data URL）：校验前缀与解码后大小（≤200KB）后入库（CR-356）。"""
+        text = (avatar or "").strip()
+        prefix = next((item for item in _AVATAR_PREFIXES if text.startswith(item)), "")
+        if not prefix:
+            raise ValueError("头像格式不支持（仅限 PNG / JPEG / WebP）")
+        try:
+            raw = base64.b64decode(text[len(prefix) :], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("头像数据不是合法的 base64") from exc
+        if not raw:
+            raise ValueError("头像数据为空")
+        if len(raw) > AVATAR_MAX_BYTES:
+            raise ValueError("头像图片过大（上限 200 KB）")
+        user.avatar = text
+        await self.session.commit()
+        await self._audit(
+            "profile_updated",
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={"avatar_chars": len(text)},
+        )
+        return user
+
+    async def clear_avatar(self, user: User) -> User:
+        """移除自己的头像（CR-356）。"""
+        user.avatar = ""
+        await self.session.commit()
+        await self._audit(
+            "profile_updated",
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={"avatar_cleared": True},
         )
         return user
 

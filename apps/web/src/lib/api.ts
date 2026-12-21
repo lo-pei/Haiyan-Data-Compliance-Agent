@@ -1,4 +1,5 @@
 import type {
+  AccountQuota,
   AlertDelivery,
   AlertDeliveryDetail,
   AlertDeliveryPage,
@@ -231,15 +232,45 @@ export async function changePassword(
   });
 }
 
-export async function updateProfile(displayName: string): Promise<User> {
-  const user = await request<User>("/api/v1/auth/me", {
-    method: "PATCH",
-    body: JSON.stringify({ display_name: displayName }),
-  });
+/** 写入本地缓存的用户信息并通知页面外壳即时刷新（显示名 / 头像等）。 */
+function storeUser(user: User): User {
   window.localStorage.setItem(USER_KEY, JSON.stringify(user));
-  // 通知页面外壳（AppShell）即时刷新头部显示名
   window.dispatchEvent(new CustomEvent("idca:user-updated"));
   return user;
+}
+
+/** 更新自己的资料（账号名称 / 邮箱 / 手机号 / 微信），仅改传入的字段（CR-331/CR-356）。 */
+export async function updateProfile(payload: {
+  display_name?: string;
+  email?: string;
+  phone?: string;
+  wechat?: string;
+}): Promise<User> {
+  const user = await request<User>("/api/v1/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  return storeUser(user);
+}
+
+/** 上传 / 替换头像（data URL，PNG/JPEG/WebP，≤200KB；CR-356）。 */
+export async function updateAvatar(avatar: string): Promise<User> {
+  const user = await request<User>("/api/v1/auth/me/avatar", {
+    method: "PUT",
+    body: JSON.stringify({ avatar }),
+  });
+  return storeUser(user);
+}
+
+/** 移除头像（CR-356）。 */
+export async function clearAvatar(): Promise<User> {
+  const user = await request<User>("/api/v1/auth/me/avatar", { method: "DELETE" });
+  return storeUser(user);
+}
+
+/** 账号当日额度：优化提示词每日上限 / 已用 / 剩余（CR-356）。 */
+export function getMyQuota(): Promise<AccountQuota> {
+  return request<AccountQuota>("/api/v1/auth/me/quota");
 }
 
 /** 读取自己的助手偏好（人设提示词 / 个性 / 常用行为风格，CR-352）。 */

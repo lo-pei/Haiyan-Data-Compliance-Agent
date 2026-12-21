@@ -69,6 +69,10 @@ class UserRead(BaseModel):
     display_name: str
     roles: list[str]
     is_superuser: bool
+    # 账号资料扩展（CR-356）：头像 data URL、绑定手机号 / 微信（未验证的自述信息）
+    avatar: str = ""
+    phone: str = ""
+    wechat: str = ""
 
     @classmethod
     def from_user(cls, user: User) -> "UserRead":
@@ -79,6 +83,9 @@ class UserRead(BaseModel):
             display_name=user.display_name,
             roles=[role.code for role in user.roles],
             is_superuser=user.is_superuser,
+            avatar=user.avatar or "",
+            phone=user.phone or "",
+            wechat=user.wechat or "",
         )
 
 
@@ -97,7 +104,26 @@ class ChangePasswordRequest(BaseModel):
 
 
 class ProfileUpdateRequest(BaseModel):
-    display_name: str = Field(min_length=1, max_length=100)
+    """更新自己的资料（CR-331/CR-356）：全部可选，仅更新显式传入的字段。"""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    phone: str | None = Field(default=None, max_length=30)
+    wechat: str | None = Field(default=None, max_length=60)
+
+
+class AvatarUpdateRequest(BaseModel):
+    """上传头像：data URL（data:image/(png|jpeg|webp);base64,…），解码后 ≤200KB（CR-356）。"""
+
+    avatar: str = Field(min_length=1, max_length=400_000)
+
+
+class AccountQuotaRead(BaseModel):
+    """账号当日额度：优化提示词的每日上限 / 已用 / 剩余（剩余 -1 表示不限额）（CR-356）。"""
+
+    optimize_daily_quota: int = 0
+    optimize_used_today: int = 0
+    optimize_remaining: int = -1
 
 
 class AssistantPrefsRead(BaseModel):
