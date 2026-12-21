@@ -128,7 +128,8 @@ a:focus-visible,
   }
 }
 
-/* 进入程序的开屏画面（CR-358）：固定盖住全屏，离开时淡出；减少动态偏好下不动画 */
+/* 进入程序的开屏画面（CR-358/CR-365）：
+   可见 → 整页向中心凝缩成黑色圆球 → 闪光一下并消失；减少动态偏好下不动画 */
 .app-splash {
   position: fixed;
   inset: 0;
@@ -137,15 +138,103 @@ a:focus-visible,
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   background: var(--paper);
-  transition:
-    opacity 300ms ease,
-    visibility 300ms ease;
 }
 
-.app-splash-leaving {
-  opacity: 0;
-  visibility: hidden;
+.app-splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 凝缩：整页（纸色底 + 内容）向屏幕中心收缩成一个 68px 的黑色圆球 */
+.app-splash-condense {
+  pointer-events: none;
+  animation: splash-condense 380ms cubic-bezier(0.55, 0, 0.85, 0.36) forwards;
+}
+
+.app-splash-condense .app-splash-content {
+  animation: splash-content-fade 160ms ease forwards;
+}
+
+@keyframes splash-content-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes splash-condense {
+  0% {
+    inset: 0;
+    border-radius: 0;
+    background-color: var(--paper);
+  }
+  100% {
+    inset: calc(50% - 34px);
+    border-radius: 50%;
+    background-color: #050505;
+  }
+}
+
+/* 闪光阶段：黑球在中心闪一下光并缩没（球淡出） */
+.app-splash-condensed {
+  pointer-events: none;
+  inset: calc(50% - 34px);
+  border-radius: 50%;
+  background-color: #050505;
+  animation: splash-ball-out 260ms ease-in forwards;
+}
+
+@keyframes splash-ball-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+
+.app-splash-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 101;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-splash-flash::before {
+  content: "";
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    rgba(255, 255, 255, 0.95) 35%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  animation: splash-flash 260ms ease-out forwards;
+}
+
+@keyframes splash-flash {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
 }
 
 .app-splash-mark {
