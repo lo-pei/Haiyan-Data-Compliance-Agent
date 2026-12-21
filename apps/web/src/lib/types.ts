@@ -1603,3 +1603,25 @@ export type AssistantPrefs = {
   personality: string;
   behavior_style: string;
 };
+
+/** 优化提示词的受限上下文：当前项目名与本次对话摘录（CR-354）。 */
+export type PromptOptimizeContext = {
+  project?: string;
+  conversation?: { role: "user" | "assistant"; text: string }[];
+};
+
+/** 提示词优化结果：engine=llm 为元提示改写，engine=template 为模板兜底（CR-354）。 */
+export type PromptOptimizeResult = {
+  optimized: string;
+  engine: "llm" | "template";
+  changes: string[];
+  questions: string[];
+  intent: string;
+  model: string;
+  prompt_version: string;
+  duration_ms: number;
+  degraded_reason: string;
+  context_turns: number;
+  context_chars: number;
+  preferences_used: boolean;
+};

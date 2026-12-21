@@ -72,6 +72,8 @@ import type {
   ProductReviewPage,
   ProductReviewerNote,
   ProductReviewerRun,
+  PromptOptimizeContext,
+  PromptOptimizeResult,
   Review,
   ReviewPage,
   ReviewStats,
@@ -250,6 +252,17 @@ export function updateMyPreferences(payload: AssistantPrefs): Promise<AssistantP
   return request<AssistantPrefs>("/api/v1/auth/me/preferences", {
     method: "PUT",
     body: JSON.stringify(payload),
+  });
+}
+
+/** 优化输入框草稿：服务端元提示改写，模型未启用/失败时由后端模板兜底（CR-354）。 */
+export function optimizePrompt(
+  content: string,
+  context?: PromptOptimizeContext,
+): Promise<PromptOptimizeResult> {
+  return request<PromptOptimizeResult>("/api/v1/prompts/optimize", {
+    method: "POST",
+    body: JSON.stringify({ content, context }),
   });
 }
 

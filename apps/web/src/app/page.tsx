@@ -4,11 +4,26 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import { ApiError, optimizePrompt } from "@/lib/api";
+import type { PromptOptimizeContext, PromptOptimizeResult } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
 type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
 type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
+
+// 优化提示词（CR-354）：只上送当前会话最近 6 条 / 2000 字（与后端默认一致，服务端再截断兜底）
+const OPTIMIZE_CONTEXT_TURNS = 6;
+const OPTIMIZE_CONTEXT_CHARS = 2000;
+
+// 引擎徽标：llm 显示实际模型名；模板兜底按是否降级区分文案（CR-354）
+function optimizeEngineLabel(result: PromptOptimizeResult | null): string {
+  if (result?.engine === "llm") {
+    return `模型生成${result.model ? ` · ${result.model}` : ""}`;
+  }
+  if (result?.degraded_reason) return "模板扩写（模型暂不可用）";
+  return "模板扩写";
+}
 
 // 模型选择器（CR-341/349/350）：内置模型 + 倍率，目前只展示国内模型，按首字母 A–Z 分组；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
 type ModelOption = { id: string; name: string; rate: string; letter: string };
@@ -382,17 +397,109 @@ export default function ChatPage() {
     event.target.value = "";
   }
 
-  // 优化提示词：把口语化的输入扩写成结构化的任务描述（空输入给一个示例）
-  function optimizePrompt() {
+  // 优化提示词（CR-354）：点击就地改写；再次点击还原优化前原稿（往返切换，不重复调用模型）
+  const [optimizeToggle, setOptimizeToggle] = useState<{
+    original: string;
+    optimized: string;
+  } | null>(null);
+  const [optimizeStatus, setOptimizeStatus] = useState<"idle" | "loading">("idle");
+  const [optimizeResult, setOptimizeResult] = useState<PromptOptimizeResult | null>(null);
+  const [optimizeError, setOptimizeError] = useState("");
+  const optimizeSeq = useRef(0);
+  const inputRef = useRef(input);
+  useEffect(() => {
+    inputRef.current = input;
+    // 手动编辑（文本既非原稿也非优化稿）→ 清空往返缓存，新文本即新原稿
+    if (
+      optimizeToggle &&
+      input !== optimizeToggle.optimized &&
+      input !== optimizeToggle.original
+    ) {
+      setOptimizeToggle(null);
+      setOptimizeResult(null);
+    }
+  }, [input, optimizeToggle]);
+
+  // 受限上下文：只取当前会话的 messages 摘录与所选项目名（不送历史审查记录/其它数据）
+  function buildOptimizeContext(): PromptOptimizeContext {
+    const turns: { role: "user" | "assistant"; text: string }[] = [];
+    for (const message of messages) {
+      const text =
+        message.role === "user"
+          ? message.text
+          : message.reply
+            ? `${message.reply.title}\n${message.reply.body}`
+            : message.text;
+      const trimmed = text.trim();
+      if (trimmed) turns.push({ role: message.role, text: trimmed });
+    }
+    const picked: { role: "user" | "assistant"; text: string }[] = [];
+    let used = 0;
+    for (
+      let index = turns.length - 1;
+      index >= 0 && picked.length < OPTIMIZE_CONTEXT_TURNS;
+      index -= 1
+    ) {
+      const turn = turns[index];
+      const room = OPTIMIZE_CONTEXT_CHARS - used;
+      if (room <= 1) break;
+      let text = turn.text;
+      let truncated = false;
+      if (text.length > room) {
+        text = `${text.slice(0, room - 1)}…`;
+        truncated = true;
+      }
+      picked.unshift({ role: turn.role, text });
+      used += text.length;
+      if (truncated) break;
+    }
+    return { project: projectName, conversation: picked };
+  }
+
+  async function handleOptimizeClick() {
+    if (optimizeStatus === "loading") return;
+    // 状态 B：当前是优化稿 → 再次点击还原优化前原稿（不调模型）
+    if (optimizeToggle && input === optimizeToggle.optimized) {
+      setInput(optimizeToggle.original);
+      return;
+    }
+    // 状态 A′：原稿未变且已有缓存 → 切回缓存的优化稿（不重复调用）
+    if (optimizeToggle && input === optimizeToggle.original) {
+      setInput(optimizeToggle.optimized);
+      return;
+    }
     const current = input.trim();
     if (!current) {
       setInput("请审查一份隐私政策文档，列出高风险条款并逐条说明法律依据和整改建议。");
       return;
     }
-    const prefix = "请以合规专员的视角处理以下任务：";
-    if (current.startsWith(prefix)) return;
-    const suffix = "。要求：先说明所属合规流程，再列出需要准备的材料与下一步操作。";
-    setInput(`${prefix}${current.replace(/[。.,，;；]+$/, "")}${suffix}`);
+    const snapshot = input;
+    const seqNo = optimizeSeq.current + 1;
+    optimizeSeq.current = seqNo;
+    setOptimizeStatus("loading");
+    setOptimizeError("");
+    try {
+      const result = await optimizePrompt(current, buildOptimizeContext());
+      if (optimizeSeq.current !== seqNo) return;
+      if (inputRef.current !== snapshot) {
+        // 等待期间用户已改动输入：丢弃结果，不覆盖用户输入
+        setOptimizeStatus("idle");
+        return;
+      }
+      if (result.optimized === snapshot) {
+        // 无需改动（如模板兜底遇到已扩写前缀）：文本不变，不进入往返状态
+        setOptimizeStatus("idle");
+        return;
+      }
+      setOptimizeToggle({ original: snapshot, optimized: result.optimized });
+      setOptimizeResult(result);
+      setInput(result.optimized);
+      setOptimizeStatus("idle");
+    } catch (error) {
+      if (optimizeSeq.current !== seqNo) return;
+      setOptimizeStatus("idle");
+      setOptimizeError(error instanceof ApiError ? error.message : "优化失败，请重试");
+    }
   }
 
   // 全局快捷键：Ctrl+Shift+D 听写（与提示一致）
@@ -530,6 +637,7 @@ export default function ChatPage() {
       { id: seq.current++, role: "assistant", text: "", reply },
     ]);
     setInput("");
+    setOptimizeError("");
   }
 
   // Codex 式输入框（CR-341）：白卡在上（输入区 + 底栏 + / 模型选择 / 麦克风 / ↑），灰条在下（选择项目 / 默认权限）
@@ -542,6 +650,8 @@ export default function ChatPage() {
           MODELS[0];
     const inputCls =
       "mt-1 h-9 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink";
+    const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
+    const optimizeLoading = optimizeStatus === "loading";
     return (
       <div className={`${extraClass} w-full`}>
         <form
@@ -551,9 +661,22 @@ export default function ChatPage() {
           }}
           className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
+          {optimizeActive ? (
+            <div className="flex min-w-0 items-center px-4 pt-2.5 text-xs leading-none text-ink-muted">
+              <span className="group relative inline-flex min-w-0 max-w-full cursor-default select-none items-center">
+                <span className="truncate">
+                  已优化 · {optimizeEngineLabel(optimizeResult)} · 再点魔棒还原
+                </span>
+                <TooltipHint label="草稿与当前对话仅用于本次改写，不写入对话记录" />
+              </span>
+            </div>
+          ) : null}
           <textarea
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setOptimizeError("");
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
@@ -565,6 +688,11 @@ export default function ChatPage() {
             style={{ outline: "none" }}
             className="block max-h-56 w-full resize-none bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
           />
+          {optimizeError ? (
+            <p role="alert" className="px-4 pb-1 text-xs leading-5 text-danger">
+              {optimizeError}
+            </p>
+          ) : null}
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
             <div className="flex items-center gap-1">
               <button
@@ -692,16 +820,30 @@ export default function ChatPage() {
               </div>
               <button
                 type="button"
-                onClick={optimizePrompt}
-                aria-label="优化提示词"
-                className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
+                onClick={() => void handleOptimizeClick()}
+                disabled={optimizeLoading}
+                aria-label={optimizeActive ? "还原优化前的提示词" : "优化提示词"}
+                aria-pressed={optimizeActive}
+                className={`group relative flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 ${
+                  optimizeActive
+                    ? "bg-accent-weak text-accent"
+                    : "bg-[#f1f1ef] text-ink-muted hover:bg-[#e6e6e3] hover:text-ink"
+                } ${optimizeLoading ? "cursor-default opacity-60" : ""}`}
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
-                  <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
-                  <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
-                </svg>
-                <TooltipHint label="优化提示词" />
+                {optimizeLoading ? (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4 animate-spin" aria-hidden="true">
+                    <path d="M8 2.2a5.8 5.8 0 1 0 5.8 5.8" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                    <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
+                    <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
+                    <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
+                  </svg>
+                )}
+                <TooltipHint
+                  label={optimizeLoading ? "优化中…" : optimizeActive ? "还原优化前的提示词" : "优化提示词"}
+                />
               </button>
               <button
                 type="button"
