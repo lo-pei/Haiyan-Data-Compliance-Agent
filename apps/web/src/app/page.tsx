@@ -25,6 +25,42 @@ function optimizeEngineLabel(result: PromptOptimizeResult | null): string {
   return "模板扩写";
 }
 
+// 快捷操作 · 默认 Skill 列表（CR-355）：选中后把起始提示词填入输入框，可继续编辑再发送
+const SKILLS = [
+  {
+    name: "文档审查",
+    desc: "隐私政策 / 协议合规审查",
+    prompt:
+      "请以合规专员的视角审查一份隐私政策文档，列出高风险条款并逐条说明法律依据和整改建议。",
+  },
+  {
+    name: "法规检索与问答",
+    desc: "基于三部法律条文作答",
+    prompt: "请依据《个人信息保护法》及相关条文回答问题，并注明法条依据与适用条件：",
+  },
+  {
+    name: "影响评估（DPIA）",
+    desc: "个人信息保护影响评估要点",
+    prompt: "请梳理一次个人信息保护影响评估（DPIA）需要评估的要点与风险项：",
+  },
+  {
+    name: "数据出境评估",
+    desc: "出境路径与义务清单",
+    prompt: "请评估以下数据出境场景应走的合规路径（安全评估 / 标准合同备案或认证 / 豁免）：",
+  },
+  {
+    name: "产品合规审查",
+    desc: "网站 / App 隐私合规",
+    prompt: "请审查以下产品的隐私合规要点（隐私政策、权限索取、第三方共享）：",
+  },
+];
+
+// 底栏圆钮统一样式（CR-355）：默认无背景，悬停加深；选中 / 展开再加深一档，不再用蓝色底
+const TOOL_BTN =
+  "group relative flex h-7 w-7 items-center justify-center rounded-full transition-colors duration-150";
+const TOOL_BTN_IDLE = "bg-transparent text-ink-muted hover:bg-[#eceae6] hover:text-ink";
+const TOOL_BTN_ACTIVE = "bg-[#e2e0db] text-ink";
+
 // 模型选择器（CR-341/349/350）：内置模型 + 倍率，目前只展示国内模型，按首字母 A–Z 分组；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
 type ModelOption = { id: string; name: string; rate: string; letter: string };
 const MODEL_KEY = "idca.model";
@@ -211,7 +247,7 @@ function TooltipHint({ label, shortcut }: { label: string; shortcut?: string }) 
 }
 
 // 模型标识（CR-345）：模型选择器收起为与其他按钮同尺寸的圆形，只显示当前模型的几何标识；展开列表才显示名称
-function ModelMark({ id }: { id: string }) {
+function ModelMark({ id, className = "h-4 w-4" }: { id: string; className?: string }) {
   const props = {
     viewBox: "0 0 16 16",
     fill: "none",
@@ -219,7 +255,7 @@ function ModelMark({ id }: { id: string }) {
     strokeWidth: 1.5,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
-    className: "h-4 w-4",
+    className,
     "aria-hidden": true,
   };
   switch (id) {
@@ -405,6 +441,11 @@ export default function ChatPage() {
   const [optimizeStatus, setOptimizeStatus] = useState<"idle" | "loading">("idle");
   const [optimizeResult, setOptimizeResult] = useState<PromptOptimizeResult | null>(null);
   const [optimizeError, setOptimizeError] = useState("");
+  // 快捷操作（CR-355）：加号旁的快捷入口；菜单默认 Skill / 压缩上下文，可扩展
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [skillOpen, setSkillOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const compressable = Math.max(0, messages.length - 2);
   const optimizeSeq = useRef(0);
   const inputRef = useRef(input);
   useEffect(() => {
@@ -454,6 +495,43 @@ export default function ChatPage() {
       if (truncated) break;
     }
     return { project: projectName, conversation: picked };
+  }
+
+  // 快捷操作 · Skill：把起始提示词填入输入框并聚焦（可编辑后发送）
+  function applySkill(prompt: string) {
+    setOptimizeError("");
+    setInput(prompt);
+    setQuickOpen(false);
+    setSkillOpen(false);
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  // 快捷操作 · 压缩上下文（CR-355）：本地把较早消息折叠为一条摘要，保留最近 2 条原样
+  function compressContext() {
+    const keep = messages.slice(-2);
+    const dropped = messages.slice(0, Math.max(0, messages.length - 2));
+    if (dropped.length === 0) return;
+    const excerpt = dropped
+      .filter((message) => message.role === "user")
+      .map((message) => message.text)
+      .join("；")
+      .slice(0, 80);
+    const summary: Message = {
+      id: seq.current++,
+      role: "assistant",
+      text: "",
+      reply: {
+        title: "上下文已压缩",
+        body:
+          `已将前 ${dropped.length} 条消息压缩为上下文摘要` +
+          (excerpt ? `：${excerpt}${excerpt.length >= 80 ? "…" : ""}` : "") +
+          `；最近 ${keep.length} 条消息保持原样。`,
+        actions: [],
+      },
+    };
+    setMessages([summary, ...keep]);
+    setQuickOpen(false);
+    setSkillOpen(false);
   }
 
   async function handleOptimizeClick() {
@@ -510,6 +588,8 @@ export default function ChatPage() {
         setApprovalOpen(false);
         setApprovalHelp(false);
         setEditingModel(false);
+        setQuickOpen(false);
+        setSkillOpen(false);
         return;
       }
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
@@ -662,7 +742,7 @@ export default function ChatPage() {
           className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
           {optimizeActive ? (
-            <div className="flex min-w-0 items-center px-4 pt-2.5 text-xs leading-none text-ink-muted">
+            <div className="flex min-w-0 items-center px-4 pt-2.5 text-[12px] leading-none text-ink-muted">
               <span className="group relative inline-flex min-w-0 max-w-full cursor-default select-none items-center">
                 <span className="truncate">
                   已优化 · {optimizeEngineLabel(optimizeResult)} · 再点魔棒还原
@@ -672,6 +752,7 @@ export default function ChatPage() {
             </div>
           ) : null}
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(event) => {
               setInput(event.target.value);
@@ -693,21 +774,117 @@ export default function ChatPage() {
               {optimizeError}
             </p>
           ) : null}
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-2 px-3 pb-2">
+            <div className="relative flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="添加文件"
-                className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
+                className={`${TOOL_BTN} ${TOOL_BTN_IDLE}`}
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                   <path d="M8 3v10M3 8h10" />
                 </svg>
                 <TooltipHint label="添加文件" />
               </button>
+              {/* 快捷操作（CR-355）：默认选项 Skill / 压缩上下文，可扩展 */}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickOpen((value) => !value);
+                  setSkillOpen(false);
+                  setModelOpen(false);
+                  setApprovalOpen(false);
+                }}
+                aria-label="快捷操作"
+                aria-haspopup="menu"
+                aria-expanded={quickOpen}
+                className={`${TOOL_BTN} ${quickOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE}`}
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                  <path d="M9 1.8L3.6 9H7.2L7 14.2 12.4 7H8.8z" />
+                </svg>
+                <TooltipHint label="快捷操作" />
+              </button>
+              {quickOpen ? (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => {
+                      setQuickOpen(false);
+                      setSkillOpen(false);
+                    }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    role="menu"
+                    aria-label="快捷操作"
+                    className="absolute bottom-full left-0 z-30 mb-1.5 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card"
+                  >
+                    {skillOpen ? (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => setSkillOpen(false)}
+                          className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-[11px] text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        >
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                            <path d="M10 3.5L5 8l5 4.5" />
+                          </svg>
+                          返回 · Skill
+                        </button>
+                        {SKILLS.map((skill) => (
+                          <button
+                            key={skill.name}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => applySkill(skill.prompt)}
+                            className="flex w-full flex-col items-start rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[#f1f0ed]"
+                          >
+                            <span className="text-xs text-ink">{skill.name}</span>
+                            <span className="text-[11px] text-ink-muted">{skill.desc}</span>
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => setSkillOpen(true)}
+                          className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        >
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                            <path d="M8 2l1.3 3.2L12.5 6.5 9.3 7.8 8 11 6.7 7.8 3.5 6.5 6.7 5.2z" />
+                          </svg>
+                          <span className="flex-1">Skill · 技能</span>
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 text-ink-muted" aria-hidden="true">
+                            <path d="M6 4l4 4-4 4" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={compressable === 0}
+                          onClick={compressContext}
+                          className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed] disabled:opacity-40 disabled:hover:bg-transparent"
+                        >
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                            <path d="M3 5.5h10M3 10.5h10M6 2.8l2 2 2-2M6 13.2l2-2 2 2" />
+                          </svg>
+                          <span className="flex-1">压缩上下文</span>
+                          {compressable > 0 ? (
+                            <span className="font-mono text-[11px] text-ink-muted">{compressable} 条</span>
+                          ) : null}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : null}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               {/* 模型选择器：圆形按钮只显示当前模型标识，点击展开名称列表 */}
               <div className="relative">
                 <button
@@ -715,17 +892,14 @@ export default function ChatPage() {
                   onClick={() => {
                     setModelOpen((value) => !value);
                     setApprovalOpen(false);
+                    setQuickOpen(false);
                   }}
                   aria-label={`选择模型（当前 ${currentModel.name}）`}
                   aria-haspopup="listbox"
                   aria-expanded={modelOpen}
-                  className={`group relative flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 ${
-                    modelOpen
-                      ? "bg-[#e6e6e3] text-ink"
-                      : "bg-[#f1f1ef] text-ink-muted hover:bg-[#e6e6e3] hover:text-ink"
-                  }`}
+                  className={`${TOOL_BTN} ${modelOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE}`}
                 >
-                  <ModelMark id={currentModel.id} />
+                  <ModelMark id={currentModel.id} className="h-3.5 w-3.5" />
                   <TooltipHint label="选择模型" />
                 </button>
                 {modelOpen ? (
@@ -824,18 +998,16 @@ export default function ChatPage() {
                 disabled={optimizeLoading}
                 aria-label={optimizeActive ? "还原优化前的提示词" : "优化提示词"}
                 aria-pressed={optimizeActive}
-                className={`group relative flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 ${
-                  optimizeActive
-                    ? "bg-accent-weak text-accent"
-                    : "bg-[#f1f1ef] text-ink-muted hover:bg-[#e6e6e3] hover:text-ink"
-                } ${optimizeLoading ? "cursor-default opacity-60" : ""}`}
+                className={`${TOOL_BTN} ${optimizeActive ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE} ${
+                  optimizeLoading ? "cursor-default opacity-60" : ""
+                }`}
               >
                 {optimizeLoading ? (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4 animate-spin" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5 animate-spin" aria-hidden="true">
                     <path d="M8 2.2a5.8 5.8 0 1 0 5.8 5.8" />
                   </svg>
                 ) : (
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                     <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
                     <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
                     <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
@@ -849,21 +1021,22 @@ export default function ChatPage() {
                 type="button"
                 onClick={startVoice}
                 aria-label="听写"
-                className="group relative flex h-8 w-8 items-center justify-center rounded-full bg-[#f1f1ef] text-ink-muted transition-colors duration-150 hover:bg-[#e6e6e3] hover:text-ink"
+                className={`${TOOL_BTN} ${TOOL_BTN_IDLE}`}
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                   <rect x="6" y="2" width="4" height="7" rx="2" />
                   <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14.5" />
                 </svg>
                 <TooltipHint label="听写" shortcut="Ctrl+Shift+D" />
               </button>
+              {/* 发送（CR-355）：全底栏唯一有默认背景的按钮——浅蓝色 */}
               <button
                 type="submit"
                 disabled={!input.trim()}
                 aria-label="发送"
-                className="group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-colors duration-150 hover:bg-accent/90 disabled:bg-accent/35"
+                className="group relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#9cc2ee] text-white transition-colors duration-150 hover:bg-[#86b2e7] disabled:bg-[#cfdbea] disabled:text-white"
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                   <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />
                 </svg>
                 <TooltipHint label="发送" shortcut="Enter" />
@@ -894,6 +1067,7 @@ export default function ChatPage() {
               onClick={() => {
                 setApprovalOpen((value) => !value);
                 setModelOpen(false);
+                setQuickOpen(false);
               }}
               aria-haspopup="listbox"
               aria-expanded={approvalOpen}

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-21 · 对应版本 `v0.290.1` · 对应 CR [CR-20261221-354](2026/CR-20261221-354-composer-optimize-toggle.md)
+> 最后更新：2026-12-21 · 对应版本 `v0.290.2` · 对应 CR [CR-20261221-355](2026/CR-20261221-355-composer-toolbar-quick-actions.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.290.1` |
+| 当前版本 | `v0.290.2` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -306,6 +306,7 @@
 | 账号级助手偏好 | 迁移 0075 新建 `user_assistant_prefs`（每用户一行：通用人设提示词 ≤500 / 个性 ≤200 / 常用行为风格 ≤200，strip 后入库、空串清空）；`GET/PUT /api/v1/auth/me/preferences`（仅本人、未登录 401、超长 422、审计 `assistant_prefs.update` 只记字数不记正文）；`/account` 新增「助手偏好」区块；`test_assistant_prefs.py` 5 项（CR-352，提示词优化按钮·阶段 1 CR-B） |
 | 提示词优化接口（优化提示词·阶段 1） | `POST /api/v1/prompts/optimize`（已登录）：入参 `content`（≤2000 字，空/超长 422）+ 可选 `context`（当前项目名 ≤100、当前对话摘录 ≤6 条 / ≤2000 字，服务端再截断；请求体里的 user_id/project_id 等身份字段忽略）；元提示改写为主（`llm/prompts/prompt_optimize_v1.md`，`prompt-optimize-v1`，`PromptOptimizerChannel` 输出 optimized/changes/questions/intent 并清洗：围栏剥除、changes ≤5×20 字、questions ≤3×40 字、intent 非法回落 other），`IDCA_LLM_ENABLED=false` 或模型失败（`degraded_reason=model_error|invalid_output`）时降级模板引擎（`template-v1`，与 CR-342 文案一致、带前缀幂等）；账号偏好按登录用户本人读取注入（`preferences_used`）；按用户限流 10 次/分（429 + Retry-After）；审计 `prompt.optimize` 只记元数据（不记草稿/上下文/偏好/结果正文）；6 个新配置 `IDCA_PROMPT_OPTIMIZE_*`；`test_prompt_optimize.py` 16 项（CR-353，阶段 1 CR-A） |
 | 对话页优化提示词接入（阶段 1） | 魔棒按钮改为调 `POST /api/v1/prompts/optimize`：点击**就地改写**、**再次点击还原优化前原稿**（第三次点击切回缓存优化稿，不重复调用）、手动编辑 / 发送 / 清空即清缓存；状态条「已优化 · 模型生成 · {model} / 模板扩写（模型暂不可用） · 再点魔棒还原」+ 透明说明 TooltipHint + 按钮激活态（`aria-label` 还原优化前的提示词 / `aria-pressed` / loading 旋转环 / 行内错误）；上送 `context` = 当前会话 messages 最近 6 条 / 2000 字（assistant 取 `reply.title\\nreply.body`）+ 所选项目名（不送审查记录 / 其它数据）；结果与原文相同不进入往返态；等待期间输入被改动则丢弃结果；删除前端本地模板扩写（空输入填示例保留）（CR-354，阶段 1 CR-C） |
+| 输入框底栏缩小与快捷操作 | 底栏圆钮 32→28px（图标 14px）、间距收紧；所有圆钮默认无背景、悬停加深（`#eceae6`）、选中 / 展开再加深一档（`#e2e0db`，替换原蓝色选中底）；**发送按钮全底栏唯一默认背景 = 浅蓝**（`#9cc2ee`，悬停 `#86b2e7`，禁用 `#cfdbea`）；加号旁新增「快捷操作」按钮（闪电图标）+ 菜单：**Skill · 技能**（二级列表 5 个技能，选中把起始提示词填入输入框并聚焦）/ **压缩上下文**（本地把较早消息折叠为一条摘要、保留最近 2 条，无对话时禁用）；状态条字号 13→12px（CR-355） |
 
 ## 3. 接口清单
 
