@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import AccountSettings from "@/components/AccountSettings";
+import PersonalizeModal from "@/components/PersonalizeModal";
 import { TooltipHint } from "@/components/TooltipHint";
 import {
   clearSession,
@@ -54,6 +55,20 @@ function Icon({
 }) {
   const body: Record<string, React.ReactNode> = {
     chat: <path d="M3 4.5h10v7H8l-3.5 2.5v-2.5H3z" />,
+    library: (
+      <>
+        <path d="M2.5 4.3a1 1 0 0 1 1-1h2.3l1.3 1.3h5.4a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" />
+        <path d="M5.6 7.4h4.8M5.6 9.8h3.2" />
+      </>
+    ),
+    palette: (
+      <>
+        <circle cx="8" cy="8" r="5.5" />
+        <circle cx="6" cy="6.6" r="0.8" fill="currentColor" stroke="none" />
+        <circle cx="9.8" cy="6.4" r="0.8" fill="currentColor" stroke="none" />
+        <circle cx="6.4" cy="9.6" r="0.8" fill="currentColor" stroke="none" />
+      </>
+    ),
     file: (
       <>
         <path d="M4 2.5h5.5L12.5 5.5v8H4z" />
@@ -244,12 +259,14 @@ function QuotaRing({ quota }: { quota: AccountQuota | null }) {
 function AccountMenu({
   onLogout,
   onOpenAccountSettings,
+  onOpenPersonalize,
   canManage,
   canOpenApi,
   className,
 }: {
   onLogout: () => void;
   onOpenAccountSettings: () => void;
+  onOpenPersonalize: () => void;
   canManage: boolean;
   canOpenApi: boolean;
   className: string;
@@ -283,6 +300,10 @@ function AccountMenu({
           开放接口
         </Link>
       ) : null}
+      <button type="button" role="menuitem" onClick={onOpenPersonalize} className={item}>
+        <Icon name="palette" className="h-3 w-3 text-ink-muted" />
+        个性化
+      </button>
       <div className="my-1 border-t border-line" />
       <button
         type="button"
@@ -312,6 +333,8 @@ export default function AppShell({
   const [quota, setQuota] = useState<AccountQuota | null>(null);
   // 侧边栏收起（CR-361）：左上角按钮切换，状态存本机 localStorage
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // 个性化弹窗（CR-364）；文档库为独立页面 /library
+  const [personalizeOpen, setPersonalizeOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -448,6 +471,12 @@ export default function AppShell({
             <Link href="/new" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
               新建任务
             </Link>
+            <Link
+              href="/library"
+              className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
+            >
+              文档库
+            </Link>
             <div className="my-1 border-t border-line" />
             <div className="px-2 pb-1 pt-0.5 text-xs text-ink-muted">项目</div>
             {modules.map((item) => (
@@ -501,6 +530,8 @@ export default function AppShell({
           <SideRow href="/" label="对话" icon="chat" active={false} />
           {/* CR-343：仅对话页例外——「对话」项不加重背景 */}
           <SideRow href="/new" label="新建任务" icon="compose" active={active === "new"} />
+          {/* 文档库（CR-364）：独立页面，树状浏览历史对话与项目产出文档 */}
+          <SideRow href="/library" label="文档库" icon="library" active={active === "library"} />
         </div>
 
         <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
@@ -583,6 +614,10 @@ export default function AppShell({
                     setAccountOpen(false);
                     setAccountModalOpen(true);
                   }}
+                  onOpenPersonalize={() => {
+                    setAccountOpen(false);
+                    setPersonalizeOpen(true);
+                  }}
                   canManage={canManage}
                   canOpenApi={canOpenApi}
                   className="absolute bottom-full left-0 mb-1.5"
@@ -651,6 +686,11 @@ export default function AppShell({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {/* 个性化弹窗（CR-364） */}
+      {personalizeOpen ? (
+        <PersonalizeModal onClose={() => setPersonalizeOpen(false)} />
       ) : null}
     </div>
   );

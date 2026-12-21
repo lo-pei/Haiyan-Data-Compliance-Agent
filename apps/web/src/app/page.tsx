@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { TooltipHint } from "@/components/TooltipHint";
 import { ApiError, optimizePrompt } from "@/lib/api";
+import { loadChatSessions, upsertChatSession } from "@/lib/docLibrary";
 import type { PromptOptimizeContext, PromptOptimizeResult } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
@@ -456,8 +457,25 @@ function ModelMark({ id, className = "h-4 w-4" }: { id: string; className?: stri
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const seq = useRef(1);
   const started = messages.length > 0;
+
+  // 对话历史本地持久化（CR-364）：文档库点击「历史对话」经 ?session=<id> 恢复该会话
+  useEffect(() => {
+    try {
+      const sid = new URLSearchParams(window.location.search).get("session");
+      if (!sid) return;
+      const session = loadChatSessions().find((item) => item.id === sid);
+      if (!session) return;
+      const restored = session.messages as unknown as Message[];
+      setSessionId(session.id);
+      setMessages(restored);
+      seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
+    } catch {
+      // 本机存储不可用时忽略
+    }
+  }, []);
   // Codex 式「选择项目文件夹」：只记录所选文件夹名作为项目上下文，不上传文件
   const [projectName, setProjectName] = useState("");
   const dirInputRef = useRef<HTMLInputElement | null>(null);
@@ -678,6 +696,15 @@ export default function ChatPage() {
       },
     };
     setMessages([summary, ...keep]);
+    if (sessionId) {
+      const firstUser = [summary, ...keep].find((message) => message.role === "user");
+      upsertChatSession({
+        id: sessionId,
+        title: (firstUser?.text || "新对话").slice(0, 28),
+        updatedAt: Date.now(),
+        messages: [summary, ...keep],
+      });
+    }
     cancelSafeLeave();
     setQuickOpen(false);
     setFlyout(null);
@@ -871,11 +898,23 @@ export default function ChatPage() {
     const text = raw.trim();
     if (!text) return;
     const reply = routeIntent(text);
-    setMessages((prev) => [
-      ...prev,
+    const next: Message[] = [
+      ...messages,
       { id: seq.current++, role: "user", text },
       { id: seq.current++, role: "assistant", text: "", reply },
-    ]);
+    ];
+    setMessages(next);
+    // 对话历史本地持久化（CR-364）：同一会话持续更新，标题取首条用户消息
+    const id =
+      sessionId ?? `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    if (!sessionId) setSessionId(id);
+    const firstUser = next.find((message) => message.role === "user");
+    upsertChatSession({
+      id,
+      title: (firstUser?.text || "新对话").slice(0, 28),
+      updatedAt: Date.now(),
+      messages: next,
+    });
     setInput("");
     setOptimizeError("");
   }

@@ -506,6 +506,7 @@ docs/changelog/
 | [CR-20261221-361](2026/CR-20261221-361-sidebar-collapse-safe-triangle-mcp-logo.md) | 2026-12-21 | v0.291.4 → v0.291.5 | feat | 左上角「收起/展开侧边栏」按钮（localStorage 记忆）；快捷操作 Skill / MCP 右侧飞层加三角安全区（防斜向移动时误关）；MCP 连接器自绘彩色图标；模型选择器去字母分组、完整展示模型名称 | apps/web、docs | A | 生效 |
 | [CR-20261221-362](2026/CR-20261221-362-account-row-flat-context-footnote.md) | 2026-12-21 | v0.291.5 → v0.291.6 | fix | 侧栏账号区还原侧栏原底色（悬停加深、展开加深），删除上方分隔横线；上下文使用弹层删除「估算值」脚注一行 | apps/web、docs | A | 生效 |
 | [CR-20261221-363](2026/CR-20261221-363-mcp-official-logos.md) | 2026-12-21 | v0.291.6 → v0.291.7 | feat | MCP 连接器改用官网正版 logo（8 个图标本地打包在 `apps/web/public/mcp-logos/`：北大法宝 / 企查查 / 华宇元典 / ima / 腾讯文档 / 腾讯会议 / GitHub / 通达信），删除自绘 McpLogo，列表改 `<img>` 渲染 | apps/web、docs | A | 生效 |
+| [CR-20261221-364](2026/CR-20261221-364-doc-library-page.md) | 2026-12-21 | v0.291.7 → v0.291.8 | feat | 新增文档库页面 `/library`（侧栏入口，非弹窗）：筛选 + 树状 历史对话（会话本地持久化、点击恢复）/ 文档产出（审查报告 docx/pdf/md 下载、上传文档、数据导出 xlsx）；文件类型配色 Word 蓝 / PDF 红 / 表格绿 / Markdown 紫；账号菜单新增「个性化」弹窗可改四类配色并即时生效 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
