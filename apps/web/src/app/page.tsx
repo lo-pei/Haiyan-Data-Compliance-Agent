@@ -1567,9 +1567,6 @@ export default function ChatPage() {
                       </span>
                     </div>
                   </div>
-                  <p className="mt-2 text-[11px] text-ink-muted">
-                    估算值：按字符数近似换算；上下文窗口 1M tokens。
-                  </p>
                 </div>
               </>
             ) : null}

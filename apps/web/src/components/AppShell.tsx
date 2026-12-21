@@ -548,8 +548,8 @@ export default function AppShell({
           ) : null}
         </div>
 
-        {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 剩余额度环（CR-357） */}
-        <div className="border-t border-side-line p-1.5">
+        {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 剩余额度环；保持侧栏原底色，悬停加深、无上方分隔线（CR-362） */}
+        <div className="p-1.5">
           <div className="relative">
             <button
               type="button"
@@ -557,8 +557,8 @@ export default function AppShell({
               aria-haspopup="menu"
               aria-expanded={accountOpen}
               title={user?.email || ""}
-              className={`flex w-full items-center gap-2 rounded-[12px] border bg-white px-2.5 py-2 text-left transition-colors duration-150 ${
-                accountOpen ? "border-[#2f6fe0]" : "border-side-line hover:border-[#c9c5bd]"
+              className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-side-hover ${
+                accountOpen ? "bg-side-active" : ""
               }`}
             >
               <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
