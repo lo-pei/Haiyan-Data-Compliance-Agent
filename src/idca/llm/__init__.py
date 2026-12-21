@@ -6,6 +6,8 @@ from idca.llm.law_qa import LawAnswer, LawCitation, LawQaChannel
 from idca.llm.openai_compat import LLMError, OpenAICompatClient
 from idca.llm.product_reviewer import PROMPT_VERSION as PRODUCT_REVIEWER_PROMPT_VERSION
 from idca.llm.product_reviewer import ProductReviewerChannel, ReviewerNote
+from idca.llm.prompt_optimizer import PROMPT_VERSION as PROMPT_OPTIMIZE_PROMPT_VERSION
+from idca.llm.prompt_optimizer import OptimizeResult, PromptOptimizerChannel
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 
 
@@ -58,20 +60,37 @@ def build_reviewer_channel() -> ProductReviewerChannel | None:
     return ProductReviewerChannel(client, max_notes=settings.reviewer_max_notes)
 
 
+def build_prompt_optimizer() -> PromptOptimizerChannel | None:
+    """提示词优化通道：主 LLM 未启用/无密钥时返回 None（调用方降级为模板引擎）。"""
+    from idca.platform.config import get_settings
+
+    client = build_llm_client()
+    if client is None:
+        return None
+    settings = get_settings()
+    return PromptOptimizerChannel(
+        client, max_output_chars=settings.prompt_optimize_max_output_chars
+    )
+
+
 __all__ = [
     "LAW_QA_PROMPT_VERSION",
     "PRODUCT_REVIEWER_PROMPT_VERSION",
+    "PROMPT_OPTIMIZE_PROMPT_VERSION",
     "LawAnswer",
     "LawCitation",
     "LawQaChannel",
     "LLMClient",
     "LLMError",
     "OpenAICompatClient",
+    "OptimizeResult",
     "ProductReviewerChannel",
+    "PromptOptimizerChannel",
     "ReviewerNote",
     "SemanticChannel",
     "SemanticVerdict",
     "build_llm_client",
+    "build_prompt_optimizer",
     "build_reviewer_channel",
     "build_semantic_channel",
 ]

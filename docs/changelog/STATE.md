@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-21 · 对应版本 `v0.289.0` · 对应 CR [CR-20261221-352](2026/CR-20261221-352-assistant-prefs.md)
+> 最后更新：2026-12-21 · 对应版本 `v0.290.0` · 对应 CR [CR-20261221-353](2026/CR-20261221-353-prompt-optimize-api.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.289.0` |
+| 当前版本 | `v0.290.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -304,6 +304,7 @@
 | Codex 桌面版布局复刻 | 侧栏改浅色（`#f7f6f4` 令牌，激活项加粗、头像 `bg-ink/10`）；主区居中圆形终端 logo + 「今天我们要创造什么？」；输入框顶栏「此计算机 / 选择项目」（浅米底 `#f3f2ef`）、占位「随心输入」、底栏「+（占位）· 帮我批准（下拉：帮我批准/先问我/只读分派）· 合规分派 · 麦克风（SpeechRecognition 可用时语音转文字）· ↑（空输入浅蓝禁用）」；意图路由/对话态不变（CR-338） |
 | 输入框重排与模型选择器 | 删「此计算机」；灰条移到白卡下方（宽 94%、下圆角、被白卡叠压）且两组件改为「选择项目」「默认权限」（三档圆角列表）；「合规分派」换模型选择器——9 个内置模型（倍率/标签、选中✓）、底部「配置自定义模型」弹窗（名称/Base URL/API Key，存 localStorage `idca.customModel`）；模型偏好仅 UI 记录（CR-341） |
 | 账号级助手偏好 | 迁移 0075 新建 `user_assistant_prefs`（每用户一行：通用人设提示词 ≤500 / 个性 ≤200 / 常用行为风格 ≤200，strip 后入库、空串清空）；`GET/PUT /api/v1/auth/me/preferences`（仅本人、未登录 401、超长 422、审计 `assistant_prefs.update` 只记字数不记正文）；`/account` 新增「助手偏好」区块；`test_assistant_prefs.py` 5 项（CR-352，提示词优化按钮·阶段 1 CR-B） |
+| 提示词优化接口（优化提示词·阶段 1） | `POST /api/v1/prompts/optimize`（已登录）：入参 `content`（≤2000 字，空/超长 422）+ 可选 `context`（当前项目名 ≤100、当前对话摘录 ≤6 条 / ≤2000 字，服务端再截断；请求体里的 user_id/project_id 等身份字段忽略）；元提示改写为主（`llm/prompts/prompt_optimize_v1.md`，`prompt-optimize-v1`，`PromptOptimizerChannel` 输出 optimized/changes/questions/intent 并清洗：围栏剥除、changes ≤5×20 字、questions ≤3×40 字、intent 非法回落 other），`IDCA_LLM_ENABLED=false` 或模型失败（`degraded_reason=model_error|invalid_output`）时降级模板引擎（`template-v1`，与 CR-342 文案一致、带前缀幂等）；账号偏好按登录用户本人读取注入（`preferences_used`）；按用户限流 10 次/分（429 + Retry-After）；审计 `prompt.optimize` 只记元数据（不记草稿/上下文/偏好/结果正文）；6 个新配置 `IDCA_PROMPT_OPTIMIZE_*`；`test_prompt_optimize.py` 16 项（CR-353，阶段 1 CR-A） |
 
 ## 3. 接口清单
 
@@ -475,6 +476,7 @@
 | GET | `/open/v1/archive-deliveries` | API Key（`report:read`），归档投递状态分页，`status=success\|failed` 可筛 |
 | GET | `/open/v1/meta` | 公开（无需 Key），版本元信息：`version` / `deprecated` / `sunset_at` / `sunset_header` / `app_version` / `docs`（CR-182） |
 | GET | `/open/v1/openapi.json` | 公开（无需 Key，`include_in_schema=False`），面向集成方的 OpenAPI 子集：仅 `/open/v1` 路径 + `$ref` 闭包 schema + `ApiKeyAuth` 安全方案，`app.state` 缓存（CR-182） |
+| POST | `/api/v1/prompts/optimize` | 已登录，优化输入框草稿：`content`（空 / 超 2000 字 422）+ 可选 `context`（`project` ≤100、`conversation` 仅 user/assistant，服务端按 6 条 / 2000 字截断）；LLM 元提示改写为主、未启用 / 失败降级模板 `template-v1`（200）；响应含 `engine/changes/questions/intent/model/prompt_version/duration_ms/degraded_reason/context_turns/context_chars/preferences_used`；每用户 10 次/分（429）；审计 `prompt.optimize` 只记元数据（CR-353） |
 
 ## 4. 未开始
 
@@ -508,7 +510,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 818 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 834 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）

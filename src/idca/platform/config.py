@@ -286,6 +286,15 @@ class Settings(BaseSettings):
     reviewer_timeout_seconds: float = 60.0
     reviewer_max_notes: int = 30
 
+    # 提示词优化按钮（对话页「优化提示词」）：元提示改写为主，失败/未启用时模板兜底
+    prompt_optimize_enabled: bool = True
+    prompt_optimize_max_input_chars: int = 2000
+    prompt_optimize_max_output_chars: int = 2000
+    prompt_optimize_rate_limit_per_minute: int = 10
+    # 当前对话摘录注入元提示的预算（条数与总字数，服务端再次截断）
+    prompt_optimize_context_max_chars: int = 2000
+    prompt_optimize_context_max_turns: int = 6
+
 
 @lru_cache
 def get_settings() -> Settings:

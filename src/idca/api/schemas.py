@@ -2320,3 +2320,41 @@ class ProductReviewRead(BaseModel):
     created_by: str
     created_at: datetime
     updated_at: datetime
+
+
+class OptimizeConversationTurn(BaseModel):
+    """当前对话摘录的一条消息：只接受 user / assistant 两种角色。"""
+
+    role: Literal["user", "assistant"]
+    text: str = Field(default="", max_length=8000)
+
+
+class OptimizeContext(BaseModel):
+    """优化提示词的受限上下文：只含当前项目名与本次对话摘录（不含其它项目 / 历史）。"""
+
+    project: str = Field(default="", max_length=200)
+    conversation: list[OptimizeConversationTurn] = Field(default_factory=list, max_length=20)
+
+
+class PromptOptimizeRequest(BaseModel):
+    """优化输入框草稿：content 为待改写文本；context 可省略（当前对话与项目名）。"""
+
+    content: str
+    context: OptimizeContext | None = None
+
+
+class PromptOptimizeRead(BaseModel):
+    """优化结果：engine=llm 为元提示改写，engine=template 为模板兜底（未启用或模型失败）。"""
+
+    optimized: str
+    engine: Literal["llm", "template"]
+    changes: list[str] = Field(default_factory=list)
+    questions: list[str] = Field(default_factory=list)
+    intent: str = "other"
+    model: str = ""
+    prompt_version: str = ""
+    duration_ms: int = 0
+    degraded_reason: str = ""
+    context_turns: int = 0
+    context_chars: int = 0
+    preferences_used: bool = False

@@ -23,6 +23,7 @@ from idca.api.routers import (
     open_api,
     open_api_logs,
     product_reviews,
+    prompts,
     remediation,
     reviews,
     rules,
@@ -144,6 +145,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(reviews.router, prefix="/api/v1")
     app.include_router(product_reviews.router, prefix="/api/v1")
+    app.include_router(prompts.router, prefix="/api/v1")
     app.include_router(cross_border.router, prefix="/api/v1")
     app.include_router(findings.router, prefix="/api/v1")
     app.include_router(rules.router, prefix="/api/v1")
