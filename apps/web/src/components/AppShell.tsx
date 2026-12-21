@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import AccountSettings from "@/components/AccountSettings";
+import { TooltipHint } from "@/components/TooltipHint";
 import {
   clearSession,
   fetchMe,
+  getMyQuota,
   getUser,
   listReviews,
   logout as signOut,
 } from "@/lib/api";
-import type { ReviewSummary, User } from "@/lib/types";
+import type { AccountQuota, ReviewSummary, User } from "@/lib/types";
 
 // Codex 式侧边栏（CR-332）：顶部「对话」+「新建任务」，下部「项目」模块与「历史对话」，账号固定在左下角。
 const MODULES = [
@@ -187,50 +190,105 @@ function SideRow({
   );
 }
 
+function AccountAvatar({
+  user,
+  displayName,
+  className,
+}: {
+  user: User | null;
+  displayName: string;
+  className: string;
+}) {
+  if (user?.avatar) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={user.avatar} alt="" className={`${className} shrink-0 rounded-full object-cover`} />;
+  }
+  return (
+    <span
+      className={`${className} flex shrink-0 items-center justify-center rounded-full bg-ink/10 text-[11px] font-medium text-ink`}
+    >
+      {displayName.trim().slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+// 剩余额度环（CR-357）：圈内弧长 = 剩余比例；使用未过半蓝色、过半橙色、剩余 ≤25% 橙红色
+function QuotaRing({ quota }: { quota: AccountQuota | null }) {
+  if (!quota || quota.optimize_daily_quota <= 0) return null;
+  const limit = quota.optimize_daily_quota;
+  const usedRatio = Math.min(1, Math.max(0, quota.optimize_used_today / limit));
+  const remainingRatio = 1 - usedRatio;
+  const color = usedRatio >= 0.75 ? "#e0531f" : usedRatio >= 0.5 ? "#d98a1c" : "#3d7fd6";
+  const radius = 8;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <span className="group relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 20 20" className="h-5 w-5 -rotate-90" aria-hidden="true">
+        <circle cx="10" cy="10" r={radius} fill="none" stroke="#e6e2db" strokeWidth="2.4" />
+        <circle
+          cx="10"
+          cy="10"
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeDasharray={`${circumference * remainingRatio} ${circumference}`}
+        />
+      </svg>
+      <TooltipHint label={`今日剩余额度 ${quota.optimize_remaining}/${limit}`} />
+    </span>
+  );
+}
+
 function AccountMenu({
   onLogout,
+  onOpenAccountSettings,
   canManage,
   canOpenApi,
   className,
 }: {
   onLogout: () => void;
+  onOpenAccountSettings: () => void;
   canManage: boolean;
   canOpenApi: boolean;
   className: string;
 }) {
   const item =
-    "flex items-center gap-2 rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak";
+    "flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]";
   return (
     <div
-      className={`z-40 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card ${className}`}
+      role="menu"
+      className={`z-40 w-48 rounded-card border border-line bg-surface p-1 shadow-card ${className}`}
     >
-      <Link href="/account" className={item}>
-        <Icon name="user" className="h-3.5 w-3.5 text-ink-muted" />
+      <button type="button" role="menuitem" onClick={onOpenAccountSettings} className={item}>
+        <Icon name="user" className="h-3 w-3 text-ink-muted" />
         账号设置
-      </Link>
+      </button>
       {canManage ? (
-        <Link href="/users" className={item}>
-          <Icon name="users" className="h-3.5 w-3.5 text-ink-muted" />
+        <Link href="/users" role="menuitem" className={item}>
+          <Icon name="users" className="h-3 w-3 text-ink-muted" />
           用户管理
         </Link>
       ) : null}
       {canManage ? (
-        <Link href="/settings" className={item}>
-          <Icon name="settings" className="h-3.5 w-3.5 text-ink-muted" />
+        <Link href="/settings" role="menuitem" className={item}>
+          <Icon name="settings" className="h-3 w-3 text-ink-muted" />
           平台设置
         </Link>
       ) : null}
       {canOpenApi ? (
-        <Link href="/open-api" className={item}>
-          <Icon name="key" className="h-3.5 w-3.5 text-ink-muted" />
+        <Link href="/open-api" role="menuitem" className={item}>
+          <Icon name="key" className="h-3 w-3 text-ink-muted" />
           开放接口
         </Link>
       ) : null}
       <div className="my-1 border-t border-line" />
       <button
         type="button"
+        role="menuitem"
         onClick={onLogout}
-        className="block w-full rounded-control px-2 py-1.5 text-left text-xs text-danger hover:bg-accent-weak"
+        className="block w-full rounded-control px-2 py-1 text-left text-[12px] text-danger transition-colors duration-150 hover:bg-[#f1f0ed]"
       >
         退出登录
       </button>
@@ -248,6 +306,38 @@ export default function AppShell({
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [history, setHistory] = useState<ReviewSummary[]>([]);
+  // 账号区（CR-357）：下拉菜单、账号设置弹窗、剩余额度环
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [quota, setQuota] = useState<AccountQuota | null>(null);
+
+  // 剩余额度：挂载取一次；优化提示词成功后由对话页派发 idca:quota-updated 刷新
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      void getMyQuota()
+        .then((value) => {
+          if (!cancelled) setQuota(value);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    window.addEventListener("idca:quota-updated", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("idca:quota-updated", load);
+    };
+  }, []);
+
+  // 账号设置弹窗：Esc 关闭（头像裁剪弹窗在捕获阶段拦截，不会触发本监听）
+  useEffect(() => {
+    if (!accountModalOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [accountModalOpen]);
 
   useEffect(() => {
     const cached = getUser();
@@ -307,9 +397,7 @@ export default function AppShell({
     return true;
   });
 
-  const adminArea = ["settings", "users", "open-api"].includes(active);
   const displayName = user?.display_name || user?.email || "账号";
-  const avatarChar = displayName.trim().slice(0, 1).toUpperCase();
 
   async function logout() {
     await signOut();
@@ -424,29 +512,48 @@ export default function AppShell({
           ) : null}
         </div>
 
-        {/* 账号：固定在侧栏左下角 */}
+        {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 剩余额度环（CR-357） */}
         <div className="border-t border-side-line p-1.5">
-          <details className="relative">
-            <summary
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountOpen((value) => !value)}
+              aria-haspopup="menu"
+              aria-expanded={accountOpen}
               title={user?.email || ""}
-              className={`flex cursor-pointer list-none items-center gap-2 rounded-control px-2 py-1.5 hover:bg-side-hover ${
-                adminArea ? "bg-side-active" : ""
+              className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-side-hover ${
+                accountOpen ? "bg-side-active" : ""
               }`}
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink/10 text-xs font-medium text-ink">
-                {avatarChar}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[14px] text-side-ink">
+              <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
+              <span className="min-w-0 flex-1 truncate text-[13px] text-side-ink">
                 {displayName}
               </span>
-            </summary>
-            <AccountMenu
-              onLogout={() => void logout()}
-              canManage={canManage}
-              canOpenApi={canOpenApi}
-              className="absolute bottom-full left-0 mb-1.5"
-            />
-          </details>
+              <QuotaRing quota={quota} />
+            </button>
+            {accountOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setAccountOpen(false)}
+                  aria-hidden="true"
+                />
+                <AccountMenu
+                  onLogout={() => {
+                    setAccountOpen(false);
+                    void logout();
+                  }}
+                  onOpenAccountSettings={() => {
+                    setAccountOpen(false);
+                    setAccountModalOpen(true);
+                  }}
+                  canManage={canManage}
+                  canOpenApi={canOpenApi}
+                  className="absolute bottom-full left-0 mb-1.5"
+                />
+              </>
+            ) : null}
+          </div>
         </div>
       </aside>
 
@@ -455,6 +562,44 @@ export default function AppShell({
           {children}
         </div>
       </main>
+
+      {/* 账号设置弹窗（CR-357）：居中于屏幕的独立弹窗，内容与 /account 页共用 AccountSettings */}
+      {accountModalOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="账号设置"
+          onClick={() => setAccountModalOpen(false)}
+        >
+          <div
+            className="max-h-[86vh] w-full max-w-[720px] overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg text-ink">账号设置</h2>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  管理账号名称、头像、绑定信息、登录密码与助手偏好。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(false)}
+                aria-label="关闭账号设置"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#eceae6] hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
+            </div>
+            <div className="mt-4">
+              <AccountSettings variant="modal" />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

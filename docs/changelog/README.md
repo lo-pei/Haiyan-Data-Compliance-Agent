@@ -499,6 +499,7 @@ docs/changelog/
 | [CR-20261221-354](2026/CR-20261221-354-composer-optimize-toggle.md) | 2026-12-21 | v0.290.0 → v0.290.1 | feat | 对话页「优化提示词」接入服务端接口：点击**就地改写**、**再次点击还原优化前原稿**（第三次点击切回缓存优化稿，不重复调用模型）、手动编辑/发送/清空即清缓存；状态条「已优化 · 模型生成/模板扩写 · 再点魔棒还原」+ 透明说明 + 按钮激活态 / loading 旋转环 / 行内错误；上送当前会话 messages 摘录（≤6 条 / 2000 字）+ 所选项目名；删除前端本地模板扩写（空输入填示例保留）；阶段 1 完成（CR-352/353/354） | apps/web、docs | A | 生效 |
 | [CR-20261221-355](2026/CR-20261221-355-composer-toolbar-quick-actions.md) | 2026-12-21 | v0.290.1 → v0.290.2 | feat | 输入框底栏：圆钮 32→28px、默认无背景/悬停加深/选中加深（替换蓝色选中底）、发送按钮浅蓝底（唯一默认背景）；加号旁新增「快捷操作」菜单——Skill（5 个技能，选中填入起始提示词）与压缩上下文（折叠较早消息为摘要、保留最近 2 条）；状态条 13→12px；Esc 可关闭快捷菜单 | apps/web、docs | A | 生效 |
 | [CR-20261221-356](2026/CR-20261221-356-account-profile-quota.md) | 2026-12-21 | v0.290.2 → v0.291.0 | feat | 账号资料扩展与每日优化额度：迁移 0076（`users` 加 `avatar/phone/wechat`；新表 `prompt_optimize_usage`）；`PATCH /auth/me` 可选字段（显示名/邮箱/手机号/微信）；`PUT/DELETE /auth/me/avatar`（data URL ≤200KB）；`GET /auth/me/quota` + 优化接口每日额度（默认 50，超限 429 + Retry-After）；测试 +5 | src、apps/web、tests、docs | A | 生效 |
+| [CR-20261221-357](2026/CR-20261221-357-account-area-modal-settings.md) | 2026-12-21 | v0.291.0 → v0.291.1 | feat | 侧栏账号区：头像 + 账号名称 + 剩余额度环（使用 <50% 蓝 / ≥50% 橙 / ≥75% 橙红，优化后自动刷新）；账号菜单缩小去蓝、点「账号设置」打开居中弹窗（Esc 关闭）；`/account` 抽为 `AccountSettings` 组件（page/modal），新增头像上传 + 240px 圆形裁剪（拖动/滑杆缩放 → 256 JPEG）、账号名称/绑定邮箱/手机号/微信保存；`TooltipHint` 抽为共用组件 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

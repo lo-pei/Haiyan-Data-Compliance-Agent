@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import { TooltipHint } from "@/components/TooltipHint";
 import { ApiError, optimizePrompt } from "@/lib/api";
 import type { PromptOptimizeContext, PromptOptimizeResult } from "@/lib/types";
 
@@ -231,19 +232,6 @@ function routeIntent(raw: string): Reply {
       { label: "法规检索", href: "/law" },
     ],
   };
-}
-
-function TooltipHint({ label, shortcut }: { label: string; shortcut?: string }) {
-  return (
-    <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 inline-flex h-7 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 text-xs font-normal leading-none text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-      <span className="leading-none">{label}</span>
-      {shortcut ? (
-        <span className="inline-flex h-[18px] items-center rounded-[6px] bg-white/15 px-1.5 font-mono text-[11px] leading-none text-white/90">
-          {shortcut}
-        </span>
-      ) : null}
-    </span>
-  );
 }
 
 // 模型标识（CR-345）：模型选择器收起为与其他按钮同尺寸的圆形，只显示当前模型的几何标识；展开列表才显示名称
@@ -573,6 +561,8 @@ export default function ChatPage() {
       setOptimizeResult(result);
       setInput(result.optimized);
       setOptimizeStatus("idle");
+      // 通知侧栏刷新剩余额度环（CR-357）
+      window.dispatchEvent(new CustomEvent("idca:quota-updated"));
     } catch (error) {
       if (optimizeSeq.current !== seqNo) return;
       setOptimizeStatus("idle");
