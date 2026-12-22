@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import AccountSettings from "@/components/AccountSettings";
 import PersonalizeModal from "@/components/PersonalizeModal";
 import { TooltipHint } from "@/components/TooltipHint";
+import TopBar from "@/components/TopBar";
 import {
   clearSession,
   fetchMe,
@@ -59,6 +60,13 @@ function Icon({
       <>
         <path d="M2.5 4.3a1 1 0 0 1 1-1h2.3l1.3 1.3h5.4a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" />
         <path d="M5.6 7.4h4.8M5.6 9.8h3.2" />
+      </>
+    ),
+    plugins: (
+      <>
+        <path d="M5.5 7.2V5a2.5 2.5 0 0 1 5 0v2.2" />
+        <rect x="3.5" y="7.2" width="9" height="6.3" rx="1.6" />
+        <path d="M8 9.3v2.1" />
       </>
     ),
     palette: (
@@ -227,9 +235,8 @@ function AccountAvatar({
   );
 }
 
-// 余额（CR-370）：莫比乌斯环是金色双回环，与右下蓝色圆形「上下文用量」区分；
-// 左：小时额度（标签）· 中：今日剩余次数 · 右：周额度/总用量（标签，无数字）。
-// 后端当前只提供每日优化额度，中心数字使用真实的 optimize_remaining。
+// 余额（CR-372）：莫比乌斯环缩回账号行原「额度环」的位置与量级（约 32×18），
+// 中心数字是真实的今日剩余优化次数；金色双回环与右下蓝色上下文圆环区分。
 function QuotaBalance({ quota }: { quota: AccountQuota | null }) {
   if (!quota || quota.optimize_daily_quota <= 0) return null;
   const limit = quota.optimize_daily_quota;
@@ -237,40 +244,37 @@ function QuotaBalance({ quota }: { quota: AccountQuota | null }) {
   const usedRatio = Math.min(1, Math.max(0, quota.optimize_used_today / limit));
   const stroke = usedRatio >= 0.75 ? "#b14a28" : "#a8823f";
   return (
-    <div
-      className="group relative mb-1 flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5"
+    <span
+      className="group relative inline-flex h-[18px] w-8 shrink-0 items-center justify-center"
       aria-label={`今日剩余优化额度 ${remaining}/${limit}`}
     >
       <svg
-        viewBox="0 0 220 36"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        viewBox="0 0 44 22"
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
         aria-hidden="true"
       >
         <path
-          d="M8 23C36 3 66 3 96 18S156 33 212 11"
+          d="M2 12C7 3 14 3 22 11s15 8 20-1"
           fill="none"
           stroke={stroke}
-          strokeOpacity="0.38"
-          strokeWidth="1.2"
+          strokeOpacity="0.55"
+          strokeWidth="1.4"
+          strokeLinecap="round"
         />
         <path
-          d="M8 11C36 33 66 33 96 18S156 3 212 23"
+          d="M2 10c5 9 12 9 20 1s15-9 20 1"
           fill="none"
           stroke={stroke}
-          strokeOpacity="0.75"
-          strokeWidth="1.2"
+          strokeOpacity="0.9"
+          strokeWidth="1.4"
+          strokeLinecap="round"
         />
       </svg>
-      <span className="relative z-10 whitespace-nowrap text-xs text-side-muted">小时额度</span>
-      <span className="relative z-10 font-mono text-lg leading-none text-side-ink">
+      <span className="relative z-10 min-w-[16px] rounded-full bg-side px-0.5 text-center font-mono text-[11px] leading-none text-side-ink">
         {remaining}
       </span>
-      <span className="relative z-10 whitespace-nowrap text-xs text-side-muted">
-        周额度 / 总用量
-      </span>
       <TooltipHint label={`今日剩余优化额度 ${remaining}/${limit}`} />
-    </div>
+    </span>
   );
 }
 
@@ -471,7 +475,14 @@ export default function AppShell({
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden lg:flex-row">
+    <div className="flex h-screen flex-col overflow-hidden">
+      <TopBar
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={toggleSidebar}
+        onOpenAccount={() => setAccountModalOpen(true)}
+        onLogout={() => void logout()}
+      />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
       {/* 移动端顶栏（<1024 隐藏侧栏，改为菜单） */}
       <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 lg:hidden">
         <Link href="/" className="flex items-baseline gap-2">
@@ -494,6 +505,12 @@ export default function AppShell({
               className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
             >
               文档库
+            </Link>
+            <Link
+              href="/plugins"
+              className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
+            >
+              插件
             </Link>
             <div className="my-1 border-t border-line" />
             <div className="px-2 pb-1 pt-0.5 text-xs text-ink-muted">项目</div>
@@ -527,17 +544,6 @@ export default function AppShell({
       {sidebarCollapsed ? null : (
       <aside className="hidden w-[248px] shrink-0 flex-col border-r border-side-line bg-side text-side-ink lg:flex">
         <div className="flex items-center gap-2 px-3 pb-2 pt-4">
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label="收起侧边栏"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-ink"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-              <rect x="2" y="2.5" width="12" height="11" rx="2" />
-              <path d="M6 2.5v11" />
-            </svg>
-          </button>
           <Link href="/" className="flex min-w-0 items-baseline gap-2">
             <span className="font-mono text-base tracking-[0.2em] text-ink">IDCA</span>
             <span className="text-xs text-side-muted">智能数据合规</span>
@@ -550,6 +556,7 @@ export default function AppShell({
           <SideRow href="/new" label="新建任务" icon="compose" active={active === "new"} />
           {/* 文档库（CR-364）：独立页面，树状浏览历史对话与项目产出文档 */}
           <SideRow href="/library" label="文档库" icon="library" active={active === "library"} />
+          <SideRow href="/plugins" label="插件" icon="plugins" active={active === "plugins"} />
         </div>
 
         <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
@@ -597,9 +604,8 @@ export default function AppShell({
           ) : null}
         </div>
 
-        {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 剩余额度环；保持侧栏原底色，悬停加深、无上方分隔线（CR-362） */}
+        {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 莫比乌斯额度；悬停加深（CR-362/372） */}
         <div className="p-1.5">
-          <QuotaBalance quota={quota} />
           <div className="relative">
             <button
               type="button"
@@ -612,9 +618,10 @@ export default function AppShell({
               }`}
             >
               <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
-              <span className="min-w-0 flex-1 truncate text-sm text-side-ink">
+              <span className="min-w-0 flex-1 truncate text-xs text-side-ink">
                 {displayName}
               </span>
+              <QuotaBalance quota={quota} />
             </button>
             {accountOpen ? (
               <>
@@ -648,24 +655,11 @@ export default function AppShell({
       )}
 
       <main className="min-w-0 flex-1 overflow-y-auto">
-        {/* 收起态：展开按钮固定在视口左上角，绝对不占内容流，避免页面整体偏移 */}
-        {sidebarCollapsed ? (
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label="展开侧边栏"
-            className="fixed left-1 top-3 z-30 hidden h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-150 hover:bg-[#eceae6] hover:text-ink lg:flex"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-              <rect x="2" y="2.5" width="12" height="11" rx="2" />
-              <path d="M6 2.5v11" />
-            </svg>
-          </button>
-        ) : null}
         <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">
           {children}
         </div>
       </main>
+      </div>
 
       {/* 账号设置弹窗（CR-357）：居中于屏幕的独立弹窗，内容与 /account 页共用 AccountSettings */}
       {accountModalOpen ? (
@@ -677,7 +671,7 @@ export default function AppShell({
           onClick={() => setAccountModalOpen(false)}
         >
           <div
-            className="flex max-h-[88vh] w-full max-w-[720px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
+            className="flex max-h-[88vh] w-full max-w-[900px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">

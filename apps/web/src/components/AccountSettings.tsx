@@ -767,7 +767,8 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
     <div
       role="tablist"
       aria-label="账号设置分区"
-      className="flex items-center gap-1 border-b border-line"
+      aria-orientation="vertical"
+      className="flex shrink-0 gap-1 overflow-x-auto sm:w-40 sm:flex-col sm:overflow-visible"
     >
       {ACCOUNT_TABS.map((item) => {
         const active = tab === item.id;
@@ -778,10 +779,10 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
             role="tab"
             aria-selected={active}
             onClick={() => setTab(item.id)}
-            className={`relative -mb-px h-10 rounded-t-[8px] px-3.5 text-sm transition-colors duration-150 ${
+            className={`whitespace-nowrap rounded-control px-3.5 py-2 text-left text-sm transition-colors duration-150 ${
               active
-                ? "border-b-2 border-ink font-medium text-ink"
-                : "border-b-2 border-transparent text-ink-muted hover:text-ink"
+                ? "bg-side-active font-medium text-ink"
+                : "text-ink-muted hover:bg-[#f1f0ed] hover:text-ink"
             }`}
           >
             {item.label}
@@ -796,9 +797,11 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
   if (modal) {
     return (
       <>
-        {tabBar}
-        <div role="tabpanel" className="pt-4">
-          {activeSection}
+        <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
+          {tabBar}
+          <div role="tabpanel" className="min-w-0 flex-1">
+            {activeSection}
+          </div>
         </div>
         {cropDialog}
       </>
@@ -811,10 +814,12 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
       <p className="mt-1 text-xs text-ink-muted">
         管理账号名称、头像、绑定信息、登录密码与助手偏好。
       </p>
-      <div className="mt-6 rounded-card border border-line bg-surface px-5 pb-6 pt-2 shadow-card sm:px-6">
-        {tabBar}
-        <div role="tabpanel" className="pt-4">
-          {activeSection}
+      <div className="mt-6 rounded-card border border-line bg-surface px-5 py-5 shadow-card sm:px-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
+          {tabBar}
+          <div role="tabpanel" className="min-w-0 flex-1">
+            {activeSection}
+          </div>
         </div>
       </div>
       {adminSection}

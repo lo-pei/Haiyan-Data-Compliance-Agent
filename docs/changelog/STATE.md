@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.295.0` · 对应 CR [CR-20261222-373](2026/CR-20261222-373-assistant-server-context-compression.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.295.1` · 对应 CR [CR-20261222-374](2026/CR-20261222-374-topbar-plugins-account-layout.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.295.0` |
+| 当前版本 | `v0.295.1` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -333,6 +333,8 @@
 | 对话助手真流式 + usage + 会话运行锁 | `llm/openai_compat.py` 新增 `stream_chat`（SSE 解析 text/分片 `tool_calls`、`stream_options.include_usage`、`application/json` 回落、`cancel_event` 检查），`last_usage`/`supports_streaming`/可注入 `transport`；`runtime.py` 真流式逐 delta 发 `stream_event`、最终轮不二次模拟分片、工具调用前言以 thinking 保留并由前端 `tool_use` 清空临时正文、多轮 usage 汇总 `{prompt_tokens,completion_tokens,total_tokens,calls}` 写入 result/审计/`assistant_runs.usage`；前端 Message/会话消息带 usage，上下文环优先用最近一次服务端 usage 与 `options.context_window_tokens`（默认 128000 tokens，无 usage 才显示「估算值」）；迁移 0078 给 `assistant_sessions` 加 `active_run_id/active_run_expires_at`，`acquire_session_lock` 条件 UPDATE 抢锁、失败 `AssistantRunConflictError` 409/1011，`renew_session_lock` 每 30s 续租、`finalize_run` 释放、启动 lifespan 调 `recover_stale_assistant_runs` 回收过期 running 运行，`get_or_create_session` 处理并发建档 `IntegrityError`；新增 `IDCA_ASSISTANT_LLM_STREAM_ENABLED` / `IDCA_ASSISTANT_CONTEXT_WINDOW_TOKENS` / `IDCA_ASSISTANT_RUN_LEASE_SECONDS`；新增 `tests/test_assistant_streaming.py` 5 项（CR-372） |
 
 | 对话助手服务端上下文压缩 | 迁移 0079 给 `assistant_sessions` 加 `history_summary`（Text 默认空）、给 `assistant_runs` 加 `compacted`（Boolean 默认 false）；新增 `domains/assistant/compaction.py`：`compress_session(keep_last=6，2–20)` 校验归属、会话 `active_run_id` 有效则 409；活跃轮次 ≤ keep_last 时 `compressed=false`；较早轮次拼 transcript（≤6000 字），有模型时 `complete_chat(tools=None)` 合并「已有摘要+transcript」为 ≤2000 字摘要（失败/未配置回落确定性规则提取），原 runs 仅标 `compacted` 保留审计；`load_history_messages` 先放摘要（assistant 前缀「此前对话的压缩摘要（仅作背景）」）并跳过 compacted，`session_detail` 以 `id=0`「上下文已压缩」消息 + 未压缩轮次返回并增 `history_summary`，`fork_session` 复制摘要/标记，`list_sessions.message_count` 只计未压缩；新增 `POST /assistant/sessions/{id}/compress` 返回 `{compressed, summarized_runs, kept_runs, method, summary, usage, summary_chars, session}` 并写 `assistant_session_compressed` 审计（不记摘要正文）；前端 `compressAssistantSession` 替代本地折叠，压缩后直接替换消息并重算 seq；新增 `tests/test_assistant_compression.py` 3 项（CR-373） |
+
+| 顶部菜单栏 / 插件页 / 账号左栏弹窗 / 莫比乌斯缩回 | 新增 `components/TopBar.tsx`（36px 桌面通栏：侧栏开关、后退前进、文件/编辑/视图/帮助下拉、快捷键与关于弹窗、Ctrl+Shift+S）；`AppShell` 根改顶栏+内层 flex row，侧栏/收起态按钮移除，聊天桌面高度 `100dvh-92px`；新增 `/plugins` 页面（插件 8 个 MCP + 技能 5 个、搜索、服务端偏好开关、添加说明）并加入侧栏/移动菜单；AccountSettings 3 分区改左侧竖排导航（弹窗宽 900）并同步 /account；QuotaBalance 235×31→32×18 缩到账号行内名字右侧，中心数字 11px；账号名 16→14px（CR-374） |
 
 ## 3. 接口清单
 

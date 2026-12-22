@@ -1687,7 +1687,7 @@ export default function ChatPage() {
 
   return (
     <AppShell active="chat">
-      <div className="mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full max-w-[760px] flex-col lg:h-[calc(100dvh-56px)]">
+      <div className="mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full max-w-[760px] flex-col lg:h-[calc(100dvh-92px)]">
         {!started ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-4 pt-2">
             <h1 className="select-none text-center text-[28px] font-medium leading-tight text-ink">

@@ -518,6 +518,8 @@ docs/changelog/
 | [CR-20261222-372](2026/CR-20261222-372-assistant-true-streaming-usage-session-lock.md) | 2026-12-22 | v0.293.1 → v0.294.0 | feat | 对话助手真流式与 usage：`OpenAICompatClient.stream_chat`（SSE text/分片 tool_calls/usage，`stream_options.include_usage`，JSON 回落）；runtime 逐 delta 发 `stream_event`、汇总多轮 usage 写 `assistant_runs.usage/result.usage/审计`；迁移 0078 给 `assistant_sessions` 加 `active_run_id/active_run_expires_at`，`acquire_session_lock` 条件 UPDATE → 同会话并发 409/1011，`renew/release` + 启动 `recover_stale_assistant_runs` 回收过期租约；前端上下文环改用最近一次服务端 usage 与 `context_window_tokens`（无 usage 才显示估算），`tool_use` 到达清空流式前言；新增 `assistant_llm_stream_enabled` / `assistant_context_window_tokens` / `assistant_run_lease_seconds` 与 5 项流式/锁测试 | src、alembic、apps/web、tests、docs | A | 生效 |
 | [CR-20261222-373](2026/CR-20261222-373-assistant-server-context-compression.md) | 2026-12-22 | v0.294.0 → v0.295.0 | feat | 对话助手服务端上下文压缩：迁移 0079 加 `assistant_sessions.history_summary` / `assistant_runs.compacted`；`compaction.py` 把较早轮次（最近 keep_last 轮以外）用模型（失败/未配置回落确定性规则）折叠为 ≤2000 字摘要，原 runs 保留但 `compacted`；`load_history_messages` 摘要优先 + 跳过 compacted，`session_detail` 摘要消息 + 过滤，fork 复制摘要/标记；新增 `POST /assistant/sessions/{id}/compress`（keep_last 2–20 默认 6，运行中 409，审计 `assistant_session_compressed` 不记正文）与前端真实压缩调用；3 项压缩测试 | src、alembic、apps/web、tests、docs | A | 生效 |
 
+| [CR-20261222-374](2026/CR-20261222-374-topbar-plugins-account-layout.md) | 2026-12-22 | v0.295.0 → v0.295.1 | feat/fix | 新增桌面顶部菜单栏（左开关/后退前进/文件编辑视图帮助/快捷键/关于）、插件页 `/plugins`（8 MCP 连接器 + 5 技能、搜索、服务端偏好开关）；账号设置弹窗及 /account 改 B 端左栏导航、弹窗宽 900px；莫比乌斯余额缩回账号行右侧 32×18（中心数字 11px）；账号名 16→14px；聊天高度扣 36px 顶栏 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```
