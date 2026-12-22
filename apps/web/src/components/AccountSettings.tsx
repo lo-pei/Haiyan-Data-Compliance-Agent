@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   changePassword,
-  clearAvatar,
   fetchMe,
   getMyPreferences,
   getUser,
@@ -15,15 +14,6 @@ import {
   updateProfile,
 } from "@/lib/api";
 import type { User } from "@/lib/types";
-
-const ROLE_LABEL: Record<string, string> = {
-  platform_admin: "平台管理员",
-  tenant_admin: "租户管理员",
-  reviewer: "合规专员",
-  steward: "数据治理工程师",
-  submitter: "业务提交人",
-  auditor: "只读审计员",
-};
 
 const ACCOUNT_TABS = [
   { id: "profile", label: "基本资料" },
@@ -316,18 +306,6 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
     }
   }
 
-  async function removeAvatar() {
-    setAvatarError("");
-    setAvatarNotice("");
-    try {
-      const updated = await clearAvatar();
-      applyUser(updated);
-      setAvatarNotice("已移除头像");
-    } catch (err) {
-      setAvatarError(err instanceof ApiError ? err.message : "移除失败，请稍后重试");
-    }
-  }
-
   async function savePassword(event: React.FormEvent) {
     event.preventDefault();
     setPasswordNotice("");
@@ -396,22 +374,7 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap gap-1.5">
-            {(user?.roles ?? []).map((role) => (
-              <span
-                key={role}
-                className="rounded-control bg-accent-weak px-2 py-0.5 text-xs text-accent"
-              >
-                {ROLE_LABEL[role] ?? role}
-              </span>
-            ))}
-            {user?.is_superuser ? (
-              <span className="rounded-control bg-accent-weak px-2 py-0.5 text-xs text-accent">
-                超级管理员
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => avatarInputRef.current?.click()}
@@ -419,15 +382,6 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
             >
               上传头像
             </button>
-            {user?.avatar ? (
-              <button
-                type="button"
-                onClick={() => void removeAvatar()}
-                className="h-8 rounded-control px-2 text-xs text-ink-muted transition-colors duration-150 hover:text-danger"
-              >
-                移除头像
-              </button>
-            ) : null}
             <input
               ref={avatarInputRef}
               type="file"
@@ -888,7 +842,7 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
       role="tablist"
       aria-label="账号设置分区"
       aria-orientation="vertical"
-      className="flex shrink-0 gap-1 overflow-x-auto sm:w-40 sm:flex-col sm:overflow-visible"
+      className="flex shrink-0 gap-1 overflow-x-auto sm:w-44 sm:flex-col sm:overflow-visible sm:border-r sm:border-line sm:pr-3"
     >
       {ACCOUNT_TABS.map((item) => {
         const active = tab === item.id;
@@ -925,9 +879,13 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
   if (modal) {
     return (
       <>
-        <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-0">
           {tabBar}
-          <div role="tabpanel" className="min-w-0 flex-1">
+          <div
+            role="tabpanel"
+            data-account-settings-scroll
+            className="min-w-0 flex-1 overflow-y-auto sm:pl-5"
+          >
             {activeSection}
           </div>
         </div>
@@ -943,9 +901,9 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
         管理账号名称、头像、绑定信息、登录密码与助手偏好。
       </p>
       <div className="mt-6 rounded-card border border-line bg-surface px-5 py-5 shadow-card sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:gap-0">
           {tabBar}
-          <div role="tabpanel" className="min-w-0 flex-1">
+          <div role="tabpanel" className="min-w-0 flex-1 sm:pl-5">
             {activeSection}
           </div>
         </div>

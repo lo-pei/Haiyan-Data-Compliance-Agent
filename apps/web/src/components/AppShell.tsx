@@ -692,7 +692,7 @@ export default function AppShell({
                 </svg>
               </button>
             </div>
-            <div data-account-settings-scroll className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-3">
               <AccountSettings variant="modal" />
             </div>
           </div>

@@ -525,6 +525,8 @@ docs/changelog/
 
 | [CR-20261222-378](2026/CR-20261222-378-account-modal-proportion-legal-pages.md) | 2026-12-22 | v0.298.0 → v0.298.1 | fix | 账号设置弹窗固定比例 880×680（`h-[680px] max-h-[86vh] max-w-[880px]`），左侧 5 个目录（新增隐私政策/使用条款）切换时外框尺寸完全不变、内容区内部滚动并回顶；新增内置隐私政策与使用条款全文（各含更新日期、适用范围、权利义务、第三方模型/MCP、责任限制与法务审阅提示） | apps/web、docs | A | 生效 |
 
+| [CR-20261222-379](2026/CR-20261222-379-account-settings-cleanup-scroll-divider.md) | 2026-12-22 | v0.298.1 → v0.298.2 | fix | 账号设置：删除「移除头像」按钮与角色标签（租户管理员/超级管理员）；左侧目录固定 176px + 1px 细分隔线；右侧 tabpanel 独立 `overflow-y-auto`，切换目录后回顶，弹窗仍 880×680 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```
