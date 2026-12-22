@@ -21,6 +21,7 @@ import {
   applyCachedUiPreferences,
   applyUiPreferences,
 } from "@/lib/uiPreferences";
+import { requestProgramClose } from "@/lib/programLifecycle";
 import type { AccountQuota, User } from "@/lib/types";
 import type { AssistantSessionSummary } from "@/lib/api";
 
@@ -53,6 +54,10 @@ const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
 const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 
 const PROJECT_STORAGE_KEY = "idca.projects.v1";
+const SIDEBAR_WIDTH_STORAGE_KEY = "idca.sidebarWidth";
+const SIDEBAR_DEFAULT_WIDTH = 248;
+const SIDEBAR_MIN_WIDTH = 200;
+const SIDEBAR_MAX_WIDTH = 420;
 
 function readStoredProjects(): string[] {
   try {
@@ -403,6 +408,9 @@ export default function AppShell({
   const [quota, setQuota] = useState<AccountQuota | null>(null);
   // 侧边栏收起（CR-361）：左上角按钮切换，状态存本机 localStorage
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // 侧边栏宽度（CR-395）：拖拽右缘调整，宽度存本机 localStorage
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH);
+  const [resizingSidebar, setResizingSidebar] = useState(false);
   // 个性化弹窗（CR-364）；文档库为独立页面 /library
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
 
@@ -429,6 +437,17 @@ export default function AppShell({
       if (window.localStorage.getItem("idca.sidebarCollapsed") === "1") {
         setSidebarCollapsed(true);
       }
+      const storedWidth = Number(
+        window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY),
+      );
+      if (Number.isFinite(storedWidth) && storedWidth > 0) {
+        setSidebarWidth(
+          Math.min(
+            SIDEBAR_MAX_WIDTH,
+            Math.max(SIDEBAR_MIN_WIDTH, Math.round(storedWidth)),
+          ),
+        );
+      }
     } catch {
       // 本机存储不可用时忽略
     }
@@ -444,6 +463,56 @@ export default function AppShell({
       }
       return next;
     });
+  }
+
+  function clampSidebarWidth(value: number): number {
+    return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
+  }
+
+  function persistSidebarWidth(value: number) {
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(value));
+    } catch {
+      // 本机存储不可用时忽略
+    }
+  }
+
+  function applySidebarWidth(value: number) {
+    const next = clampSidebarWidth(value);
+    setSidebarWidth(next);
+    persistSidebarWidth(next);
+  }
+
+  function startSidebarResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    setResizingSidebar(true);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    const onMove = (moveEvent: PointerEvent) => {
+      applySidebarWidth(startWidth + (moveEvent.clientX - startX));
+    };
+    const finish = () => {
+      setResizingSidebar(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  }
+
+  function handleSidebarResizeKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    applySidebarWidth(
+      sidebarWidth + (event.key === "ArrowRight" ? 16 : -16),
+    );
   }
 
   // 剩余额度：挂载取一次；优化提示词成功后由对话页派发 idca:quota-updated 刷新
@@ -609,6 +678,7 @@ export default function AppShell({
         onToggleSidebar={toggleSidebar}
         onOpenAccount={() => setAccountModalOpen(true)}
         onLogout={() => void logout()}
+        onCloseProgram={requestProgramClose}
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
       {/* 移动端顶栏（<1024 隐藏侧栏，改为菜单） */}
@@ -675,6 +745,14 @@ export default function AppShell({
             >
               退出登录
             </button>
+            <div className="my-1 border-t border-line" />
+            <button
+              type="button"
+              onClick={requestProgramClose}
+              className="block w-full rounded-control px-2 py-1.5 text-left text-xs text-ink hover:bg-accent-weak"
+            >
+              关闭程序
+            </button>
           </div>
         </details>
       </header>
@@ -682,14 +760,20 @@ export default function AppShell({
       {/* Codex 式侧栏（CR-361：左上角可收起；CR-386：收起/展开滑动 + 渐变） */}
       <aside
         aria-hidden={sidebarCollapsed}
-        className={`hidden shrink-0 overflow-hidden border-side-line bg-side text-side-ink transition-[width,opacity] duration-300 ease-out motion-reduce:transition-none lg:flex ${
+        style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
+        className={`relative hidden shrink-0 overflow-hidden border-side-line bg-side text-side-ink lg:flex ${
+          resizingSidebar
+            ? ""
+            : "transition-[width,opacity] duration-300 ease-out motion-reduce:transition-none"
+        } ${
           sidebarCollapsed
-            ? "pointer-events-none w-0 border-r-0 opacity-0"
-            : "w-[248px] border-r opacity-100"
+            ? "pointer-events-none border-r-0 opacity-0"
+            : "border-r opacity-100"
         }`}
       >
         <div
-          className={`flex h-full w-[248px] shrink-0 flex-col transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
+          style={{ width: sidebarWidth }}
+          className={`flex h-full shrink-0 flex-col transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
             sidebarCollapsed ? "-translate-x-4 opacity-0" : "translate-x-0 opacity-100"
           }`}
         >
@@ -711,7 +795,7 @@ export default function AppShell({
           <SideRow href="/plugins" label="插件" icon="plugins" active={active === "plugins"} />
         </div>
 
-        <div className="mt-3 flex-1 overflow-y-auto px-2.5 pb-3">
+        <div className="mt-3 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 pb-3">
           <div className="flex items-center justify-between px-1.5">
             <button
               type="button"
@@ -744,7 +828,9 @@ export default function AppShell({
                 aria-pressed={projectFilterOpen}
                 className="group relative flex h-7 w-7 items-center justify-center rounded-control text-side-muted transition-colors hover:bg-side-hover hover:text-side-ink"
               >
-                <TooltipHint label="筛选项目" />
+                <span className="pointer-events-none absolute right-0 top-full z-50 mt-2 inline-flex h-7 items-center whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 text-xs leading-none text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                  筛选项目
+                </span>
                 <svg
                   viewBox="0 0 16 16"
                   fill="none"
@@ -770,7 +856,9 @@ export default function AppShell({
                 aria-label="新建项目"
                 className="group relative flex h-7 w-7 items-center justify-center rounded-control text-side-muted transition-colors hover:bg-side-hover hover:text-side-ink"
               >
-                <TooltipHint label="新建项目" />
+                <span className="pointer-events-none absolute right-0 top-full z-50 mt-2 inline-flex h-7 items-center whitespace-nowrap rounded-full bg-[#1f1f1f] px-2.5 text-xs leading-none text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                  新建项目
+                </span>
                 <svg
                   viewBox="0 0 16 16"
                   fill="none"
@@ -946,6 +1034,24 @@ export default function AppShell({
           </div>
         </div>
         </div>
+        {!sidebarCollapsed ? (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整侧边栏宽度"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            title="拖动调整侧边栏宽度（双击恢复默认）"
+            onPointerDown={startSidebarResize}
+            onKeyDown={handleSidebarResizeKey}
+            onDoubleClick={() => applySidebarWidth(SIDEBAR_DEFAULT_WIDTH)}
+            className={`absolute inset-y-0 right-0 z-30 w-1.5 cursor-col-resize touch-none select-none transition-colors hover:bg-side-muted/30 focus-visible:bg-side-muted/40 ${
+              resizingSidebar ? "bg-side-muted/40" : ""
+            }`}
+          />
+        ) : null}
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">

@@ -21,6 +21,7 @@ type Props = {
   onToggleSidebar: () => void;
   onOpenAccount: () => void;
   onLogout: () => void;
+  onCloseProgram: () => void;
 };
 
 const SHORTCUTS = [
@@ -42,6 +43,7 @@ export default function TopBar({
   onToggleSidebar,
   onOpenAccount,
   onLogout,
+  onCloseProgram,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState<MenuId | null>(null);
@@ -143,6 +145,13 @@ export default function TopBar({
           action: () => {
             close();
             onLogout();
+          },
+        },
+        {
+          label: "退出程序",
+          action: () => {
+            close();
+            onCloseProgram();
           },
         },
       ],
@@ -271,7 +280,20 @@ export default function TopBar({
             </div>
           ))}
         </nav>
-        <span className="ml-auto truncate px-2 text-xs text-ink-muted">IDCA · 智能数据合规</span>
+        <div className="ml-auto flex items-center gap-0.5">
+          <span className="truncate px-2 text-xs text-ink-muted">IDCA · 智能数据合规</span>
+          <button
+            type="button"
+            onClick={onCloseProgram}
+            aria-label="关闭程序"
+            title="关闭程序"
+            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       {shortcutsOpen ? (

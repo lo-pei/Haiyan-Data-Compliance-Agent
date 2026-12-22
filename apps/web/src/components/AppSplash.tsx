@@ -1,66 +1,106 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-// 进入程序的开屏画面（CR-358）与退场动画（CR-365）：
-// 可见 → 整页向中心凝缩成一个黑色圆球 → 闪光一下并消失 → 卸载；减少动态效果时只做极短停留。
-type SplashPhase = "visible" | "condense" | "flash" | "done";
+import { CLOSE_PROGRAM_EVENT } from "@/lib/programLifecycle";
+
+// 程序级开屏/退场（CR-395）：
+// 1) 开启程序：播放参考页 V3 浪花字符动画（public/splash-wave.html，完整 9s），结束后直接露出版面；
+// 2) 关闭程序：由「退出程序」入口触发——整页向中心凝缩为黑点 → 闪光 → 尝试 window.close()；
+// 3) 其余路由切换 / 退出登录 / 刷新之后的普通交互不播任何开屏或退场动画。
+type SplashPhase = "boot" | "idle" | "closing" | "flash" | "closed";
+
+const BOOT_MS = 9000;
+const REDUCED_BOOT_MS = 240;
+const CLOSE_SHRINK_MS = 380;
+const CLOSE_FLASH_MS = 260;
 
 export default function AppSplash() {
-  const [phase, setPhase] = useState<SplashPhase>("visible");
+  const [phase, setPhase] = useState<SplashPhase>("boot");
+  const timersRef = useRef<number[]>([]);
 
+  // 开启程序：浪花字符动画完整播放 9s 后卸载（reduced-motion 只做极短停留）。
   useEffect(() => {
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      const timer = window.setTimeout(() => setPhase("done"), 180);
-      return () => window.clearTimeout(timer);
-    }
-    const timers = [
-      window.setTimeout(() => setPhase("condense"), 420),
-      window.setTimeout(() => setPhase("flash"), 420 + 380),
-      window.setTimeout(() => setPhase("done"), 420 + 380 + 260),
-    ];
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const timer = window.setTimeout(
+      () => setPhase((current) => (current === "boot" ? "idle" : current)),
+      reduced ? REDUCED_BOOT_MS : BOOT_MS,
+    );
+    return () => window.clearTimeout(timer);
   }, []);
 
-  if (phase === "done") return null;
+  // 关闭程序：整页凝缩 → 黑点 + 闪光 → 关闭窗口；浏览器阻止 window.close 时停在静态关闭页。
+  useEffect(() => {
+    const onCloseProgram = () => {
+      if (phase === "closing" || phase === "flash" || phase === "closed") return;
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      if (reduced) {
+        setPhase("closed");
+        timersRef.current.push(
+          window.setTimeout(() => {
+            try {
+              window.close();
+            } catch {
+              // 浏览器阻止脚本关闭窗口时，静态关闭页会留在原地。
+            }
+          }, 0),
+        );
+        return;
+      }
+      setPhase("closing");
+      document.documentElement.dataset.programClosing = "true";
+      timersRef.current.push(
+        window.setTimeout(() => setPhase("flash"), CLOSE_SHRINK_MS),
+        window.setTimeout(() => {
+          delete document.documentElement.dataset.programClosing;
+          setPhase("closed");
+          try {
+            window.close();
+          } catch {
+            // 同 reduced 分支：失败则显示静态关闭页。
+          }
+        }, CLOSE_SHRINK_MS + CLOSE_FLASH_MS),
+      );
+    };
+    window.addEventListener(CLOSE_PROGRAM_EVENT, onCloseProgram);
+    return () => window.removeEventListener(CLOSE_PROGRAM_EVENT, onCloseProgram);
+  }, [phase]);
+
+  useEffect(
+    () => () => {
+      timersRef.current.forEach((timer) => window.clearTimeout(timer));
+      delete document.documentElement.dataset.programClosing;
+    },
+    [],
+  );
+
+  if (phase === "boot") {
+    return (
+      <div className="app-boot-splash" aria-hidden="true">
+        <iframe
+          src="/splash-wave.html"
+          title=""
+          tabIndex={-1}
+          aria-hidden="true"
+          className="h-full w-full border-0"
+        />
+      </div>
+    );
+  }
+  if (phase === "idle") return null;
+  if (phase === "closed") {
+    return (
+      <div className="app-closed-screen" role="status" aria-live="polite">
+        <span className="app-closed-dot" aria-hidden="true" />
+        <p className="app-closed-title">IDCA 已关闭</p>
+        <p className="app-closed-note">可关闭此标签页</p>
+      </div>
+    );
+  }
   return (
     <>
-      <div
-        aria-hidden="true"
-        className={`app-splash ${
-          phase === "condense"
-            ? "app-splash-condense"
-            : phase === "flash"
-              ? "app-splash-condensed"
-              : ""
-        }`}
-      >
-        <div className="app-splash-content">
-          <div className="app-splash-mark">
-            <svg viewBox="0 0 48 48" fill="none" className="h-12 w-12" aria-hidden="true">
-              <circle cx="24" cy="24" r="18.5" stroke="#dcd9d2" strokeWidth="2.5" />
-              <path
-                className="app-splash-arc"
-                d="M24 5.5a18.5 18.5 0 0 1 18.5 18.5"
-                stroke="#1b3555"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-              <path
-                d="M17 18.5l7 5.5-7 5.5M27 29.5h5"
-                stroke="#1b3555"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
-          <div className="mt-4 font-mono text-[15px] tracking-[0.2em] text-ink">IDCA</div>
-          <div className="mt-1.5 text-xs text-ink-muted">正在进入工作台…</div>
-        </div>
-      </div>
-      {phase === "flash" ? <div aria-hidden="true" className="app-splash-flash" /> : null}
+      <div className="app-closing-dot" aria-hidden="true" />
+      {phase === "flash" ? <div className="app-closing-flash" aria-hidden="true" /> : null}
     </>
   );
 }
