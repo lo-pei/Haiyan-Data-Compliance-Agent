@@ -7,7 +7,7 @@ import AppShell from "@/components/AppShell";
 import { TooltipHint } from "@/components/TooltipHint";
 import { ApiError, optimizePrompt } from "@/lib/api";
 import { loadChatSessions, upsertChatSession } from "@/lib/docLibrary";
-import type { PromptOptimizeContext, PromptOptimizeResult } from "@/lib/types";
+import type { PromptOptimizeContext } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
 type Action = { label: string; href: string };
@@ -17,15 +17,6 @@ type Message = { id: number; role: "user" | "assistant"; text: string; reply?: R
 // 优化提示词（CR-354）：只上送当前会话最近 6 条 / 2000 字（与后端默认一致，服务端再截断兜底）
 const OPTIMIZE_CONTEXT_TURNS = 6;
 const OPTIMIZE_CONTEXT_CHARS = 2000;
-
-// 引擎徽标：llm 显示实际模型名；模板兜底按是否降级区分文案（CR-354）
-function optimizeEngineLabel(result: PromptOptimizeResult | null): string {
-  if (result?.engine === "llm") {
-    return `模型生成${result.model ? ` · ${result.model}` : ""}`;
-  }
-  if (result?.degraded_reason) return "模板扩写（模型暂不可用）";
-  return "模板扩写";
-}
 
 // 快捷操作 · 默认 Skill 列表（CR-355）：选中后把起始提示词填入输入框，可继续编辑再发送
 const SKILLS = [
@@ -496,7 +487,6 @@ export default function ChatPage() {
     optimized: string;
   } | null>(null);
   const [optimizeStatus, setOptimizeStatus] = useState<"idle" | "loading">("idle");
-  const [optimizeResult, setOptimizeResult] = useState<PromptOptimizeResult | null>(null);
   const [optimizeError, setOptimizeError] = useState("");
   // 快捷操作（CR-359）：加号旁的快捷入口；默认 Skill / MCP / 压缩上下文，Skill 与 MCP 悬停右侧展开
   const [quickOpen, setQuickOpen] = useState(false);
@@ -522,7 +512,6 @@ export default function ChatPage() {
       input !== optimizeToggle.original
     ) {
       setOptimizeToggle(null);
-      setOptimizeResult(null);
     }
   }, [input, optimizeToggle]);
 
@@ -747,7 +736,6 @@ export default function ChatPage() {
         return;
       }
       setOptimizeToggle({ original: snapshot, optimized: result.optimized });
-      setOptimizeResult(result);
       setInput(result.optimized);
       setOptimizeStatus("idle");
       // 通知侧栏刷新剩余额度环（CR-357）
@@ -931,6 +919,7 @@ export default function ChatPage() {
       "mt-1 h-9 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink";
     const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
     const optimizeLoading = optimizeStatus === "loading";
+    const hasInput = input.trim().length > 0;
     const currentApproval =
       APPROVAL_OPTIONS.find((option) => option.id === approval) ?? APPROVAL_OPTIONS[1];
     // 上下文使用估算（CR-359）：窗口按 1M tokens；对话消息按字符数 ×0.7 近似
@@ -969,16 +958,6 @@ export default function ChatPage() {
           }}
           className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
-          {optimizeActive ? (
-            <div className="flex min-w-0 items-center px-4 pt-2.5 text-xs leading-none text-ink-muted">
-              <span className="group relative inline-flex min-w-0 max-w-full cursor-default select-none items-center">
-                <span className="truncate">
-                  已优化 · {optimizeEngineLabel(optimizeResult)} · 再点魔棒还原
-                </span>
-                <TooltipHint label="草稿与当前对话仅用于本次改写，不写入对话记录" />
-              </span>
-            </div>
-          ) : null}
           <textarea
             ref={textareaRef}
             value={input}
@@ -1126,7 +1105,7 @@ export default function ChatPage() {
                       {flyout === "mcp" ? (
                         <div
                           ref={mcpFlyRef}
-                          className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
+                          className="absolute bottom-0 left-full z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
                         >
                           <div className="w-64 rounded-card border border-line bg-surface p-1.5 shadow-card">
                             <div className="max-h-64 overflow-y-auto">
@@ -1340,12 +1319,14 @@ export default function ChatPage() {
                 </svg>
                 <TooltipHint label="听写" shortcut="Ctrl+Shift+D" />
               </button>
-              {/* 发送（CR-355/359）：全底栏唯一有默认背景的按钮——浅蓝色 */}
+              {/* 发送（CR-355/359/366）：空输入淡蓝，有内容转深蓝；清空后回落淡蓝 */}
               <button
                 type="submit"
-                disabled={!input.trim()}
+                disabled={!hasInput}
                 aria-label="发送"
-                className="group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[#9cc2ee] text-white transition-colors duration-150 hover:bg-[#86b2e7] disabled:bg-[#cfdbea] disabled:text-white"
+                className={`group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150 ${
+                  hasInput ? "bg-[#4176e6] hover:bg-[#3567d2]" : "bg-[#9cc2ee]"
+                }`}
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />

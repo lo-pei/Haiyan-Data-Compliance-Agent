@@ -508,6 +508,7 @@ docs/changelog/
 | [CR-20261221-363](2026/CR-20261221-363-mcp-official-logos.md) | 2026-12-21 | v0.291.6 → v0.291.7 | feat | MCP 连接器改用官网正版 logo（8 个图标本地打包在 `apps/web/public/mcp-logos/`：北大法宝 / 企查查 / 华宇元典 / ima / 腾讯文档 / 腾讯会议 / GitHub / 通达信），删除自绘 McpLogo，列表改 `<img>` 渲染 | apps/web、docs | A | 生效 |
 | [CR-20261221-364](2026/CR-20261221-364-doc-library-page.md) | 2026-12-21 | v0.291.7 → v0.291.8 | feat | 新增文档库页面 `/library`（侧栏入口，非弹窗）：筛选 + 树状 历史对话（会话本地持久化、点击恢复）/ 文档产出（审查报告 docx/pdf/md 下载、上传文档、数据导出 xlsx）；文件类型配色 Word 蓝 / PDF 红 / 表格绿 / Markdown 紫；账号菜单新增「个性化」弹窗可改四类配色并即时生效 | apps/web、docs | A | 生效 |
 | [CR-20261221-365](2026/CR-20261221-365-splash-condense-flash.md) | 2026-12-21 | v0.291.8 → v0.291.9 | feat | 开屏退场动画改为：整页（纸色底 + 内容）向中心凝缩成 68px 黑色圆球 → 白色闪光一下 → 黑球缩小淡出并卸载；保留 reduced-motion 直通 | apps/web、docs | A | 生效 |
+| [CR-20261222-366](2026/CR-20261222-366-mcp-upward-send-feedback.md) | 2026-12-22 | v0.291.9 → v0.291.10 | fix | 对话页：MCP 连接器飞层改底边对齐、向上展开（不再被视口底部截断）；移除「已优化 · … · 再点魔棒还原」状态行及配套状态；发送按钮空输入淡蓝 `#9cc2ee`、有内容深蓝 `#4176e6`（hover `#3567d2`），清空回落 | apps/web、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

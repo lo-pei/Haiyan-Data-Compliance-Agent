@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-21 · 对应版本 `v0.291.9` · 对应 CR [CR-20261221-365](2026/CR-20261221-365-splash-condense-flash.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.291.10` · 对应 CR [CR-20261222-366](2026/CR-20261222-366-mcp-upward-send-feedback.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.291.9` |
+| 当前版本 | `v0.291.10` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -317,6 +317,8 @@
 | MCP 连接器官网正版 logo | `apps/web/public/mcp-logos/` 新增 8 个官网正版图标（本地打包、不依赖外链）：北大法宝（pkulaw.com favicon，红「法」）、企查查（qcc-static favicon.png 60px）、华宇元典（chineselaw.com/元典智库 favicon 128→png）、ima（ima.qq.com 官方 SVG）、腾讯文档（docs.idqqimg favicon 32→png）、腾讯会议（官网 logo128.png）、GitHub（githubassets favicon.png）、通达信（tdx.com.cn favicon 128→png）；`MCP_CONNECTORS` 改为 `{id,name,logo}`，删除自绘 McpLogo 组件，列表项渲染 `<img>` 20px 圆角图标（CR-363） |
 | 文档库页面与文件类型配色个性化 | 新增独立页面 `/library`（侧栏顶部「文档库」入口，移动端菜单同步，非弹窗）：筛选框 + 树状目录——**历史对话**（对话页会话本地持久化 `localStorage.idca.chatSessions`，点击经 `/?session=<id>` 恢复会话）/ **文档产出**：审查报告（完成态审查 × `审查报告.docx/.pdf/.md`，点击下载）、上传文档（`/documents` 列表按扩展名归类，点击去工作台）、数据导出（数据资产分级台账 / 数据地图 / 整改任务 `.xlsx`，点击导出）；文件类型配色：Word 蓝 `#2563eb`、PDF 红 `#dc2626`、表格绿 `#16a34a`、Markdown 紫 `#7c3aed`（灰色=对话 / 其它）；账号菜单新增「个性化」弹窗（`PersonalizeModal`）：四个颜色选择器 + 恢复默认，即时生效（`idca:doc-colors-updated`）并存 `localStorage.idca.docColors`；对话页 `send()` / 压缩上下文后 upsert 会话（标题取首条用户消息，保留 20 条）（CR-364） |
 | 开屏退场动画：凝缩黑球 + 闪光消失 | `AppSplash` 阶段改为 visible(420ms) → condense(380ms) → flash(260ms) → done 卸载（原淡出 `.app-splash-leaving` 移除；`prefers-reduced-motion` 下 180ms 直接结束）：`app-splash-condense` 用 inset 0→`calc(50% - 34px)` + 圆角 0→50% + 底色纸色→`#050505`（整页凝缩为居中 68×68 黑色圆球，内容 160ms 淡出）；`app-splash-condensed` 黑球 260ms 缩至 0.2 并透明；`app-splash-flash::before` 白色径向闪光 96px（scale 0.4→1.15→2.4，opacity 0→1→0）（CR-365） |
+
+| 对话页快捷操作与发送按钮反馈修正 | MCP 连接器飞层从 `top-0` 改 `bottom-0`、底边与触发项对齐向上展开（修复 1440×900 下面板 bottom=1032 超出视口、后 3 个连接器不可见；5 档视口实测面板与 8/8 开关均在视口内）；删除「已优化 · … · 再点魔棒还原」状态行并清理 `optimizeEngineLabel` / `optimizeResult` / `PromptOptimizeResult` 导入（魔棒 `aria-pressed`、tooltip 与往返还原保留）；发送按钮按 `hasInput = input.trim().length > 0` 切换背景：空淡蓝 `#9cc2ee`（disabled）→ 有内容深蓝 `#4176e6`（hover `#3567d2`），清空回落，150ms 过渡保留（CR-366） |
 
 ## 3. 接口清单
 
