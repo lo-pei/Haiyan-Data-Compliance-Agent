@@ -99,7 +99,7 @@
 - 启动器 PowerShell 语法解析通过（修改后）；手动重启 Electron 后窗口标题 `海晏 · 智能数据合规`，icon 选项路径存在；随后由启动器重新唤起的窗口显示登录页品牌「logo + 海晏」。
 - 未做自动化点击删除（删除最近对话 / 项目确认弹窗）的 E2E；建议实际点击验收删除、取消、Esc、当前会话删除回空白页。`npx tsc` 通过。
 - 未重跑后端全量；最近一次全量 **927 passed, 6 skipped**（CR-387 收尾）；本轮无后端改动。
-- `python scripts/check_changelog.py --mode all`：待本轮收尾执行。
+- `python scripts/check_changelog.py --mode all`：通过。
 - 字体 / 侧栏的最终视觉效果未在已登录页面逐项截图确认（新 Electron profile 当前在登录页）。
 
 ## 6. 回滚方案
