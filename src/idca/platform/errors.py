@@ -83,6 +83,14 @@ class RateLimitExceededError(AppError):
         self.retry_after = retry_after
 
 
+class AssistantRunConflictError(AppError):
+    """同一会话已有运行中的请求（CR-371）：409，客户端应等待或先停止。"""
+
+    code = 1011
+    status_code = 409
+    message = "当前会话已有运行中的请求，请等待完成或先停止"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     response = UTF8JSONResponse(
         status_code=exc.status_code,

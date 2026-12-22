@@ -188,6 +188,39 @@ def _chunks(text: str, size: int = _TEXT_CHUNK_CHARS) -> list[str]:
     return [text[index : index + size] for index in range(0, len(text), size)]
 
 
+def _stream_delta(text: str) -> dict[str, Any]:
+    return {
+        "type": "stream_event",
+        "event": {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": text},
+        },
+    }
+
+
+def _add_usage(
+    total: dict[str, Any] | None, usage: Any
+) -> dict[str, Any] | None:
+    """把多次模型调用的 usage 汇总成一份运行级用量（保留 calls 次数）。"""
+    if not isinstance(usage, dict):
+        return total
+    if total is None:
+        total = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "calls": 0,
+        }
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        try:
+            total[key] = int(total.get(key, 0)) + int(usage.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+    total["calls"] = int(total.get("calls", 0)) + 1
+    return total
+
+
 async def _sleep(seconds: float, cancel_event: Any) -> None:
     """可被取消事件打断的 sleep。"""
     if seconds <= 0:
@@ -565,6 +598,13 @@ async def stream_model_assistant_run(
     tool_logs: list[dict[str, Any]] = []
     final_text = ""
     turns = 0
+    usage_total: dict[str, Any] | None = None
+    streamed_final = False
+    use_streaming = bool(
+        getattr(settings, "assistant_llm_stream_enabled", True)
+        and getattr(client, "supports_streaming", False)
+        and hasattr(client, "stream_chat")
+    )
 
     yield _init_event(
         run_id=run_id,
@@ -583,9 +623,30 @@ async def stream_model_assistant_run(
                     "thinking": f"正在让模型规划第 {turns} 步…",
                 }
             )
-            message = await _await_cancellable(
-                client.complete_chat(messages, tools=tools), context.cancel_event
-            )
+            turn_streamed = False
+            if use_streaming:
+                message = None
+                async for chunk in client.stream_chat(
+                    messages, tools=tools, cancel_event=context.cancel_event
+                ):
+                    if not isinstance(chunk, dict):
+                        continue
+                    if chunk.get("type") == "text":
+                        delta_text = str(chunk.get("text") or "")
+                        if delta_text:
+                            turn_streamed = True
+                            yield _stream_delta(delta_text)
+                    elif chunk.get("type") == "done":
+                        message = chunk.get("message")
+                if not isinstance(message, dict):
+                    raise LLMError("模型流式返回缺少最终 message")
+                turn_usage = getattr(client, "last_usage", None)
+            else:
+                message = await _await_cancellable(
+                    client.complete_chat(messages, tools=tools), context.cancel_event
+                )
+                turn_usage = getattr(client, "last_usage", None)
+            usage_total = _add_usage(usage_total, turn_usage)
             if not isinstance(message, dict):
                 raise LLMError("模型返回的 message 不是对象")
             raw_content = message.get("content")
@@ -600,6 +661,7 @@ async def stream_model_assistant_run(
                 )
             if not tool_calls:
                 final_text = content
+                streamed_final = turn_streamed
                 break
             messages.append(
                 {
@@ -682,16 +744,10 @@ async def stream_model_assistant_run(
         if intent.key != "fallback"
         else [],
     }
-    for chunk in _chunks(final_text):
-        yield {
-            "type": "stream_event",
-            "event": {
-                "type": "content_block_delta",
-                "index": 0,
-                "delta": {"type": "text_delta", "text": chunk},
-            },
-        }
-        await _sleep(_CHUNK_PAUSE_SECONDS, context.cancel_event)
+    if not streamed_final:
+        for chunk in _chunks(final_text):
+            yield _stream_delta(chunk)
+            await _sleep(_CHUNK_PAUSE_SECONDS, context.cancel_event)
     yield _assistant_block({"type": "text", "text": final_text})
     duration_ms = int((time.perf_counter() - started) * 1000)
     await _write_audit(
@@ -709,6 +765,8 @@ async def stream_model_assistant_run(
             "duration_ms": duration_ms,
             "chars_in": len(text),
             "reply_chars": len(final_text),
+            "usage": usage_total,
+            "streaming": use_streaming,
             "permission_profile": context.permission_profile,
             "mcp_servers": mcp_status,
         },
@@ -727,7 +785,7 @@ async def stream_model_assistant_run(
         "model": model_name,
         "intent": intent.key,
         "tool_calls": tool_logs,
-        "usage": None,
+        "usage": usage_total,
         "permission_profile": context.permission_profile,
     }
 

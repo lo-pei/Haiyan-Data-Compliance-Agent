@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.293.1` · 对应 CR [CR-20261222-371](2026/CR-20261222-371-vendor-model-catalog.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.295.0` · 对应 CR [CR-20261222-373](2026/CR-20261222-373-assistant-server-context-compression.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.293.1` |
+| 当前版本 | `v0.295.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -330,6 +330,10 @@
 
 | 模型选择补回七家目录 | 新增 `VENDOR_MODEL_CATALOG`（19 项：DeepSeek 3 / Doubao 2 / GLM 3 / Hy 2 / Kimi 2 / MiniMax 3 / Qwen 4）与 `withVendorModelCatalog()`：在 `GET /assistant/options` 真实选项（auto / local / 已配置模型）基础上补充未配置目录项并标记 `available=false`（disabled、原因「未配置 · 需管理员在服务端启用对应模型」）；服务端已配置同 id 项沿用真实可用性并换友好显示名（deepseek-v4.1-flash → DeepSeek-V4.1-Flash）；无 logo；不改后端/测试（CR-371） |
 
+| 对话助手真流式 + usage + 会话运行锁 | `llm/openai_compat.py` 新增 `stream_chat`（SSE 解析 text/分片 `tool_calls`、`stream_options.include_usage`、`application/json` 回落、`cancel_event` 检查），`last_usage`/`supports_streaming`/可注入 `transport`；`runtime.py` 真流式逐 delta 发 `stream_event`、最终轮不二次模拟分片、工具调用前言以 thinking 保留并由前端 `tool_use` 清空临时正文、多轮 usage 汇总 `{prompt_tokens,completion_tokens,total_tokens,calls}` 写入 result/审计/`assistant_runs.usage`；前端 Message/会话消息带 usage，上下文环优先用最近一次服务端 usage 与 `options.context_window_tokens`（默认 128000 tokens，无 usage 才显示「估算值」）；迁移 0078 给 `assistant_sessions` 加 `active_run_id/active_run_expires_at`，`acquire_session_lock` 条件 UPDATE 抢锁、失败 `AssistantRunConflictError` 409/1011，`renew_session_lock` 每 30s 续租、`finalize_run` 释放、启动 lifespan 调 `recover_stale_assistant_runs` 回收过期 running 运行，`get_or_create_session` 处理并发建档 `IntegrityError`；新增 `IDCA_ASSISTANT_LLM_STREAM_ENABLED` / `IDCA_ASSISTANT_CONTEXT_WINDOW_TOKENS` / `IDCA_ASSISTANT_RUN_LEASE_SECONDS`；新增 `tests/test_assistant_streaming.py` 5 项（CR-372） |
+
+| 对话助手服务端上下文压缩 | 迁移 0079 给 `assistant_sessions` 加 `history_summary`（Text 默认空）、给 `assistant_runs` 加 `compacted`（Boolean 默认 false）；新增 `domains/assistant/compaction.py`：`compress_session(keep_last=6，2–20)` 校验归属、会话 `active_run_id` 有效则 409；活跃轮次 ≤ keep_last 时 `compressed=false`；较早轮次拼 transcript（≤6000 字），有模型时 `complete_chat(tools=None)` 合并「已有摘要+transcript」为 ≤2000 字摘要（失败/未配置回落确定性规则提取），原 runs 仅标 `compacted` 保留审计；`load_history_messages` 先放摘要（assistant 前缀「此前对话的压缩摘要（仅作背景）」）并跳过 compacted，`session_detail` 以 `id=0`「上下文已压缩」消息 + 未压缩轮次返回并增 `history_summary`，`fork_session` 复制摘要/标记，`list_sessions.message_count` 只计未压缩；新增 `POST /assistant/sessions/{id}/compress` 返回 `{compressed, summarized_runs, kept_runs, method, summary, usage, summary_chars, session}` 并写 `assistant_session_compressed` 审计（不记摘要正文）；前端 `compressAssistantSession` 替代本地折叠，压缩后直接替换消息并重算 seq；新增 `tests/test_assistant_compression.py` 3 项（CR-373） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -512,6 +516,7 @@
 | POST | `/api/v1/assistant/runs` | 已登录，SSE 流式运行：可只发 `text`（服务端持久化历史 + 新消息，最多 30 条 / 16000 字）或兼容 `messages`（两者互斥）；落 assistant_runs + assistant_run_events，init/result 带 permission_profile 与 mcp_servers（CR-369） |
 | GET | `/api/v1/assistant/runs/{id}` 与 `/events` | 已登录，运行元数据（status/engine/model/permission_profile/trace/reply/usage）与逐条 SSE 事件回放；跨用户 404（CR-369） |
 | POST | `/api/v1/assistant/runs/{id}/cancel` | 已登录，取消运行：同进程登记的运行发取消事件（SSE 收尾 cancelled）；孤立 running 行直接标 cancelled；审计 `assistant_run_cancelled`（CR-369） |
+| POST | `/api/v1/assistant/sessions/{id}/compress` | 已登录，服务端上下文压缩：`keep_last` 2–20（默认 6），较早轮次折叠为 ≤2000 字摘要（模型优先，失败/未配置回落确定性规则）、原 runs 标 `compacted` 保留；运行中会话 409；返回压缩元数据 + 压缩后会话详情；写 `assistant_session_compressed` 审计（只记元数据，不记摘要正文）（CR-373） |
 
 ## 4. 未开始
 
@@ -637,7 +642,7 @@ docker compose up -d --build
 
 - 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页已支持「基于此版本再评估」（回填标题与答案、显示 `vN` 与版本对比面板，CR-283）；列表已支持状态/路径筛选、分页、页大小（10/20/50）与 URL 还原（CR-240 / CR-248），页码跳转已支持（CR-270）；导出为整份报告、无单章导出。
 
-- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；真实 token usage / 成本账本 / 每用户限流未做，`usage` 仍多为 null；服务端上下文自动压缩未做（「压缩上下文」按钮现在只折叠当前页面显示，不改服务端历史）；取消与运行登记只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，崩溃会留下 running 行（可用 cancel 端点或留存脚本收尾）；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 仅环境级 `IDCA_ASSISTANT_MCP_SERVERS` 配置（无租户管理 UI / 凭据加密 / OAuth），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 仅 `law_researcher`（仅 search_law_articles、摘要回主模型），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；未引入 Claude Agent SDK（取舍见审核 §6）。
+- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），但成本账本 / 每用户限流 / token 预算仍未做；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 仅环境级 `IDCA_ASSISTANT_MCP_SERVERS` 配置（无租户管理 UI / 凭据加密 / OAuth），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 仅 `law_researcher`（仅 search_law_articles、摘要回主模型），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；未引入 Claude Agent SDK（取舍见审核 §6）。
 
 ## 8. 下一步（按优先级）
 
@@ -650,7 +655,7 @@ docker compose up -d --build
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计已完成（CR-180，v0.140.0：迁移 0059 + 查询接口 + 留存清理脚本），版本化与弃用已完成（CR-182，v0.142.0：X-API-Version 响应头、Deprecation/Sunset 配置开关、公开 `/open/v1/meta` 与集成方 OpenAPI 子集），管理端页面已交付（CR-183，v0.143.0：`/open-api` 的 Key 管理与请求流水），Key 当日用量可见与用量留存清理已完成（CR-184，v0.144.0），请求流水导出与自动刷新已完成（CR-185，v0.145.0），Key 按日用量趋势已完成（CR-186，v0.146.0）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 8. 提示词优化按钮：阶段 1 已完成（CR-352 账号偏好 / CR-353 后端接口 / CR-354 前端就地改写 + 再点还原）；阶段 2 候选：租户自定义优化模板（`{content}` 必填、`{context}/{preferences}` 可选，迁移 0076）、原稿/优化稿对照与 changes/questions 展开面板、风格档（standard/concise/thorough）、继续优化（两轮迭代）/ 换一版、空输入 starter 菜单、Ctrl+Shift+O、intent 流程提示；阶段 3：反馈采集与离线评测（eval 数据集 + promptfoo 可选 + held-out/回归门禁）。详见 [提示词优化按钮设计规划](../提示词优化按钮设计规划-20261221.md)。
 
-9. Agent 架构（CR-368 → CR-369）：CR-368 已落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落 / 前端「执行过程」渲染；CR-369 已补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表（内置 mode_gate / tool_budget / result_limit）与 `law_researcher` 子 agent。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：真实 token usage / 成本与配额、每用户限流与持久 run 队列 / 跨副本取消、服务端上下文压缩、MCP 租户管理界面与凭据加密 / OAuth、更多 subagent 与并行、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
+9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：成本账本 / 每用户限流 / token 预算、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 租户管理界面与凭据加密 / OAuth、更多 subagent 与并行、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
 
 ## 9. 关键文件索引
 
@@ -740,6 +745,9 @@ docker compose up -d --build
 | [src/idca/domains/assistant/subagents.py](../../src/idca/domains/assistant/subagents.py) | 受限于工具白名单的子 agent（law_researcher）与 delegate_law_research 工具（CR-369） |
 | [scripts/purge_assistant_sessions.py](../../scripts/purge_assistant_sessions.py) | 助手会话 / runs / events 留存清理（按会话 updated_at，写审计，CR-369） |
 | [tests/test_assistant_v2.py](../../tests/test_assistant_v2.py) | 助手 v2：服务端配置 / 会话 / MCP / hooks / subagent / 清理用例（CR-369） |
+| [tests/test_assistant_streaming.py](../../tests/test_assistant_streaming.py) | 助手真流式 / usage / 会话运行锁 / 启动回收用例（CR-372） |
+| [src/idca/domains/assistant/compaction.py](../../src/idca/domains/assistant/compaction.py) | 服务端上下文压缩：较早轮次生成摘要（模型优先/规则回落）、标记 compacted、合并 history_summary（CR-373） |
+| [tests/test_assistant_compression.py](../../tests/test_assistant_compression.py) | 服务端上下文压缩：保留轮次、摘要入历史、审计、运行中 409、模型摘要用例（CR-373） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |

@@ -79,3 +79,11 @@ class AssistantSessionForkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, max_length=120)
+
+
+class AssistantSessionCompressRequest(BaseModel):
+    """POST /assistant/sessions/{id}/compress：保留最近 keep_last 轮，其余进摘要。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    keep_last: int = Field(default=6, ge=2, le=20)

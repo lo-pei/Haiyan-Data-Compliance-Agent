@@ -300,6 +300,10 @@ class Settings(BaseSettings):
     # 对话页合规助手的模型规划器：默认关闭（本地确定性规划器）；开启且主 LLM
     # 已启用时走模型 tool-calling loop，失败自动回落本地规划
     assistant_llm_enabled: bool = False
+    # 模型路径优先使用 provider 流式（stream=True）；不支持流式的客户端/端点自动回落 complete_chat
+    assistant_llm_stream_enabled: bool = True
+    # 上下文窗口（tokens）：仅用于前端上下文环百分比；用量来自 provider usage
+    assistant_context_window_tokens: int = Field(default=128_000, ge=1000)
     assistant_max_turns: int = Field(default=4, ge=1, le=12)
     # 单次运行的工具调用预算（PreToolUse hook 执行）；超限的工具请求被拒绝
     assistant_max_tool_calls: int = Field(default=8, ge=1, le=50)
@@ -310,6 +314,8 @@ class Settings(BaseSettings):
     # 会话 / 事件列表与响应上限
     assistant_session_list_limit: int = Field(default=50, ge=1, le=100)
     assistant_run_event_limit: int = Field(default=200, ge=10, le=1000)
+    # 会话级运行租约（秒）：同一会话同时只允许一个运行；崩溃/断线超时后可被新运行接管
+    assistant_run_lease_seconds: int = Field(default=1800, ge=5, le=86400)
     # 真实 MCP 连接：默认关闭；服务器清单只由部署方通过环境变量配置
     # （JSON 数组，元素见 domains/assistant/mcp.py 的 McpServerConfig）
     assistant_mcp_enabled: bool = False

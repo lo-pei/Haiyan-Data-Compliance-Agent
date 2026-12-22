@@ -327,6 +327,14 @@ export type AssistantStreamReply = {
   actions: { label: string; href: string }[];
 };
 
+export type AssistantUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  calls?: number;
+  [key: string]: unknown;
+};
+
 export type AssistantStreamEvent = {
   type: "system" | "assistant" | "user" | "stream_event" | "result";
   subtype?: string;
@@ -352,6 +360,7 @@ export type AssistantStreamEvent = {
   errors?: string[];
   engine?: string;
   intent?: string;
+  usage?: AssistantUsage | null;
   message?: {
     role?: string;
     content?: (AssistantStreamBlock | AssistantToolResult)[];
@@ -483,6 +492,7 @@ export type AssistantOptions = {
     model_id: string;
     mcp_connectors: string[];
   };
+  context_window_tokens: number;
   features: {
     mcp_enabled: boolean;
     hooks: Record<string, string[]>;
@@ -515,6 +525,7 @@ export type AssistantSessionMessage = {
   reply?: AssistantStreamReply;
   trace?: AssistantTraceStep[];
   error?: string;
+  usage?: AssistantUsage | null;
 };
 
 export type AssistantSessionSummary = {
@@ -534,6 +545,7 @@ export type AssistantSessionDetail = {
   forked_from_id: string | null;
   created_at: string | null;
   updated_at: string | null;
+  history_summary?: string;
   messages: AssistantSessionMessage[];
 };
 
@@ -586,6 +598,27 @@ export function deleteAssistantSession(id: string): Promise<{ deleted: boolean }
   return request(`/api/v1/assistant/sessions/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
+}
+
+export type AssistantSessionCompressResult = {
+  compressed: boolean;
+  summarized_runs: number;
+  kept_runs: number;
+  method: string;
+  summary: string;
+  usage: AssistantUsage | null;
+  summary_chars: number;
+  session: AssistantSessionDetail;
+};
+
+export function compressAssistantSession(
+  id: string,
+  keepLast = 6,
+): Promise<AssistantSessionCompressResult> {
+  return request<AssistantSessionCompressResult>(
+    `/api/v1/assistant/sessions/${encodeURIComponent(id)}/compress`,
+    { method: "POST", body: JSON.stringify({ keep_last: keepLast }) },
+  );
 }
 
 export function cancelAssistantRun(

@@ -25,15 +25,20 @@ from idca.domains.assistant.preferences import (
     get_preferences,
 )
 from idca.domains.assistant.sessions import (
+    acquire_session_lock,
     add_run_events,
     create_run,
     finalize_run,
     get_or_create_session,
     load_history_messages,
+    new_run_id,
+    release_session_lock,
+    renew_session_lock,
 )
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory, set_tenant_context
+from idca.platform.errors import AssistantRunConflictError
 
 logger = logging.getLogger(__name__)
 
@@ -105,31 +110,51 @@ async def prepare_run(
         session_id=payload.session_id,
         project=payload.project,
     )
+    # 抢锁的 commit 会使 ORM 对象过期；先取好后续要用的字段。
+    session_id = session_row.id
+    session_project = payload.project or session_row.project
 
-    if payload.text is not None:
-        history = await load_history_messages(
-            session, session_id=session_row.id, new_text=payload.text
-        )
-        resolved = AssistantRunRequest(
-            messages=history,
-            session_id=session_row.id,
-            project=payload.project or session_row.project,
-        )
-    else:
-        resolved = payload.model_copy(update={"session_id": session_row.id})
-
-    user_text = resolved.messages[-1].text.strip()  # type: ignore[union-attr]
-    run = await create_run(
+    # 会话级互斥（CR-371）：同一会话同时只允许一个运行，避免两个标签页
+    # 同时读写历史造成消息交错。条件 UPDATE 抢锁，失败转 409。
+    run_id = new_run_id()
+    locked = await acquire_session_lock(
         session,
-        session_id=session_row.id,
         tenant_id=principal.tenant_id,
         user_id=principal.user_id,
-        user_text=user_text,
-        permission_profile=config.permission_mode,
+        session_id=session_id,
+        run_id=run_id,
     )
+    if not locked:
+        raise AssistantRunConflictError()
+    try:
+        if payload.text is not None:
+            history = await load_history_messages(
+                session, session_id=session_id, new_text=payload.text
+            )
+            resolved = AssistantRunRequest(
+                messages=history,
+                session_id=session_id,
+                project=session_project,
+            )
+        else:
+            resolved = payload.model_copy(update={"session_id": session_id})
+
+        user_text = resolved.messages[-1].text.strip()  # type: ignore[union-attr]
+        run = await create_run(
+            session,
+            session_id=session_id,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            user_text=user_text,
+            permission_profile=config.permission_mode,
+            run_id=run_id,
+        )
+    except Exception:
+        await release_session_lock(session, session_id=session_id, run_id=run_id)
+        raise
     return PreparedRun(
         run_id=run.id,
-        session_id=session_row.id,
+        session_id=session_id,
         payload=resolved,
         permission_profile=config.permission_mode,
         model_id=config.model_id,
@@ -289,6 +314,7 @@ async def recorded_stream(
     import time
 
     started = time.perf_counter()
+    last_lease_check = time.monotonic()
     context = runtime.RunContext(
         run_id=prepared.run_id,
         session_id=prepared.session_id,
@@ -310,6 +336,22 @@ async def recorded_stream(
             if event.get("type") == "result":
                 result = event
             yield event
+            if time.monotonic() - last_lease_check >= 30:
+                last_lease_check = time.monotonic()
+                try:
+                    async with get_session_factory()() as heartbeat:
+                        await set_tenant_context(heartbeat, principal.tenant_id)
+                        await renew_session_lock(
+                            heartbeat,
+                            session_id=prepared.session_id,
+                            run_id=prepared.run_id,
+                        )
+                except Exception:
+                    logger.warning(
+                        "assistant session lease renew failed: %s",
+                        prepared.run_id,
+                        exc_info=True,
+                    )
         if result is None:
             result = {
                 "type": "result",

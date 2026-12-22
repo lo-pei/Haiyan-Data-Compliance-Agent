@@ -17,9 +17,11 @@ from pydantic import BaseModel, Field
 
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import ApiResponse
+from idca.domains.assistant.compaction import compress_session
 from idca.domains.assistant.contracts import (
     AssistantPreferencesUpdate,
     AssistantRunRequest,
+    AssistantSessionCompressRequest,
     AssistantSessionForkRequest,
 )
 from idca.domains.assistant.preferences import (
@@ -47,7 +49,9 @@ from idca.domains.assistant.sessions import (
     run_events,
     session_detail,
 )
+from idca.llm import build_llm_client
 from idca.platform.audit import record_audit
+from idca.platform.config import get_settings
 from idca.platform.errors import InvalidPayloadError, NotFoundError
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -88,7 +92,19 @@ class AssistantSessionDetailRead(BaseModel):
     forked_from_id: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    history_summary: str = ""
     messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AssistantSessionCompressRead(BaseModel):
+    compressed: bool
+    summarized_runs: int = 0
+    kept_runs: int = 0
+    method: str = "none"
+    summary: str = ""
+    usage: dict[str, Any] | None = None
+    summary_chars: int = 0
+    session: AssistantSessionDetailRead
 
 
 class AssistantRunRead(BaseModel):
@@ -288,6 +304,67 @@ async def delete_assistant_session(
     )
     return ApiResponse(
         data={"deleted": True, "session_id": session_id}, trace_id=_trace(request)
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/compress",
+    response_model=ApiResponse[AssistantSessionCompressRead],
+)
+async def compress_assistant_session(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    session_id: str,
+    payload: AssistantSessionCompressRequest | None = None,
+) -> ApiResponse[AssistantSessionCompressRead]:
+    """把较早轮次折叠为服务端摘要，保留最近 keep_last 轮（CR-373）。"""
+    settings = get_settings()
+    client = (
+        build_llm_client() if getattr(settings, "assistant_llm_enabled", False) else None
+    )
+    result = await compress_session(
+        session,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+        session_id=session_id,
+        keep_last=payload.keep_last if payload is not None else 6,
+        client=client,
+    )
+    detail = await session_detail(
+        session, tenant_id=user.tenant_id, user_id=user.id, session_id=session_id
+    )
+    if result.compressed:
+        usage = result.usage or {}
+        await record_audit(
+            session,
+            event="assistant_session_compressed",
+            context=audit_context(request),
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={
+                "session_id": session_id,
+                "summarized_runs": result.summarized_runs,
+                "kept_runs": result.kept_runs,
+                "method": result.method,
+                "summary_chars": result.summary_chars,
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+            },
+        )
+    return ApiResponse(
+        data=AssistantSessionCompressRead(
+            compressed=result.compressed,
+            summarized_runs=result.summarized_runs,
+            kept_runs=result.kept_runs,
+            method=result.method,
+            summary=result.summary,
+            usage=result.usage,
+            summary_chars=result.summary_chars,
+            session=AssistantSessionDetailRead(**detail),
+        ),
+        trace_id=_trace(request),
     )
 
 

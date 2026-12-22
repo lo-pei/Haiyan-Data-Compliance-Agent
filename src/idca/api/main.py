@@ -32,6 +32,7 @@ from idca.api.routers import (
 )
 from idca.api.routers import settings as settings_router
 from idca.domains.assets.scheduler import AssetSyncWorker
+from idca.domains.assistant.sessions import recover_stale_assistant_runs
 from idca.domains.auth.service import AuthService
 from idca.domains.compliance.remediation_watch import RemediationWatchWorker
 from idca.domains.law.service import ensure_builtin_corpus
@@ -57,6 +58,8 @@ async def lifespan(app: FastAPI):
         await AuthService(session).sync_role_presets()
         # 法规语料随包分发：表为空时导入内置条文，已有数据不覆盖
         await ensure_builtin_corpus(session)
+        # 回收上次进程遗留 / 租约过期的助手运行，避免会话一直卡在「运行中」
+        await recover_stale_assistant_runs(session)
         if settings.bootstrap_email and settings.bootstrap_password:
             await AuthService(session).bootstrap(
                 tenant_id=settings.default_tenant_id,

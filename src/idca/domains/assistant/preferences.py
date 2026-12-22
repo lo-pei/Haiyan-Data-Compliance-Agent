@@ -340,6 +340,9 @@ def options_payload(settings: Any | None = None) -> dict[str, Any]:
             "model_id": DEFAULT_MODEL_ID,
             "mcp_connectors": [],
         },
+        "context_window_tokens": int(
+            getattr(settings, "assistant_context_window_tokens", 128_000)
+        ),
         "features": {
             "mcp_enabled": bool(settings.assistant_mcp_enabled),
             "hooks": describe_hooks(),

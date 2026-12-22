@@ -1535,6 +1535,15 @@ class AssistantSession(Base):
     project: Mapped[str] = mapped_column(String(120), default="")
     # 从哪个会话分叉而来（只记录源 id，不建立硬外键，源会话可独立删除）
     forked_from_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 会话级运行互斥（CR-371）：当前持有运行的 id 与租约到期时间。
+    # 用条件 UPDATE 抢占；流结束/取消时释放，进程崩溃则租约到期后可被接管。
+    active_run_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    active_run_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # 服务端上下文压缩（CR-373）：较早轮次的摘要；load_history_messages 会把它
+    # 放在历史最前，原 runs 保留但被标记 compacted、不再进入模型上下文。
+    history_summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -1573,6 +1582,8 @@ class AssistantRun(Base):
     trace: Mapped[list] = mapped_column(JSON, default=list)
     error_message: Mapped[str] = mapped_column(String(255), default="")
     usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # 是否已被服务端上下文压缩（仍保留在 assistant_runs 供审计/回溯）
+    compacted: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

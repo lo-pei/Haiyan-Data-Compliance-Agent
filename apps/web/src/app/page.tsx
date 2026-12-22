@@ -7,6 +7,7 @@ import AppShell from "@/components/AppShell";
 import { TooltipHint } from "@/components/TooltipHint";
 import {
   ApiError,
+  compressAssistantSession,
   getAssistantOptions,
   getAssistantPreferences,
   getAssistantSession,
@@ -19,6 +20,7 @@ import {
   type AssistantStreamEvent,
   type AssistantStreamBlock,
   type AssistantToolResult,
+  type AssistantUsage,
 } from "@/lib/api";
 import type { PromptOptimizeContext } from "@/lib/types";
 
@@ -43,6 +45,7 @@ type Message = {
   trace?: TraceStep[];
   streaming?: boolean;
   error?: string;
+  usage?: AssistantUsage | null;
 };
 
 function explainToolInput(input?: Record<string, unknown>): string {
@@ -538,32 +541,23 @@ export default function ChatPage() {
     await persistPreferences({ permission_mode: "full" });
   }
 
-  // 快捷操作 · 压缩上下文（CR-355；CR-369 起会话历史由服务端持有）：
-  // 这里只折叠当前页面的显示，不会改动服务端会话（真正的服务端压缩仍待后续）。
-  function compressContext() {
-    if (streaming) return;
-    const keep = messages.slice(-2);
-    const dropped = messages.slice(0, Math.max(0, messages.length - 2));
-    if (dropped.length === 0) return;
-    const excerpt = dropped
-      .filter((message) => message.role === "user")
-      .map((message) => message.text)
-      .join("；")
-      .slice(0, 80);
-    const summary: Message = {
-      id: seq.current++,
-      role: "assistant",
-      text: "",
-      reply: {
-        title: "上下文已压缩",
-        body:
-          `已将当前页面较早的 ${dropped.length} 条消息折叠为摘要（服务端会话历史不变）` +
-          (excerpt ? `：${excerpt}${excerpt.length >= 80 ? "…" : ""}` : "") +
-          `；最近 ${keep.length} 条消息保持原样。`,
-        actions: [],
-      },
-    };
-    setMessages([summary, ...keep]);
+  // 快捷操作 · 压缩上下文（CR-373）：调用服务端把较早轮次折叠为摘要并标记
+  // compacted，返回压缩后的会话详情（含「上下文已压缩」摘要消息）。
+  async function compressContext() {
+    if (streaming || !sessionId) return;
+    try {
+      const result = await compressAssistantSession(sessionId, 6);
+      const restored = result.session.messages as unknown as Message[];
+      setMessages(restored);
+      seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
+      setOptimizeError(
+        result.compressed ? "" : "当前对话轮次不足，无需压缩",
+      );
+    } catch (error) {
+      setOptimizeError(
+        error instanceof ApiError ? error.message : "压缩上下文失败，请稍后重试",
+      );
+    }
     cancelSafeLeave();
     setQuickOpen(false);
     setFlyout(null);
@@ -844,8 +838,12 @@ export default function ChatPage() {
                 }));
               } else if (block.type === "tool_use" && block.name) {
                 const toolId = block.id || `tool-${assistantId}-${stepSeq++}`;
+                // 真流式时工具调用前的临时正文属于过程说明：进入工具步骤时清空，
+                // 前言已作为上一条 thinking 保留在 trace（CR-371）。
+                accumulated = "";
                 updateAssistant((message) => ({
                   ...message,
+                  text: "",
                   trace: [
                     ...(message.trace ?? []),
                     {
@@ -891,6 +889,7 @@ export default function ChatPage() {
                 ...message,
                 streaming: false,
                 error: errorMessage,
+                usage: event.usage ?? message.usage,
               }));
             } else if (event.reply) {
               const reply = event.reply;
@@ -900,6 +899,7 @@ export default function ChatPage() {
                 text: "",
                 reply,
                 error: undefined,
+                usage: event.usage ?? message.usage,
               }));
             } else {
               updateAssistant((message) => ({ ...message, streaming: false }));
@@ -945,7 +945,8 @@ export default function ChatPage() {
     const showExpandToggle = composerExpanded || inputOverflow;
     const currentApproval =
       permissionModes.find((option) => option.id === permissionMode) ?? permissionModes[0];
-    // 上下文使用估算（CR-359）：窗口按 1M tokens；对话消息按字符数 ×0.7 近似
+    // 上下文用量（CR-371）：优先用服务端 usage（最近一次模型调用）；本地规划器
+    // 或旧会话没有 usage 时退回字符估算（CR-359）。
     const enabledConnectors = activeConnectorOptions.filter(
       (item) => item.available && connectors[item.id] === true,
     ).length;
@@ -959,16 +960,43 @@ export default function ChatPage() {
         (message.reply ? message.reply.title.length + message.reply.body.length : 0),
       0,
     );
-    const contextRows = [
+    const estimatedRows = [
       { key: "messages", label: "对话消息", color: "#3b82f6", tokens: Math.round(messageChars * 0.7) },
       { key: "mcp", label: "MCP 工具", color: "#f97316", tokens: enabledConnectors * 380 },
       { key: "tools", label: "工具定义", color: "#10b981", tokens: 9800 },
       { key: "system", label: "系统提示词", color: "#6b7280", tokens: 1900 },
       { key: "skills", label: "技能", color: "#8b5cf6", tokens: 3600 },
     ];
-    const contextWindow = 1_000_000;
-    const contextUsed = contextRows.reduce((sum, row) => sum + row.tokens, 0);
-    const contextPct = Math.min(100, Math.round((contextUsed / contextWindow) * 100));
+    const lastUsage = [...messages]
+      .reverse()
+      .find(
+        (message) =>
+          message.role === "assistant" &&
+          Boolean(message.usage) &&
+          (typeof message.usage?.total_tokens === "number" ||
+            typeof message.usage?.prompt_tokens === "number"),
+      )?.usage;
+    const promptTokens = Number(lastUsage?.prompt_tokens ?? 0) || 0;
+    const completionTokens = Number(lastUsage?.completion_tokens ?? 0) || 0;
+    const measuredTokens =
+      Number(lastUsage?.total_tokens ?? 0) || promptTokens + completionTokens;
+    const contextWindow =
+      assistantOptions?.context_window_tokens && assistantOptions.context_window_tokens > 0
+        ? assistantOptions.context_window_tokens
+        : 128_000;
+    const contextRows = lastUsage
+      ? [
+          { key: "prompt", label: "最近一次输入（usage）", color: "#3b82f6", tokens: promptTokens },
+          { key: "completion", label: "最近一次输出（usage）", color: "#10b981", tokens: completionTokens },
+        ]
+      : estimatedRows;
+    const contextUsed = lastUsage
+      ? measuredTokens
+      : estimatedRows.reduce((sum, row) => sum + row.tokens, 0);
+    const contextPct = Math.min(
+      100,
+      Math.round((contextUsed / Math.max(1, contextWindow)) * 100),
+    );
     const fmtTokens = (value: number) =>
       value >= 1_000_000
         ? `${(value / 1_000_000).toFixed(1)}M`
@@ -1547,9 +1575,15 @@ export default function ChatPage() {
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="text-sm text-ink">上下文已用 {contextPct}%</span>
                     <span className="font-mono text-xs text-ink-muted">
-                      ~{fmtTokens(contextUsed)} / 1M
+                      {lastUsage ? "" : "~"}
+                      {fmtTokens(contextUsed)} / {fmtTokens(contextWindow)}
                     </span>
                   </div>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {lastUsage
+                      ? "来自最近一次模型调用的服务端 usage"
+                      : "估算值（未获得服务端 usage）"}
+                  </p>
                   <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[#eceae6]">
                     {contextRows.map((row) => (
                       <span
@@ -1570,7 +1604,8 @@ export default function ChatPage() {
                         />
                         <span className="flex-1">{row.label}</span>
                         <span className="font-mono text-xs text-ink-muted">
-                          ~{fmtTokens(row.tokens)}
+                          {lastUsage ? "" : "~"}
+                          {fmtTokens(row.tokens)}
                         </span>
                       </div>
                     ))}
@@ -1578,7 +1613,8 @@ export default function ChatPage() {
                       <span className="h-2 w-2 shrink-0 rounded-[3px] bg-[#eceae6]" />
                       <span className="flex-1">剩余空间</span>
                       <span className="font-mono text-xs">
-                        ~{fmtTokens(Math.max(0, contextWindow - contextUsed))}
+                        {lastUsage ? "" : "~"}
+                        {fmtTokens(Math.max(0, contextWindow - contextUsed))}
                       </span>
                     </div>
                   </div>
