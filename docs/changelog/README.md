@@ -527,6 +527,8 @@ docs/changelog/
 
 | [CR-20261222-379](2026/CR-20261222-379-account-settings-cleanup-scroll-divider.md) | 2026-12-22 | v0.298.1 → v0.298.2 | fix | 账号设置：删除「移除头像」按钮与角色标签（租户管理员/超级管理员）；左侧目录固定 176px + 1px 细分隔线；右侧 tabpanel 独立 `overflow-y-auto`，切换目录后回顶，弹窗仍 880×680 | apps/web、docs | A | 生效 |
 
+| [CR-20261222-381](2026/CR-20261222-381-legal-text-linebreak.md) | 2026-12-22 | v0.298.2 → v0.298.3 | fix | 隐私政策/使用条款排版：9+10 个条款标题由行内 strong 改为块级 h3 + 正文 p 分行；隐私政策「二、我们处理的信息」5 项改为独立 li；正文内容与弹窗固定尺寸/左栏独立滚动不变 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```
