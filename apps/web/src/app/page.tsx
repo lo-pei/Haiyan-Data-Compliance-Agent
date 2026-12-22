@@ -11,7 +11,6 @@ import {
   getAssistantOptions,
   getAssistantPreferences,
   getAssistantSession,
-  getAssistantUsage,
   getUiPreferences,
   optimizePrompt,
   streamAssistantRun,
@@ -23,7 +22,6 @@ import {
   type AssistantStreamBlock,
   type AssistantToolResult,
   type AssistantUsage,
-  type AssistantUsageSummary,
   type UiPreferences,
 } from "@/lib/api";
 import type { PromptOptimizeContext } from "@/lib/types";
@@ -737,7 +735,6 @@ export default function ChatPage() {
   const [preferenceError, setPreferenceError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const [assistantUsage, setAssistantUsage] = useState<AssistantUsageSummary | null>(null);
   const [uiPrefs, setUiPrefs] = useState<UiPreferences | null>(null);
   const activeConnectorOptions =
     assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
@@ -791,11 +788,6 @@ export default function ChatPage() {
           next[connector.id] = prefs.mcp_connectors.includes(connector.id);
         }
         setConnectors(next);
-        void getAssistantUsage()
-          .then((usage) => {
-            if (!cancelled) setAssistantUsage(usage);
-          })
-          .catch(() => undefined);
       } catch (error) {
         if (!cancelled) {
           setPreferenceError(
@@ -1012,9 +1004,6 @@ export default function ChatPage() {
       }));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
-      void getAssistantUsage()
-        .then(setAssistantUsage)
-        .catch(() => undefined);
     }
   }
 
@@ -1612,9 +1601,14 @@ export default function ChatPage() {
                 if (!contextOpen) {
                   const rect = contextAnchorRef.current?.getBoundingClientRect();
                   // 始终以指示器左缘为起点向右上展开；若会出右边，只向左平移最小距离。
-                  // 弹窗宽度 340px（CR-386：原 256px 过窄导致标题/数字换行拥挤）。
+                  // 弹窗基准宽度 340px × 0.8 等比例缩放（CR-390）；偏移按缩放后的视觉宽度计算。
                   setContextPanelOffset(
-                    rect ? Math.min(0, window.innerWidth - 16 - 340 - rect.left) : 0,
+                    rect
+                      ? Math.min(
+                          0,
+                          window.innerWidth - 16 - 340 * 0.8 - rect.left,
+                        )
+                      : 0,
                   );
                 }
                 setContextOpen((value) => !value);
@@ -1653,7 +1647,7 @@ export default function ChatPage() {
                 <div
                   role="dialog"
                   aria-label="上下文使用情况"
-                  style={{ left: contextPanelOffset }}
+                  style={{ left: contextPanelOffset, zoom: 0.8 }}
                   className="absolute bottom-full z-30 mb-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-4 shadow-card"
                 >
                   <div className="flex items-baseline justify-between gap-4">
@@ -1709,15 +1703,6 @@ export default function ChatPage() {
                       </span>
                     </div>
                   </div>
-                  {assistantUsage ? (
-                    <div className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-ink-muted">
-                      今日助手：{assistantUsage.runs} 次运行 ·{" "}
-                      {fmtTokens(assistantUsage.total_tokens)} tokens
-                      {assistantUsage.quota_tokens > 0
-                        ? ` · 配额剩余 ${fmtTokens(assistantUsage.remaining_tokens)}`
-                        : " · 今日 token 不限额"}
-                    </div>
-                  ) : null}
                 </div>
               </>
             ) : null}

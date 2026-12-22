@@ -80,6 +80,11 @@ uv run python eval/run_eval.py --password 'Admin#12345' `
 | `run_eval.py` | 上传 → 审查 → 对账 → 出报告 |
 | `reports/` | 历次报告（本地生成） |
 
+## 专项评测
+
+- 对话助手 Agent 轨迹：[eval/agent/README.md](agent/README.md)（CR-380，27 条单轮任务；本地规划器基线）。
+- 个人知识库 RAG：[eval/knowledge/README.md](knowledge/README.md)（CR-389，10 篇合成笔记 + 16 条问题；检索 / 引用完整性 / 事实覆盖 / 拒答 / 幻觉探针；摘录式基线与本地 OpenAI 兼容桩验证）。
+
 ## 标注口径
 
 - 只标注该文档实际涉及的规则；未列出的规则视为不适用，不计入指标。

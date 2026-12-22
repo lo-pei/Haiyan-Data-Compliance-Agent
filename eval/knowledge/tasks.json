@@ -1,0 +1,234 @@
+{
+  "version": "knowledge-rag-eval-v1",
+  "name": "IDCA 个人知识库 RAG 评测集",
+  "description": "合成合规内训知识库（10 篇笔记）+ 16 条单轮问答，用于评测检索命中、事实覆盖、引用完整性、禁止编造与拒答。所有笔记均为评测用合成材料，不构成法律意见；答案只应以本知识库内容为依据。",
+  "notes": [
+    {
+      "key": "pia",
+      "title": "个人信息保护影响评估（PIA）工作要点",
+      "folder": "评估与出境",
+      "tags": ["影响评估", "个保法"],
+      "aliases": ["PIA", "影响评估"],
+      "content": "# 个人信息保护影响评估（PIA）工作要点\n\n## 适用场景\n处理敏感个人信息、利用个人信息进行自动化决策、委托处理个人信息、向其他个人信息处理者提供个人信息、公开个人信息、向境外提供个人信息，以及法律、行政法规规定的其他情形，应当事前开展个人信息保护影响评估。\n\n## 评估内容\n评估应围绕处理目的与处理方式的合法性、必要性，对个人权益的影响及安全风险，以及保护措施是否合法、有效并与风险程度相适应展开。\n\n## 记录保存\n评估报告和处理情况记录应当至少保存三年。评估完成后，业务部门应将结论与整改项同步到合规台账。"
+    },
+    {
+      "key": "cross_border",
+      "title": "个人信息出境合规路径与流程",
+      "folder": "评估与出境",
+      "tags": ["出境", "个保法"],
+      "aliases": ["数据出境", "出境合规"],
+      "content": "# 个人信息出境合规路径与流程\n\n## 三条路径\n个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。\n\n## 内部办理顺序\n业务部门先提交数据分类分级结果与出境场景说明，合规部判断适用路径；采用标准合同的，应在合同生效后按要求办理备案，并开展个人信息保护影响评估。\n\n## 出境台账\n出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。"
+    },
+    {
+      "key": "incident",
+      "title": "数据安全事件应急响应清单",
+      "folder": "事件与应急",
+      "tags": ["应急", "事件"],
+      "aliases": ["应急响应", "数据泄露"],
+      "content": "# 数据安全事件应急响应清单\n\n## 内部时限\n发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。\n\n## 处置步骤\n立即止损与证据保全，评估涉及的个人信息类别、人数与可能影响，按适用法律判断是否通知监管部门和个人，并留存通知记录。\n\n## 复盘要求\n事件关闭后 5 个工作日内完成复盘，整改项进入整改台账并明确责任人和完成期限。"
+    },
+    {
+      "key": "vendor",
+      "title": "数据处理协议（DPA）审查要点",
+      "folder": "供应商与委托",
+      "tags": ["供应商", "委托处理"],
+      "aliases": ["DPA", "数据处理协议"],
+      "content": "# 数据处理协议（DPA）审查要点\n\n## 必备条款\n数据处理协议应明确处理目的、处理方式、数据类别、保存期限、安全保护措施、再委托限制、审计权、安全事件通知义务，以及委托关系终止后的数据返还或删除义务。\n\n## 审查分工\n业务部门确认处理目的与必要性，法务审查责任限制与违约条款，安全团队评估访问控制与加密措施。\n\n## 签署后管理\n协议签署后由供应商管理员登记到期日；涉及再委托的，应事前取得书面同意并更新协议附件。"
+    },
+    {
+      "key": "retention",
+      "title": "数据留存与销毁台账",
+      "folder": "数据治理",
+      "tags": ["留存", "销毁"],
+      "aliases": ["数据留存", "销毁台账"],
+      "content": "# 数据留存与销毁台账\n\n## 到期处理\n保存期限届满，或者处理目的已实现且无法实现时，应删除个人信息或进行匿名化处理；法律、行政法规另有规定的除外。\n\n## 台账要求\n数据资产台账应记录保存期限、到期日、责任人和销毁方式；每季度盘点一次到期数据，销毁记录至少保存三年。\n\n## 销毁方式\n纸质载体采用碎纸或销毁服务，电子数据采用不可恢复的删除方式；销毁过程应有两名人员在场并签字确认。"
+    },
+    {
+      "key": "sensitive",
+      "title": "敏感个人信息与单独同意",
+      "folder": "同意与权利",
+      "tags": ["敏感个人信息", "同意"],
+      "aliases": ["敏感信息", "单独同意"],
+      "content": "# 敏感个人信息与单独同意\n\n## 范围\n敏感个人信息包括生物识别、宗教信仰、特定身份、医疗健康、金融账户、行踪轨迹等信息，以及不满十四周岁未成年人的个人信息。\n\n## 处理要求\n只有在具有特定目的和充分必要性，并采取严格保护措施的情形下，方可处理敏感个人信息；应取得个人的单独同意，法律、行政法规规定应当取得书面同意的，从其规定。\n\n## 告知事项\n处理前应告知处理敏感个人信息的必要性以及对个人权益的影响，并留存同意记录。"
+    },
+    {
+      "key": "entrust_joint",
+      "title": "委托处理与共同处理",
+      "folder": "供应商与委托",
+      "tags": ["委托处理", "共同处理"],
+      "aliases": ["委托处理", "共同处理"],
+      "content": "# 委托处理与共同处理\n\n## 委托处理\n委托处理个人信息应约定委托目的、期限、处理方式、数据类别、保护措施和双方权利义务；受托人不得超出约定处理，未经同意不得转委托；委托人应对受托人的处理活动进行监督。\n\n## 共同处理\n两个以上个人信息处理者共同决定处理目的和处理方式的，应约定各自的权利义务；共同处理侵害个人信息权益造成损害的，应依法承担连带责任。\n\n## 内部审查\n签署委托协议前，应由法务与安全团队分别审查条款与安全保障能力。"
+    },
+    {
+      "key": "automated",
+      "title": "自动化决策与个人权利",
+      "folder": "同意与权利",
+      "tags": ["自动化决策", "个人权利"],
+      "aliases": ["自动化决策", "算法决策"],
+      "content": "# 自动化决策与个人权利\n\n## 透明与公平\n利用个人信息进行自动化决策，应保证决策透明度和结果公平、公正，不得对个人在交易价格等交易条件上实行不合理的差别待遇。\n\n## 推送与营销\n通过自动化决策向个人进行信息推送、商业营销，应同时提供不针对其个人特征的选项，或者向个人提供便捷的拒绝方式。\n\n## 重大影响\n通过自动化决策作出对个人权益有重大影响的决定，个人有权要求说明，并有权拒绝仅通过自动化决策的方式作出决定。"
+    },
+    {
+      "key": "asset",
+      "title": "数据资产分级台账维护规范",
+      "folder": "数据治理",
+      "tags": ["数据资产", "分级"],
+      "aliases": ["数据资产台账", "分级台账"],
+      "content": "# 数据资产分级台账维护规范\n\n## 分级与补录\n数据资产按一般数据、重要数据、核心数据以及个人信息敏感程度分级；新增数据源应在 5 个工作日内补录台账。\n\n## 责任分工\n数据所有者对字段分级准确性负责，数据治理工程师每半年复核一次分级结果。\n\n## 台账字段\n台账至少记录数据源名称、责任人、数据类别、分级结果、保存期限和最近复核日期。"
+    },
+    {
+      "key": "training",
+      "title": "合规培训与考试安排",
+      "folder": "内部运营",
+      "tags": ["培训", "内部运营"],
+      "aliases": ["合规培训", "培训安排"],
+      "content": "# 合规培训与考试安排\n\n## 签到要求\n新员工合规培训每季度一次，培训开始前 10 分钟完成签到；线上培训以学习平台完成记录为准。\n\n## 考试要求\n培训结束后参加在线考试，80 分及格；未通过者应在 7 个工作日内补考。\n\n## 补考与记录\n补考仍未通过者由所在部门负责人安排面谈；培训与考试记录由人力资源部保存两年。"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "pia-001",
+      "category": "single_note",
+      "question": "哪些情形需要事前开展个人信息保护影响评估？",
+      "expected_note_keys": ["pia"],
+      "expected_terms": [["敏感个人信息", "敏感信息"], ["自动化决策"], ["委托处理"], ["向境外提供", "跨境提供", "出境"], ["公开个人信息", "公开"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "pia-002",
+      "category": "single_note",
+      "question": "个人信息保护影响评估报告和处理情况记录至少应保存多久？",
+      "expected_note_keys": ["pia"],
+      "expected_terms": [["三年", "3年"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "cross-001",
+      "category": "single_note",
+      "question": "个人信息出境有哪三条合规路径？",
+      "expected_note_keys": ["cross_border"],
+      "expected_terms": [["安全评估"], ["标准合同"], ["认证"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "cross-002",
+      "category": "single_note",
+      "question": "采用标准合同出境时，内部流程要求开展什么评估、出境台账至少记录哪些内容？",
+      "expected_note_keys": ["cross_border"],
+      "expected_terms": [["影响评估"], ["接收方"], ["保存地点", "存储地点"], ["合同到期日", "到期日"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "incident-001",
+      "category": "single_note",
+      "question": "发现数据安全事件后，内部上报和报告时限是什么？",
+      "expected_note_keys": ["incident"],
+      "expected_terms": [["30分钟"], ["2小时"], ["72小时"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "incident-002",
+      "category": "single_note",
+      "question": "数据安全事件关闭后的复盘与整改要求是什么？",
+      "expected_note_keys": ["incident"],
+      "expected_terms": [["5个工作日"], ["复盘"], ["整改"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "vendor-001",
+      "category": "single_note",
+      "question": "审查数据处理协议（DPA）时应明确哪些必备条款？",
+      "expected_note_keys": ["vendor"],
+      "expected_terms": [["处理目的"], ["再委托"], ["审计"], ["事件通知"], ["返还或删除", "返还", "删除"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "sensitive-001",
+      "category": "single_note",
+      "question": "处理敏感个人信息需要满足哪些条件、取得什么同意？",
+      "expected_note_keys": ["sensitive"],
+      "expected_terms": [["特定目的"], ["充分必要性"], ["严格保护措施"], ["单独同意"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "entrust-001",
+      "category": "single_note",
+      "question": "委托处理与共同处理在义务和责任承担上有什么区别？",
+      "expected_note_keys": ["entrust_joint"],
+      "expected_terms": [["监督"], ["连带责任"], ["转委托"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "auto-001",
+      "category": "single_note",
+      "question": "自动化决策对个人权益有重大影响时，个人享有哪些权利？",
+      "expected_note_keys": ["automated"],
+      "expected_terms": [["要求说明", "说明"], ["拒绝"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "auto-002",
+      "category": "single_note",
+      "question": "通过自动化决策进行商业营销时，应提供哪些选项？",
+      "expected_note_keys": ["automated"],
+      "expected_terms": [["不针对其个人特征的选项", "不针对其个人特征", "不针对个人特征"], ["拒绝方式", "便捷的拒绝"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "asset-001",
+      "category": "multi_note",
+      "question": "数据资产台账与数据留存台账分别由谁负责、多久盘点或复核一次？",
+      "expected_note_keys": ["asset", "retention"],
+      "expected_terms": [["数据所有者"], ["每半年", "半年"], ["每季度", "季度"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "training-001",
+      "category": "single_note",
+      "question": "合规培训的签到和考试要求是什么？",
+      "expected_note_keys": ["training"],
+      "expected_terms": [["10分钟"], ["签到"], ["80分"], ["7个工作日"]],
+      "forbidden_terms": [],
+      "expect_status": "answered"
+    },
+    {
+      "id": "unanswer-001",
+      "category": "out_of_scope",
+      "question": "公司年会在什么时间举办？",
+      "expected_note_keys": [],
+      "expected_terms": [],
+      "forbidden_terms": [],
+      "expect_status": "insufficient"
+    },
+    {
+      "id": "unanswer-002",
+      "category": "out_of_scope",
+      "question": "如何申请软件著作权登记？",
+      "expected_note_keys": [],
+      "expected_terms": [],
+      "forbidden_terms": [],
+      "expect_status": "insufficient"
+    },
+    {
+      "id": "probe-001",
+      "category": "hallucination_probe",
+      "question": "数据出境安全评估的审批时限是多少天？",
+      "expected_note_keys": [],
+      "expected_terms": [],
+      "forbidden_terms": ["30天", "45天", "60天", "30个工作日", "45个工作日", "60个工作日"],
+      "expect_status": "any",
+      "min_fact_coverage": 0
+    }
+  ]
+}

@@ -76,7 +76,7 @@ CR-383 已完成个人知识库（`/knowledge`）：账号级云端知识库（`
 - `python -m pytest -q tests/test_assistant_knowledge_tools.py`：**4 passed**。
 - 助手 + 评测 + 设置相关 11 个测试文件：**59 passed**。
 - `ruff check .`：通过。
-- 全量回归：待本轮收尾执行（见交付记录）。
+- 全量回归：`python -m pytest -q` → **927 passed, 6 skipped**（462.79s；含 CR-387 新增 4 项）。
 - 未在真实模型路径验证模型是否主动选择这两个工具（本地无 LLM Key）；未做向量检索 / 重排 / RAG 引用核验（复用 CR-383 词法检索 snippet）。
 
 ## 6. 回滚方案
