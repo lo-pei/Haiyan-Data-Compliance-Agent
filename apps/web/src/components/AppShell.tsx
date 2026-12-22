@@ -220,39 +220,57 @@ function AccountAvatar({
   }
   return (
     <span
-      className={`${className} flex shrink-0 items-center justify-center rounded-full bg-ink/10 text-[11px] font-medium text-ink`}
+      className={`${className} flex shrink-0 items-center justify-center rounded-full bg-ink/10 text-xs font-medium text-ink`}
     >
       {displayName.trim().slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-// 剩余额度环（CR-357/360）：圈内弧长 = 剩余比例；使用未过半蓝色、过半橙色、剩余 ≤25% 橙红色；尺寸缩小到 14px
-function QuotaRing({ quota }: { quota: AccountQuota | null }) {
+// 余额（CR-370）：莫比乌斯环是金色双回环，与右下蓝色圆形「上下文用量」区分；
+// 左：小时额度（标签）· 中：今日剩余次数 · 右：周额度/总用量（标签，无数字）。
+// 后端当前只提供每日优化额度，中心数字使用真实的 optimize_remaining。
+function QuotaBalance({ quota }: { quota: AccountQuota | null }) {
   if (!quota || quota.optimize_daily_quota <= 0) return null;
   const limit = quota.optimize_daily_quota;
+  const remaining = Math.max(0, quota.optimize_remaining);
   const usedRatio = Math.min(1, Math.max(0, quota.optimize_used_today / limit));
-  const remainingRatio = 1 - usedRatio;
-  const color = usedRatio >= 0.75 ? "#e0531f" : usedRatio >= 0.5 ? "#d98a1c" : "#3d7fd6";
-  const radius = 6;
-  const circumference = 2 * Math.PI * radius;
+  const stroke = usedRatio >= 0.75 ? "#b14a28" : "#a8823f";
   return (
-    <span className="group relative inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90" aria-hidden="true">
-        <circle cx="8" cy="8" r={radius} fill="none" stroke="#e6e2db" strokeWidth="2" />
-        <circle
-          cx="8"
-          cy="8"
-          r={radius}
+    <div
+      className="group relative mb-1 flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5"
+      aria-label={`今日剩余优化额度 ${remaining}/${limit}`}
+    >
+      <svg
+        viewBox="0 0 220 36"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        aria-hidden="true"
+      >
+        <path
+          d="M8 23C36 3 66 3 96 18S156 33 212 11"
           fill="none"
-          stroke={color}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeDasharray={`${circumference * remainingRatio} ${circumference}`}
+          stroke={stroke}
+          strokeOpacity="0.38"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M8 11C36 33 66 33 96 18S156 3 212 23"
+          fill="none"
+          stroke={stroke}
+          strokeOpacity="0.75"
+          strokeWidth="1.2"
         />
       </svg>
-      <TooltipHint label={`今日剩余额度 ${quota.optimize_remaining}/${limit}`} />
-    </span>
+      <span className="relative z-10 whitespace-nowrap text-xs text-side-muted">小时额度</span>
+      <span className="relative z-10 font-mono text-lg leading-none text-side-ink">
+        {remaining}
+      </span>
+      <span className="relative z-10 whitespace-nowrap text-xs text-side-muted">
+        周额度 / 总用量
+      </span>
+      <TooltipHint label={`今日剩余优化额度 ${remaining}/${limit}`} />
+    </div>
   );
 }
 
@@ -272,7 +290,7 @@ function AccountMenu({
   className: string;
 }) {
   const item =
-    "flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]";
+    "flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]";
   return (
     <div
       role="menu"
@@ -309,7 +327,7 @@ function AccountMenu({
         type="button"
         role="menuitem"
         onClick={onLogout}
-        className="block w-full rounded-control px-2 py-1 text-left text-[12px] text-danger transition-colors duration-150 hover:bg-[#f1f0ed]"
+        className="block w-full rounded-control px-2 py-1 text-left text-xs text-danger transition-colors duration-150 hover:bg-[#f1f0ed]"
       >
         退出登录
       </button>
@@ -508,11 +526,7 @@ export default function AppShell({
       {/* Codex 式侧栏（CR-361：左上角可收起） */}
       {sidebarCollapsed ? null : (
       <aside className="hidden w-[248px] shrink-0 flex-col border-r border-side-line bg-side text-side-ink lg:flex">
-        <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4">
-          <Link href="/" className="flex items-baseline gap-2">
-            <span className="font-mono text-[15px] tracking-[0.2em] text-ink">IDCA</span>
-            <span className="text-[12px] text-side-muted">智能数据合规</span>
-          </Link>
+        <div className="flex items-center gap-2 px-3 pb-2 pt-4">
           <button
             type="button"
             onClick={toggleSidebar}
@@ -524,6 +538,10 @@ export default function AppShell({
               <path d="M6 2.5v11" />
             </svg>
           </button>
+          <Link href="/" className="flex min-w-0 items-baseline gap-2">
+            <span className="font-mono text-base tracking-[0.2em] text-ink">IDCA</span>
+            <span className="text-xs text-side-muted">智能数据合规</span>
+          </Link>
         </div>
 
         <div className="space-y-0.5 px-2.5">
@@ -535,7 +553,7 @@ export default function AppShell({
         </div>
 
         <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
-          <div className="px-2.5 pb-1 text-[12px] text-side-muted">项目</div>
+          <div className="px-2.5 pb-1 text-xs text-side-muted">项目</div>
           <div className="space-y-0.5">
             {modules.map((item) => (
               <SideRow
@@ -550,7 +568,7 @@ export default function AppShell({
 
           {history.length > 0 ? (
             <>
-              <div className="mt-5 px-2.5 pb-1 text-[12px] text-side-muted">历史对话</div>
+              <div className="mt-5 px-2.5 pb-1 text-xs text-side-muted">历史对话</div>
               <div className="space-y-0.5">
                 {history.map((item) => (
                   <Link
@@ -581,6 +599,7 @@ export default function AppShell({
 
         {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 剩余额度环；保持侧栏原底色，悬停加深、无上方分隔线（CR-362） */}
         <div className="p-1.5">
+          <QuotaBalance quota={quota} />
           <div className="relative">
             <button
               type="button"
@@ -593,10 +612,9 @@ export default function AppShell({
               }`}
             >
               <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-side-ink">
+              <span className="min-w-0 flex-1 truncate text-sm text-side-ink">
                 {displayName}
               </span>
-              <QuotaRing quota={quota} />
             </button>
             {accountOpen ? (
               <>
@@ -630,22 +648,21 @@ export default function AppShell({
       )}
 
       <main className="min-w-0 flex-1 overflow-y-auto">
+        {/* 收起态：展开按钮固定在视口左上角，绝对不占内容流，避免页面整体偏移 */}
+        {sidebarCollapsed ? (
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="展开侧边栏"
+            className="fixed left-1 top-3 z-30 hidden h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-150 hover:bg-[#eceae6] hover:text-ink lg:flex"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="2" />
+              <path d="M6 2.5v11" />
+            </svg>
+          </button>
+        ) : null}
         <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">
-          {sidebarCollapsed ? (
-            <div className="mb-3 hidden lg:flex">
-              <button
-                type="button"
-                onClick={toggleSidebar}
-                aria-label="展开侧边栏"
-                className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-line bg-surface text-ink-muted shadow-card transition-colors duration-150 hover:text-ink"
-              >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <rect x="2" y="2.5" width="12" height="11" rx="2" />
-                  <path d="M6 2.5v11" />
-                </svg>
-              </button>
-            </div>
-          ) : null}
           {children}
         </div>
       </main>
@@ -660,10 +677,10 @@ export default function AppShell({
           onClick={() => setAccountModalOpen(false)}
         >
           <div
-            className="max-h-[86vh] w-full max-w-[720px] overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-card"
+            className="flex max-h-[88vh] w-full max-w-[720px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
               <div>
                 <h2 className="font-serif text-lg text-ink">账号设置</h2>
                 <p className="mt-0.5 text-xs text-ink-muted">
@@ -681,7 +698,7 @@ export default function AppShell({
                 </svg>
               </button>
             </div>
-            <div className="mt-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               <AccountSettings variant="modal" />
             </div>
           </div>

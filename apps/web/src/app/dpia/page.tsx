@@ -311,7 +311,7 @@ export default function DpiaPage() {
                     </span>
                     {question.text}
                     {question.required ? (
-                      <span className="ml-2 text-[11px] text-ink-muted">必答</span>
+                      <span className="ml-2 text-xs text-ink-muted">必答</span>
                     ) : null}
                   </p>
                   <div className="mt-2 flex flex-col gap-2">
@@ -336,7 +336,7 @@ export default function DpiaPage() {
                             className="mt-0.5"
                           />
                           <span className="flex-1">{option.label}</span>
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             +{option.score}
                           </span>
                         </label>
@@ -504,13 +504,13 @@ export default function DpiaPage() {
                             <td className="py-2 pr-3 leading-5 text-ink">{change.text}</td>
                             <td className="py-2 pr-3 leading-5 text-ink-muted">
                               {change.base_label}
-                              <span className="ml-1 font-mono text-[11px]">
+                              <span className="ml-1 font-mono text-xs">
                                 +{change.base_score}
                               </span>
                             </td>
                             <td className="py-2 leading-5 text-ink">
                               {change.target_label}
-                              <span className="ml-1 font-mono text-[11px] text-ink-muted">
+                              <span className="ml-1 font-mono text-xs text-ink-muted">
                                 +{change.target_score}
                               </span>
                             </td>
@@ -518,7 +518,7 @@ export default function DpiaPage() {
                         ))}
                       </tbody>
                     </table>
-                    <p className="mt-2 text-[11px] text-ink-muted">
+                    <p className="mt-2 text-xs text-ink-muted">
                       另有 {comparison.unchanged} 项未变化。
                     </p>
                   </>
@@ -551,13 +551,13 @@ export default function DpiaPage() {
                     >
                       <span className="text-sm text-ink">{item.title}</span>
                       <span className="flex items-center gap-3">
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           v{item.version}
                         </span>
                         <span className={`text-xs ${RISK_COLOR[item.risk_level]}`}>
                           {RISK_LABEL[item.risk_level]}
                         </span>
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           {formatTime(item.created_at)}
                         </span>
                       </span>

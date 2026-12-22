@@ -742,7 +742,7 @@ export default function RemediationPage() {
                   className="h-11 w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                 />
               </label>
-              <p className="self-end text-[11px] leading-5 text-ink-muted">
+              <p className="self-end text-xs leading-5 text-ink-muted">
                 留空会签人时按严重程度自动带出（服务端未配置则单人复验）；填写后需达到通过人数才置为已复验。
               </p>
               <label className="flex flex-col gap-1 text-xs text-ink-muted sm:col-span-2">
@@ -868,7 +868,7 @@ export default function RemediationPage() {
                       </span>{" "}
                       申请重开：{selected.pending_reopen_request.reason}
                     </p>
-                    <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                    <p className="mt-1 font-mono text-xs text-ink-muted">
                       申请时间 {formatTime(selected.pending_reopen_request.created_at)}
                       {selected.pending_reopen_request.requested_by === selfEmail
                         ? " · 申请人不能审批自己的申请，请由其他成员处理"
@@ -909,7 +909,7 @@ export default function RemediationPage() {
                 <div className="mt-4 border-t border-line pt-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="text-xs tracking-wider text-ink-muted">附件</h3>
-                    <span className="text-[11px] text-ink-muted">
+                    <span className="text-xs text-ink-muted">
                       支持 pdf / doc / docx / txt / md / png / jpg / xlsx / zip
                     </span>
                   </div>
@@ -923,7 +923,7 @@ export default function RemediationPage() {
                           className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
                         >
                           <span className="break-all text-ink">{attachment.filename}</span>
-                          <span className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
+                          <span className="flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
                             <span>{formatSize(attachment.size_bytes)}</span>
                             <span>{attachment.uploaded_by}</span>
                             <span>{formatTime(attachment.created_at)}</span>
@@ -1100,7 +1100,7 @@ export default function RemediationPage() {
                     <h3 className="text-xs tracking-wider text-ink-muted">通知记录</h3>
                     <Link
                       href={`/deliveries?related=${selected.id}`}
-                      className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-accent"
+                      className="text-xs text-ink-muted underline underline-offset-4 hover:text-accent"
                     >
                       查看全部
                     </Link>
@@ -1110,7 +1110,7 @@ export default function RemediationPage() {
                       暂无提醒/升级/转派通知记录，或记录不可读。
                     </p>
                   ) : (
-                    <ul className="mt-2 space-y-1 text-[11px] text-ink-muted">
+                    <ul className="mt-2 space-y-1 text-xs text-ink-muted">
                       {deliveries.map((item) => (
                         <li key={item.id} className="flex flex-wrap gap-x-3">
                           <span className="font-mono">{formatTime(item.created_at)}</span>
@@ -1151,7 +1151,7 @@ export default function RemediationPage() {
                     </ul>
                   )}
                   {deliveryDetail ? (
-                    <div className="mt-2 border border-line rounded-control bg-paper px-3 py-2 text-[11px] text-ink-muted">
+                    <div className="mt-2 border border-line rounded-control bg-paper px-3 py-2 text-xs text-ink-muted">
                       <p className="flex flex-wrap gap-x-3">
                         <span className="font-mono">目标 {deliveryDetail.target}</span>
                         <span className="font-mono">尝试 {deliveryDetail.attempts}</span>
@@ -1159,7 +1159,7 @@ export default function RemediationPage() {
                           摘要 {deliveryDetail.payload_digest.slice(0, 16)}
                         </span>
                       </p>
-                      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-ink">
+                      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-4 text-ink">
                         {JSON.stringify(deliveryDetail.payload, null, 2)}
                       </pre>
                     </div>
@@ -1171,15 +1171,15 @@ export default function RemediationPage() {
                   <ul className="mt-2 flex flex-col gap-2">
                     {selected.events.map((event) => (
                       <li key={event.id} className="flex flex-wrap items-baseline gap-2 text-xs">
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           {formatTime(event.created_at)}
                         </span>
                         <span className="text-ink">{ACTION_LABEL[event.action] ?? event.action}</span>
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           {STATUS_LABEL[event.from_status] ?? "—"} →{" "}
                           {STATUS_LABEL[event.to_status] ?? "—"}
                         </span>
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           {event.actor_email}
                         </span>
                         {event.note ? (
@@ -1326,19 +1326,19 @@ export default function RemediationPage() {
                           {STATUS_LABEL[item.status]}
                         </span>
                         <span
-                          className={`font-mono text-[11px] ${
+                          className={`font-mono text-xs ${
                             item.overdue ? "text-danger" : "text-ink-muted"
                           }`}
                         >
                           {item.overdue ? "已逾期" : formatTime(item.due_at)}
                         </span>
                         {item.escalated_at ? (
-                          <span className="text-[11px] text-danger">已升级</span>
+                          <span className="text-xs text-danger">已升级</span>
                         ) : item.reminder_sent_at ? (
-                          <span className="text-[11px] text-warn">已提醒</span>
+                          <span className="text-xs text-warn">已提醒</span>
                         ) : null}
                         {item.pending_reopen ? (
-                          <span className="text-[11px] text-warn">重开待审</span>
+                          <span className="text-xs text-warn">重开待审</span>
                         ) : null}
                       </span>
                     </button>

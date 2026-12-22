@@ -414,13 +414,13 @@ export default function UsersPage() {
                           {user.role_names.map((name) => (
                             <span
                               key={name}
-                              className="rounded-control bg-accent-weak px-2 py-0.5 text-[11px] text-accent"
+                              className="rounded-control bg-accent-weak px-2 py-0.5 text-xs text-accent"
                             >
                               {name}
                             </span>
                           ))}
                           {user.is_superuser ? (
-                            <span className="rounded-control border border-line px-2 py-0.5 text-[11px] text-ink-muted">
+                            <span className="rounded-control border border-line px-2 py-0.5 text-xs text-ink-muted">
                               超级管理员
                             </span>
                           ) : null}

@@ -25,6 +25,13 @@ const ROLE_LABEL: Record<string, string> = {
   auditor: "只读审计员",
 };
 
+const ACCOUNT_TABS = [
+  { id: "profile", label: "基本资料" },
+  { id: "security", label: "登录与安全" },
+  { id: "preferences", label: "助手偏好" },
+] as const;
+type AccountTab = (typeof ACCOUNT_TABS)[number]["id"];
+
 const INPUT_CLASS =
   "h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink";
 
@@ -88,10 +95,9 @@ function renderAvatar(draft: CropDraft): Promise<string> {
 
 export default function AccountSettings({ variant = "page" }: { variant?: "page" | "modal" }) {
   const modal = variant === "modal";
-  const card = modal
-    ? "border-b border-line pb-5 last:border-b-0 last:pb-0"
-    : "border border-line rounded-card shadow-card bg-surface px-5 py-5";
-  const sectionTitle = modal ? "font-serif text-base text-ink" : "font-serif text-lg text-ink";
+  const card = "";
+  const sectionTitle = "sr-only";
+  const [tab, setTab] = useState<AccountTab>("profile");
 
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -382,13 +388,13 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
             {(user?.roles ?? []).map((role) => (
               <span
                 key={role}
-                className="rounded-control bg-accent-weak px-2 py-0.5 text-[11px] text-accent"
+                className="rounded-control bg-accent-weak px-2 py-0.5 text-xs text-accent"
               >
                 {ROLE_LABEL[role] ?? role}
               </span>
             ))}
             {user?.is_superuser ? (
-              <span className="rounded-control bg-accent-weak px-2 py-0.5 text-[11px] text-accent">
+              <span className="rounded-control bg-accent-weak px-2 py-0.5 text-xs text-accent">
                 超级管理员
               </span>
             ) : null}
@@ -757,13 +763,42 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
     </div>
   ) : null;
 
+  const tabBar = (
+    <div
+      role="tablist"
+      aria-label="账号设置分区"
+      className="flex items-center gap-1 border-b border-line"
+    >
+      {ACCOUNT_TABS.map((item) => {
+        const active = tab === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => setTab(item.id)}
+            className={`relative -mb-px h-10 rounded-t-[8px] px-3.5 text-sm transition-colors duration-150 ${
+              active
+                ? "border-b-2 border-ink font-medium text-ink"
+                : "border-b-2 border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const activeSection =
+    tab === "profile" ? profileSection : tab === "security" ? passwordSection : prefsSection;
+
   if (modal) {
     return (
       <>
-        <div className="space-y-4">
-          {profileSection}
-          {passwordSection}
-          {prefsSection}
+        {tabBar}
+        <div role="tabpanel" className="pt-4">
+          {activeSection}
         </div>
         {cropDialog}
       </>
@@ -776,11 +811,12 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
       <p className="mt-1 text-xs text-ink-muted">
         管理账号名称、头像、绑定信息、登录密码与助手偏好。
       </p>
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        {profileSection}
-        {passwordSection}
+      <div className="mt-6 rounded-card border border-line bg-surface px-5 pb-6 pt-2 shadow-card sm:px-6">
+        {tabBar}
+        <div role="tabpanel" className="pt-4">
+          {activeSection}
+        </div>
       </div>
-      <div className="mt-6">{prefsSection}</div>
       {adminSection}
       {cropDialog}
     </>

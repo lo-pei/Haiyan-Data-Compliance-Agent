@@ -94,9 +94,9 @@ export default function PersonalizeModal({ onClose }: { onClose: () => void }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-ink">{row.label}</span>
-                <span className="block text-[11px] text-ink-muted">{row.desc}</span>
+                <span className="block text-xs text-ink-muted">{row.desc}</span>
               </span>
-              <span className="font-mono text-[11px] uppercase text-ink-muted">
+              <span className="font-mono text-xs uppercase text-ink-muted">
                 {colors[row.key]}
               </span>
               <input

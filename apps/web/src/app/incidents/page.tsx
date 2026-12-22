@@ -680,7 +680,7 @@ export default function IncidentsPage() {
                     <dt className="text-xs text-ink-muted">通知监管</dt>
                     <dd className="mt-1 text-sm text-ink">
                       {selected.notify_regulator ? "应当通知" : "未触发阈值"}
-                      <span className="ml-2 font-mono text-[11px] text-ink-muted">
+                      <span className="ml-2 font-mono text-xs text-ink-muted">
                         {formatTime(selected.notified_regulator_at)}
                       </span>
                     </dd>
@@ -689,7 +689,7 @@ export default function IncidentsPage() {
                     <dt className="text-xs text-ink-muted">通知个人</dt>
                     <dd className="mt-1 text-sm text-ink">
                       {selected.notify_individuals ? "应当通知" : "未触发阈值"}
-                      <span className="ml-2 font-mono text-[11px] text-ink-muted">
+                      <span className="ml-2 font-mono text-xs text-ink-muted">
                         {formatTime(selected.notified_individuals_at)}
                       </span>
                     </dd>
@@ -782,17 +782,17 @@ export default function IncidentsPage() {
                       <p className="text-xs text-ink-muted">最近通知记录</p>
                       <Link
                         href={`/deliveries?related=${selected.id}`}
-                        className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-accent"
+                        className="text-xs text-ink-muted underline underline-offset-4 hover:text-accent"
                       >
                         查看全部
                       </Link>
                     </div>
                     {deliveries.length === 0 ? (
-                      <p className="mt-1 text-[11px] text-ink-muted">
+                      <p className="mt-1 text-xs text-ink-muted">
                         尚未发送通知，或通知记录不可读。
                       </p>
                     ) : (
-                      <ul className="mt-1 space-y-1 text-[11px] text-ink-muted">
+                      <ul className="mt-1 space-y-1 text-xs text-ink-muted">
                         {deliveries.map((item) => (
                           <li key={item.id} className="flex flex-wrap gap-x-3">
                             <span className="font-mono">{formatTime(item.created_at)}</span>
@@ -830,7 +830,7 @@ export default function IncidentsPage() {
                       </ul>
                     )}
                     {deliveryDetail ? (
-                      <div className="mt-2 border border-line rounded-control bg-paper px-3 py-2 text-[11px] text-ink-muted">
+                      <div className="mt-2 border border-line rounded-control bg-paper px-3 py-2 text-xs text-ink-muted">
                         <p className="flex flex-wrap gap-x-3">
                           <span className="font-mono">目标 {deliveryDetail.target}</span>
                           <span className="font-mono">尝试 {deliveryDetail.attempts}</span>
@@ -838,7 +838,7 @@ export default function IncidentsPage() {
                             摘要 {deliveryDetail.payload_digest.slice(0, 16)}
                           </span>
                         </p>
-                        <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-ink">
+                        <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-4 text-ink">
                           {JSON.stringify(deliveryDetail.payload, null, 2)}
                         </pre>
                       </div>
@@ -849,17 +849,17 @@ export default function IncidentsPage() {
                       <p className="text-xs text-ink-muted">关联整改任务</p>
                       <Link
                         href="/remediation"
-                        className="text-[11px] text-accent underline underline-offset-4"
+                        className="text-xs text-accent underline underline-offset-4"
                       >
                         整改工作台
                       </Link>
                     </div>
                     {linkedTasks.length === 0 ? (
-                      <p className="mt-1 text-[11px] text-ink-muted">
+                      <p className="mt-1 text-xs text-ink-muted">
                         尚未创建整改任务。
                       </p>
                     ) : (
-                      <ul className="mt-1 space-y-1 text-[11px] text-ink-muted">
+                      <ul className="mt-1 space-y-1 text-xs text-ink-muted">
                         {linkedTasks.map((task) => (
                           <li key={task.id} className="flex flex-wrap gap-x-3">
                             <span className="text-ink">{task.title}</span>
@@ -885,11 +885,11 @@ export default function IncidentsPage() {
               <div className={`${selected ? "mt-6" : ""} rounded-card border border-line bg-surface px-5 py-4 shadow-card`}>
                 <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
                   <div>
-                    <p className="text-[11px] text-ink-muted">事件总数</p>
+                    <p className="text-xs text-ink-muted">事件总数</p>
                     <p className="mt-1 font-mono text-lg text-ink">{stats.total}</p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-ink-muted">高严重度</p>
+                    <p className="text-xs text-ink-muted">高严重度</p>
                     <p
                       className={`mt-1 font-mono text-lg ${
                         stats.by_severity.high > 0 ? "text-danger" : "text-ink"
@@ -899,7 +899,7 @@ export default function IncidentsPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-ink-muted">待上报逾期</p>
+                    <p className="text-xs text-ink-muted">待上报逾期</p>
                     <p
                       className={`mt-1 font-mono text-lg ${
                         stats.overdue_regulator > 0 ? "text-danger" : "text-ink"
@@ -909,19 +909,19 @@ export default function IncidentsPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-ink-muted">应通知 / 已上报监管</p>
+                    <p className="text-xs text-ink-muted">应通知 / 已上报监管</p>
                     <p className="mt-1 font-mono text-lg text-ink">
                       {stats.notify_required} / {stats.notified_regulator}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-ink-muted">整改覆盖 / 关联任务</p>
+                    <p className="text-xs text-ink-muted">整改覆盖 / 关联任务</p>
                     <p className="mt-1 font-mono text-lg text-ink">
                       {stats.incidents_with_remediation} / {stats.remediation_tasks}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-ink-muted">状态分布</p>
+                    <p className="text-xs text-ink-muted">状态分布</p>
                     <p className="mt-1 font-mono text-xs text-ink-muted">
                       {STATUS_LABEL.reported} {stats.by_status.reported ?? 0} ·{" "}
                       {STATUS_LABEL.assessing} {stats.by_status.assessing ?? 0} ·{" "}
@@ -930,7 +930,7 @@ export default function IncidentsPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-ink-muted">类别分布</p>
+                    <p className="text-xs text-ink-muted">类别分布</p>
                     <p className="mt-1 flex max-w-[28ch] flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-ink-muted">
                       {Object.keys(stats.by_category).length > 0 ? (
                         <>
@@ -972,8 +972,8 @@ export default function IncidentsPage() {
                   </div>
                   <div className="ml-auto">
                     <div className="flex items-center justify-end gap-3">
-                      <p className="text-[11px] text-ink-muted">近 {statsDays} 天登记</p>
-                      <div className="flex items-center gap-2 text-[11px]">
+                      <p className="text-xs text-ink-muted">近 {statsDays} 天登记</p>
+                      <div className="flex items-center gap-2 text-xs">
                         {[7, 30, 90].map((option) => (
                           <button
                             key={option}
@@ -1078,13 +1078,13 @@ export default function IncidentsPage() {
                           {SEVERITY_LABEL[item.severity]}危
                         </span>
                         <span
-                          className={`font-mono text-[11px] ${
+                          className={`font-mono text-xs ${
                             item.sla.overdue ? "text-danger" : "text-ink-muted"
                           }`}
                         >
                           {slaText(item)}
                         </span>
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           {STATUS_LABEL[item.status]}
                         </span>
                       </span>

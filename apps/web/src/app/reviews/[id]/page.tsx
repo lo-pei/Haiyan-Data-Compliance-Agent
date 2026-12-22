@@ -915,7 +915,7 @@ export default function ReviewPage() {
           <div className="text-right">
             <p className="text-xs text-ink-muted">证据类风险</p>
             <p className="font-mono text-2xl text-ink">{evidenceCount ?? "—"}</p>
-            <p className="font-mono text-[11px] text-ink-muted">
+            <p className="font-mono text-xs text-ink-muted">
               {completed ? `另有缺口 ${review?.gap_count ?? 0} 项` : "审查尚未完成"}
             </p>
           </div>
@@ -1044,7 +1044,7 @@ export default function ReviewPage() {
                       <h3 className="font-serif text-[15px] text-ink">{segment.heading}</h3>
                     </div>
                     {body ? (
-                      <p className="mt-2 whitespace-pre-wrap text-[13px] leading-7 text-ink">
+                      <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-ink">
                         {body}
                       </p>
                     ) : null}
@@ -1176,10 +1176,10 @@ export default function ReviewPage() {
               <div className="space-y-6">
                 <div>
                   <div className="flex items-baseline justify-between border-t border-line pt-2">
-                    <h3 className="text-[11px] uppercase tracking-wider text-ink-muted">
+                    <h3 className="text-xs uppercase tracking-wider text-ink-muted">
                       证据类风险
                     </h3>
-                    <span className="font-mono text-[11px] text-ink-muted">
+                    <span className="font-mono text-xs text-ink-muted">
                       {evidenceFindings.length}
                     </span>
                   </div>
@@ -1197,10 +1197,10 @@ export default function ReviewPage() {
                 {gapFindings.length > 0 ? (
                   <div>
                     <div className="flex items-baseline justify-between border-t border-line pt-2">
-                      <h3 className="text-[11px] uppercase tracking-wider text-ink-muted">
+                      <h3 className="text-xs uppercase tracking-wider text-ink-muted">
                         覆盖缺口
                       </h3>
-                      <span className="font-mono text-[11px] text-ink-muted">
+                      <span className="font-mono text-xs text-ink-muted">
                         {gapFindings.length}
                       </span>
                     </div>
@@ -1230,19 +1230,19 @@ export default function ReviewPage() {
                 <div>
                   <p className="text-xs text-ink-muted">{selected.category}</p>
                   <p className="mt-1 text-sm text-ink">{selected.law}</p>
-                  <p className="font-mono text-[13px] text-ink">{selected.article}</p>
+                  <p className="font-mono text-xs text-ink">{selected.article}</p>
                 </div>
 
                 <div>
                   <p className="text-xs text-ink-muted">原文引用</p>
                   {selected.is_gap ? (
-                    <p className="mt-1 text-[13px] leading-7 text-ink-muted">
+                    <p className="mt-1 text-xs leading-7 text-ink-muted">
                       该结论属覆盖缺口：文档未包含「{selected.category}
                       」对应章节，没有可定位的原文。请对照完整文档确认后再决定是否采纳。
                     </p>
                   ) : (
                     <>
-                      <blockquote className="mt-1 border-l-2 border-line pl-4 text-[13px] leading-7 text-ink">
+                      <blockquote className="mt-1 border-l-2 border-line pl-4 text-xs leading-7 text-ink">
                         {selected.evidences[0]?.quote || "该规则为缺失项判定，无对应原文引用。"}
                       </blockquote>
                       {selected.evidences[0] ? (
@@ -1257,13 +1257,13 @@ export default function ReviewPage() {
 
                 <div>
                   <p className="text-xs text-ink-muted">整改建议</p>
-                  <p className="mt-1 text-[13px] leading-7 text-ink">{selected.suggestion}</p>
+                  <p className="mt-1 text-xs leading-7 text-ink">{selected.suggestion}</p>
                 </div>
 
                 {selected.conflict ? (
                   <div className="border-l-2 border-warn pl-4">
                     <p className="text-xs text-warn">通道冲突</p>
-                    <p className="mt-1 text-[13px] leading-7 text-ink">
+                    <p className="mt-1 text-xs leading-7 text-ink">
                       规则与语义结论不一致，请结合原文判断后复核。
                     </p>
                   </div>
@@ -1272,7 +1272,7 @@ export default function ReviewPage() {
                 {selected.semantic_reason ? (
                   <div>
                     <p className="text-xs text-ink-muted">语义判断</p>
-                    <p className="mt-1 text-[13px] leading-7 text-ink">
+                    <p className="mt-1 text-xs leading-7 text-ink">
                       {selected.semantic_reason}
                     </p>
                   </div>
@@ -1304,7 +1304,7 @@ export default function ReviewPage() {
                       writeDraft(reviewId, selected.id, event.target.value);
                     }}
                     placeholder="可选，记录采纳或驳回的理由"
-                    className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-[13px] text-ink outline-none focus:border-ink"
+                    className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-xs text-ink outline-none focus:border-ink"
                   />
                   <div className="mt-2 flex gap-2">
                     <button
@@ -1334,7 +1334,7 @@ export default function ReviewPage() {
         <section aria-label="复核记录" className="mt-10">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
             <h2 className="text-xs uppercase tracking-wider text-ink-muted">复核记录</h2>
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
               {restorableHistory.length > 0 ? (
                 <button
                   type="button"
@@ -1482,7 +1482,7 @@ export default function ReviewPage() {
                 </button>
               </div>
               <div className="mt-3 overflow-x-auto">
-                <table className="w-full border-collapse text-[13px]">
+                <table className="w-full border-collapse text-xs">
                   <thead>
                     <tr className="text-left text-xs text-ink-muted">
                       <th className="py-2 pr-3 font-normal">规则</th>
@@ -1494,7 +1494,7 @@ export default function ReviewPage() {
                     {restorePreview.rows.map((row) => (
                       <tr key={row.findingId} className="border-t border-line align-top">
                         <td className="py-2 pr-3 text-ink">
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             {row.ruleId}
                           </span>{" "}
                           {row.ruleName}
@@ -1518,7 +1518,7 @@ export default function ReviewPage() {
                             {DECISION_LABEL[row.targetDecision] ?? row.targetDecision}
                           </span>
                           <span
-                            className={`ml-2 text-[11px] ${
+                            className={`ml-2 text-xs ${
                               row.changed ? "text-warn" : "text-ink-muted"
                             }`}
                           >
@@ -1562,7 +1562,7 @@ export default function ReviewPage() {
             <>
             <ul className="mt-3 divide-y divide-line border-t border-line sm:hidden">
               {decisions.map((item) => (
-                <li key={item.id} className="py-3 text-[13px]">
+                <li key={item.id} className="py-3 text-xs">
                   <div className="flex items-baseline justify-between gap-3">
                     <label className="flex items-center gap-2">
                       {findings.some((finding) => finding.id === item.finding_id) ? (
@@ -1574,7 +1574,7 @@ export default function ReviewPage() {
                           className="h-3.5 w-3.5 accent-[var(--ink)]"
                         />
                       ) : null}
-                      <span className="font-mono text-[11px] text-ink-muted">
+                      <span className="font-mono text-xs text-ink-muted">
                         {formatHistoryTime(item.created_at)}
                       </span>
                     </label>
@@ -1591,7 +1591,7 @@ export default function ReviewPage() {
                     </span>
                   </div>
                   <p className="mt-1 text-ink">
-                    <span className="font-mono text-[11px] text-ink-muted">{item.rule_id}</span>{" "}
+                    <span className="font-mono text-xs text-ink-muted">{item.rule_id}</span>{" "}
                     {item.rule_name}
                   </p>
                   <p className="mt-1 text-ink-muted">{item.note || "—"}</p>
@@ -1604,7 +1604,7 @@ export default function ReviewPage() {
                       type="button"
                       disabled={Boolean(restoringId)}
                       onClick={() => openRestorePreview([item], false)}
-                      className="mt-2 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                      className="mt-2 text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
                     >
                       {restoringId === item.id ? "恢复中…" : "恢复此结论"}
                     </button>
@@ -1612,7 +1612,7 @@ export default function ReviewPage() {
                 </li>
               ))}
             </ul>
-            <table className="mt-3 hidden w-full border-collapse text-[13px] sm:table">
+            <table className="mt-3 hidden w-full border-collapse text-xs sm:table">
               <thead>
                 <tr className="text-left text-xs text-ink-muted">
                   <th className="w-8 py-2 font-normal" aria-label="选择" />
@@ -1638,11 +1638,11 @@ export default function ReviewPage() {
                         />
                       ) : null}
                     </td>
-                    <td className="py-2 font-mono text-[11px] text-ink-muted">
+                    <td className="py-2 font-mono text-xs text-ink-muted">
                       {formatHistoryTime(item.created_at)}
                     </td>
                     <td className="py-2 text-ink">
-                      <span className="font-mono text-[11px] text-ink-muted">{item.rule_id}</span>{" "}
+                      <span className="font-mono text-xs text-ink-muted">{item.rule_id}</span>{" "}
                       {item.rule_name}
                     </td>
                     <td
@@ -1682,7 +1682,7 @@ export default function ReviewPage() {
             </>
           )}
           {decisionTotal > historyPageSize ? (
-            <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-ink-muted">
+            <div className="mt-3 flex items-center justify-between font-mono text-xs text-ink-muted">
               <button
                 type="button"
                 disabled={decisionPage === 0}

@@ -269,7 +269,7 @@ function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
   const sections = diff.sections ?? [];
   if (sections.length === 0) {
     return (
-      <p className="mt-1 text-[11px] text-ink-muted">
+      <p className="mt-1 text-xs text-ink-muted">
         无逐字差异（缺少上一次正文快照或超出存储上限）。
       </p>
     );
@@ -280,7 +280,7 @@ function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
         const structured = section.structured;
         const structuredChanges = structured?.changes ?? [];
         return (
-          <div key={section.article_no} className="text-[11px] leading-5">
+          <div key={section.article_no} className="text-xs leading-5">
             <div className="flex flex-wrap items-center gap-2 text-ink-muted">
               <span className="font-mono">{section.article_no}</span>
               <span>{DIFF_STATUS_LABELS[section.status] ?? section.status}</span>
@@ -337,10 +337,10 @@ function LawSourceDiffView({ diff }: { diff: LawSourceChangeDiff }) {
         );
       })}
       {diff.truncated ? (
-        <p className="text-[11px] text-ink-muted">差异较长，已截断显示。</p>
+        <p className="text-xs text-ink-muted">差异较长，已截断显示。</p>
       ) : null}
       {diff.structured_truncated ? (
-        <p className="text-[11px] text-ink-muted">
+        <p className="text-xs text-ink-muted">
           部分条号的款/项对齐超出存储上限，已省略。
         </p>
       ) : null}
@@ -1607,7 +1607,7 @@ export default function LawPage() {
 
             {priorAskTurns.length > 0 ? (
               <div className="mt-4 border border-line rounded-control bg-paper px-4 py-3">
-                <p className="text-[11px] tracking-wider text-ink-muted">
+                <p className="text-xs tracking-wider text-ink-muted">
                   本次会话追问上下文
                 </p>
                 <ol className="mt-2 flex flex-col gap-2">
@@ -1616,7 +1616,7 @@ export default function LawPage() {
                       key={`${index}-${turn.question.slice(0, 20)}`}
                       className="text-xs leading-5"
                     >
-                      <span className="font-mono text-[11px] text-ink-muted">
+                      <span className="font-mono text-xs text-ink-muted">
                         第 {index + 1} 轮
                       </span>
                       <p className="text-ink">问：{turn.question}</p>
@@ -1689,7 +1689,7 @@ export default function LawPage() {
                                 {citation.law_name} · {citation.article_no}
                               </span>
                               {citation.quote ? null : (
-                                <span className="text-[11px] text-warn">原文片段未能核验</span>
+                                <span className="text-xs text-warn">原文片段未能核验</span>
                               )}
                             </div>
                             {citation.quote ? (
@@ -1706,7 +1706,7 @@ export default function LawPage() {
                     </div>
 
                     {answer.retrieved.length > 0 ? (
-                      <p className="font-mono text-[11px] text-ink-muted">
+                      <p className="font-mono text-xs text-ink-muted">
                         本次召回：{answer.retrieved.map((item) => item.article_no).join("、")}
                       </p>
                     ) : null}
@@ -1740,7 +1740,7 @@ export default function LawPage() {
                   >
                     <div className="min-w-0">
                       <p className="break-words text-sm text-ink">{item.title}</p>
-                      <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                      <p className="mt-1 font-mono text-xs text-ink-muted">
                         {item.turns} 轮 · {item.law_code || "全部法规"} ·{" "}
                         {item.last_status === "answered" ? "已回答" : "拒答"} · 最近{" "}
                         {formatTime(item.updated_at)}
@@ -1800,7 +1800,7 @@ export default function LawPage() {
               </ul>
             )}
             {askSessionTotal > SESSION_PAGE_SIZE ? (
-              <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-ink-muted">
+              <div className="mt-3 flex items-center justify-between font-mono text-xs text-ink-muted">
                 <button
                   type="button"
                   disabled={askSessionPage === 0}
@@ -1866,7 +1866,7 @@ export default function LawPage() {
               </div>
             </div>
             {qaFeedbackStats && qaFeedbackStats.by_prompt.length > 0 ? (
-              <p className="mt-2 font-mono text-[11px] leading-5 text-ink-muted">
+              <p className="mt-2 font-mono text-xs leading-5 text-ink-muted">
                 按 Prompt 版本：
                 {qaFeedbackStats.by_prompt
                   .slice(0, 6)
@@ -1881,7 +1881,7 @@ export default function LawPage() {
               </p>
             ) : null}
             {qaFeedbackStats && qaFeedbackStats.by_reason.length > 0 ? (
-              <p className="mt-1 font-mono text-[11px] leading-5 text-ink-muted">
+              <p className="mt-1 font-mono text-xs leading-5 text-ink-muted">
                 差评原因：
                 {qaFeedbackStats.by_reason
                   .slice(0, 8)
@@ -1985,7 +1985,7 @@ export default function LawPage() {
                   >
                     <div className="min-w-0">
                       <p className="break-words text-sm text-ink">{record.question}</p>
-                      <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                      <p className="mt-1 font-mono text-xs text-ink-muted">
                         {record.status === "answered" ? "已给出结论" : "拒答"} ·{" "}
                         {record.law_code || "全部法规"} · {record.created_by || "—"} ·{" "}
                         {formatTime(record.created_at)}
@@ -1996,7 +1996,7 @@ export default function LawPage() {
                         </p>
                       ) : null}
                       {record.feedback ? (
-                        <p className="mt-1 text-[11px] text-ink-muted">
+                        <p className="mt-1 text-xs text-ink-muted">
                           反馈：{record.feedback === "helpful" ? "有用" : "没用"}
                           {record.feedback === "unhelpful" &&
                           record.feedback_reason
@@ -2229,7 +2229,7 @@ export default function LawPage() {
                 <p className="mt-4 whitespace-pre-line text-sm leading-7 text-ink">
                   {selected.content}
                 </p>
-                <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3 font-mono text-[11px] text-ink-muted">
+                <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3 font-mono text-xs text-ink-muted">
                   <span>施行日期 {selected.effective_date || "—"}</span>
                   {selected.source_url ? (
                     <a
@@ -2446,7 +2446,7 @@ export default function LawPage() {
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs tracking-wider text-ink-muted">最近更新单</h3>
-                  <span className="font-mono text-[11px] text-ink-muted">{updates.length} 条</span>
+                  <span className="font-mono text-xs text-ink-muted">{updates.length} 条</span>
                 </div>
                 {updates.length === 0 ? (
                   <p className="py-6 text-xs text-ink-muted">暂无更新单。</p>
@@ -2458,11 +2458,11 @@ export default function LawPage() {
                       <li key={item.id} className="border-l-2 border-line pl-3">
                         <div className="flex flex-wrap items-baseline gap-3">
                           <span className="font-mono text-xs text-ink">{item.law_code}</span>
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             {item.previous_version || "未入库"} → {item.corpus_version}
                           </span>
                           <span
-                            className={`text-[11px] ${
+                            className={`text-xs ${
                               item.status === "pending"
                                 ? "text-warn"
                                 : item.status === "applied"
@@ -2474,25 +2474,25 @@ export default function LawPage() {
                           >
                             {UPDATE_STATUS_LABELS[item.status] ?? item.status}
                           </span>
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             新增 {item.diff.added.length} · 变化 {item.diff.updated.length} · 删除{" "}
                             {item.diff.removed.length} · 未变 {item.diff.unchanged}
                           </span>
                         </div>
                         {item.affected_rules.length > 0 ? (
-                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                          <p className="mt-1 text-xs leading-5 text-ink-muted">
                             影响规则：
                             {item.affected_rules
                               .map((rule) => `${rule.rule_id} ${rule.name}`)
                               .join("；")}
                           </p>
                         ) : (
-                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                          <p className="mt-1 text-xs leading-5 text-ink-muted">
                             影响规则：无
                           </p>
                         )}
                         {item.diff.removed_references.length > 0 ? (
-                          <p className="mt-1 text-[11px] leading-5 text-danger">
+                          <p className="mt-1 text-xs leading-5 text-danger">
                             删除条文仍被规则引用：
                             {item.diff.removed_references
                               .map(
@@ -2508,18 +2508,18 @@ export default function LawPage() {
                               type="button"
                               onClick={() => void checkQaReferences(item.id)}
                               disabled={qaCheckBusy === item.id}
-                              className="text-[11px] text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                              className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
                             >
                               {qaCheckBusy === item.id ? "检查中…" : "问答引用检查"}
                             </button>
                             {qaCheck ? (
                               qaCheck.qa_records > 0 ? (
-                                <span className="text-[11px] text-warn">
+                                <span className="text-xs text-warn">
                                   {`本租户 ${qaCheck.qa_records} 条问答仍引用：${qaCheck.article_nos.join("、")}`}
                                   {qaCheck.truncated ? "（仅扫描最近 5000 条）" : ""}
                                 </span>
                               ) : (
-                                <span className="text-[11px] text-ink-muted">
+                                <span className="text-xs text-ink-muted">
                                   {`本租户最近 ${qaCheck.scanned} 条问答未引用删除条文`}
                                 </span>
                               )
@@ -2527,12 +2527,12 @@ export default function LawPage() {
                           </div>
                         ) : null}
                         {item.note ? (
-                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                          <p className="mt-1 text-xs leading-5 text-ink-muted">
                             备注：{item.note}
                           </p>
                         ) : null}
                         {item.approvers.length > 0 ? (
-                          <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                          <p className="mt-1 text-xs leading-5 text-ink-muted">
                             {`会签 ${approvedCount(item)}/${item.approval_threshold}：`}
                             {item.approvals
                               .map(
@@ -2547,7 +2547,7 @@ export default function LawPage() {
                             (entry.structured_diff?.changes?.length ?? 0) > 0 ||
                             (entry.content_diff && entry.content_diff.length > 0),
                         ) ? (
-                          <details className="mt-2 text-[11px] text-ink-muted">
+                          <details className="mt-2 text-xs text-ink-muted">
                             <summary className="cursor-pointer select-none">
                               正文差异预览（
                               {
@@ -2632,7 +2632,7 @@ export default function LawPage() {
                               应用
                             </button>
                             {!canApply(item) ? (
-                              <span className="text-[11px] text-warn">会签未满</span>
+                              <span className="text-xs text-warn">会签未满</span>
                             ) : null}
                             <button
                               type="button"
@@ -2647,7 +2647,7 @@ export default function LawPage() {
                         {item.status === "applied" ? (
                           item.rollback_requested_at ? (
                             <div className="mt-2 flex flex-col gap-2">
-                              <p className="text-[11px] leading-5 text-warn">
+                              <p className="text-xs leading-5 text-warn">
                                 {`回滚会签 ${approvedRollbackCount(item)}/${item.approval_threshold}：`}
                                 {item.rollback_approvals
                                   .map(
@@ -2794,7 +2794,7 @@ export default function LawPage() {
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs tracking-wider text-ink-muted">已登记来源</h3>
-                  <span className="font-mono text-[11px] text-ink-muted">{sources.length} 个</span>
+                  <span className="font-mono text-xs text-ink-muted">{sources.length} 个</span>
                 </div>
                 {sources.length === 0 ? (
                   <p className="py-6 text-xs text-ink-muted">暂无监听来源。</p>
@@ -2823,7 +2823,7 @@ export default function LawPage() {
                           <span className="font-mono text-xs text-ink">{item.law_code}</span>
                           <span className="text-xs text-ink">{item.law_name || "未命名来源"}</span>
                           <span
-                            className={`text-[11px] ${
+                            className={`text-xs ${
                               !item.enabled
                                 ? "text-ink-muted"
                                 : item.status === "changed"
@@ -2837,41 +2837,41 @@ export default function LawPage() {
                               ? (SOURCE_STATUS_LABELS[item.status] ?? item.status)
                               : "已停用"}
                           </span>
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             间隔 {item.check_interval_minutes} 分钟
                           </span>
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             最近检查 {formatTime(item.last_checked_at)}
                           </span>
                           {item.next_attempt_at ? (
-                            <span className="font-mono text-[11px] text-ink-muted">
+                            <span className="font-mono text-xs text-ink-muted">
                               下次检查 {formatTime(item.next_attempt_at)}
                             </span>
                           ) : null}
                           {item.changed_sections.length > 0 ? (
-                            <span className="text-[11px] text-warn">
+                            <span className="text-xs text-warn">
                               受影响 {item.changed_sections.slice(0, 5).join("、")}
                               {item.changed_sections.length > 5
                                 ? ` 等 ${item.changed_sections.length} 条`
                                 : ""}
                             </span>
                           ) : item.status === "changed" && item.segment_count === 0 ? (
-                            <span className="text-[11px] text-warn">
+                            <span className="text-xs text-warn">
                               整页变化（未识别条文标题）
                             </span>
                           ) : null}
                           {item.consecutive_failures > 0 ? (
-                            <span className="text-[11px] text-danger">
+                            <span className="text-xs text-danger">
                               连续失败 {item.consecutive_failures} 次
                             </span>
                           ) : null}
                           {item.draft_update_id ? (
-                            <span className="text-[11px] text-accent">
+                            <span className="text-xs text-accent">
                               已自动生成待审更新单
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-1 break-all font-mono text-[11px] text-ink-muted">
+                        <p className="mt-1 break-all font-mono text-xs text-ink-muted">
                           <a
                             href={item.url}
                             target="_blank"
@@ -2882,7 +2882,7 @@ export default function LawPage() {
                           </a>
                         </p>
                         {item.error ? (
-                          <p className="mt-1 text-[11px] leading-5 text-danger">
+                          <p className="mt-1 text-xs leading-5 text-danger">
                             最近错误：{item.error}
                           </p>
                         ) : null}
@@ -2923,7 +2923,7 @@ export default function LawPage() {
                         </div>
                         {sourceChanges[item.id] ? (
                           <div className="mt-2 border-t border-line pt-2">
-                            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-3 text-xs">
                               {CHANGE_FILTERS.map((option) => (
                                 <button
                                   key={option.key}
@@ -2945,7 +2945,7 @@ export default function LawPage() {
                                 筛选结果 {changeTotal} 条
                               </span>
                             </div>
-                            <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+                            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                               <label className="flex items-center gap-1">
                                 起始
                                 <input
@@ -2954,7 +2954,7 @@ export default function LawPage() {
                                   onChange={(event) =>
                                     applyChangeWindow(item, "since", event.target.value)
                                   }
-                                  className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                  className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                                 />
                               </label>
                               <label className="flex items-center gap-1">
@@ -2965,7 +2965,7 @@ export default function LawPage() {
                                   onChange={(event) =>
                                     applyChangeWindow(item, "until", event.target.value)
                                   }
-                                  className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                  className="h-8 border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink"
                                 />
                               </label>
                               {changeSince[item.id] || changeUntil[item.id] ? (
@@ -3014,7 +3014,7 @@ export default function LawPage() {
                               ) : null}
                             </div>
                             {listedChanges.length === 0 ? (
-                              <p className="mt-2 text-[11px] text-ink-muted">
+                              <p className="mt-2 text-xs text-ink-muted">
                                 {CHANGE_EMPTY_TEXT[activeFilter]}
                               </p>
                             ) : (
@@ -3022,7 +3022,7 @@ export default function LawPage() {
                               {listedChanges.map((change) => (
                                 <li
                                   key={change.id}
-                                  className="flex flex-col gap-1 text-[11px] text-ink-muted"
+                                  className="flex flex-col gap-1 text-xs text-ink-muted"
                                 >
                                 <div className="flex flex-wrap items-baseline gap-2">
                                   {change.acknowledged_at ? (
@@ -3078,7 +3078,7 @@ export default function LawPage() {
                               </ul>
                             )}
                             {changePageCount > 1 ? (
-                              <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+                              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                                 <button
                                   type="button"
                                   disabled={changePage <= 0}
@@ -3115,7 +3115,7 @@ export default function LawPage() {
                                       inputMode="numeric"
                                       placeholder={String(changePage + 1)}
                                       aria-label="跳转变化历史页码"
-                                      className="h-7 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                      className="h-7 w-12 border border-line rounded-control bg-surface px-1 text-center font-mono text-xs text-ink outline-none focus:border-ink"
                                     />
                                     <button
                                       type="button"

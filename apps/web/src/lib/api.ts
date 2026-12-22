@@ -336,7 +336,15 @@ export type AssistantStreamEvent = {
   model?: string;
   provider?: string;
   permission_mode?: string;
+  permission_profile?: string;
   tools?: string[];
+  mcp_servers?: {
+    id: string;
+    connector: string;
+    connected: boolean;
+    tools: number;
+    error?: string;
+  }[];
   duration_ms?: number;
   num_turns?: number;
   result?: string;
@@ -356,7 +364,7 @@ export type AssistantStreamEvent = {
 };
 
 export async function streamAssistantRun(
-  messages: { role: "user" | "assistant"; text: string }[],
+  text: string,
   options: {
     sessionId?: string | null;
     project?: string;
@@ -365,7 +373,7 @@ export async function streamAssistantRun(
   },
 ): Promise<void> {
   const body = JSON.stringify({
-    messages,
+    text,
     session_id: options.sessionId ?? null,
     project: options.project ?? "",
   });
@@ -432,6 +440,160 @@ export async function streamAssistantRun(
     }
   };
   await start(true);
+}
+
+// 对话助手服务端运行配置 / 会话（CR-369）。权限四档、模型、MCP 开关与
+// 会话历史全部来自服务端；前端不再用 localStorage 决定助手能力。
+export type AssistantPermissionMode = {
+  id: "view" | "workspace" | "full" | "auto_review";
+  label: string;
+  description: string;
+  effect: string;
+  allows_write: boolean;
+  warning?: boolean;
+  experimental?: boolean;
+};
+
+export type AssistantModelOption = {
+  id: string;
+  name: string;
+  provider: string;
+  available: boolean;
+  description: string;
+  reason: string;
+};
+
+export type AssistantMcpConnectorOption = {
+  id: string;
+  name: string;
+  logo: string;
+  configured: boolean;
+  available: boolean;
+  read_only: boolean;
+  server_id: string;
+  reason: string;
+};
+
+export type AssistantOptions = {
+  permission_modes: AssistantPermissionMode[];
+  models: AssistantModelOption[];
+  mcp_connectors: AssistantMcpConnectorOption[];
+  defaults: {
+    permission_mode: string;
+    model_id: string;
+    mcp_connectors: string[];
+  };
+  features: {
+    mcp_enabled: boolean;
+    hooks: Record<string, string[]>;
+    subagents: { name: string; title: string; description: string }[];
+  };
+};
+
+export type AssistantPreferences = {
+  permission_mode: string;
+  model_id: string;
+  mcp_connectors: string[];
+  updated_at?: string | null;
+};
+
+export type AssistantTraceStep = {
+  id: string;
+  kind: "thinking" | "tool";
+  text?: string;
+  name?: string;
+  title?: string;
+  input?: string;
+  status?: "running" | "done" | "error";
+  summary?: string;
+};
+
+export type AssistantSessionMessage = {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  reply?: AssistantStreamReply;
+  trace?: AssistantTraceStep[];
+  error?: string;
+};
+
+export type AssistantSessionSummary = {
+  id: string;
+  title: string;
+  project: string;
+  forked_from_id: string | null;
+  message_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type AssistantSessionDetail = {
+  id: string;
+  title: string;
+  project: string;
+  forked_from_id: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  messages: AssistantSessionMessage[];
+};
+
+export function getAssistantOptions(): Promise<AssistantOptions> {
+  return request<AssistantOptions>("/api/v1/assistant/options");
+}
+
+export function getAssistantPreferences(): Promise<AssistantPreferences> {
+  return request<AssistantPreferences>("/api/v1/assistant/preferences");
+}
+
+export function updateAssistantPreferences(
+  payload: Pick<AssistantPreferences, "permission_mode" | "model_id" | "mcp_connectors">,
+): Promise<AssistantPreferences> {
+  return request<AssistantPreferences>("/api/v1/assistant/preferences", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listAssistantSessions(
+  limit = 20,
+  offset = 0,
+): Promise<{
+  items: AssistantSessionSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}> {
+  return request(`/api/v1/assistant/sessions?limit=${limit}&offset=${offset}`);
+}
+
+export function getAssistantSession(id: string): Promise<AssistantSessionDetail> {
+  return request<AssistantSessionDetail>(
+    `/api/v1/assistant/sessions/${encodeURIComponent(id)}`,
+  );
+}
+
+export function forkAssistantSession(
+  id: string,
+  title?: string,
+): Promise<AssistantSessionDetail> {
+  return request<AssistantSessionDetail>(
+    `/api/v1/assistant/sessions/${encodeURIComponent(id)}/fork`,
+    { method: "POST", body: JSON.stringify(title ? { title } : {}) },
+  );
+}
+
+export function deleteAssistantSession(id: string): Promise<{ deleted: boolean }> {
+  return request(`/api/v1/assistant/sessions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function cancelAssistantRun(
+  runId: string,
+): Promise<{ cancelled: boolean; status: string }> {
+  return request(`/api/v1/assistant/runs/${encodeURIComponent(runId)}/cancel`, {
+    method: "POST",
+  });
 }
 
 export function listUserRoles(): Promise<RoleOption[]> {

@@ -7,13 +7,19 @@ import AppShell from "@/components/AppShell";
 import { TooltipHint } from "@/components/TooltipHint";
 import {
   ApiError,
+  getAssistantOptions,
+  getAssistantPreferences,
+  getAssistantSession,
   optimizePrompt,
   streamAssistantRun,
+  updateAssistantPreferences,
+  type AssistantMcpConnectorOption,
+  type AssistantModelOption,
+  type AssistantOptions,
   type AssistantStreamEvent,
   type AssistantStreamBlock,
   type AssistantToolResult,
 } from "@/lib/api";
-import { loadChatSessions, upsertChatSession } from "@/lib/docLibrary";
 import type { PromptOptimizeContext } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
@@ -39,25 +45,6 @@ type Message = {
   error?: string;
 };
 
-// 只上送最近若干条消息，单条与总量双截断（服务端还会再校验 30 条 / 16000 字）。
-function agentHistory(list: Message[]): { role: "user" | "assistant"; text: string }[] {
-  const picked: { role: "user" | "assistant"; text: string }[] = [];
-  let total = 0;
-  for (let index = list.length - 1; index >= 0 && picked.length < 16; index -= 1) {
-    const message = list[index];
-    const raw =
-      message.role === "user" ? message.text : message.reply?.body || message.text || "";
-    const text = raw.trim();
-    if (!text) continue;
-    const room = 15000 - total;
-    if (room <= 0) break;
-    const clipped = text.slice(0, Math.min(4000, room));
-    picked.unshift({ role: message.role, text: clipped });
-    total += clipped.length;
-  }
-  return picked;
-}
-
 function explainToolInput(input?: Record<string, unknown>): string {
   if (!input || Object.keys(input).length === 0) return "";
   const text = JSON.stringify(input);
@@ -72,28 +59,23 @@ const OPTIMIZE_CONTEXT_CHARS = 2000;
 const SKILLS = [
   {
     name: "文档审查",
-    desc: "隐私政策 / 协议合规审查",
     prompt:
       "请以合规专员的视角审查一份隐私政策文档，列出高风险条款并逐条说明法律依据和整改建议。",
   },
   {
     name: "法规检索与问答",
-    desc: "基于三部法律条文作答",
     prompt: "请依据《个人信息保护法》及相关条文回答问题，并注明法条依据与适用条件：",
   },
   {
     name: "影响评估（DPIA）",
-    desc: "个人信息保护影响评估要点",
     prompt: "请梳理一次个人信息保护影响评估（DPIA）需要评估的要点与风险项：",
   },
   {
     name: "数据出境评估",
-    desc: "出境路径与义务清单",
     prompt: "请评估以下数据出境场景应走的合规路径（安全评估 / 标准合同备案或认证 / 豁免）：",
   },
   {
     name: "产品合规审查",
-    desc: "网站 / App 隐私合规",
     prompt: "请审查以下产品的隐私合规要点（隐私政策、权限索取、第三方共享）：",
   },
 ];
@@ -104,50 +86,26 @@ const TOOL_BTN =
 const TOOL_BTN_IDLE = "bg-transparent text-ink-muted hover:bg-[#eceae6] hover:text-ink";
 const TOOL_BTN_ACTIVE = "bg-[#e2e0db] text-ink";
 
-// 模型选择器（CR-341/349/350）：内置模型 + 倍率，目前只展示国内模型，按首字母 A–Z 分组；「配置自定义模型」使用自己的 API（仅存本机 localStorage）
-type ModelOption = { id: string; name: string; rate: string; letter: string };
-const MODEL_KEY = "idca.model";
-const CUSTOM_MODEL_KEY = "idca.customModel";
-const DEFAULT_MODEL_ID = "deepseek-flash";
-const MODELS: ModelOption[] = [
-  { id: "baichuan-4", name: "Baichuan-4", rate: "0.16x", letter: "B" },
-  { id: "deepseek-v4.1", name: "DeepSeek-V4.1", rate: "0.45x", letter: "D" },
-  { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", rate: "0.11x", letter: "D" },
-  { id: "deepseek-r2", name: "DeepSeek-R2", rate: "0.55x", letter: "D" },
-  { id: "doubao-seed-2.0", name: "Doubao-Seed-2.0", rate: "0.22x", letter: "D" },
-  { id: "doubao-seed-2.0-mini", name: "Doubao-Seed-2.0-mini", rate: "0.08x", letter: "D" },
-  { id: "glm-5.4", name: "GLM-5.4", rate: "0.69x", letter: "G" },
-  { id: "glm-5.3", name: "GLM-5.3", rate: "0.69x", letter: "G" },
-  { id: "glm-5.4-air", name: "GLM-5.4-Air", rate: "0.25x", letter: "G" },
-  { id: "hy4", name: "Hy4", rate: "0.29x", letter: "H" },
-  { id: "hy4-flash", name: "Hy4 flash", rate: "0.00x", letter: "H" },
-  { id: "kimi-k2.5", name: "Kimi K2.5", rate: "0.40x", letter: "K" },
-  { id: "kimi-k2.5-thinking", name: "Kimi K2.5-Thinking", rate: "0.90x", letter: "K" },
-  { id: "longcat-flash", name: "LongCat-Flash", rate: "0.10x", letter: "L" },
-  { id: "minimax-m4", name: "MiniMax-M4", rate: "0.35x", letter: "M" },
-  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", rate: "0.7x", letter: "M" },
-  { id: "minimax-m4-pro", name: "MiniMax-M4-Pro", rate: "0.80x", letter: "M" },
-  { id: "mimo-7b", name: "MiMo-7B", rate: "0.06x", letter: "M" },
-  { id: "pangu-5", name: "Pangu-5", rate: "0.30x", letter: "P" },
-  { id: "qwen3.5-max", name: "Qwen3.5-Max", rate: "0.60x", letter: "Q" },
-  { id: "qwen3.5-plus", name: "Qwen3.5-Plus", rate: "0.25x", letter: "Q" },
-  { id: "qwen3.5-flash", name: "Qwen3.5-Flash", rate: "0.12x", letter: "Q" },
-  { id: "qwen3.5-coder", name: "Qwen3.5-Coder", rate: "0.30x", letter: "Q" },
-  { id: "step-3", name: "Step-3", rate: "0.20x", letter: "S" },
-  { id: "spark-5.0", name: "Spark-5.0", rate: "0.25x", letter: "S" },
-  { id: "skywork-3", name: "Skywork-3", rate: "0.28x", letter: "S" },
-  { id: "sensenova-v6", name: "SenseNova-V6", rate: "0.33x", letter: "S" },
-  { id: "ernie-5.0", name: "文心 5.0", rate: "0.35x", letter: "W" },
-  { id: "xverse-a5", name: "XVERSE-A5", rate: "0.18x", letter: "X" },
-  { id: "yi-large", name: "Yi-Large", rate: "0.30x", letter: "Y" },
-  { id: "yi-lightning", name: "Yi-Lightning", rate: "0.10x", letter: "Y" },
+// 运行配置（CR-369）：权限档位 / 模型 / MCP 连接器列表都由服务端
+// GET /assistant/options 返回，选择结果 PUT /assistant/preferences 持久化。
+// 下面只是服务端选项到达前的展示兜底——不参与任何权限决策，也不会写回本机。
+const DEFAULT_MODEL_OPTIONS: AssistantModelOption[] = [
+  {
+    id: "auto",
+    name: "自动（服务端默认）",
+    provider: "server",
+    available: true,
+    description: "由服务端决定使用模型规划器还是本地确定性规划器。",
+    reason: "",
+  },
 ];
 
-// 底部权限（CR-359）：四档——仅可查看 / 工作区内修改 / 完全权限（需二次确认）/ 自动审查（EXP）
+// 底部权限（CR-369）：四档以服务端 /assistant/options 为准；下面是加载前的兜底展示。
 type ApprovalOption = {
   id: "view" | "workspace" | "full" | "auto_review";
   label: string;
   desc: string;
+  effect?: string;
   icon: "view" | "workspace" | "full" | "auto_review";
   warn?: boolean;
   exp?: boolean;
@@ -158,7 +116,7 @@ const APPROVAL_OPTIONS: ApprovalOption[] = [
   {
     id: "full",
     label: "完全权限",
-    desc: "可不受限制地访问互联网和你设备上的任何文件",
+    desc: "当前版本没有文件、shell 或联网写工具，选择后不会解锁额外能力",
     icon: "full",
     warn: true,
   },
@@ -170,12 +128,10 @@ const APPROVAL_OPTIONS: ApprovalOption[] = [
     exp: true,
   },
 ];
-const PERMISSION_KEY = "idca.permission";
 
-// 快捷操作 · MCP 连接器默认列表（CR-359）：开关状态存本机 localStorage（idca.mcpConnectors）
-// 图标（CR-363）：改用各官网正版 favicon / logo，本地打包在 apps/web/public/mcp-logos/（不依赖外链）
-const MCP_KEY = "idca.mcpConnectors";
-const MCP_CONNECTORS = [
+// MCP 连接器：名称/logo 仅作展示；是否已配置、能否开启只由服务端决定（CR-369）。
+// logo（CR-363）本地打包在 apps/web/public/mcp-logos/（不依赖外链）。
+const MCP_CONNECTOR_PRESENTATION = [
   { id: "pkulaw", name: "北大法宝 · 法律智能检索", logo: "/mcp-logos/pkulaw.png" },
   { id: "qcc", name: "企查查", logo: "/mcp-logos/qcc.png" },
   { id: "huayu", name: "华宇元典法律数据", logo: "/mcp-logos/huayu.png" },
@@ -185,6 +141,15 @@ const MCP_CONNECTORS = [
   { id: "github", name: "GitHub", logo: "/mcp-logos/github.png" },
   { id: "tdx", name: "通达信", logo: "/mcp-logos/tdx.png" },
 ];
+const DEFAULT_MCP_OPTIONS: AssistantMcpConnectorOption[] =
+  MCP_CONNECTOR_PRESENTATION.map((item) => ({
+    ...item,
+    configured: false,
+    available: false,
+    read_only: false,
+    server_id: "",
+    reason: "正在读取服务端配置",
+  }));
 
 // 级联菜单安全三角（CR-361）：判断点 (px,py) 是否在三角形 (A,B,C) 内
 function pointInTriangle(
@@ -249,174 +214,6 @@ function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; class
   );
 }
 
-// 模型标识（CR-345）：模型选择器收起为与其他按钮同尺寸的圆形，只显示当前模型的几何标识；展开列表才显示名称
-function ModelMark({ id, className = "h-4 w-4" }: { id: string; className?: string }) {
-  const props = {
-    viewBox: "0 0 16 16",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.5,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    className,
-    "aria-hidden": true,
-  };
-  switch (id) {
-    case "balanced": // 均衡：天平
-      return (
-        <svg {...props}>
-          <path d="M8 2.5v11M3.5 5h9M3.5 5L1.8 8.8a2 2 0 0 0 3.4 0zM12.5 5l-1.7 3.8a2 2 0 0 0 3.4 0zM6 13.5h4" />
-        </svg>
-      );
-    case "ultimate": // 极致：星芒
-      return (
-        <svg {...props}>
-          <path d="M8 1.8l1.8 3.8 4.2.6-3 3 .7 4.2L8 11.5l-3.7 1.9.7-4.2-3-3 4.2-.6z" />
-        </svg>
-      );
-    case "hy4": // Hy4：H
-      return (
-        <svg {...props}>
-          <path d="M4.2 3v10M11.8 3v10M4.2 8h7.6" />
-        </svg>
-      );
-    case "hy4-flash": // Hy4 flash：闪电
-      return (
-        <svg {...props}>
-          <path d="M9.2 1.6L3.8 9h3.6L6.8 14.4 12.2 7H8.6z" />
-        </svg>
-      );
-    case "deepseek-v4.1":
-    case "deepseek-flash":
-    case "deepseek-r2": // DeepSeek：浪纹 + 圆点
-      return (
-        <svg {...props}>
-          <path d="M1.8 10.6c2.1-4.1 4.1-4.1 6.2 0s4.1 4.1 6.2 0" />
-          <circle cx="11.6" cy="4.6" r="1.3" />
-        </svg>
-      );
-    case "baichuan-4": // 百川：三条竖流
-      return (
-        <svg {...props}>
-          <path d="M5 3.2v9.6M8 4.2v8M11 3.2v9.6" />
-        </svg>
-      );
-    case "qwen3.5-max":
-    case "qwen3.5-plus":
-    case "qwen3.5-flash":
-    case "qwen3.5-coder": // 通义千问：圆环 + 尾钩（Q）
-      return (
-        <svg {...props}>
-          <circle cx="7.5" cy="7.8" r="4.6" />
-          <path d="M10.9 11.2l2.7 2.6" />
-        </svg>
-      );
-    case "kimi-k2.5":
-    case "kimi-k2.5-thinking": // Kimi：K
-      return (
-        <svg {...props}>
-          <path d="M4.2 2.8v10.4M4.4 8l6.8-5.2M4.4 8l7 5.2" />
-        </svg>
-      );
-    case "doubao-seed-2.0":
-    case "doubao-seed-2.0-mini": // 豆包：豆形椭圆
-      return (
-        <svg {...props}>
-          <ellipse cx="8" cy="8" rx="4.9" ry="3.2" transform="rotate(-28 8 8)" />
-        </svg>
-      );
-    case "ernie-5.0": // 文心：文
-      return (
-        <svg {...props}>
-          <path d="M8 2.6v1.6M3.6 5.2h8.8M5.4 7.2l5.2 5.4M10.6 7.2l-5.2 5.4" />
-        </svg>
-      );
-    case "step-3": // Step：阶梯
-      return (
-        <svg {...props}>
-          <path d="M2.8 13h2.6V9.8h2.8V6.6h2.8V3.4h2.2" />
-        </svg>
-      );
-    case "minimax-m4":
-    case "minimax-m4-fast":
-    case "minimax-m4-pro": // MiniMax：双峰 M（高速版加一条速度线）
-      return (
-        <svg {...props}>
-          <path d="M2.5 12V4.6l2.75 3.6L8 4.6l2.75 3.6L13.5 4.6V12" />
-          {id === "minimax-m4-fast" ? <path d="M3 14h10" /> : null}
-        </svg>
-      );
-    case "glm-5.4":
-    case "glm-5.3":
-    case "glm-5.4-air": // GLM：Z
-      return (
-        <svg {...props}>
-          <path d="M3.8 3.4h8.4L3.8 12.6h8.4" />
-        </svg>
-      );
-    case "longcat-flash": // 美团 LongCat：猫头轮廓
-      return (
-        <svg {...props}>
-          <path d="M3.6 6.4L4.4 3l3.1 2.2h1L11.6 3l.8 3.4v2.9a4.1 4.1 0 0 1-4.1 4.1h-.6A4.1 4.1 0 0 1 3.6 9.3z" />
-          <path d="M6.4 8.4v.2M9.6 8.4v.2" />
-        </svg>
-      );
-    case "mimo-7b": // 小米 MiMo：芯片
-      return (
-        <svg {...props}>
-          <rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.6" />
-          <path d="M8 2.2v2M8 11.8v2M2.2 8h2M11.8 8h2" />
-        </svg>
-      );
-    case "pangu-5": // 华为盘古：P
-      return (
-        <svg {...props}>
-          <path d="M5 13V3.4h3.1a2.5 2.5 0 0 1 0 5H5" />
-        </svg>
-      );
-    case "spark-5.0": // 讯飞星火：四角星
-      return (
-        <svg {...props}>
-          <path d="M8 2l1.4 4.6L14 8l-4.6 1.4L8 14l-1.4-4.6L2 8l4.6-1.4z" />
-        </svg>
-      );
-    case "skywork-3": // 天工：云
-      return (
-        <svg {...props}>
-          <path d="M3.2 11.6h8.4a2.2 2.2 0 0 0 .3-4.4 4 4 0 0 0-7.6-1A2.6 2.6 0 0 0 3.2 11.6z" />
-        </svg>
-      );
-    case "sensenova-v6": // 商汤日日新：太阳
-      return (
-        <svg {...props}>
-          <circle cx="8" cy="8" r="2.2" />
-          <path d="M8 2.4v1.6M8 12v1.6M2.4 8h1.6M12 8h1.6M4.2 4.2l1.1 1.1M10.7 10.7l1.1 1.1M11.8 4.2l-1.1 1.1M5.3 10.7l-1.1 1.1" />
-        </svg>
-      );
-    case "xverse-a5": // 元象 XVERSE：X
-      return (
-        <svg {...props}>
-          <path d="M3.6 3.2l8.8 9.6M12.4 3.2l-8.8 9.6" />
-        </svg>
-      );
-    case "yi-large":
-    case "yi-lightning": // 零一万物 Yi：Y
-      return (
-        <svg {...props}>
-          <path d="M3.6 3L8 8.2 12.4 3M8 8.2V13" />
-        </svg>
-      );
-    default: // 自定义模型：滑杆
-      return (
-        <svg {...props}>
-          <path d="M2.5 5.2h11M2.5 10.8h11" />
-          <circle cx="6" cy="5.2" r="1.6" />
-          <circle cx="10" cy="10.8" r="1.6" />
-        </svg>
-      );
-  }
-}
-
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -428,33 +225,27 @@ export default function ChatPage() {
   );
   const abortRef = useRef<AbortController | null>(null);
 
-  // 对话历史本地持久化（CR-364）：文档库点击「历史对话」经 ?session=<id> 恢复该会话
+  // 对话历史由服务端会话提供（CR-369）：文档库点击「历史对话」经 ?session=<id> 恢复
   useEffect(() => {
-    try {
-      const sid = new URLSearchParams(window.location.search).get("session");
-      if (!sid) return;
-      const session = loadChatSessions().find((item) => item.id === sid);
-      if (!session) return;
-      const restored = session.messages as unknown as Message[];
-      setSessionId(session.id);
-      setMessages(restored);
-      seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
-    } catch {
-      // 本机存储不可用时忽略
-    }
+    const sid = new URLSearchParams(window.location.search).get("session");
+    if (!sid) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const detail = await getAssistantSession(sid);
+        if (cancelled) return;
+        const restored = detail.messages as unknown as Message[];
+        setSessionId(detail.id);
+        setMessages(restored);
+        seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
+      } catch {
+        // 会话不存在 / 已删除 / 无权访问：保持空白新建态
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
-  // 流式结束后统一把完整消息（含执行过程）写入本机会话；流式中的半成品不落盘。
-  useEffect(() => {
-    if (!sessionId || messages.length === 0) return;
-    if (messages.some((message) => message.streaming)) return;
-    const firstUser = messages.find((message) => message.role === "user");
-    upsertChatSession({
-      id: sessionId,
-      title: (firstUser?.text || "新对话").slice(0, 28),
-      updatedAt: Date.now(),
-      messages,
-    });
-  }, [messages, sessionId]);
   useEffect(() => () => abortRef.current?.abort(), []);
   // Codex 式「选择项目文件夹」：只记录所选文件夹名作为项目上下文，不上传文件
   const [projectName, setProjectName] = useState("");
@@ -483,7 +274,7 @@ export default function ChatPage() {
   const [connectorNote, setConnectorNote] = useState("");
   const [connectors, setConnectors] = useState<Record<string, boolean>>({});
   const [contextOpen, setContextOpen] = useState(false);
-  const [contextAlignLeft, setContextAlignLeft] = useState(false);
+  const [contextPanelOffset, setContextPanelOffset] = useState(0);
   const contextAnchorRef = useRef<HTMLDivElement | null>(null);
   const [fullConfirmOpen, setFullConfirmOpen] = useState(false);
   const [composerExpanded, setComposerExpanded] = useState(false);
@@ -643,44 +434,69 @@ export default function ChatPage() {
 
   useEffect(() => () => cancelSafeLeave(), []);
 
-  function toggleConnector(id: string) {
-    setConnectors((prev) => {
-      const next = { ...prev, [id]: !(prev[id] !== false) };
-      try {
-        window.localStorage.setItem(MCP_KEY, JSON.stringify(next));
-      } catch {
-        // 本机存储不可用时忽略
-      }
-      return next;
-    });
-  }
+  const activeConnectorOptions =
+    assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
 
-  function savePermission(id: ApprovalOption["id"]) {
+  async function persistPreferences(partial: {
+    permission_mode?: string;
+    model_id?: string;
+    mcp_connectors?: string[];
+  }): Promise<boolean> {
+    const enabledConnectors =
+      partial.mcp_connectors ??
+      activeConnectorOptions
+        .filter((item) => item.available && connectors[item.id])
+        .map((item) => item.id);
     try {
-      window.localStorage.setItem(PERMISSION_KEY, id);
-    } catch {
-      // 本机存储不可用时忽略
+      const saved = await updateAssistantPreferences({
+        permission_mode: partial.permission_mode ?? permissionMode,
+        model_id: partial.model_id ?? modelId,
+        mcp_connectors: enabledConnectors,
+      });
+      setPermissionMode(saved.permission_mode);
+      setModelId(saved.model_id);
+      const next: Record<string, boolean> = {};
+      for (const option of activeConnectorOptions) {
+        next[option.id] = saved.mcp_connectors.includes(option.id);
+      }
+      setConnectors(next);
+      setPreferenceError("");
+      return true;
+    } catch (error) {
+      setPreferenceError(
+        error instanceof ApiError ? error.message : "保存运行配置失败，请稍后重试",
+      );
+      return false;
     }
   }
 
-  // 选择权限（CR-359）：完全权限需二次确认（弹窗解释后再次确认才生效）
-  function chooseApproval(option: ApprovalOption) {
+  async function toggleConnector(id: string) {
+    const option = activeConnectorOptions.find((item) => item.id === id);
+    if (!option?.available) return;
+    const next = activeConnectorOptions
+      .filter((item) => item.available)
+      .map((item) => item.id)
+      .filter((itemId) => (itemId === id ? !connectors[id] : connectors[itemId]));
+    await persistPreferences({ mcp_connectors: next });
+  }
+
+  // 选择权限（CR-369）：完全权限需二次确认；选择结果写服务端运行配置。
+  async function chooseApproval(option: ApprovalOption) {
     setApprovalOpen(false);
     if (option.id === "full") {
       setFullConfirmOpen(true);
       return;
     }
-    setApproval(option.id);
-    savePermission(option.id);
+    await persistPreferences({ permission_mode: option.id });
   }
 
-  function confirmFullPermission() {
-    setApproval("full");
-    savePermission("full");
+  async function confirmFullPermission() {
     setFullConfirmOpen(false);
+    await persistPreferences({ permission_mode: "full" });
   }
 
-  // 快捷操作 · 压缩上下文（CR-355）：本地把较早消息折叠为一条摘要，保留最近 2 条原样
+  // 快捷操作 · 压缩上下文（CR-355；CR-369 起会话历史由服务端持有）：
+  // 这里只折叠当前页面的显示，不会改动服务端会话（真正的服务端压缩仍待后续）。
   function compressContext() {
     if (streaming) return;
     const keep = messages.slice(-2);
@@ -698,22 +514,13 @@ export default function ChatPage() {
       reply: {
         title: "上下文已压缩",
         body:
-          `已将前 ${dropped.length} 条消息压缩为上下文摘要` +
+          `已将当前页面较早的 ${dropped.length} 条消息折叠为摘要（服务端会话历史不变）` +
           (excerpt ? `：${excerpt}${excerpt.length >= 80 ? "…" : ""}` : "") +
           `；最近 ${keep.length} 条消息保持原样。`,
         actions: [],
       },
     };
     setMessages([summary, ...keep]);
-    if (sessionId) {
-      const firstUser = [summary, ...keep].find((message) => message.role === "user");
-      upsertChatSession({
-        id: sessionId,
-        title: (firstUser?.text || "新对话").slice(0, 28),
-        updatedAt: Date.now(),
-        messages: [summary, ...keep],
-      });
-    }
     cancelSafeLeave();
     setQuickOpen(false);
     setFlyout(null);
@@ -773,7 +580,6 @@ export default function ChatPage() {
       if (event.key === "Escape") {
         setModelOpen(false);
         setApprovalOpen(false);
-        setEditingModel(false);
         setQuickOpen(false);
         cancelSafeLeave();
         setFlyout(null);
@@ -823,61 +629,63 @@ export default function ChatPage() {
     event.target.value = "";
   }
 
-  const [approval, setApproval] = useState<ApprovalOption["id"]>("workspace");
+  // 运行配置（CR-369）：全部读写服务端，不再使用 localStorage。
+  const [assistantOptions, setAssistantOptions] = useState<AssistantOptions | null>(null);
+  const [permissionModes, setPermissionModes] = useState<ApprovalOption[]>(APPROVAL_OPTIONS);
+  const [permissionMode, setPermissionMode] = useState("view");
+  const [modelOptions, setModelOptions] =
+    useState<AssistantModelOption[]>(DEFAULT_MODEL_OPTIONS);
+  const [modelId, setModelId] = useState("auto");
+  const [preferenceError, setPreferenceError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
-
-  // 模型选择 + 自定义模型（本地存储）
-  const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
   const [modelOpen, setModelOpen] = useState(false);
-  const [editingModel, setEditingModel] = useState(false);
-  const [customModel, setCustomModel] = useState<{
-    name: string;
-    baseUrl: string;
-    apiKey: string;
-  } | null>(null);
-  const [customDraft, setCustomDraft] = useState({ name: "", baseUrl: "", apiKey: "" });
 
   useEffect(() => {
-    try {
-      const savedModel = window.localStorage.getItem(MODEL_KEY);
-      if (savedModel) setModelId(savedModel);
-      const savedCustom = window.localStorage.getItem(CUSTOM_MODEL_KEY);
-      if (savedCustom) setCustomModel(JSON.parse(savedCustom));
-      const savedPermission = window.localStorage.getItem(PERMISSION_KEY);
-      if (savedPermission && APPROVAL_OPTIONS.some((item) => item.id === savedPermission)) {
-        setApproval(savedPermission as ApprovalOption["id"]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [options, prefs] = await Promise.all([
+          getAssistantOptions(),
+          getAssistantPreferences(),
+        ]);
+        if (cancelled) return;
+        setAssistantOptions(options);
+        setPermissionModes(
+          options.permission_modes.map((item) => ({
+            id: item.id,
+            label: item.label,
+            desc: item.description,
+            effect: item.effect,
+            icon: item.id,
+            warn: item.warning,
+            exp: item.experimental,
+          })),
+        );
+        setModelOptions(options.models);
+        setPermissionMode(prefs.permission_mode);
+        setModelId(prefs.model_id);
+        const next: Record<string, boolean> = {};
+        for (const connector of options.mcp_connectors) {
+          next[connector.id] = prefs.mcp_connectors.includes(connector.id);
+        }
+        setConnectors(next);
+      } catch (error) {
+        if (!cancelled) {
+          setPreferenceError(
+            error instanceof ApiError ? error.message : "读取服务端运行配置失败",
+          );
+        }
       }
-      const savedConnectors = window.localStorage.getItem(MCP_KEY);
-      if (savedConnectors) setConnectors(JSON.parse(savedConnectors));
-    } catch {
-      // 本机存储不可用时忽略
-    }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  function chooseModel(id: string) {
-    setModelId(id);
-    try {
-      window.localStorage.setItem(MODEL_KEY, id);
-    } catch {
-      // 忽略
-    }
-  }
-
-  function saveCustomModel() {
-    const draft = {
-      name: customDraft.name.trim() || "自定义模型",
-      baseUrl: customDraft.baseUrl.trim(),
-      apiKey: customDraft.apiKey.trim(),
-    };
-    setCustomModel(draft);
-    setModelId("custom");
-    try {
-      window.localStorage.setItem(CUSTOM_MODEL_KEY, JSON.stringify(draft));
-      window.localStorage.setItem(MODEL_KEY, "custom");
-    } catch {
-      // 忽略
-    }
-    setEditingModel(false);
+  async function chooseModel(id: string) {
+    const option = modelOptions.find((item) => item.id === id);
+    if (!option?.available) return;
+    await persistPreferences({ model_id: id });
   }
 
   function startVoice() {
@@ -1219,17 +1027,16 @@ export default function ChatPage() {
                           ref={skillFlyRef}
                           className="absolute bottom-0 left-full z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
                         >
-                          <div className="w-56 rounded-card border border-line bg-surface p-1.5 shadow-card">
+                          <div className="w-48 rounded-card border border-line bg-surface p-1 shadow-card">
                             {SKILLS.map((skill) => (
                               <button
                                 key={skill.name}
                                 type="button"
                                 role="menuitem"
                                 onClick={() => applySkill(skill.prompt)}
-                                className="flex w-full flex-col items-start rounded-control px-2 py-1.5 text-left transition-colors duration-150 hover:bg-[#f1f0ed]"
+                                className="flex w-full items-center rounded-control px-2 py-1 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
                               >
-                                <span className="text-xs text-ink">{skill.name}</span>
-                                <span className="text-[11px] text-ink-muted">{skill.desc}</span>
+                                <span>{skill.name}</span>
                               </button>
                             ))}
                           </div>
@@ -1299,7 +1106,7 @@ export default function ChatPage() {
                             <button
                               type="button"
                               onClick={() => setConnectorNote("连接器管理即将开放，敬请期待")}
-                              className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-[12px] text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                              className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
                             >
                               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
                                 <path d="M5 11L11 5M6.5 5H11v4.5" />
@@ -1307,7 +1114,7 @@ export default function ChatPage() {
                               管理连接器
                             </button>
                             {connectorNote ? (
-                              <p className="px-2 pb-1 pt-0.5 text-[11px] text-ink-muted">{connectorNote}</p>
+                              <p className="px-2 pb-1 pt-0.5 text-xs text-ink-muted">{connectorNote}</p>
                             ) : null}
                           </div>
                         </div>
@@ -1325,7 +1132,7 @@ export default function ChatPage() {
                       </svg>
                       <span className="flex-1">压缩上下文</span>
                       {compressable > 0 ? (
-                        <span className="font-mono text-[11px] text-ink-muted">{compressable} 条</span>
+                        <span className="font-mono text-xs text-ink-muted">{compressable} 条</span>
                       ) : null}
                     </button>
                   </div>
@@ -1333,7 +1140,7 @@ export default function ChatPage() {
               ) : null}
             </div>
             <div className="flex items-center gap-1.5">
-              {/* 模型选择器（CR-359）：按钮显示模型 logo + 名称/版本，列表项同样带 logo */}
+              {/* 模型选择器（CR-370）：只显示模型名称，不再显示厂商 logo */}
               <div className="relative">
                 <button
                   type="button"
@@ -1349,7 +1156,6 @@ export default function ChatPage() {
                     modelOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE
                   }`}
                 >
-                  <ModelMark id={currentModel.id} className="h-4 w-4 shrink-0" />
                   <span className="whitespace-nowrap text-xs text-ink max-sm:max-w-[112px] max-sm:truncate">
                     {currentModel.name}
                   </span>
@@ -1381,7 +1187,6 @@ export default function ChatPage() {
                               item.id === modelId ? "bg-[#f1f0ed]" : ""
                             }`}
                           >
-                            <ModelMark id={item.id} className="h-4 w-4 shrink-0 text-ink-muted" />
                             <span className="flex-1 whitespace-nowrap text-ink">{item.name}</span>
                             <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
                             {item.id === modelId ? (
@@ -1404,7 +1209,6 @@ export default function ChatPage() {
                               modelId === "custom" ? "bg-[#f1f0ed]" : ""
                             }`}
                           >
-                            <ModelMark id="custom" className="h-4 w-4 shrink-0 text-ink-muted" />
                             <span className="flex-1 truncate text-ink">
                               {customModel.name || "自定义模型"}
                             </span>
@@ -1554,7 +1358,7 @@ export default function ChatPage() {
                         role="option"
                         aria-selected={selected}
                         onClick={() => chooseApproval(option)}
-                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-[13px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-sm text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
                       >
                         <ApprovalIcon
                           name={option.icon}
@@ -1562,7 +1366,7 @@ export default function ChatPage() {
                         />
                         <span className="flex-1">{option.label}</span>
                         {option.exp ? (
-                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-[11px] leading-none text-ink-muted">
+                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-xs leading-none text-ink-muted">
                             EXP
                           </span>
                         ) : null}
@@ -1587,8 +1391,10 @@ export default function ChatPage() {
               onClick={() => {
                 if (!contextOpen) {
                   const rect = contextAnchorRef.current?.getBoundingClientRect();
-                  // 优先在指示器右上方展开（左缘对齐）；右侧空间不足时回落到右对齐
-                  setContextAlignLeft(Boolean(rect && rect.left + 256 + 16 <= window.innerWidth));
+                  // 始终以指示器左缘为起点向右上展开；若会出右边，只向左平移最小距离。
+                  setContextPanelOffset(
+                    rect ? Math.min(0, window.innerWidth - 16 - 256 - rect.left) : 0,
+                  );
                 }
                 setContextOpen((value) => !value);
                 setApprovalOpen(false);
@@ -1626,13 +1432,12 @@ export default function ChatPage() {
                 <div
                   role="dialog"
                   aria-label="上下文使用情况"
-                  className={`absolute bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card ${
-                    contextAlignLeft ? "left-0" : "right-0"
-                  }`}
+                  style={{ left: contextPanelOffset }}
+                  className="absolute bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card"
                 >
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-[13px] text-ink">上下文已用 {contextPct}%</span>
-                    <span className="font-mono text-[12px] text-ink-muted">
+                    <span className="text-sm text-ink">上下文已用 {contextPct}%</span>
+                    <span className="font-mono text-xs text-ink-muted">
                       ~{fmtTokens(contextUsed)} / 1M
                     </span>
                   </div>
@@ -1655,7 +1460,7 @@ export default function ChatPage() {
                           style={{ backgroundColor: row.color }}
                         />
                         <span className="flex-1">{row.label}</span>
-                        <span className="font-mono text-[12px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           ~{fmtTokens(row.tokens)}
                         </span>
                       </div>
@@ -1663,7 +1468,7 @@ export default function ChatPage() {
                     <div className="flex items-center gap-2 border-t border-line pt-1.5 text-xs text-ink-muted">
                       <span className="h-2 w-2 shrink-0 rounded-[3px] bg-[#eceae6]" />
                       <span className="flex-1">剩余空间</span>
-                      <span className="font-mono text-[12px]">
+                      <span className="font-mono text-xs">
                         ~{fmtTokens(Math.max(0, contextWindow - contextUsed))}
                       </span>
                     </div>

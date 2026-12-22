@@ -636,7 +636,7 @@ export default function AssetsPage() {
             {alerts.map((item) => (
               <li
                 key={item.source_id}
-                className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-muted ${
+                className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted ${
                   item.silenced ? "opacity-60" : ""
                 }`}
               >
@@ -690,7 +690,7 @@ export default function AssetsPage() {
         <div className="flex flex-wrap items-end justify-between gap-2 border-b border-line pb-2">
           <h2 className="text-sm text-ink">数据地图</h2>
           <div className="flex flex-wrap items-center gap-3">
-            <p className="text-[11px] text-ink-muted">
+            <p className="text-xs text-ink-muted">
               颜色越靠红表示敏感字段占比越高；点资产可跳到字段台账
               {dataMap?.fields_truncated ? " · 字段过多，热力仅展示前 2000 个" : ""}
               {mapGranularity === "field" ? " · 字段明细最多 1 万条，按当前字段名筛选导出" : ""}
@@ -702,7 +702,7 @@ export default function AssetsPage() {
               aria-label="按字段名筛选数据地图"
               className="h-8 w-40 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
             />
-            <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+            <label className="flex items-center gap-1 text-xs text-ink-muted">
               导出粒度
               <select
                 value={mapGranularity}
@@ -737,20 +737,20 @@ export default function AssetsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm text-ink">{source.name}</span>
-                  <span className="font-mono text-[11px] text-ink-muted">
+                  <span className="font-mono text-xs text-ink-muted">
                     {KIND_LABEL[source.kind] ?? source.kind} · {source.field_count} 字段
                   </span>
                   {source.status === "error" ? (
-                    <span className="font-mono text-[11px] text-danger">同步失败</span>
+                    <span className="font-mono text-xs text-danger">同步失败</span>
                   ) : null}
                   {(source.consecutive_failures ?? 0) > 0 ? (
-                    <span className="font-mono text-[11px] text-danger">
+                    <span className="font-mono text-xs text-danger">
                       连续失败 {source.consecutive_failures} 次
                     </span>
                   ) : null}
                   {(source.consecutive_failures ?? 0) > 0 &&
                   source.next_attempt_at ? (
-                    <span className="font-mono text-[11px] text-ink-muted">
+                    <span className="font-mono text-xs text-ink-muted">
                       下次重试 {formatRetry(source.next_attempt_at)}
                     </span>
                   ) : null}
@@ -762,7 +762,7 @@ export default function AssetsPage() {
                     setAssetFilter("");
                     setPageIndex(0);
                   }}
-                  className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                  className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
                 >
                   查看台账
                 </button>
@@ -788,12 +788,12 @@ export default function AssetsPage() {
                       } ${assetFilter === asset.id ? "outline outline-1 outline-ink" : ""}`}
                     >
                       <p className="font-mono text-xs text-ink">{asset.name}</p>
-                      <p className="mt-1 text-[11px] text-ink-muted">
+                      <p className="mt-1 text-xs text-ink-muted">
                         {asset.field_count} 字段 · 敏感 {asset.by_level.sensitive ?? 0} ·
                         个人信息 {asset.by_level.personal ?? 0}
                       </p>
                       {mapQuery ? (
-                        <p className="mt-0.5 text-[10px] text-accent">
+                        <p className="mt-0.5 text-xs text-accent">
                           匹配 {matchedFields.length} 个字段
                         </p>
                       ) : null}
@@ -807,7 +807,7 @@ export default function AssetsPage() {
                             />
                           ))}
                           {matchedFields.length > 80 ? (
-                            <span className="text-[10px] text-ink-muted">
+                            <span className="text-xs text-ink-muted">
                               +{matchedFields.length - 80}
                             </span>
                           ) : null}
@@ -817,13 +817,13 @@ export default function AssetsPage() {
                   );
                 })}
                 {assets.length === 0 ? (
-                  <p className="text-[11px] text-ink-muted">
+                  <p className="text-xs text-ink-muted">
                     尚无资产，导入 CSV 或同步连接器后展示。
                   </p>
                 ) : null}
               </div>
               {source.status === "error" && source.last_error ? (
-                <p className="mt-2 border-l-2 border-danger pl-2 text-[11px] text-danger">
+                <p className="mt-2 border-l-2 border-danger pl-2 text-xs text-danger">
                   {source.last_error}
                 </p>
               ) : null}
@@ -922,7 +922,7 @@ export default function AssetsPage() {
           >
             {creating ? "创建中…" : "创建"}
           </button>
-          <p className="w-full text-[11px] leading-5 text-ink-muted">
+          <p className="w-full text-xs leading-5 text-ink-muted">
             凭据不落库：数据库连接器只保存 DSN 所在的环境变量名，DSN 由部署侧注入；同步时按新样例重新识别，人工确认结果不覆盖。
           </p>
         </form>
@@ -957,11 +957,11 @@ export default function AssetsPage() {
               }`}
             >
               {source.name}
-              <span className="ml-2 font-mono text-[11px] opacity-70">
+              <span className="ml-2 font-mono text-xs opacity-70">
                 {source.field_count}
               </span>
               {source.status === "error" ? (
-                <span className="ml-1 font-mono text-[11px] text-danger">!</span>
+                <span className="ml-1 font-mono text-xs text-danger">!</span>
               ) : null}
             </button>
           ))}
@@ -1025,7 +1025,7 @@ export default function AssetsPage() {
                 >
                   {syncsOpen ? "收起同步记录" : "同步记录"}
                 </button>
-                <span className="text-[11px] text-ink-muted">
+                <span className="text-xs text-ink-muted">
                   {activeSource.last_synced_at
                     ? `最近同步 ${new Date(activeSource.last_synced_at).toLocaleString("zh-CN", { hour12: false })}`
                     : "尚未同步"}
@@ -1074,17 +1074,17 @@ export default function AssetsPage() {
 
         {syncsOpen && activeSource && DATABASE_KINDS.has(activeSource.kind) ? (
           <div className="mt-3 border border-line rounded-control bg-surface px-3 py-2">
-            <p className="text-[11px] text-ink-muted">
+            <p className="text-xs text-ink-muted">
               最近 5 次同步（成功与失败都留痕）
             </p>
             {syncs.length === 0 ? (
-              <p className="mt-1 text-[11px] text-ink-muted">暂无同步记录。</p>
+              <p className="mt-1 text-xs text-ink-muted">暂无同步记录。</p>
             ) : (
               <ul className="mt-1 divide-y divide-line">
                 {syncs.map((item) => (
                   <li
                     key={item.id}
-                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-1 text-[11px]"
+                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-1 text-xs"
                   >
                     <span className={item.ok ? "text-ok" : "text-danger"}>
                       {item.ok ? "成功" : "失败"}
@@ -1111,7 +1111,7 @@ export default function AssetsPage() {
         ) : null}
 
         {assetFilter ? (
-          <p className="mt-3 text-[11px] text-ink-muted">
+          <p className="mt-3 text-xs text-ink-muted">
             已按资产筛选：{activeMap?.assets.find((item) => item.id === assetFilter)?.name}
             <button
               type="button"
@@ -1160,7 +1160,7 @@ export default function AssetsPage() {
           </div>
         ) : null}
 
-        <p className="mt-3 text-[11px] leading-5 text-ink-muted">
+        <p className="mt-3 text-xs leading-5 text-ink-muted">
           CSV 列：asset, field 必填，type / comment / sample 可选；sample 多个值用 | 分隔。
           识别按样例值优先、字段名与注释其次，未命中落到「待确认」。
         </p>
@@ -1198,12 +1198,12 @@ export default function AssetsPage() {
                       className="h-3.5 w-3.5 accent-ink"
                     />
                   </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-ink-muted">
+                  <td className="px-4 py-3 font-mono text-xs text-ink-muted">
                     {field.asset_name}
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-mono text-xs text-ink">{field.name}</p>
-                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                    <p className="mt-0.5 text-xs text-ink-muted">
                       {field.data_type || "—"}
                     </p>
                   </td>
@@ -1211,26 +1211,26 @@ export default function AssetsPage() {
                     <p className="truncate" title={field.comment}>
                       {field.comment || "—"}
                     </p>
-                    <p className="mt-0.5 truncate font-mono text-[11px]" title={field.sample}>
+                    <p className="mt-0.5 truncate font-mono text-xs" title={field.sample}>
                       {field.sample || "—"}
                     </p>
                   </td>
                   <td className="px-4 py-3">
                     <span
-                      className={`font-mono text-[11px] ${
+                      className={`font-mono text-xs ${
                         LEVEL_TONE[field.classification.level] ?? "text-ink"
                       }`}
                     >
                       {field.classification.level_label}
                     </span>
-                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                    <p className="mt-0.5 text-xs text-ink-muted">
                       {field.classification.category}
                       {field.classification.rule_id
                         ? ` · ${field.classification.rule_id}`
                         : ""}
                     </p>
                   </td>
-                  <td className="px-4 py-3 text-[11px] text-ink-muted">
+                  <td className="px-4 py-3 text-xs text-ink-muted">
                     {field.classification.source === "manual" ? "人工确认" : "自动识别"}
                     {field.classification.status === "confirmed"
                       ? ` · ${field.classification.reviewed_by || "已确认"}`
@@ -1256,7 +1256,7 @@ export default function AssetsPage() {
                         ))}
                       </select>
                     ) : (
-                      <span className="text-[11px] text-ink-muted">只读</span>
+                      <span className="text-xs text-ink-muted">只读</span>
                     )}
                   </td>
                 </tr>
@@ -1276,7 +1276,7 @@ export default function AssetsPage() {
           </table>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-ink-muted">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-ink-muted">
           <span className="flex flex-wrap items-center gap-2">
             共 {pageTotal} 条 · 第 {pageIndex + 1}/{pageCount} 页
             <label className="flex items-center gap-1 font-sans text-xs">

@@ -543,7 +543,7 @@ export default function OpenApiPage() {
           <section className="mt-8 border border-line rounded-card shadow-card bg-surface px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm text-ink">接入信息</h2>
-              <span className="font-mono text-[11px] text-ink-muted">公开端点 · 无需 API Key</span>
+              <span className="font-mono text-xs text-ink-muted">公开端点 · 无需 API Key</span>
             </div>
             {metaError ? (
               <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">
@@ -711,7 +711,7 @@ export default function OpenApiPage() {
                       <button
                         type="button"
                         onClick={() => void copyKey(created.key)}
-                        className="h-8 border border-ink px-3 text-[11px] text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                        className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
                       >
                         {copied ? "已复制" : "复制"}
                       </button>
@@ -719,7 +719,7 @@ export default function OpenApiPage() {
                     <button
                       type="button"
                       onClick={() => setCreated(null)}
-                      className="mt-2 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                      className="mt-2 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
                     >
                       我已保存，隐藏明文
                     </button>
@@ -778,21 +778,21 @@ export default function OpenApiPage() {
                             <tr className="border-b border-line align-top">
                               <td className="py-3 pr-4 text-xs">
                                 <span className="block text-ink">{item.name || "未命名 Key"}</span>
-                                <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">
+                                <span className="mt-0.5 block font-mono text-xs text-ink-muted">
                                   {item.key_prefix}…
                                 </span>
                                 {item.created_by_email ? (
-                                  <span className="block font-mono text-[11px] text-ink-muted">
+                                  <span className="block font-mono text-xs text-ink-muted">
                                     {item.created_by_email}
                                   </span>
                                 ) : null}
                               </td>
-                              <td className="hidden py-3 pr-4 font-mono text-[11px] text-ink-muted xl:table-cell">
+                              <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted xl:table-cell">
                                 {item.permissions.join(" · ") || "—"}
                               </td>
                               <td className="py-3 pr-4">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+                                  <label className="flex items-center gap-1 text-xs text-ink-muted">
                                     QPS
                                     <input
                                       type="number"
@@ -804,10 +804,10 @@ export default function OpenApiPage() {
                                       }
                                       disabled={revoked}
                                       placeholder="全局"
-                                      className="h-8 w-[72px] border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
+                                      className="h-8 w-[72px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink disabled:opacity-40"
                                     />
                                   </label>
-                                  <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+                                  <label className="flex items-center gap-1 text-xs text-ink-muted">
                                     日额度
                                     <input
                                       type="number"
@@ -819,20 +819,20 @@ export default function OpenApiPage() {
                                       }
                                       disabled={revoked}
                                       placeholder="全局"
-                                      className="h-8 w-[88px] border border-line rounded-control bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-ink disabled:opacity-40"
+                                      className="h-8 w-[88px] border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink disabled:opacity-40"
                                     />
                                   </label>
                                   <button
                                     type="button"
                                     onClick={() => void saveLimits(item)}
                                     disabled={revoked || savingKeyId === item.id}
-                                    className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40 disabled:no-underline"
+                                    className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40 disabled:no-underline"
                                   >
                                     {savingKeyId === item.id ? "保存中…" : "保存"}
                                   </button>
                                 </div>
                               </td>
-                              <td className="hidden py-3 pr-4 font-mono text-[12px] lg:table-cell">
+                              <td className="hidden py-3 pr-4 font-mono text-xs lg:table-cell">
                                 <span className={usageExhausted ? "text-danger" : "text-ink"}>
                                   {item.usage_today}
                                 </span>
@@ -843,39 +843,39 @@ export default function OpenApiPage() {
                                 <button
                                   type="button"
                                   onClick={() => toggleUsageTrend(item.id)}
-                                  className="mt-1 block font-sans text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                                  className="mt-1 block font-sans text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
                                 >
                                   {trendOpen ? "收起趋势" : "趋势"}
                                 </button>
                               </td>
-                              <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                              <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                                 {formatTime(item.last_used_at)}
                               </td>
                               <td className="py-3 pr-4 text-xs">
                                 <span className={state.tone}>{state.label}</span>
                                 {item.expires_at ? (
-                                  <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">
+                                  <span className="mt-0.5 block font-mono text-xs text-ink-muted">
                                     {formatTime(item.expires_at)} 到期
                                   </span>
                                 ) : null}
-                                <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                                <span className="mt-0.5 block font-mono text-xs text-ink-muted lg:hidden">
                                   今日用量 {item.usage_today} /{" "}
                                   {item.daily_limit > 0 ? item.daily_limit : "不限"}
                                 </span>
-                                <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                                <span className="mt-0.5 block font-mono text-xs text-ink-muted lg:hidden">
                                   最近使用 {formatTime(item.last_used_at)}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => toggleUsageTrend(item.id)}
-                                  className="mt-1 block text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink lg:hidden"
+                                  className="mt-1 block text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:hidden"
                                 >
                                   {trendOpen ? "收起趋势" : "用量趋势"}
                                 </button>
                               </td>
                               <td className="py-3 text-xs">
                                 {revoked ? (
-                                  <span className="font-mono text-[11px] text-ink-muted">
+                                  <span className="font-mono text-xs text-ink-muted">
                                     {formatTime(item.revoked_at)} 吊销
                                   </span>
                                 ) : (
@@ -895,7 +895,7 @@ export default function OpenApiPage() {
                                 <td colSpan={7} className="pb-4 pt-2">
                                   <div className="border-l-2 border-accent bg-surface px-4 py-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <p className="text-[11px] text-ink-muted">
+                                      <p className="text-xs text-ink-muted">
                                         按日用量趋势（UTC 日界，缺日计 0）
                                       </p>
                                       <select
@@ -903,7 +903,7 @@ export default function OpenApiPage() {
                                         onChange={(event) =>
                                           changeUsageTrendDays(Number(event.target.value))
                                         }
-                                        className="h-7 border border-line rounded-control bg-surface px-1 font-mono text-[11px] text-ink outline-none focus:border-ink"
+                                        className="h-7 border border-line rounded-control bg-surface px-1 font-mono text-xs text-ink outline-none focus:border-ink"
                                       >
                                         {[7, 30, 90].map((value) => (
                                           <option key={value} value={value}>
@@ -934,7 +934,7 @@ export default function OpenApiPage() {
                                             />
                                           ))}
                                         </div>
-                                        <p className="mt-2 font-mono text-[11px] text-ink-muted">
+                                        <p className="mt-2 font-mono text-xs text-ink-muted">
                                           {trendTotal === 0
                                             ? `近 ${usageTrendDays} 天暂无调用记录`
                                             : `近 ${usageTrendDays} 天合计 ${trendTotal} 次 · 单日峰值 ${trendPeak?.count ?? 0} 次（${trendPeak?.day ?? "—"}）`}
@@ -1102,32 +1102,32 @@ export default function OpenApiPage() {
                   <tbody>
                     {items.map((item) => (
                       <tr key={item.id} className="border-b border-line align-top">
-                        <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                        <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                           {formatTime(item.created_at)}
                         </td>
                         <td className="py-3 pr-4 text-xs">
-                          <span className="font-mono text-[12px] text-ink">
+                          <span className="font-mono text-xs text-ink">
                             {item.method} {item.path}
                           </span>
-                          <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                          <span className="mt-0.5 block font-mono text-xs text-ink-muted lg:hidden">
                             {formatTime(item.created_at)}
                           </span>
                         </td>
                         <td className={`py-3 pr-4 font-mono text-xs ${statusTone(item.status_code)}`}>
                           {item.status_code}
                         </td>
-                        <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted sm:table-cell">
+                        <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted sm:table-cell">
                           {item.duration_ms} ms
                         </td>
-                        <td className="hidden py-3 pr-4 font-mono text-[11px] text-ink-muted xl:table-cell">
+                        <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted xl:table-cell">
                           <span className="block max-w-[18ch] truncate" title={item.key_id}>
                             {item.key_id}
                           </span>
                         </td>
-                        <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted xl:table-cell">
+                        <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted xl:table-cell">
                           {item.ip || "—"}
                         </td>
-                        <td className="hidden py-3 font-mono text-[11px] text-ink-muted 2xl:table-cell">
+                        <td className="hidden py-3 font-mono text-xs text-ink-muted 2xl:table-cell">
                           <span className="block max-w-[20ch] truncate" title={item.trace_id}>
                             {item.trace_id || "—"}
                           </span>

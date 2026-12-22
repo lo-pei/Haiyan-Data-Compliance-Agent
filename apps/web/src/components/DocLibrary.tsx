@@ -8,12 +8,12 @@ import {
   exportAssetMap,
   exportRemediationTasks,
   getUser,
+  listAssistantSessions,
   listDocuments,
   listReviews,
 } from "@/lib/api";
 import {
   docKindByFilename,
-  loadChatSessions,
   loadDocColors,
   type DocColors,
   type DocKind,
@@ -115,15 +115,25 @@ export default function DocLibrary() {
 
   useEffect(() => {
     setColors(loadDocColors());
-    setSessions(
-      loadChatSessions().map((item) => ({ id: item.id, title: item.title || "未命名对话" })),
-    );
     // 未登录或会话缺失时不做请求（避免触发 401 跳登录）
     if (!getUser()) return;
     let cancelled = false;
-    void Promise.allSettled([listReviews(8, 0), listDocuments(8, 0)]).then(
-      ([reviewsRes, docsRes]) => {
+    // 历史对话改由服务端会话提供（CR-369）：跨设备 / 清浏览器后仍可恢复
+    void Promise.allSettled([
+      listAssistantSessions(20, 0),
+      listReviews(8, 0),
+      listDocuments(8, 0),
+    ]).then(
+      ([sessionsRes, reviewsRes, docsRes]) => {
         if (cancelled) return;
+        if (sessionsRes.status === "fulfilled") {
+          setSessions(
+            sessionsRes.value.items.map((item) => ({
+              id: item.id,
+              title: item.title || "未命名对话",
+            })),
+          );
+        }
         if (reviewsRes.status === "fulfilled") {
           setReviews(reviewsRes.value.items.filter((item) => item.status === "completed"));
         }
@@ -339,14 +349,14 @@ export default function DocLibrary() {
                 <path d="M2.2 4.6a1 1 0 0 1 1-1h2.4l1.4 1.4h5.8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1z" />
               </svg>
               <span className="flex-1 truncate">{node.name}</span>
-              <span className="font-mono text-[11px] text-ink-muted">{countFiles(node)}</span>
+              <span className="font-mono text-xs text-ink-muted">{countFiles(node)}</span>
             </button>
             {open ? (
               children.length > 0 ? (
                 <div>{renderNodes(children, depth + 1)}</div>
               ) : (
                 <div
-                  className="py-1 text-[11px] text-ink-muted"
+                  className="py-1 text-xs text-ink-muted"
                   style={{ paddingLeft: 24 + depth * 16 }}
                 >
                   暂无内容

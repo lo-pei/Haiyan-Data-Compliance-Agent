@@ -464,7 +464,7 @@ export default function DeliveriesPage() {
                 })}
               </span>
             </span>
-            <span className="text-[11px]">按当前租户统计</span>
+            <span className="text-xs">按当前租户统计</span>
           </section>
         ) : null}
 
@@ -665,7 +665,7 @@ export default function DeliveriesPage() {
                         {STATUS_LABEL[item.status] ?? item.status}
                       </span>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-4 font-mono text-[11px] text-ink-muted">
+                    <div className="mt-2 flex flex-wrap items-center gap-4 font-mono text-xs text-ink-muted">
                       <span>尝试 {item.attempts} 次</span>
                       <span>创建 {formatTime(item.created_at)}</span>
                       <span>下次 {formatTime(item.next_attempt_at)}</span>
@@ -699,10 +699,10 @@ export default function DeliveriesPage() {
                           <p className="text-xs text-ink-muted">加载详情中…</p>
                         ) : detail ? (
                           <>
-                            <p className="font-mono text-[11px] text-ink-muted">
+                            <p className="font-mono text-xs text-ink-muted">
                               载荷签名 sha256:{detail.payload_digest || "—"}
                             </p>
-                            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-ink">
+                            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-5 text-ink">
                               {JSON.stringify(detail.payload, null, 2)}
                             </pre>
                           </>

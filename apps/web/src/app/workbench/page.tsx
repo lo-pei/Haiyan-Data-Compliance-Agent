@@ -431,7 +431,7 @@ export default function WorkbenchPage() {
         ))}
       </section>
 
-      <section className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[11px] text-ink-muted">
+      <section className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs text-ink-muted">
         <span>平均等待 {formatDuration(stats?.avg_wait_seconds ?? 0)}</span>
         <span>队首等待 {formatDuration(stats?.oldest_wait_seconds ?? 0)}</span>
         <span>近 1 小时完成 {stats?.throughput_1h ?? 0} 次</span>
@@ -701,23 +701,23 @@ export default function WorkbenchPage() {
                     </span>
                   </td>
                   <td className="py-3 pr-4 text-right">
-                    <span className="block font-mono text-[13px] text-ink">
+                    <span className="block font-mono text-xs text-ink">
                       {review.findings_count - review.gap_count}
                     </span>
-                    <span className="block font-mono text-[11px] text-ink-muted">
+                    <span className="block font-mono text-xs text-ink-muted">
                       缺口 {review.gap_count}
                     </span>
                   </td>
-                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted sm:table-cell">
+                  <td className="hidden py-3 pr-4 text-right font-mono text-xs text-ink-muted sm:table-cell">
                     {review.pending_count}
                   </td>
-                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted md:table-cell">
+                  <td className="hidden py-3 pr-4 text-right font-mono text-xs text-ink-muted md:table-cell">
                     {review.accepted_count}
                   </td>
-                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                  <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                     {review.rule_set_version}
                   </td>
-                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                  <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                     {formatTime(review.created_at)}
                   </td>
                   <td className="py-3 text-right">
@@ -926,13 +926,13 @@ export default function WorkbenchPage() {
                       {STATUS_LABEL[document.status] ?? document.status}
                     </span>
                   </td>
-                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted md:table-cell">
+                  <td className="hidden py-3 pr-4 text-right font-mono text-xs text-ink-muted md:table-cell">
                     {document.char_count}
                   </td>
-                  <td className="hidden py-3 pr-4 text-right font-mono text-[13px] text-ink-muted md:table-cell">
+                  <td className="hidden py-3 pr-4 text-right font-mono text-xs text-ink-muted md:table-cell">
                     {document.page_count || "—"}
                   </td>
-                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                  <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                     {formatTime(document.created_at)}
                   </td>
                   <td className="py-3 text-right">

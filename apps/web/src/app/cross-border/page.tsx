@@ -328,12 +328,12 @@ export default function CrossBorderPage() {
           <legend className="text-xs text-ink-muted">
             {question.text}
             {question.advice ? (
-              <span className="ml-2 text-[11px] text-ink-muted/70">{question.advice}</span>
+              <span className="ml-2 text-xs text-ink-muted/70">{question.advice}</span>
             ) : null}
           </legend>
           <div className="mt-2 space-y-1">
             {question.options.map((option) => (
-              <label key={option.key} className="flex items-start gap-2 text-[13px] text-ink">
+              <label key={option.key} className="flex items-start gap-2 text-xs text-ink">
                 <input
                   id={`cb-ex-${option.key}`}
                   type="checkbox"
@@ -364,7 +364,7 @@ export default function CrossBorderPage() {
               value={textValue}
               maxLength={question.max_length ?? 500}
               onChange={(event) => setSingle(question.id, event.target.value)}
-              className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
+              className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-xs leading-6 text-ink outline-none focus:border-ink"
             />
           ) : (
             <input
@@ -399,7 +399,7 @@ export default function CrossBorderPage() {
           ))}
         </select>
         {question.advice ? (
-          <p className="mt-1 text-[11px] leading-5 text-ink-muted/80">{question.advice}</p>
+          <p className="mt-1 text-xs leading-5 text-ink-muted/80">{question.advice}</p>
         ) : null}
       </div>
     );
@@ -459,7 +459,7 @@ export default function CrossBorderPage() {
               {template.questions.map((question) => renderQuestion(question))}
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[11px] leading-5 text-ink-muted">
+              <p className="text-xs leading-5 text-ink-muted">
                 必答项未填完将保存为草稿（不给出确定路径）。豁免只免于三类申报程序，不免除告知、单独同意与影响评估义务。
               </p>
               <button
@@ -560,7 +560,7 @@ export default function CrossBorderPage() {
                     <span className="block max-w-[36ch] truncate text-sm text-ink">
                       {item.title}
                     </span>
-                    <span className="font-mono text-[11px] text-ink-muted">
+                    <span className="font-mono text-xs text-ink-muted">
                       规则 {item.rule_version} · v{item.version}
                     </span>
                   </td>
@@ -576,7 +576,7 @@ export default function CrossBorderPage() {
                       {item.status === "completed" ? "已完成" : "草稿"}
                     </span>
                   </td>
-                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                  <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                     {formatTime(item.created_at)}
                   </td>
                   <td className="py-3 text-right">
@@ -669,7 +669,7 @@ export default function CrossBorderPage() {
             <div>
               <h2 className="font-serif text-xl text-ink">{selected.title}</h2>
               <p className="mt-1 text-sm text-ink">{selected.route_label || "待补充必答项"}</p>
-              <p className="mt-1 font-mono text-[11px] text-ink-muted">
+              <p className="mt-1 font-mono text-xs text-ink-muted">
                 v{selected.version} · 问卷 {selected.questionnaire_version} · 规则{" "}
                 {selected.rule_version} ·{" "}
                 {selected.status === "completed" ? "已完成" : "草稿"}
@@ -750,7 +750,7 @@ export default function CrossBorderPage() {
               ) : (
                 <>
                   <div className="mt-3 overflow-x-auto">
-                    <table className="w-full border-collapse border-t border-line text-left text-[13px]">
+                    <table className="w-full border-collapse border-t border-line text-left text-xs">
                       <thead>
                         <tr className="text-xs text-ink-muted">
                           <th className="py-2 pr-3 font-normal">问题</th>
@@ -779,7 +779,7 @@ export default function CrossBorderPage() {
                       </tbody>
                     </table>
                   </div>
-                  <p className="mt-2 text-[11px] text-ink-muted">
+                  <p className="mt-2 text-xs text-ink-muted">
                     另有 {comparison.unchanged} 题未变化；自填文本超过 80 字只显示前 80 字。
                   </p>
                 </>
@@ -790,7 +790,7 @@ export default function CrossBorderPage() {
           {selected.missing.length > 0 ? (
             <div className="mt-4 border-l-2 border-warn pl-3">
               <p className="text-xs text-warn">待补充必答项（草稿不给出确定路径）</p>
-              <ul className="mt-1 list-inside list-disc text-[13px] text-ink">
+              <ul className="mt-1 list-inside list-disc text-xs text-ink">
                 {selected.missing.map((entry) => (
                   <li key={entry.id}>{entry.text}</li>
                 ))}
@@ -801,7 +801,7 @@ export default function CrossBorderPage() {
           {selected.boundary_notes.length > 0 ? (
             <div className="mt-4 border-l-2 border-warn pl-3">
               <p className="text-xs text-warn">边界与提示</p>
-              <ul className="mt-1 space-y-1 text-[13px] leading-6 text-ink">
+              <ul className="mt-1 space-y-1 text-xs leading-6 text-ink">
                 {selected.boundary_notes.map((note) => (
                   <li key={note}>· {note}</li>
                 ))}
@@ -811,7 +811,7 @@ export default function CrossBorderPage() {
 
           <div className="mt-6">
             <h3 className="text-xs uppercase tracking-wider text-ink-muted">义务清单</h3>
-            <table className="mt-2 w-full border-collapse text-left text-[13px]">
+            <table className="mt-2 w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-line text-xs text-ink-muted">
                   <th className="py-2 pr-3 font-normal">义务</th>
@@ -826,7 +826,7 @@ export default function CrossBorderPage() {
                     <td className="py-2 pr-3 text-ink">
                       {item.title}
                       {item.advice ? (
-                        <span className="mt-1 block text-[11px] leading-5 text-ink-muted">
+                        <span className="mt-1 block text-xs leading-5 text-ink-muted">
                           {item.advice}
                         </span>
                       ) : null}
@@ -856,7 +856,7 @@ export default function CrossBorderPage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div>
               <h3 className="text-xs uppercase tracking-wider text-ink-muted">判定依据</h3>
-              <ul className="mt-2 space-y-1 text-[13px] leading-6 text-ink">
+              <ul className="mt-2 space-y-1 text-xs leading-6 text-ink">
                 {selected.citations.map((citation) => (
                   <li key={citation.code}>
                     <span className="text-ink">
@@ -870,7 +870,7 @@ export default function CrossBorderPage() {
             </div>
             <div>
               <h3 className="text-xs uppercase tracking-wider text-ink-muted">结论</h3>
-              <pre className="mt-2 whitespace-pre-wrap font-sans text-[13px] leading-6 text-ink">
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-6 text-ink">
                 {selected.conclusion}
               </pre>
             </div>

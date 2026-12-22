@@ -630,14 +630,14 @@ export default function AuditPage() {
                 <tbody>
                   {items.map((item) => (
                     <tr key={item.id} className="border-b border-line align-top">
-                      <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                      <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                         {formatTime(item.created_at)}
                       </td>
                       <td className="py-3 pr-4 text-xs">
                         <span className={EVENT_COLOR[item.event] ?? "text-ink"}>
                           {EVENT_LABEL[item.event] ?? item.event}
                         </span>
-                        <span className="mt-0.5 block font-mono text-[11px] text-ink-muted lg:hidden">
+                        <span className="mt-0.5 block font-mono text-xs text-ink-muted lg:hidden">
                           {formatTime(item.created_at)}
                         </span>
                       </td>
@@ -646,15 +646,15 @@ export default function AuditPage() {
                           {item.actor_email || "—"}
                         </span>
                         {item.actor_id ? (
-                          <span className="block max-w-[28ch] truncate font-mono text-[11px] text-ink-muted">
+                          <span className="block max-w-[28ch] truncate font-mono text-xs text-ink-muted">
                             {item.actor_id}
                           </span>
                         ) : null}
                       </td>
-                      <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted sm:table-cell">
+                      <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted sm:table-cell">
                         {item.ip || "—"}
                       </td>
-                      <td className="hidden py-3 font-mono text-[11px] text-ink-muted xl:table-cell">
+                      <td className="hidden py-3 font-mono text-xs text-ink-muted xl:table-cell">
                         <span
                           className="block max-w-[46ch] truncate"
                           title={summarize(item.detail)}

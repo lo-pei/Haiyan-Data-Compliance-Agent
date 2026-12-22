@@ -154,7 +154,7 @@ const APPROVER_SEVERITIES = [
 ] as const;
 
 const RULE_INPUT =
-  "mt-1 h-9 w-full border border-line bg-paper px-2 text-[13px] text-ink outline-none focus:border-ink";
+  "mt-1 h-9 w-full border border-line bg-paper px-2 text-xs text-ink outline-none focus:border-ink";
 
 type RuleForm = {
   id: string;
@@ -1434,7 +1434,7 @@ export default function ReportSettingsPage() {
 
             <div className="border-t border-line pt-5">
               <p className="text-xs text-ink-muted">分模板抬头（可选）</p>
-              <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+              <p className="mt-1 text-xs leading-5 text-ink-muted">
                 为单套模板设置标题或保密声明，留空则沿用上方的通用配置；机构名称三套模板共用。
               </p>
               <div className="mt-3 space-y-3">
@@ -1505,7 +1505,7 @@ export default function ReportSettingsPage() {
           默认值来自部署配置 `IDCA_REPORT_ORG_NAME` / `IDCA_REPORT_TITLE` /
           `IDCA_REPORT_CONFIDENTIAL`。本页保存的是租户覆盖值，清空某项后回落到全局配置。
         </p>
-        <p className="mt-2 font-mono text-[11px]">
+        <p className="mt-2 font-mono text-xs">
           最近操作人 {saved?.updated_by || "—"}
         </p>
       </section>
@@ -1513,7 +1513,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">封面附加文案</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {reportCover
               ? reportCover.cover === null
                 ? "未配置"
@@ -1554,7 +1554,7 @@ export default function ReportSettingsPage() {
                 className="mt-1.5 w-full border border-line rounded-control bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink"
               />
             </label>
-            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+            <p className="font-mono text-xs leading-5 text-ink-muted">
               生效：
               {reportCover &&
               (reportCover.effective_cover.recipient ||
@@ -1594,7 +1594,7 @@ export default function ReportSettingsPage() {
               >
                 清空封面文案
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {reportCover?.updated_by || "—"}
               </span>
             </div>
@@ -1605,7 +1605,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">Word 报告版式</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {wordLayout
               ? wordLayout.layout === null
                 ? "未配置"
@@ -1642,14 +1642,14 @@ export default function ReportSettingsPage() {
                     }
                   >
                     <span className="block text-xs text-ink">{option.label}</span>
-                    <span className="mt-1 block text-[11px] leading-4 text-ink-muted">
+                    <span className="mt-1 block text-xs leading-4 text-ink-muted">
                       {option.description}
                     </span>
                   </button>
                 );
               })}
             </div>
-            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+            <p className="font-mono text-xs leading-5 text-ink-muted">
               生效：
               {(wordLayout?.options ?? []).find(
                 (option) => option.key === wordLayout?.effective_layout,
@@ -1676,7 +1676,7 @@ export default function ReportSettingsPage() {
               >
                 {wordLayoutBusy ? "保存中…" : "保存版式"}
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {wordLayout?.updated_by || "—"}
               </span>
             </div>
@@ -1687,7 +1687,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">附件存储上限</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {limits
               ? `生效：配额 ${
                   limits.effective_quota_mb > 0
@@ -1703,7 +1703,7 @@ export default function ReportSettingsPage() {
           整改任务附件按租户累计计量。留空表示跟随部署全局配置，填 0 表示不限制；保存后立即对新上传生效。
         </p>
         {attachmentUsage ? (
-          <p className="mt-1 font-mono text-[11px] text-ink-muted">
+          <p className="mt-1 font-mono text-xs text-ink-muted">
             当前已用 {formatUsageBytes(attachmentUsage.used_bytes)} · 附件{" "}
             {attachmentUsage.attachment_count} 个
             {attachmentUsage.quota_bytes
@@ -1774,7 +1774,7 @@ export default function ReportSettingsPage() {
               >
                 清空覆盖（回落全局）
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {limits?.updated_by || "—"}
               </span>
             </div>
@@ -1785,7 +1785,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">重开次数上限</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {reopenLimit
               ? `生效：${
                   reopenLimit.effective_limit > 0
@@ -1845,7 +1845,7 @@ export default function ReportSettingsPage() {
               >
                 清空覆盖（回落全局）
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {reopenLimit?.updated_by || "—"}
               </span>
             </div>
@@ -1856,7 +1856,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">重开审批</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {reopenApproval
               ? reopenApproval.required === null
                 ? `跟随全局（${reopenApproval.global_required ? "需审批" : "直接重开"}）`
@@ -1907,7 +1907,7 @@ export default function ReportSettingsPage() {
               >
                 {reopenApprovalBusy ? "保存中…" : "保存重开审批"}
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {reopenApproval?.updated_by || "—"}
               </span>
             </div>
@@ -1918,7 +1918,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">自动会签人</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {approvers
               ? approvers.by_severity === null
                 ? "跟随部署全局配置"
@@ -1958,7 +1958,7 @@ export default function ReportSettingsPage() {
                 </label>
               ))}
             </div>
-            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+            <p className="font-mono text-xs leading-5 text-ink-muted">
               生效：高危{" "}
               {approvers?.effective_by_severity.high.join("、") || "不自动带出"} · 中危{" "}
               {approvers?.effective_by_severity.medium.join("、") || "不自动带出"} · 低危{" "}
@@ -1991,7 +1991,7 @@ export default function ReportSettingsPage() {
               >
                 清空覆盖（回落全局）
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {approvers?.updated_by || "—"}
               </span>
             </div>
@@ -2002,7 +2002,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">法规更新会签人</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {lawApprovers
               ? lawApprovers.by_law === null
                 ? "未配置，不自动带出"
@@ -2085,7 +2085,7 @@ export default function ReportSettingsPage() {
             >
               新增法规
             </button>
-            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+            <p className="font-mono text-xs leading-5 text-ink-muted">
               生效：
               {Object.entries(lawApprovers?.effective_by_law ?? {})
                 .map(([code, emails]) => `${code} → ${emails.join("、")}`)
@@ -2118,7 +2118,7 @@ export default function ReportSettingsPage() {
               >
                 清除覆盖
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {lawApprovers?.updated_by || "—"}
               </span>
             </div>
@@ -2129,7 +2129,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">审批组</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {approvalGroups
               ? approvalGroups.groups === null
                 ? "未配置"
@@ -2212,7 +2212,7 @@ export default function ReportSettingsPage() {
             >
               新增审批组
             </button>
-            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+            <p className="font-mono text-xs leading-5 text-ink-muted">
               生效：
               {(approvalGroups?.effective_groups ?? [])
                 .map((group) => `${group.name} → ${group.members.join("、")}`)
@@ -2245,7 +2245,7 @@ export default function ReportSettingsPage() {
               >
                 清空审批组
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {approvalGroups?.updated_by || "—"}
               </span>
             </div>
@@ -2256,7 +2256,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">整改告警接收人</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {alertRecipients
               ? alertRecipients.by_severity === null
                 ? "跟随部署全局配置"
@@ -2298,7 +2298,7 @@ export default function ReportSettingsPage() {
                 </label>
               ))}
             </div>
-            <p className="font-mono text-[11px] leading-5 text-ink-muted">
+            <p className="font-mono text-xs leading-5 text-ink-muted">
               生效：高危{" "}
               {alertRecipients?.effective_by_severity.high.join("、") || "空（邮件回落责任人）"}{" "}
               · 中危{" "}
@@ -2333,7 +2333,7 @@ export default function ReportSettingsPage() {
               >
                 清空覆盖（回落全局）
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {alertRecipients?.updated_by || "—"}
               </span>
             </div>
@@ -2344,7 +2344,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">整改通知邮件模板</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {emailTemplates
               ? emailTemplates.templates === null
                 ? "跟随内置默认模板"
@@ -2365,7 +2365,7 @@ export default function ReportSettingsPage() {
               <div key={item.value} className="border border-line rounded-card shadow-card bg-paper px-4 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-ink">{item.label}</span>
-                  <span className="font-mono text-[11px] text-ink-muted">
+                  <span className="font-mono text-xs text-ink-muted">
                     可用占位符：
                     {(emailTemplates?.placeholders[item.value] ?? []).join("、") || "—"}
                   </span>
@@ -2417,13 +2417,13 @@ export default function ReportSettingsPage() {
                 </div>
                 {emailTemplatePreview?.event === item.value ? (
                   <div className="mt-2 border border-line rounded-control bg-surface px-3 py-2">
-                    <p className="text-[11px] tracking-wider text-ink-muted">
+                    <p className="text-xs tracking-wider text-ink-muted">
                       预览（固定样例任务，未发送）
                     </p>
                     <p className="mt-1 text-sm text-ink">
                       {emailTemplatePreview.subject}
                     </p>
-                    <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-ink">
+                    <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-xs leading-5 text-ink">
                       {emailTemplatePreview.body}
                     </pre>
                   </div>
@@ -2457,7 +2457,7 @@ export default function ReportSettingsPage() {
               >
                 清空覆盖（回落默认）
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {emailTemplates?.updated_by || "—"}
               </span>
             </div>
@@ -2494,7 +2494,7 @@ export default function ReportSettingsPage() {
               >
                 {emailTemplateTestBusy ? "发送中…" : "测试发送"}
               </button>
-              <span className="pb-2 font-mono text-[11px] text-ink-muted">
+              <span className="pb-2 font-mono text-xs text-ink-muted">
                 使用当前生效模板发送样例任务
               </span>
             </div>
@@ -2515,7 +2515,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">安全事件通知邮件模板</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {incidentTemplate
               ? incidentTemplate.template === null
                 ? "跟随内置默认模板"
@@ -2597,17 +2597,17 @@ export default function ReportSettingsPage() {
               >
                 清空覆盖（回落默认）
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {incidentTemplate?.updated_by || "—"}
               </span>
             </div>
             {incidentPreview ? (
               <div className="border border-line rounded-control bg-paper px-3 py-2">
-                <p className="text-[11px] tracking-wider text-ink-muted">
+                <p className="text-xs tracking-wider text-ink-muted">
                   预览（固定样例事件，未发送）
                 </p>
                 <p className="mt-1 text-sm text-ink">{incidentPreview.subject}</p>
-                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-5 text-ink">
+                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-xs leading-5 text-ink">
                   {incidentPreview.body}
                 </pre>
               </div>
@@ -2631,7 +2631,7 @@ export default function ReportSettingsPage() {
               >
                 {incidentTestBusy ? "发送中…" : "测试发送"}
               </button>
-              <span className="pb-2 font-mono text-[11px] text-ink-muted">
+              <span className="pb-2 font-mono text-xs text-ink-muted">
                 使用当前生效模板发送样例事件
               </span>
             </div>
@@ -2652,7 +2652,7 @@ export default function ReportSettingsPage() {
       <section className="mt-6 max-w-[720px] border border-line rounded-card shadow-card bg-surface px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-sm text-ink">分级矩阵</h2>
-          <p className="font-mono text-[11px] text-ink-muted">
+          <p className="font-mono text-xs text-ink-muted">
             {matrixData ? `当前版本 ${matrixData.version}` : "—"}
           </p>
         </div>
@@ -2688,7 +2688,7 @@ export default function ReportSettingsPage() {
                 <p className="mt-1 text-xs leading-5 text-ink-muted">
                   {selectedMatrix.description}
                 </p>
-                <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                <p className="mt-1 font-mono text-xs text-ink-muted">
                   {selectedMatrix.standard} · {selectedMatrix.rule_count} 条规则 · 版本{" "}
                   {selectedMatrix.version}
                 </p>
@@ -2715,7 +2715,7 @@ export default function ReportSettingsPage() {
               >
                 {matrixBusy ? "切换中…" : "保存矩阵"}
               </button>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 最近操作人 {matrixData?.updated_by || "—"}
               </span>
             </div>
@@ -2732,7 +2732,7 @@ export default function ReportSettingsPage() {
                   新增规则
                 </button>
               </div>
-              <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+              <p className="mt-1 text-xs leading-5 text-ink-muted">
                 每条按 <span className="font-mono">regex</span> 匹配样例值、
                 <span className="font-mono">keywords</span>（逗号或顿号分隔）匹配字段名与注释；
                 命中优先于内置规则，之后的导入与同步都会生效。
@@ -2749,12 +2749,12 @@ export default function ReportSettingsPage() {
                       className={`rounded-control border border-line p-3 ${rule.enabled ? "" : "opacity-60"}`}
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <span className="font-mono text-[11px] text-ink-muted">
+                        <span className="font-mono text-xs text-ink-muted">
                           规则 {index + 1}
                           {rule.enabled ? "" : "（已停用）"}
                         </span>
                         <div className="flex items-center gap-3">
-                          <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+                          <label className="flex items-center gap-1 text-xs text-ink-muted">
                             <input
                               type="checkbox"
                               checked={rule.enabled}
@@ -2768,14 +2768,14 @@ export default function ReportSettingsPage() {
                           <button
                             type="button"
                             onClick={() => removeRule(index)}
-                            className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-danger"
+                            className="text-xs text-ink-muted underline underline-offset-4 hover:text-danger"
                           >
                             删除
                           </button>
                         </div>
                       </div>
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                        <label className="block text-[11px] text-ink-muted">
+                        <label className="block text-xs text-ink-muted">
                           规则 ID
                           <input
                             value={rule.id}
@@ -2787,7 +2787,7 @@ export default function ReportSettingsPage() {
                             className={RULE_INPUT}
                           />
                         </label>
-                        <label className="block text-[11px] text-ink-muted">
+                        <label className="block text-xs text-ink-muted">
                           名称（可选）
                           <input
                             value={rule.name}
@@ -2798,7 +2798,7 @@ export default function ReportSettingsPage() {
                             className={RULE_INPUT}
                           />
                         </label>
-                        <label className="block text-[11px] text-ink-muted">
+                        <label className="block text-xs text-ink-muted">
                           类别
                           <input
                             value={rule.category}
@@ -2809,7 +2809,7 @@ export default function ReportSettingsPage() {
                             className={RULE_INPUT}
                           />
                         </label>
-                        <label className="block text-[11px] text-ink-muted">
+                        <label className="block text-xs text-ink-muted">
                           级别
                           <select
                             value={rule.level}
@@ -2827,7 +2827,7 @@ export default function ReportSettingsPage() {
                             ))}
                           </select>
                         </label>
-                        <label className="block text-[11px] text-ink-muted">
+                        <label className="block text-xs text-ink-muted">
                           正则（匹配样例值，可留空）
                           <input
                             value={rule.regex}
@@ -2836,10 +2836,10 @@ export default function ReportSettingsPage() {
                             onChange={(event) =>
                               updateRule(index, { regex: event.target.value })
                             }
-                            className={`${RULE_INPUT} font-mono text-[12px]`}
+                            className={`${RULE_INPUT} font-mono text-xs`}
                           />
                         </label>
-                        <label className="block text-[11px] text-ink-muted">
+                        <label className="block text-xs text-ink-muted">
                           置信度（0–1）
                           <input
                             value={rule.confidence}
@@ -2847,11 +2847,11 @@ export default function ReportSettingsPage() {
                             onChange={(event) =>
                               updateRule(index, { confidence: event.target.value })
                             }
-                            className={`${RULE_INPUT} font-mono text-[12px]`}
+                            className={`${RULE_INPUT} font-mono text-xs`}
                           />
                         </label>
                       </div>
-                      <label className="mt-2 block text-[11px] text-ink-muted">
+                      <label className="mt-2 block text-xs text-ink-muted">
                         关键词（逗号或顿号分隔，可留空）
                         <input
                           value={rule.keywordsText}
@@ -2884,7 +2884,7 @@ export default function ReportSettingsPage() {
                 >
                   {rulesBusy ? "保存中…" : "保存规则"}
                 </button>
-                <span className="text-[11px] text-ink-muted">
+                <span className="text-xs text-ink-muted">
                   共 {rules.length} 条，已保存 {matrixData?.custom_rules.length ?? 0} 条
                 </span>
               </div>
@@ -2892,10 +2892,10 @@ export default function ReportSettingsPage() {
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-xs text-ink-muted">命中测试</span>
-                  <span className="text-[11px] text-ink-muted">按已保存的规则试跑，不写库</span>
+                  <span className="text-xs text-ink-muted">按已保存的规则试跑，不写库</span>
                 </div>
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                  <label className="block text-[11px] text-ink-muted">
+                  <label className="block text-xs text-ink-muted">
                     字段名
                     <input
                       value={testName}
@@ -2905,7 +2905,7 @@ export default function ReportSettingsPage() {
                       className={RULE_INPUT}
                     />
                   </label>
-                  <label className="block text-[11px] text-ink-muted">
+                  <label className="block text-xs text-ink-muted">
                     注释（可选）
                     <input
                       value={testComment}
@@ -2915,14 +2915,14 @@ export default function ReportSettingsPage() {
                       className={RULE_INPUT}
                     />
                   </label>
-                  <label className="block text-[11px] text-ink-muted">
+                  <label className="block text-xs text-ink-muted">
                     样例值（可选）
                     <input
                       value={testSample}
                       aria-label="命中测试样例值"
                       maxLength={200}
                       onChange={(event) => setTestSample(event.target.value)}
-                      className={`${RULE_INPUT} font-mono text-[12px]`}
+                      className={`${RULE_INPUT} font-mono text-xs`}
                     />
                   </label>
                 </div>
@@ -2934,7 +2934,7 @@ export default function ReportSettingsPage() {
                 {testResult ? (
                   <p
                     aria-label="命中测试结果"
-                    className="mt-2 border-l-2 border-line pl-3 text-[11px] leading-5 text-ink-muted"
+                    className="mt-2 border-l-2 border-line pl-3 text-xs leading-5 text-ink-muted"
                   >
                     来源 {RULE_SOURCE_LABEL[testResult.source] ?? testResult.source} · 级别{" "}
                     {RULE_LEVELS.find((item) => item.value === testResult.level)?.label ??
@@ -2960,12 +2960,12 @@ export default function ReportSettingsPage() {
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-xs text-ink-muted">规则变更历史</span>
-                  <span className="font-mono text-[11px] text-ink-muted">
+                  <span className="font-mono text-xs text-ink-muted">
                     共 {ruleHistoryTotal} 版 · 最近在前
                   </span>
                 </div>
                 {ruleHistory.length === 0 ? (
-                  <p className="mt-2 text-[11px] text-ink-muted">
+                  <p className="mt-2 text-xs text-ink-muted">
                     保存规则后在此留档，每次内容变化记一版。
                   </p>
                 ) : (
@@ -2973,17 +2973,17 @@ export default function ReportSettingsPage() {
                     {ruleHistory.map((item) => (
                       <li key={`${item.version}-${item.created_at}`} className="py-2">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span className="text-[13px] text-ink">
+                          <span className="text-xs text-ink">
                             第 {item.version} 版 · {item.rule_count} 条规则
                           </span>
-                          <span className="font-mono text-[11px] text-ink-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             {formatTime(item.created_at)}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-ink-muted">
+                        <p className="mt-1 text-xs text-ink-muted">
                           {item.actor_email || "—"} · 矩阵 {item.matrix_id || "—"}
                         </p>
-                        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                           {(["added", "changed", "removed"] as const).map((action) => {
                             const changed = item.changes.filter(
                               (change) => change.action === action,
@@ -3003,7 +3003,7 @@ export default function ReportSettingsPage() {
                           type="button"
                           disabled={restoringVersion > 0 || previewingVersion > 0}
                           onClick={() => void previewRuleVersion(item.version)}
-                          className="mt-1 text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
+                          className="mt-1 text-xs text-ink-muted underline underline-offset-4 hover:text-ink disabled:opacity-40"
                         >
                           {previewingVersion === item.version
                             ? "加载预览中…"
@@ -3019,17 +3019,17 @@ export default function ReportSettingsPage() {
                               {restorePreview.target_rule_count} 条规则
                             </p>
                             {restorePreview.matrix_changed ? (
-                              <p className="mt-1 text-[11px] leading-5 text-warn">
+                              <p className="mt-1 text-xs leading-5 text-warn">
                                 该版本保存时使用矩阵 {restorePreview.target_matrix_id || "—"}
                                 ，当前为 {restorePreview.current_matrix_id || "—"}；恢复只改自定义规则，不切换当前矩阵。
                               </p>
                             ) : null}
                             {restorePreview.changes.length === 0 ? (
-                              <p className="mt-1 text-[11px] text-ink-muted">
+                              <p className="mt-1 text-xs text-ink-muted">
                                 当前规则与该版本一致，恢复不会改变规则内容（仍会记一版历史）。
                               </p>
                             ) : (
-                              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                                 {(["added", "changed", "removed"] as const).map((action) => {
                                   const changed = restorePreview.changes.filter(
                                     (change) => change.action === action,
@@ -3061,7 +3061,7 @@ export default function ReportSettingsPage() {
                               <button
                                 type="button"
                                 onClick={() => setRestorePreview(null)}
-                                className="text-[11px] text-ink-muted underline underline-offset-4 hover:text-ink"
+                                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
                               >
                                 取消
                               </button>

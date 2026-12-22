@@ -576,7 +576,7 @@ export default function ProductReviewPage() {
     const label = markDraft.kind === "ack" ? "已处理" : "忽略";
     return (
       <div className="mt-2 w-full border border-line rounded-control px-3 py-2">
-        <label className="text-[11px] text-ink-muted" htmlFor="mark-reason-input">
+        <label className="text-xs text-ink-muted" htmlFor="mark-reason-input">
           {markDraft.kind === "ack" ? "处理说明" : "忽略原因"}（可选，≤200
           字，将随标记保存并写入报告）
         </label>
@@ -587,14 +587,14 @@ export default function ProductReviewPage() {
           rows={2}
           onChange={(event) => setMarkReason(event.target.value)}
           placeholder="记录判定依据，便于后续审计追溯"
-          className="mt-1 w-full border border-line rounded-control bg-surface px-2 py-1 text-[13px] text-ink"
+          className="mt-1 w-full border border-line rounded-control bg-surface px-2 py-1 text-xs text-ink"
         />
         <div className="mt-1 flex justify-end gap-3">
           <button
             type="button"
             disabled={markSubmitBusy}
             onClick={() => void submitMarkDraft()}
-            className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
+            className="text-xs text-accent underline underline-offset-4 disabled:opacity-40"
           >
             {markSubmitBusy ? "提交中…" : `确认标记${label}`}
           </button>
@@ -602,7 +602,7 @@ export default function ProductReviewPage() {
             type="button"
             disabled={markSubmitBusy}
             onClick={closeMarkDraft}
-            className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+            className="text-xs text-ink-muted underline underline-offset-4 disabled:opacity-40"
           >
             取消
           </button>
@@ -739,11 +739,11 @@ export default function ProductReviewPage() {
             value={pastedText}
             onChange={(event) => setPastedText(event.target.value)}
             placeholder="粘贴产品页可读正文、产品介绍或隐私政策文本；基于粘贴文本时无法观测页面结构。"
-            className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-[13px] leading-6 text-ink outline-none focus:border-ink"
+            className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-xs leading-6 text-ink outline-none focus:border-ink"
           />
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[11px] leading-5 text-ink-muted">
+          <p className="text-xs leading-5 text-ink-muted">
             仅抓取公开页面，不执行 JS、不带登录态；单页上限 2 MB。无隐私政策入口将直接判定为「发现高风险项」。
           </p>
           <button
@@ -889,7 +889,7 @@ export default function ProductReviewPage() {
                     <span className="block max-w-[32ch] truncate text-sm text-ink">
                       {item.title}
                     </span>
-                    <span className="font-mono text-[11px] text-ink-muted">
+                    <span className="font-mono text-xs text-ink-muted">
                       {item.source_kind === "pasted" ? "粘贴正文" : "在线抓取"} ·{" "}
                       <span className={STATUS_COLOR[item.status] ?? ""}>
                         {STATUS_LABEL[item.status] ?? item.status}
@@ -910,7 +910,7 @@ export default function ProductReviewPage() {
                   <td className="hidden py-3 pr-4 text-xs text-ink-muted lg:table-cell">
                     {REVIEWER_LABEL[item.reviewer_status] ?? item.reviewer_status}
                   </td>
-                  <td className="hidden py-3 pr-4 font-mono text-[12px] text-ink-muted lg:table-cell">
+                  <td className="hidden py-3 pr-4 font-mono text-xs text-ink-muted lg:table-cell">
                     {formatTime(item.created_at)}
                   </td>
                   <td className="py-3 text-right">
@@ -1093,7 +1093,7 @@ export default function ProductReviewPage() {
             </div>
           </dl>
           {selected.policy_url ? (
-            <p className="mt-2 truncate font-mono text-[11px] text-ink-muted">
+            <p className="mt-2 truncate font-mono text-xs text-ink-muted">
               政策地址：{selected.policy_url}
             </p>
           ) : null}
@@ -1102,7 +1102,7 @@ export default function ProductReviewPage() {
             <h3 className="text-xs uppercase tracking-wider text-ink-muted">
               页面可观测事实
             </h3>
-            <table className="mt-2 w-full border-collapse text-left text-[13px]">
+            <table className="mt-2 w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-line text-xs text-ink-muted">
                   <th className="py-2 pr-3 font-normal">观测项</th>
@@ -1128,7 +1128,7 @@ export default function ProductReviewPage() {
                 ))}
               </tbody>
             </table>
-            <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+            <p className="mt-2 text-xs leading-5 text-ink-muted">
               观测为启发式：{observationsByKey[0]?.heuristic ?? ""}
               {observationsByKey.length > 0 ? " 等。" : ""}报告附录逐项列出方法与误报提示。
             </p>
@@ -1140,7 +1140,7 @@ export default function ProductReviewPage() {
                 隐私政策内容审查
               </h3>
               {selected.review_summary ? (
-                <div className="mt-2 text-[13px] leading-7 text-ink">
+                <div className="mt-2 text-xs leading-7 text-ink">
                   <p>
                     结论 {selected.review_summary.findings_count} 条（高{" "}
                     {selected.review_summary.high} / 中 {selected.review_summary.medium} / 低{" "}
@@ -1157,7 +1157,7 @@ export default function ProductReviewPage() {
                   ) : null}
                 </div>
               ) : (
-                <p className="mt-2 text-[13px] leading-7 text-ink-muted">
+                <p className="mt-2 text-xs leading-7 text-ink-muted">
                   未发现可审查的隐私政策文本，内容审查未执行。建议补充公开可访问的隐私政策后重新发起。
                 </p>
               )}
@@ -1180,7 +1180,7 @@ export default function ProductReviewPage() {
                   {reviewerBusy ? "复核中…" : "发起独立复核"}
                 </button>
               </div>
-              <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+              <p className="mt-2 text-xs leading-5 text-ink-muted">
                 复核由独立 AI 角色完成：只出意见（支持/质疑/补充），不改变主结论、不否决报告；最终裁决人为合规人员。
                 需在服务端开启 IDCA_REVIEWER_ENABLED。
               </p>
@@ -1193,13 +1193,13 @@ export default function ProductReviewPage() {
                     对比最近两次复核：{formatTime(previousRun.createdAt)} →{" "}
                     {formatTime(latestRun.createdAt)}
                   </summary>
-                  <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+                  <p className="mt-2 text-xs leading-5 text-ink-muted">
                     上次 {previousRun.notes.length} 条（{previousRun.model || "—"}）→ 本次{" "}
                     {latestRun.notes.length} 条（{latestRun.model || "—"}）；新增{" "}
                     {runDiff.added.length}、不再提出 {runDiff.resolved.length}、立场变化{" "}
                     {runDiff.changed.length}、延续 {runDiff.same.length}。
                   </p>
-                  <ul className="mt-1 space-y-1 text-[11px] leading-5">
+                  <ul className="mt-1 space-y-1 text-xs leading-5">
                     {runDiff.added.length ? (
                       <li className="text-warn">新增：{runDiff.added.join("、")}</li>
                     ) : null}
@@ -1221,7 +1221,7 @@ export default function ProductReviewPage() {
                     runDiff.resolved.length +
                     runDiff.changed.length ===
                   0 ? (
-                    <p className="mt-1 text-[11px] text-ink-muted">
+                    <p className="mt-1 text-xs text-ink-muted">
                       两次复核的目标与立场一致。
                     </p>
                   ) : null}
@@ -1231,7 +1231,7 @@ export default function ProductReviewPage() {
                 <p className="mt-2 text-xs text-danger">{selected.reviewer_error}</p>
               ) : null}
               {noteGroups.length === 0 ? (
-                <p className="mt-2 text-[13px] text-ink-muted">尚未执行独立复核。</p>
+                <p className="mt-2 text-xs text-ink-muted">尚未执行独立复核。</p>
               ) : (
                 noteGroups.map((group, groupIndex) => (
                   <details
@@ -1288,7 +1288,7 @@ export default function ProductReviewPage() {
                                     null,
                                   )
                                 }
-                                className="text-[11px] text-accent underline underline-offset-4 disabled:opacity-40"
+                                className="text-xs text-accent underline underline-offset-4 disabled:opacity-40"
                               >
                                 {ackRunBusy === group.runId
                                   ? "处理中…"
@@ -1305,7 +1305,7 @@ export default function ProductReviewPage() {
                                     null,
                                   )
                                 }
-                                className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                                className="text-xs text-ink-muted underline underline-offset-4 disabled:opacity-40"
                               >
                                 {ignoreRunBusy === group.runId
                                   ? "处理中…"
@@ -1323,7 +1323,7 @@ export default function ProductReviewPage() {
                                   acknowledged.map((note) => note.id),
                                 )
                               }
-                              className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                              className="text-xs text-ink-muted underline underline-offset-4 disabled:opacity-40"
                             >
                               {unackRunBusy === group.runId
                                 ? "处理中…"
@@ -1340,7 +1340,7 @@ export default function ProductReviewPage() {
                                   ignored.map((note) => note.id),
                                 )
                               }
-                              className="text-[11px] text-ink-muted underline underline-offset-4 disabled:opacity-40"
+                              className="text-xs text-ink-muted underline underline-offset-4 disabled:opacity-40"
                             >
                               {unignoreRunBusy === group.runId
                                 ? "处理中…"
@@ -1352,7 +1352,7 @@ export default function ProductReviewPage() {
                     })()}
                     <ul className="mt-2 space-y-2">
                       {group.notes.map((note) => (
-                        <li key={note.id} className="border-l-2 border-line pl-3 text-[13px]">
+                        <li key={note.id} className="border-l-2 border-line pl-3 text-xs">
                           <p className="text-xs text-ink-muted">
                             <span
                               className={
@@ -1370,7 +1370,7 @@ export default function ProductReviewPage() {
                             {note.quote ? ` · 「${note.quote.slice(0, 40)}」` : ""}
                           </p>
                           <p className="mt-1 leading-6 text-ink">{note.comment}</p>
-                          <p className="mt-1 text-[11px] text-ink-muted">
+                          <p className="mt-1 text-xs text-ink-muted">
                             {note.ignored_at ? (
                               <>
                                 {`已忽略 · ${note.ignored_by || "—"} · ${formatTime(note.ignored_at)}${note.ignored_reason ? ` · 原因：${note.ignored_reason}` : ""}`}
