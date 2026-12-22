@@ -29,6 +29,8 @@ const ACCOUNT_TABS = [
   { id: "profile", label: "基本资料" },
   { id: "security", label: "登录与安全" },
   { id: "preferences", label: "助手偏好" },
+  { id: "privacy", label: "隐私政策" },
+  { id: "terms", label: "使用条款" },
 ] as const;
 type AccountTab = (typeof ACCOUNT_TABS)[number]["id"];
 
@@ -98,6 +100,16 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
   const card = "";
   const sectionTitle = "sr-only";
   const [tab, setTab] = useState<AccountTab>("profile");
+
+  function switchTab(next: AccountTab) {
+    setTab(next);
+    // 切换左侧目录后回到内容顶部；弹窗固定高度，滚动只发生在内容区。
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>("[data-account-settings-scroll]")?.scrollTo({
+        top: 0,
+      });
+    });
+  }
 
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -763,6 +775,114 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
     </div>
   ) : null;
 
+  const privacySection = (
+    <section aria-label="隐私政策">
+      <h2 className="font-serif text-base text-ink">隐私政策</h2>
+      <p className="mt-1 text-xs text-ink-muted">
+        更新日期：2026-12-22 · 适用于 IDCA 智能数据合规 Agent
+      </p>
+      <div className="mt-4 space-y-3 text-sm leading-relaxed text-ink-muted">
+        <p>
+          <strong className="font-medium text-ink">一、适用范围。</strong>
+          本政策适用于 IDCA 智能数据合规 Agent（含私有化单租户与 SaaS 多租户部署形态，以下简称“本系统”）。本系统由部署主体（企业或组织）在其自有或租用环境中运行；私有化部署时，部署主体是相关数据的处理者；多租户部署时，各租户管理员管理本租户的数据。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">二、我们处理的信息。</strong>
+          1）账号信息：显示名、登录邮箱、可选绑定的手机号与微信号、头像、角色权限及登录安全状态（失败次数、锁定时间等）。
+          2）登录与安全：httpOnly 会话 Cookie、访问与刷新令牌标识及吊销记录、IP 地址、User-Agent、trace_id。
+          3）业务内容：上传的文档原文、切分片段与画像，审查与复核记录、风险项与证据、报告，法规问答记录，合规评估、整改、事件与分级台账，数据源字段元数据及逐字段掩码样例，助手会话、运行事件与用量统计。
+          4）操作与审计：登录、上传、审查、复核、导出、设置变更、助手运行等审计记录（事件、操作者、时间、IP/UA、trace_id 与必要元数据；不记录口令或完整密钥）。
+          5）界面偏好：浏览器 localStorage 中保存的界面状态（如侧边栏是否收起、显示配色）与展示用缓存。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">三、处理目的与依据。</strong>
+          上述信息用于提供规则审查、人工复核、法规检索、合规评估、助手会话等功能，保障系统安全、排查故障并满足审计与留存要求。处理个人信息的合法性基础，由部署主体依据其与用户之间的约定及适用法律确定。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">四、对外提供与委托处理。</strong>
+          默认不向第三方提供数据。仅当部署主体启用相应配置时，完成该功能所必需的文本或上下文才会发送至其配置的外部服务（如 OpenAI 兼容模型接口、MCP 连接器、邮件 SMTP、Webhook 或归档存储）。语义通道与对话模型规划器默认关闭；密钥只保存在服务端部署环境，不保存在浏览器。第三方服务对信息的处理同时受其自身条款与隐私政策约束。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">五、存储与保留期限。</strong>
+          数据存储在部署主体控制的数据库、文件存储或对象存储中。保留期限按部署主体的配置与制度执行；超过期限的数据按配置的保留/归档策略清理或删除。清理失败时不会先行删除源数据。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">六、安全措施。</strong>
+          本系统采用基于角色的访问控制、租户隔离与查询过滤、Argon2id 口令哈希、刷新令牌吊销及操作审计等措施。互联网上线应由部署主体启用 HTTPS、更换默认密钥并妥善管理账号；任何系统均无法保证绝对安全。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">七、你的权利。</strong>
+          你可以通过「基本资料」查阅、更正账号信息，通过「登录与安全」修改密码；如需查阅、复制、更正或删除其他个人信息、撤回同意或注销账号，请联系部署主体的系统管理员或合规负责人。我们会依法在合理期限内响应。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">八、未成年人保护。</strong>
+          本系统面向企业与组织的合规工作场景，不面向未满 14 周岁的儿童。若业务文档涉及未成年人个人信息，部署主体应依法另行取得监护人同意并履行相应义务。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">九、政策更新与联系。</strong>
+          我们可能因功能或法律变化更新本政策，并在本页标注更新日期。疑问或权利请求请联系部署主体的系统管理员或合规负责人；如为 SaaS 多租户部署，请先联系所在租户的管理员。
+        </p>
+      </div>
+      <p className="mt-4 rounded-control border border-line bg-paper px-3 py-2 text-xs leading-relaxed text-ink-muted">
+        提示：本页为随产品内置的通用说明文本，不构成针对特定部署的法律意见；正式对外使用前，部署主体应结合自身业务、实际配置与适用法律由法务审阅并调整。
+      </p>
+    </section>
+  );
+
+  const termsSection = (
+    <section aria-label="使用条款">
+      <h2 className="font-serif text-base text-ink">使用条款</h2>
+      <p className="mt-1 text-xs text-ink-muted">
+        更新日期：2026-12-22 · 适用于 IDCA 智能数据合规 Agent
+      </p>
+      <div className="mt-4 space-y-3 text-sm leading-relaxed text-ink-muted">
+        <p>
+          <strong className="font-medium text-ink">一、服务说明。</strong>
+          本系统提供文档合规审查、法规检索与问答、数据资产分类分级、合规评估与整改等辅助能力，帮助组织把合规风险、法条依据与原文证据建立可复核的对应关系。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">二、不构成法律意见。</strong>
+          系统输出的规则结论、模型回答、评估与报告均为自动化辅助结果，可能存在误报、漏报或滞后，不构成律师意见或对监管结果的保证；正式引用以官方公布的最新法规文本为准。作出合规决策前应由具备资质的专业人员结合具体事实进行人工复核。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">三、账号与使用。</strong>
+          账号由所在组织分配，请妥善保管登录凭据，不得出借、转让或绕过权限控制。管理员可依组织制度停用账号或调整权限。因账号保管不善造成的损失由使用者自行承担。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">四、上传内容规范。</strong>
+          使用者应确保上传的文档、数据与提供的提示词来源合法，已取得必要授权与告知，不含恶意代码或不法内容，并避免上传与业务无关的敏感个人信息。不得利用本系统实施侵权、歧视、规避监管或其他违法活动。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">五、第三方连接与模型。</strong>
+          部署主体可配置 OpenAI 兼容模型、MCP 连接器、邮件或 Webhook 等外部服务。启用后，完成相应功能所需的信息将发送至该第三方，其可用性与处理规则受第三方条款约束；部署主体应在启用前完成安全与合规评估。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">六、知识产权。</strong>
+          本系统软件、规则 DSL、界面与文档的知识产权归其权利人所有；内置法规语料按官方发布文本录入并标注来源。使用者对合法输入与依法生成的内容保留相应权利，报告可用于本组织内部合规工作，但不得未经授权转售、反向工程或用于侵害他人权益的用途。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">七、服务变更与中断。</strong>
+          系统可能因维护升级、网络或第三方服务故障、不可抗力等原因中断或调整功能。管理员可在必要时停用账号或终止本系统的使用。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">八、责任限制。</strong>
+          在适用法律允许的最大范围内，本系统按“现状”提供，不对依赖自动输出作出的经营或法律决策承担间接损失；因故意、重大过失或依法不得限制的责任不受本款限制。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">九、适用法律与争议。</strong>
+          本条款适用中华人民共和国法律（为本条款目的，不含香港特别行政区、澳门特别行政区与台湾地区法律）。争议应先友好协商；协商不成的，向部署主体所在地有管辖权的人民法院提起诉讼。
+        </p>
+        <p>
+          <strong className="font-medium text-ink">十、更新与联系。</strong>
+          本条款可能随产品功能与法律要求更新，并在本页标注更新日期；继续使用即表示接受更新后的条款。如有疑问，请联系部署主体的系统管理员或合规负责人。
+        </p>
+      </div>
+      <p className="mt-4 rounded-control border border-line bg-paper px-3 py-2 text-xs leading-relaxed text-ink-muted">
+        提示：本页为系统内置的通用示例条款，部署主体可结合自身业务、合同安排与实际部署调整；正式对外使用前请由法务审核。
+      </p>
+    </section>
+  );
+
   const tabBar = (
     <div
       role="tablist"
@@ -778,7 +898,7 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
             type="button"
             role="tab"
             aria-selected={active}
-            onClick={() => setTab(item.id)}
+            onClick={() => switchTab(item.id)}
             className={`whitespace-nowrap rounded-control px-3.5 py-2 text-left text-sm transition-colors duration-150 ${
               active
                 ? "bg-side-active font-medium text-ink"
@@ -792,7 +912,15 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
     </div>
   );
   const activeSection =
-    tab === "profile" ? profileSection : tab === "security" ? passwordSection : prefsSection;
+    tab === "profile"
+      ? profileSection
+      : tab === "security"
+        ? passwordSection
+        : tab === "preferences"
+          ? prefsSection
+          : tab === "privacy"
+            ? privacySection
+            : termsSection;
 
   if (modal) {
     return (

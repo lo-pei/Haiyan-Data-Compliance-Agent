@@ -671,7 +671,7 @@ export default function AppShell({
           onClick={() => setAccountModalOpen(false)}
         >
           <div
-            className="flex max-h-[88vh] w-full max-w-[900px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
+            className="flex h-[680px] max-h-[86vh] w-full max-w-[880px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
@@ -692,7 +692,7 @@ export default function AppShell({
                 </svg>
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div data-account-settings-scroll className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               <AccountSettings variant="modal" />
             </div>
           </div>

@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.298.0` · 对应 CR [CR-20261222-377](2026/CR-20261222-377-assistant-tenant-mcp-registry.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.298.1` · 对应 CR [CR-20261222-378](2026/CR-20261222-378-account-modal-proportion-legal-pages.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.298.0` |
+| 当前版本 | `v0.298.1` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -341,6 +341,8 @@
 | 对话助手 hooks 超时/matcher + 逐工具审计 + 前端今日用量 | `hooks.py` 改 `HookSpec`（name/fn/matcher/timeout）并保留 `register_hook(event,name,fn,*,matcher=None,timeout_seconds=None)` 旧调用兼容；`dispatch_hooks` 先判 matcher（异常跳过）、async hook 用 `asyncio.wait_for` 按默认 `IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS`（2.0s，0.1–30）或注册时 timeout 限时，超时/异常只记日志跳过、`CancelledError` 上抛；`describe_hooks` 仍返回名称；`tools.py` 新增 `ToolContext.audit_context`、`_audit_tool_call`，`execute_tool` 全部路径在 `ctx.run_id` 非空时写 `assistant_tool_called` 审计（run_id/tool/ok/code/duration_ms/permission_profile/read_only/MCP server_id，带 IP/UA/trace，不记参数与结果正文）；runtime local/model 的 `AgentPrincipal.tool_context(..., audit_context=audit_ctx)` 传入，子 agent 继承；前端新增 `getAssistantUsage` 与上下文浮层「今日助手 N 次运行 · tokens · 配额剩余/不限额」，挂载及每次 send 后刷新；新增 `tests/test_assistant_hooks.py` 3 项（CR-376） |
 
 | 对话助手租户级 MCP 注册表 / token 加密 / allowlist | 迁移 0081 新建 `assistant_mcp_servers`（tenant_id+connector 唯一；name/url/token_encrypted/permission/read_only/enabled/allowed_tools JSON/allow_private_networks/timeout_seconds/created_by/时间戳）；`mcp_secrets.py` AES-256-GCM 加密 token（`v1:` 前缀 + nonce；密钥 `IDCA_ASSISTANT_MCP_SECRET_KEY` 或 `SHA-256("idca-assistant-mcp:"+JWT_SECRET)` 派生；非法密文返回空）；`mcp_registry.py` `validate_mcp_fields`（connector/name/permission/allowed_tools/timeout/HTTPS-URL/私网显式）、`config_from_row`（id=`t-<connector>`、解密 token、enabled 受全局开关）、`load/list/get/by_connector`；`mcp.py` `McpServerConfig.allowed_tools` 在 `discover_server` 与 `build_mcp_tool_specs` 两处过滤；新增 `GET/POST /assistant/mcp-servers`、`PATCH/DELETE /{id}`、`POST /{id}/test`（settings:read/write；`has_token` 不回显 token；审计 `assistant_mcp_server_created/updated/deleted` 不含 token）；`preferences` 的 options/available/build_run_config/validate 接受 `tenant_servers`（同 connector 租户覆盖环境变量）；`run_service.prepare_run`/runtime 模型 loop 读取并合并租户服务器；新增 `tests/test_assistant_mcp_registry.py` 3 项（CR-377） |
+
+| 账号设置弹窗固定比例与法务文本 | AppShell 账号设置弹窗内层改 `h-[680px] max-h-[86vh] w-full max-w-[880px]`（1440×900 实测 880×680，不再随内容高度变化）；AccountSettings 左栏扩为 5 项：基本资料 / 登录与安全 / 助手偏好 / 隐私政策 / 使用条款，任何目录切换外框尺寸恒定 880×680、内容区 `[data-account-settings-scroll]` 内部滚动并在切换后回顶；新增内置《隐私政策》与《使用条款》全文（更新 2026-12-22，标注通用示例/法务审阅） | apps/web、docs | A | 生效（CR-378） |
 
 ## 3. 接口清单
 
