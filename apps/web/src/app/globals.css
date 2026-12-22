@@ -427,3 +427,12 @@ html[data-font-size="xxl"] {
 .chat-message-text {
   font-size: var(--chat-font-size, 16px);
 }
+
+/* 海晏品牌 logo（CR-402）：黑色 SVG 在浅色侧栏原色显示，深色主题反相为白色。 */
+.brand-logo {
+  display: block;
+  object-fit: contain;
+}
+html[data-theme="dark"] .brand-logo {
+  filter: invert(1);
+}

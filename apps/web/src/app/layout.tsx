@@ -5,7 +5,7 @@ import AppSplash from "@/components/AppSplash";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IDCA · 智能数据合规",
+  title: "海晏 · 智能数据合规",
   description: "把合规结论做成可举证的证据链",
   manifest: "/manifest.webmanifest",
 };

@@ -1,5 +1,6 @@
 {
   "name": "idca-desktop",
+  "productName": "海晏",
   "version": "0.1.0",
   "private": true,
   "description": "IDCA desktop shell around the local web UI",

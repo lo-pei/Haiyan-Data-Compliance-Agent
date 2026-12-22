@@ -100,17 +100,17 @@ CR-383 当时是「多个顶级知识库，各自选择云端或浏览器文件�
 | --- | --- |
 | 新增后端测试 `pytest tests/test_knowledge_workspace.py -q` | **12 passed**（约 33–39s） |
 | 旧知识库测试 `tests/test_knowledge_api.py tests/test_knowledge_rag_eval.py` | **36 passed**（旧云端 16 端点 + CR-394 评测 harness 不变） |
-| 全量 `pytest -q` | 见 §4.1（root 收尾复跑） |
+| 全量 `pytest -q` | **950 passed, 6 skipped**（484.42s；pytest 收集 956 项，6 项为需外部 PostgreSQL / MySQL 的既有 RLS / 连接器用例；含本 CR 新增 12 项；无失败），见 §4.1 |
 | 迁移 | 临时库 `upgrade head` → 0085 表存在；`downgrade 0084_user_ui_preferences` → 表删除；再 `upgrade head` → 0085；`alembic check` → No new upgrade operations detected；`alembic heads` → `0085_knowledge_local_hub (head)`；开发库已升级到 0085 |
 | 前端 `npx tsc --noEmit` | 通过（删除旧文件后再次通过） |
-| 真实端到端 E2E（新脚本） | **129 通过 / 0 失败 / 0 跳过 / 0 控制台错误 / 0 5xx**：真实 8000 + 默认 `knowledge/` 根（`var/knowledge-hub-e2e-final.log`、`var/knowledge-hub-e2e-final/`）；另在独立临时库 + 8001 的 API_UPSTREAM 跑也 **129/129**（`var/knowledge-hub-e2e/e2e-run.log`） |
+| 真实端到端 E2E（新脚本） | **129 通过 / 0 失败 / 0 跳过 / 0 控制台错误 / 0 5xx**：真实 8000 + 默认 `knowledge/` 根（`var/knowledge-hub-e2e-final.log`、`var/knowledge-hub-e2e-final/`）；另在独立临时库 + 8001 的 API_UPSTREAM 跑也 **129/129**（`var/knowledge-hub-e2e/e2e-run.log`）；并行 CR-401 落地后（v0.308.1）再次对真实 8000 复跑 **129/129**（`var/knowledge-hub-e2e-final2.log`、`var/knowledge-hub-e2e-final2/`），清理后账号目录仅剩「默认知识库」+ 空 `.trash` |
 | E2E 覆盖 | 登录 → 默认总库 / 默认分库 → 新建 / 重命名 / 删除分库 → `.md` 真实落盘与 frontmatter → 双链 / 改名改写 → 搜索 → 本机摘录问答（`local-extractive`、不调用模型）→ 图谱 → 开启同步（云端同 id 副本出现、内容一致）→ 编辑自动镜像 → 关闭同步确认 + 云端副本删除 + 本地保留 → Markdown 文件 / 文件夹导入 → 旧本地文件夹一次性导入（旧 IndexedDB 登记移除、OPFS 原文件保留、选择其他旧文件夹）→ 五档响应式 → 清理 |
 | 静态检查 | `ruff check` 新增 / 修改文件通过；`check_changelog.py --mode all` 见收尾 |
 
 ### 4.1 全量回归
 
-- 收尾时在最新代码上复跑 `pytest -q`（结果由 root 更新）。
-- 后端实现者先前复跑结果：**950 passed, 6 skipped**（603.22s；pytest 收集 956 项，6 项为需外部 PostgreSQL / MySQL 的既有 RLS / 连接器用例；含本 CR 新增 12 项），无失败；root 收尾将独立再跑一次确认。
+- root 收尾在最新代码上复跑：`pytest -q` → **950 passed, 6 skipped in 484.42s**（pytest 收集 956 项；6 项跳过为需要 PostgreSQL / MySQL / 外部环境的既有 RLS / 连接器用例），无失败。
+- 后端实现者同期独立复跑亦为 **950 passed, 6 skipped**（603.22s）；两次结果一致。全量回归运行在迁移 `0085_knowledge_local_hub`、pytest 收集 956 项（较 CR-394 的 944 项增加本 CR 12 项）上。
 
 ### 4.2 说明与已知取舍
 

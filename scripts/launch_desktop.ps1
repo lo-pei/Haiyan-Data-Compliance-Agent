@@ -69,7 +69,10 @@ function Set-AppWindowWhite {
   $deadline = (Get-Date).AddSeconds(20)
   while ((Get-Date) -lt $deadline) {
     $windows = @(Get-Process -ErrorAction SilentlyContinue |
-      Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*IDCA*' })
+      Where-Object {
+        $_.MainWindowHandle -ne 0 -and
+        ($_.MainWindowTitle -like '*IDCA*' -or $_.MainWindowTitle -like '*海晏*')
+      })
     if ($windows.Count -gt 0) {
       foreach ($window in $windows) {
         try {
@@ -157,12 +160,12 @@ try {
       "--no-first-run",
       "--no-default-browser-check"
     ) | Out-Null
+    Set-AppWindowWhite
   }
-  Set-AppWindowWhite
   Write-Log "Done."
   exit 0
 } catch {
   Write-Log ("ERROR: " + $_.Exception.Message)
-  Write-Host ("IDCA desktop launcher failed: " + $_.Exception.Message)
+  Write-Host ("海晏 desktop launcher failed: " + $_.Exception.Message)
   exit 1
 }

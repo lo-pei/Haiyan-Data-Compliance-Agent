@@ -17,7 +17,7 @@
 
 > **核心约束**：风险结论由 YAML 规则 DSL 给出；语义模型只判 8 条指定规则且默认关闭；规则与语义结论冲突时显式标记交人工复核，不静默合并；失败一律显式停或降级，不伪造通过。
 >
-> 当前基线：`v0.308.0` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
+> 当前基线：`v0.308.1` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
 
 ---
 
@@ -150,7 +150,7 @@ npm run dev
 
 ### 5.1.1 桌面软件版试用（Windows）
 
-双击项目根目录的 [`IDCA 软件版.cmd`](IDCA%20软件版.cmd)：脚本会检测并启动本地 API（8000）与前端（3000，若尚未运行），优先用 Electron 窗口打开（`desktop/main.cjs`；启动时播放 V5 像素浪花动画）。**桌面窗口无原生标题栏**：网页内 TopBar 即应用最顶部，空白/品牌区可拖动窗口，右侧提供最小化、最大化/还原与关闭按钮（关闭仍先播放凝缩黑点动画）。启动日志写入 `var/desktop-launch.log`。
+双击项目根目录的 [`海晏.cmd`](海晏.cmd)：脚本会检测并启动本地 API（8000）与前端（3000，若尚未运行），优先用 Electron 窗口打开（`desktop/main.cjs`；启动时播放 V5 像素浪花动画；应用图标与网页 favicon 使用莫比乌斯 logo）。**桌面窗口无原生标题栏**：网页内 TopBar 即应用最顶部，空白/品牌区可拖动窗口，右侧提供最小化、最大化/还原与关闭按钮（关闭仍先播放凝缩黑点动画）。启动日志写入 `var/desktop-launch.log`。
 
 > 首次启用 Electron shell（在 `desktop/` 下）：`npm install`，如 Electron 二进制未自动下载再执行 `node node_modules/electron/install.js`。未安装 Electron 时启动器会回落到 Edge / Chrome 的 app 窗口（独立 profile，标题栏为浏览器默认色）。这两者都是本机运行壳，**不是离线安装包**：仍需 Python venv 与 Node 依赖，若 8000 / 3000 已在运行会直接复用；正式可分发安装包需后续用 Electron Builder / Tauri 打包。
 
@@ -187,7 +187,7 @@ docker compose up -d --build
 
 编排包含 `postgres`（PostgreSQL 16）、`api`、`web` 三个服务，对外端口 `3000` / `8000` / `5432`。API 镜像启动时自动执行 `alembic upgrade head`；数据持久化在命名卷 `pgdata` 与 `idca-storage`。
 
-> **备份**：数据库与 `IDCA_STORAGE_ROOT` 目录必须一起备份——文档原文、附件与归档文件在存储目录，不在数据库里。
+> **备份**：数据库、`IDCA_STORAGE_ROOT` 与 `IDCA_KNOWLEDGE_ROOT`（默认 `./knowledge`）目录必须一起备份——文档原文、附件、归档与默认本地知识库 `.md` 在存储目录 / 知识库目录，不在数据库里；Docker 部署请把知识库目录挂到持久卷。
 
 ### 5.4 可选：本地 vLLM 推理（私有化语义通道）
 
@@ -255,12 +255,13 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ## 7. 数据与隐私（重要）
 
-仓库只放代码与内置语料。运行时数据位于 `var/` 与 `.env`，**均已被 `.gitignore` 排除**，只留在部署机上：
+仓库只放代码与内置语料。运行时数据位于 `var/`、`knowledge/` 与 `.env`，**均已被 `.gitignore` 排除**，只留在部署机上：
 
 | 路径 | 内容 |
 | :--- | :--- |
 | `var/idca.db` | 开发默认 SQLite 库：用户、文档、审查、风险项、证据、整改、资产、评估、审计等 |
 | `var/storage/` | 上传文档原文、整改附件等文件 |
+| `knowledge/`（默认；`IDCA_KNOWLEDGE_ROOT` 可覆盖） | 本地优先个人知识库：`<租户>/<用户>/<分知识库>/` 下的真实 `.md`，以及 `.trash/` 暂存；默认仅本机，可选按分知识库同步云端副本 |
 | `var/review-archives/`、`var/audit-archives/` 等 | 留存清理前的归档文件（按租户拆分、gzip NDJSON；配置密钥时加密） |
 | `.env` | JWT 密钥、数据库地址、模型 Key、SMTP / Webhook / S3 凭据等 |
 
@@ -270,7 +271,7 @@ IDCA_LLM_MODEL=deepseek-chat
 - **数据源凭据**：连接器 DSN 从环境变量读取，不落库；只读内省，禁止读取系统 schema，限量采样，样例先掩码入库；历史样例可用 `scripts/remask_field_samples.py` 重新掩码。
 - **审计与留痕**：审计日志记录租户、操作者、IP、User-Agent、`trace_id` 与事件详情；查询与导出本身也写审计；法规问答单条删除的审计不记录问题与结论原文；`X-Trace-Id` 贯穿响应与开放接口请求流水。
 - **留存与清理**：审查、产品审查等默认 `0`（长期保留）；审计流水与来源变化历史默认 180 天、同步历史与投递记录默认 90 天、开放接口请求流水默认 30 天；清理脚本需显式调度（如 cron），通常支持 `--dry-run`，归档投递失败不会触发删除。
-- **备份**：数据库与 `var/storage/` 必须一起备份；SQLite 需连同 `-wal` / `-shm` 一起复制；归档加密密钥丢失将无法解密历史归档。
+- **备份**：数据库、`var/storage/` 与 `knowledge/`（或自定义 `IDCA_KNOWLEDGE_ROOT`）必须一起备份；SQLite 需连同 `-wal` / `-shm` 一起复制；归档加密密钥丢失将无法解密历史归档；本地 `.md` / `.trash` 丢失无法从云端自动恢复（云端副本仅在开启同步时存在）。
 - **提交前自查**：确认 `git status` 不含 `.env`、`var/`、`*.db` 与任何真实客户材料；`.env.example` 只保留占位值。
 
 ---
@@ -295,7 +296,7 @@ IDCA_LLM_MODEL=deepseek-chat
 └── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 400 条变更记录
 ```
 
-代码规模：Python 42,263 行（`src/idca`，148 个文件）、测试 28,733 行（116 个文件，pytest 收集 956 项）、前端 TypeScript/TSX 37,348 行（`apps/web/src`，41 个文件）；58 张表、85 个迁移、243 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
+代码规模：Python 42,263 行（`src/idca`，148 个文件）、测试 28,733 行（116 个文件，pytest 收集 956 项）、前端 TypeScript/TSX 37,495 行（`apps/web/src`，41 个文件）；58 张表、85 个迁移、243 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
 
 ---
 

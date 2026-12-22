@@ -97,7 +97,7 @@ export default function AppSplash() {
     return (
       <div className="app-closed-screen" role="status" aria-live="polite">
         <span className="app-closed-dot" aria-hidden="true" />
-        <p className="app-closed-title">IDCA 已关闭</p>
+        <p className="app-closed-title">海晏 已关闭</p>
         <p className="app-closed-note">可关闭此标签页</p>
       </div>
     );

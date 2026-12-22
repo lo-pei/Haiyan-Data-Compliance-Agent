@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.308.1` · 对应 CR [CR-20261222-401](2026/CR-20261222-401-desktop-frameless-custom-topbar.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.309.0` · 对应 CR [CR-20261222-402](2026/CR-20261222-402-sidebar-delete-brand-font.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.308.1` |
+| 当前版本 | `v0.309.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -388,6 +388,8 @@
 
 | 桌面版无边框窗口 / TopBar 作为最顶部 | `desktop/main.cjs`：`frame:false`（保留 `thickFrame` 缩放/阴影）+ 新增 `desktop/preload.cjs` 通过 `contextBridge` 暴露 `idcaDesktop`（minimize、toggleMaximize、isMaximized、close、onMaximizedChange）；IPC `idca:window-*`；`maximize/unmaximize` 事件同步状态。网页 `TopBar` 仅在 Electron 下显示最小化/最大化(还原)按钮，关闭 × 仍走 CR-396 凝缩黑点+闪光并优先 `idcaDesktop.close()`；Header 加 `.app-drag-region`（按钮/链接/菜单 `no-drag`）；普通浏览器不显示窗口按钮。实测 Electron 45.8.2：顶部直接为网页 TopBar、无原生标题栏（outer-inner 仅 13×7 边框/阴影）、最大化 1322×736→1384×736 且按钮 label 还原/最大化切换、自定义 × 120ms 起播且约 0.64s 后窗口关闭退出；`npx tsc --noEmit` 通过（CR-401） |
 
+| 侧栏项目/最近/工作台折叠与删除 + 海晏品牌/图标 + 侧栏字号缩小 | `AppShell.tsx`：「最近」/「工作台」/「项目」都改为文字+下箭头的折叠按钮（recentOpen / workbenchOpen / projectOpen 存 sidebarMemory）；最近对话 hover 垃圾桶 → 确认弹窗 → `deleteAssistantSession(id)` 移除（当前 `?session=` 被删则回 `/`）；项目 hover 垃圾桶 → 确认弹窗 → 本机 `idca.projects.v1` 移除 + `idca.projectsHidden.v1` 隐藏（会话保留，重建同名解除），`hiddenProjects` 参与 projectNames / sidebarMemory；「合规工具」→「工作台」；SideRow 16→13px / icon 18→16 / py-7→5、区标题 15→13、行/空态/筛选输入 14→12、tooltip 15→11、账号 14→12+头像 24→20、菜单 w-48/text-xs→w-40/12px、brand 20→16；复制用户 `莫比乌斯logo-黑.svg` 到 `public/logo.svg`，桌面/移动/登录品牌改 logo+海晏（`.brand-logo` dark invert），layout title/manifest/TopBar about/Splash closed 改海晏；TopBar 删除窗口按钮左侧 `IDCA · 智能数据合规` 标题；生成 `apps/web/src/app/icon.png`、`public/favicon.ico`、`desktop/icon.ico`（512 白底圆角）；`desktop/main.cjs` title 海晏 + icon + package productName；`IDCA 软件版.cmd`→`海晏.cmd`、桌面快捷方式→`海晏.lnk` + icon；启动器 DWM 仅浏览器回退调用（Electron 无边框无需标题栏着色，避免 20s 空等），标题匹配 *海晏*/*IDCA*（CR-402） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -634,7 +636,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 938 passed + 6 skipped（6m45s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-394 收尾在迁移 0084 后复跑）
+uv run pytest -q            # 950 passed + 6 skipped（8m04s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-400 收尾在迁移 0085 后复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -734,7 +736,7 @@ docker compose up -d --build
 
 - 当前模型：每账号一个总知识库（`<安装根>/knowledge/<租户>/<用户>/`），下分若干分知识库（子文件夹）；笔记是真实 `.md`，写盘 / 改名 / 删除 / 导入 / 搜索 / 本机摘录问答都走本机服务；每分库默认本地，`sync_enabled` 开关开启后本地为源镜像到同 id 云端副本；旧云端库已迁移为已同步分库；旧浏览器本地文件夹仅一次性导入（成功移除旧登记、不删原文件）。
 - 已知限制：同步按标题 casefold 对账（改名 / 移动导致云端 note id 变化、旧修订丢失）；同步失败不回滚本地，只记 `sync_error`（`POST sync` 502/1013 可重试）；默认本地根相对 cwd（Docker / 软件版需挂载 `IDCA_KNOWLEDGE_ROOT` 持久卷，否则重装 / 重建丢本地文件）；本地无历史版本 / 无外部修改冲突检测 / 无文件系统监听 / 每次请求扫描（≤500 篇、单文件 ≤1 MB、单篇 ≤200k）；删除分库进 `.trash/` 不自动清理；本地问答固定摘录式不调用模型、未纳入 CR-394 评测；同步副本的云端历史不在新 UI 暴露；旧 `KnowledgeWorkspace` / `KnowledgeAskPanel` / `knowledgeApi` / 旧 E2E 已删除；旧云端 API 保留仅用于助手工具 / 评测 / 历史兼容；目录深度 >6 / 段长 >60 的外部笔记同步到云端会因 `normalize_folder` 失败记 `sync_error`。
-- 验收：`tests/test_knowledge_workspace.py` 12 项；新 E2E `knowledge-hub-e2e.mjs` 129 项在真实 8000 + 默认 `knowledge/` 根通过（另独立临时库 8001 129/129）；全量 `pytest -q` 待 root 收尾结果更新。
+- 验收：`tests/test_knowledge_workspace.py` 12 项；新 E2E `knowledge-hub-e2e.mjs` 129 项在真实 8000 + 默认 `knowledge/` 根通过（另独立临时库 8001 129/129；CR-401 后再次 129/129）；全量 `pytest -q` **950 passed, 6 skipped**（484.42s，pytest 收集 956 项，无失败）。
 
 ## 8. 下一步（按优先级）
 
@@ -867,7 +869,10 @@ docker compose up -d --build
 | [IDCA 软件版.cmd](../../IDCA%20软件版.cmd) | 双击试用桌面窗口的入口（CR-397） |
 | [apps/web/public/splash-wave.html](../../apps/web/public/splash-wave.html) | 用户 V5 像素浪花启动动画（5s）（CR-397） |
 | [desktop/main.cjs](../../desktop/main.cjs) | Electron 原生桌面窗口壳（CR-399；白色标题栏由启动器 DWM 设置） |
-| [apps/web/public/manifest.webmanifest](../../apps/web/public/manifest.webmanifest) | PWA manifest（theme_color #f7f6f4 / standalone）（CR-399） |
+| [apps/web/public/manifest.webmanifest](../../apps/web/public/manifest.webmanifest) | PWA manifest（theme_color #f7f6f4 / standalone；CR-402 name 海晏） |
+| [apps/web/public/logo.svg](../../apps/web/public/logo.svg) | 用户提供的莫比乌斯 logo（侧栏 / 登录品牌；CR-402） |
+| [apps/web/src/app/icon.png](../../apps/web/src/app/icon.png) | 海晏应用 favicon PNG（白底圆角 logo；CR-402） |
+| [desktop/icon.ico](../../desktop/icon.ico) | 海晏 Windows 应用图标（16–256px；CR-402） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |

@@ -12,7 +12,8 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: "IDCA · 智能数据合规",
+    title: "海晏",
+    icon: path.join(__dirname, "icon.ico"),
     backgroundColor: "#f7f6f4",
     // CR-401：网页内 TopBar 已是应用最顶部，移除 Electron 原生标题栏/边框，
     // 保留 thickFrame（默认）以保留 Windows 的拖动边缘缩放/阴影；自定义窗口按钮由页面提供。

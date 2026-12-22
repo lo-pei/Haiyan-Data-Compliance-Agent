@@ -231,7 +231,7 @@ export default function TopBar({
         { label: "显示键盘快捷键", shortcut: "Ctrl+/", action: () => { close(); setShortcutsOpen(true); } },
         { label: "偏好设置", action: () => go("/preferences") },
         { divider: true },
-        { label: "关于 IDCA", action: () => { close(); setAboutOpen(true); } },
+        { label: "关于 海晏", action: () => { close(); setAboutOpen(true); } },
       ],
     },
   };
@@ -304,7 +304,6 @@ export default function TopBar({
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-0.5">
-          <span className="truncate px-2 text-xs text-ink-muted">IDCA · 智能数据合规</span>
           {isDesktopWindow ? (
             <>
               <button
@@ -398,7 +397,7 @@ export default function TopBar({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="关于 IDCA"
+          aria-label="关于 海晏"
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 px-4"
           onClick={() => setAboutOpen(false)}
         >
@@ -407,11 +406,11 @@ export default function TopBar({
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
-              <h2 className="font-serif text-base text-ink">关于 IDCA</h2>
+              <h2 className="font-serif text-base text-ink">关于 海晏</h2>
               <button
                 type="button"
                 onClick={() => setAboutOpen(false)}
-                aria-label="关闭关于 IDCA"
+                aria-label="关闭关于 海晏"
                 className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-side-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
@@ -420,7 +419,7 @@ export default function TopBar({
               </button>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-              IDCA · 智能数据合规 Agent。规则先判，证据可查。
+              海晏 · 智能数据合规 Agent。规则先判，证据可查。
             </p>
             <p className="mt-1 text-xs text-ink-muted">规则与模型输出不构成法律意见，结论需人工复核。</p>
           </div>

@@ -47,8 +47,9 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <section className="rise hidden flex-col justify-between border-r border-line px-10 py-12 lg:flex xl:px-16">
-        <div className="font-mono text-xs tracking-[0.24em] text-ink-muted">
-          IDCA / 智能数据合规
+        <div className="flex items-center gap-2">
+          <img src="/logo.svg" alt="" className="brand-logo h-5 w-auto shrink-0" />
+          <span className="text-xs tracking-[0.18em] text-ink-muted">海晏</span>
         </div>
 
         <div className="max-w-[430px]">
