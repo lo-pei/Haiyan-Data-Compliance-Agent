@@ -128,7 +128,10 @@ try {
   $ElectronExe = Join-Path $Root "desktop\node_modules\electron\dist\electron.exe"
   if (Test-Path -LiteralPath $ElectronExe) {
     Write-Log "Opening Electron desktop window..."
-    Start-Process -FilePath $ElectronExe -ArgumentList @((Join-Path $Root "desktop")) `
+    # Some harness/dev environments export ELECTRON_RUN_AS_NODE=1; remove it so
+    # Electron starts as a GUI app (a normal double-click never has this set).
+    Remove-Item Env:\ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+    Start-Process -FilePath $ElectronExe -ArgumentList @("`"$(Join-Path $Root "desktop")`"") `
       -WorkingDirectory $Root | Out-Null
   } else {
     $Browser = $null

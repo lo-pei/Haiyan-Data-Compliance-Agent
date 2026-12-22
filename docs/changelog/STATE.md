@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.306.1` · 对应 CR [CR-20261222-398](2026/CR-20261222-398-sidebar-memory-no-flicker.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.308.1` · 对应 CR [CR-20261222-401](2026/CR-20261222-401-desktop-frameless-custom-topbar.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.306.1` |
+| 当前版本 | `v0.308.1` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -39,7 +39,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0084，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0085，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -382,6 +382,12 @@
 
 | 目录切换侧栏闪现/跳动修复 | 根因：AppShell 由 21 个页面各自挂载，路由切换整体重建；首帧 user=null/会话空/项目空/默认宽度/scrollTop=0，稍后异步补回（实测 links 20→8→16→20）。修复：模块级 `sidebarMemory` 快照（按 user.id 隔离，logout/clearSession 清空）初始化 user/quota/recentSessions/storedProjects/project 状态与 sidebarCollapsed/Width；同步 effect 回写；`sidebarMemoryUser` 兼容 localStorage 为空会话；`restoreSidebarScroll` 回调 ref + onScroll 保留侧栏滚动；user 挂载 effect 不再先 setUser(null) 清空缓存。实测 /plugins→/audit→/workbench→/library 全程 links=20、scrollTop=107、width=318（收起为 0）、opacity=1，无空档/跳动（CR-398） |
 
+| 软件版窗口边框改白色系（Electron 原生窗口 + DWM 标题栏配色） | 新增 `desktop/`：`main.cjs`（BrowserWindow 1320×900 / min 1024×680 / title `IDCA · 智能数据合规` / bg #f7f6f4 / autoHideMenuBar / show on ready / contextIsolation+no nodeIntegration+sandbox / load IDCA_DESKTOP_URL 默认 3000 / did-fail-load retry / external links→系统浏览器）、`package.json` + lock（electron ^45.8.2；本机 node_modules 已安装，.gitignore 忽略）；`scripts/launch_desktop.ps1` 优先 `desktop/node_modules/electron/dist/electron.exe`（清理 `ELECTRON_RUN_AS_NODE`、app 路径加引号），否则回落 Edge/Chrome app 模式；新增 `IdcaDwmWindow` Add-Type + `Set-AppWindowWhite`（找标题含 IDCA 的进程窗口，DWM attr 35/34 白 `#F7F6F4`、36 深字 `#141B24`，日志返回码）；`layout.tsx` 增加 `viewport.themeColor=#f7f6f4` 与 manifest；新增 `apps/web/public/manifest.webmanifest`；README §5.1.1 更新 Electron 安装/回落说明。实测启动器 exit 0、DWM 返回 0、Electron 标题栏顶部截图为白色（原 Edge 浅蓝已替换）（CR-399） |
+
+| 知识库本地优先重构（总知识库 / 分知识库 / 同步云端） | 按用户确认重构 CR-383 模型：**每账号一个总知识库**，默认本地根 `<安装根>/knowledge/<租户>/<用户>/`（`IDCA_KNOWLEDGE_ROOT` 默认 `./knowledge`，相对 cwd 解析为绝对路径；`.gitignore` 忽略 `knowledge/`）；其下可建若干**分知识库**（真实子文件夹，`knowledge_local_bases` + 迁移 `0085_knowledge_local_hub` 登记，`dir_name` / `sync_enabled` / `last_synced_at` / `sync_error`）；笔记为真实 `.md`（frontmatter `tags` / `aliases` / 其余字段入 `extra_frontmatter`，Windows 保留名 / 尾点 / 隐藏名处理，标题 = `title` 或文件名 stem）；`local_store.py`（约 2700 行）+ `local_frontmatter.py` + `knowledge_workspace.py` 提供 15 个 `/api/v1/knowledge/workspace` 端点：`meta`、`GET/POST bases`、`PATCH/DELETE bases/{id}`、`POST /sync`、`POST /pull`、`GET/POST notes`、`POST notes/import`、`GET/PUT/DELETE notes/{id}`、`search`、`ask`；本地 CRUD 走文件系统、原子写、改名改写双链、移动 / 导入 / 搜索 / 本机摘录问答（`engine=local-extractive`、`prompt_version=local-rag-v1`、`degraded_reason=本地知识库仅在本机检索，不调用云端模型`，无命中 `insufficient`，不调用 `build_llm_client`）；**同步云端**：每个分知识库独立 `sync_enabled` 开关默认关，开启时确保 `knowledge_bases` 同 id 行并按标题 casefold 全量镜像（复用云端 `service.create_note/update_note/delete_note` 维护 chunks / revisions / 双链），本地写 / 导入 / 改名 / 移动后自动对账；同步失败不回滚本地只记 `sync_error`；`POST sync` 手动重试；`PATCH sync_enabled=false` 删除云端副本（notes / revisions / chunks）保留本地；`POST pull` 云端同名覆盖本地 / 补回缺失 / 保留本地独有；删除分知识库目录移入 `<account_dir>/.trash/<dir>-<UTC>/`、删除云端副本；**旧云端库**在 ensure 时自动迁移为同 id、`sync_enabled=true` 的已同步分知识库（写 `.md` 到目录，云端副本不动，不重复迁移 / 冲突加 `-2`）；默认库「默认知识库」自动创建，根下未登记非隐藏目录自动登记为本地分知识库；审计复用 9 个 knowledge 事件、detail 仅元数据（`local:true`、base_id、note_id、长度 / 计数 / 布尔 / 字段 / sync_error 等，不含正文 / 标题 / 问题原文）；新错误 `KnowledgeSyncError` 1013/502；前端新 `KnowledgeHub.tsx` + `knowledgeWorkspaceApi.ts` + `/knowledge` 页面：总知识库统计 / 本机目录、分知识库列表、新建 / 重命名 / 删除、同步开关（关闭二次确认删除云端副本）、立即同步 / 从云端恢复、笔记阅读 / 编辑 / 实时预览 / 导入 / 搜索 / 标签 / 文件夹 / 本机摘录问答 / 图谱、旧本地文件夹一次性导入（旧 IndexedDB 登记 → 新建本地分库 → 导入 → 移除旧登记不删文件；可选旧文件夹）；删除旧 `KnowledgeWorkspace.tsx` / `KnowledgeAskPanel.tsx` / `knowledgeApi.ts` / `knowledge-e2e.mjs`，保留旧云端 API（助手 CR-387 / CR-394 评测 / 迁移兼容）与 `knowledgeLocal.ts`（仅旧导入）；新 `tests/test_knowledge_workspace.py` 12 项 + 新 E2E `apps/web/scripts/knowledge-hub-e2e.mjs` 129 项（真实 8000 + 默认 `knowledge/` 根 129/129；独立临时库 8001 也 129/129）；文档 [知识库本地优先重构](../知识库本地优先重构-20261222.md)（CR-400） |
+
+| 桌面版无边框窗口 / TopBar 作为最顶部 | `desktop/main.cjs`：`frame:false`（保留 `thickFrame` 缩放/阴影）+ 新增 `desktop/preload.cjs` 通过 `contextBridge` 暴露 `idcaDesktop`（minimize、toggleMaximize、isMaximized、close、onMaximizedChange）；IPC `idca:window-*`；`maximize/unmaximize` 事件同步状态。网页 `TopBar` 仅在 Electron 下显示最小化/最大化(还原)按钮，关闭 × 仍走 CR-396 凝缩黑点+闪光并优先 `idcaDesktop.close()`；Header 加 `.app-drag-region`（按钮/链接/菜单 `no-drag`）；普通浏览器不显示窗口按钮。实测 Electron 45.8.2：顶部直接为网页 TopBar、无原生标题栏（outer-inner 仅 13×7 边框/阴影）、最大化 1322×736→1384×736 且按钮 label 还原/最大化切换、自定义 × 120ms 起播且约 0.64s 后窗口关闭退出；`npx tsc --noEmit` 通过（CR-401） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -582,11 +588,24 @@
 | GET | `/api/v1/knowledge/bases/{kb_id}/search` | 已登录，`q` 1–200 + `limit` 1–30，标题 / 标签 / 别名 / 正文检索，返回 `{query, items:[{note_id,title,folder,tags,snippet,score}], total}`（CR-383） |
 | POST | `/api/v1/knowledge/bases/{kb_id}/ask` | 已登录，RAG 问答 `{question 1–1000, top_k 1–10=5}`：检索 chunks → 模型可选 → 引用逐条核验 / 悬空 `[n]` 回退 / 摘录式回退 / 无命中 `insufficient`；返回 answer / engine / model / prompt_version / citations / retrieved_count / degraded_reason；审计 `knowledge_question_answered` 仅元数据（CR-383） |
 
+| GET | `/api/v1/knowledge/workspace/meta` | 已登录，本地优先工作区元信息 `{root,account_dir,storage_mode:"local-first",default_base_name:"默认知识库",root_configured,limits}`；ensure 默认库 / 旧云端库迁移 / 未登记目录登记（CR-400） |
+| GET/POST | `/api/v1/knowledge/workspace/bases` | 已登录，总知识库统计 + 分知识库列表 `{items,root,account_dir,storage_mode,synced_count,local_count,default_base_name}` / 新建 `{name,description?,sync_enabled?=false}`（建子目录；可选建云端副本并镜像）；审计 `knowledge_base_created`（CR-400） |
+| PATCH/DELETE | `/api/v1/knowledge/workspace/bases/{id}` | 已登录，改名（同步改目录名 / 云端副本名）/ 改说明 / `sync_enabled` 开关（开启建同 id 云端副本全量镜像；关闭删除云端副本、本地保留）；删除：目录移入 `.trash/`、删云端副本与本地登记；审计 `knowledge_base_updated/deleted`（CR-400） |
+| POST | `/api/v1/knowledge/workspace/bases/{id}/sync` | 已登录，手动对账本地→云端（要求 sync_enabled，否则 422）；成功更新 `last_synced_at` 清 `sync_error`；失败 502/1013 且本地不回滚（CR-400） |
+| POST | `/api/v1/knowledge/workspace/bases/{id}/pull` | 已登录，从云端恢复 `{base,created,overwritten,kept_local}`：云端同名覆盖本地、补回缺失、本地独有保留；要求已同步且云端副本存在（CR-400） |
+| GET/POST | `/api/v1/knowledge/workspace/bases/{id}/notes` | 已登录，本地笔记列表 `{items,total}`（`folder` / `tag` 过滤；id=`local:<base_id>:<base64url(rel_path)>`，version=1，mtime 时间）/ 新建 `.md`（校验 / 唯一标题 / 上限 / 写盘；同步开启则对账）；审计 `knowledge_note_created`（CR-400） |
+| POST | `/api/v1/knowledge/workspace/bases/{id}/notes/import` | 已登录，批量导入 1–100 篇 `{notes,overwrite?}`：逐条校验，非法 / 重名（含批内）进 skipped；`overwrite=true` 覆盖；返回 `KnowledgeImportRead`；写文件后对账；审计 `knowledge_note_imported` 只计数（CR-400） |
+| GET/PUT/DELETE | `/api/v1/knowledge/workspace/bases/{id}/notes/{note_id}` | 已登录，详情（content / extra_frontmatter / links / backlinks）/ 更新（标题 / 目录 / 正文 / tags / aliases / extra；改名重命名文件并改写其他笔记旧标题 wikilink；返回新 id）/ 删除（删文件可清空空目录）；同步开启自动对账；审计 `knowledge_note_updated/deleted`（CR-400） |
+| GET | `/api/v1/knowledge/workspace/bases/{id}/search` | 已登录，`q` 1–200、`limit` 1–30；标题 / 别名 / 标签 / 正文检索，返回 `KnowledgeSearchRead`；不写审计（CR-400） |
+| POST | `/api/v1/knowledge/workspace/bases/{id}/ask` | 已登录，本机 RAG：本地 `.md` 分块检索 + 原文摘录，**不调用模型**；固定 `engine="local-extractive"`、`prompt_version="local-rag-v1"`、`degraded_reason="本地知识库仅在本机检索，不调用云端模型"`；无命中 `insufficient`；审计 `knowledge_question_answered` 只元数据（CR-400） |
+
 ## 4. 未开始
 
 - 按严重程度自动选会签人已支持（全局 JSON 配置 + 租户级覆盖）；整改通知邮件模板已支持（CR-171：内置中文默认 + 租户按事件覆盖）；短信通道仍未做（依赖外部服务商账号，外部阻塞）
 - 法规更新会签人已支持按租户「法规代码 → 会签人」配置自动带出（CR-172）；回滚已支持走会签（CR-173：配置会签人的更新单回滚登记为申请、同一批会签人同一阈值、达阈值先复检再执行、驳回即取消、可撤回）；审批组已支持租户级「组名 + 成员」模板（CR-174：最多 20 组、创建更新单/整改任务时可按组整体带出会签人、与手填互斥）；结构化款/项 diff 与并排视图已支持（CR-175：按行拆款/项、同类配对、上限截断），未配置会签人的租户仍需手填
 - 个人知识库后续（CR-383 / CR-387 / CR-394）：已完成助手云端知识库只读工具（CR-387）、RAG 评测集与摘录 / LLM 桩基线（CR-394）、真实系统目录选择器选择 / 授权 / 扫描读取验收（CR-394）；仍待：知识库级共享 / 协同、块级双链与 `![[嵌入]]`、附件二进制同步、本地历史版本与外部修改冲突检测、向量 / 混合检索与重排、覆盖率 / 最低分门槛（`unanswer-002` 已证明需要）、真实外部模型评测（缺 `IDCA_LLM_API_KEY`）、云端留存 / 归档脚本、真实目录写入人工验收
+
+- 知识库本地优先后续（CR-400）：已完成总知识库 / 分知识库、默认安装根 `knowledge/` 本地 `.md` 存储、每分库「同步云端」开关（本地为源镜像 / 关闭删云端副本 / 立即同步 / 从云端恢复）、旧云端库迁移、旧本地文件夹一次性导入；仍待：Docker / 软件版安装根与 `IDCA_KNOWLEDGE_ROOT` 持久卷配置确认、`.trash` 自动清理策略、同步按稳定映射保留云端 note id / 修订历史、本地历史版本 / 外部修改冲突检测 / 文件系统监听 / 缓存索引、本地摘录问答纳入评测、共享 / 协同、块级双链与附件（按需求排期）；真实模型评测仍缺 `IDCA_LLM_API_KEY`。
 
 ## 5. 阻塞项 / 待确认
 
@@ -707,9 +726,15 @@ docker compose up -d --build
 
 - 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页已支持「基于此版本再评估」（回填标题与答案、显示 `vN` 与版本对比面板，CR-283）；列表已支持状态/路径筛选、分页、页大小（10/20/50）与 URL 还原（CR-240 / CR-248），页码跳转已支持（CR-270）；导出为整份报告、无单章导出。
 
-- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；已接入云端个人知识库只读工具 `search_knowledge_base` / `read_knowledge_note`（CR-387；仅当前账号云端库，本地文件夹知识库不在服务端；词法检索/无向量；真实模型工具选择未实测）；侧边栏已改为「项目 / 最近」（CR-393；项目名=本机名册+会话 project，无独立项目表/共享/重命名；最近=最近 5 条助手会话，原业务模块收进「合规工具」折叠区），侧栏宽度可拖拽右缘调整（CR-395；200–420、本机 localStorage、无横向滚动）；账号下拉菜单的功能统一收进「账号设置 → 更多设置」（CR-397：偏好设置 / 个性化内联 / 用户管理 / 平台设置 / 开放接口按角色）；启动动画已换为 V5 像素浪花 5s；「软件版」是 `IDCA 软件版.cmd` / `scripts/launch_desktop.ps1` 的 Edge/Chrome app 模式独立窗口启动器（仍依赖本地 Python venv + Node，不是离线安装包）；未引入 Claude Agent SDK（取舍见审核 §6）。
+- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；已接入云端个人知识库只读工具 `search_knowledge_base` / `read_knowledge_note`（CR-387；仅当前账号云端库，本地文件夹知识库不在服务端；词法检索/无向量；真实模型工具选择未实测）；侧边栏已改为「项目 / 最近」（CR-393；项目名=本机名册+会话 project，无独立项目表/共享/重命名；最近=最近 5 条助手会话，原业务模块收进「合规工具」折叠区），侧栏宽度可拖拽右缘调整（CR-395；200–420、本机 localStorage、无横向滚动）；账号下拉菜单的功能统一收进「账号设置 → 更多设置」（CR-397：偏好设置 / 个性化内联 / 用户管理 / 平台设置 / 开放接口按角色）；启动动画已换为 V5 像素浪花 5s；「软件版」优先 `desktop/` Electron 原生窗口（CR-399：DWM 标题栏/边框白色系 #F7F6F4、深色文字；需本地安装 Electron），未装时回落 Edge/Chrome app 模式；仍依赖本地 Python venv + Node，不是离线安装包；未引入 Claude Agent SDK（取舍见审核 §6）。
 
 - 个人知识库（CR-383）：云端为账号级个人库，不支持共享 / 协同 / 评论；4 张新表未加 PG RLS（沿用 assistant 新表做法，服务层 `tenant_id + user_id` 双限定 + 越权 404 测试）；云端历史版本每篇最多 50 条、无归档 / 留存清理脚本；搜索与只读问答不写审计；RAG 为中文 bigram+IDF 零依赖检索，无向量 / 混合检索 / 重排 / 覆盖率或最低分门槛（仅零命中拒答），模型复用全局 `IDCA_LLM_*`（默认关闭 → 云端返回摘录），未在真实模型上做知识库 RAG 质量评测；本地模式无历史版本、每次调用整库重扫（≤1000 篇）、忽略 `expected_version` 且不检测外部编辑器并发修改、`created_at` 取文件 mtime；本地改写其他笔记双链若个别写入失败仅 warn 跳过；`[[note#^block]]`、`![[嵌入]]`、附件二进制、`.canvas`、插件与 Dataview 均不支持；本地相对图片不内嵌；云本地模式创建后不可就地切换（可导出 / 导入）；本地模式仅桌面版 Chrome / Edge（File System Access API + 安全上下文）；无头 E2E 用真实 OPFS 目录句柄替代系统选择器；真实系统目录选择器已于 CR-394 在 Windows 桌面 Chrome 158 人工点选验收（选择 / 授权 / 扫描读取真实目录，含子目录与 tags；真实目录新建 / 改写未在该次手动验收中操作，写盘由 OPFS E2E 覆盖）；本地检索分块跨节重叠与云端逐节切块不完全对应（各自引用自洽）。**CR-394 RAG 评测补充**：10 篇 / 16 题合成评测集下，摘录式 15/16、本地 LLM 协议桩 15/16（15 题 `engine=llm`、引用完整性 16/16、事实覆盖 100%）；`unanswer-002` 因仅「登记」弱词面命中 DPA 笔记而误答，是「无最低相关度 / 覆盖率门槛」的可复现证据；真实外部模型因缺 `IDCA_LLM_API_KEY` 未评测，本地桩仅验证协议链路不代表模型质量；评测集小、合成且与问题同源，未接入 CI。
+
+### 7.1 本地优先知识库（CR-400）
+
+- 当前模型：每账号一个总知识库（`<安装根>/knowledge/<租户>/<用户>/`），下分若干分知识库（子文件夹）；笔记是真实 `.md`，写盘 / 改名 / 删除 / 导入 / 搜索 / 本机摘录问答都走本机服务；每分库默认本地，`sync_enabled` 开关开启后本地为源镜像到同 id 云端副本；旧云端库已迁移为已同步分库；旧浏览器本地文件夹仅一次性导入（成功移除旧登记、不删原文件）。
+- 已知限制：同步按标题 casefold 对账（改名 / 移动导致云端 note id 变化、旧修订丢失）；同步失败不回滚本地，只记 `sync_error`（`POST sync` 502/1013 可重试）；默认本地根相对 cwd（Docker / 软件版需挂载 `IDCA_KNOWLEDGE_ROOT` 持久卷，否则重装 / 重建丢本地文件）；本地无历史版本 / 无外部修改冲突检测 / 无文件系统监听 / 每次请求扫描（≤500 篇、单文件 ≤1 MB、单篇 ≤200k）；删除分库进 `.trash/` 不自动清理；本地问答固定摘录式不调用模型、未纳入 CR-394 评测；同步副本的云端历史不在新 UI 暴露；旧 `KnowledgeWorkspace` / `KnowledgeAskPanel` / `knowledgeApi` / 旧 E2E 已删除；旧云端 API 保留仅用于助手工具 / 评测 / 历史兼容；目录深度 >6 / 段长 >60 的外部笔记同步到云端会因 `normalize_folder` 失败记 `sync_error`。
+- 验收：`tests/test_knowledge_workspace.py` 12 项；新 E2E `knowledge-hub-e2e.mjs` 129 项在真实 8000 + 默认 `knowledge/` 根通过（另独立临时库 8001 129/129）；全量 `pytest -q` 待 root 收尾结果更新。
 
 ## 8. 下一步（按优先级）
 
@@ -725,6 +750,8 @@ docker compose up -d --build
 9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373 → CR-375 → CR-376 → CR-377 → CR-380 → CR-382 → CR-384 → CR-387）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）；CR-375 补每用户每分钟限流、每日 token 配额与用量账本（`GET /assistant/usage`，迁移 0080）；CR-376 补 hooks callable matcher / async 超时、逐工具 `assistant_tool_called` 审计与前端上下文浮层今日用量；CR-377 补租户级 MCP 服务器注册表（API + token 加密 + allowed_tools，迁移 0081）；CR-380 补 27 条 Agent 轨迹评测集、评分函数与 HTTP 评测脚本（`eval/agent/`，本地规划器基线）；CR-382 补 subagent 扩展（`workspace_analyst` / `delegate_workspace_analysis`、`SubagentStart` hook、子 agent 独立 tool budget）；CR-384 补个人设置中心 Phase 1（`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，`GET/PUT /api/v1/me/ui-preferences`，主题/字号/链接方式 + 工具内容注入防护，设置中心开发文档先于实现）；CR-387 补对话助手云端知识库只读工具（`search_knowledge_base` / `read_knowledge_note`，仅当前账号云端库）。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：模型单价/成本金额账本与每轮预算预扣、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 管理前端 / OAuth / 工具发现缓存、剩余 subagent（报告起草 / 复核）与并行派遣、评测接入 CI 与多轮/语义 judge、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
 
 10. 个人知识库（CR-383）：已完成账号云端 + 本地文件夹双模式、Markdown / frontmatter / 双链与别名 / 反链 / 历史恢复 / 导入 / 搜索 / 关系图谱 / RAG 摘录回退与引用核验；前端 E2E 48 项、前端库测试 30 组、后端测试 25 项通过。知识库接入对话助手工具已完成（CR-387：云端库只读检索 / 读取，本地库不在服务端）。CR-394 已完成：10 篇 / 16 题 RAG 评测集、评分器 / runner / 本地 LLM 协议桩、11 项测试；摘录式与桩各 15/16（桩 15 题 `engine=llm`）；真实系统目录选择器已在 Windows 桌面 Chrome 158 验收（选择 / 授权 / 扫描读取真实目录 2/2 篇含子目录 / tags）。下一步：提供真实 `IDCA_LLM_API_KEY` 跑真实模型并对比摘录式；按 `unanswer-002` 证据设计最低相关度 / 覆盖率门槛（另立 CR，扩集验证，不特判业务词）；评测集扩到 30–50 题并考虑 CI；真实目录新建 / 改写 / 重命名补人工验收；本地冲突检测 / 历史 / 缓存索引；云端共享 / 权限、留存与归档脚本、块级双链与附件（按需求排期）。设计依据与开源对照见 [知识库设计参考-20261222.md](../知识库设计参考-20261222.md)；评测方法与两次实测见 [知识库RAG评测-20261222.md](../知识库RAG评测-20261222.md)。
+
+11. 知识库本地优先（CR-400）：已完成总知识库 / 分知识库 / 本地 `.md` 安装根存储 / 每分库同步云端开关 / 旧云端库迁移 / 旧本地文件夹一次性导入；前端 129 项 E2E 与后端 12 项测试通过。下一步：确认 Docker / 软件版（Electron 壳）`IDCA_KNOWLEDGE_ROOT` 持久卷与安装根；`.trash` 清理；稳定同步映射与云端修订保留；本地历史 / 冲突检测 / 监听 / 缓存；本地摘录问答纳入评测；真实目录写入人工验收；真实 `IDCA_LLM_API_KEY` 模型评测与阈值（见 CR-394）；共享 / 协同、块级双链与附件按需求排期。设计 / 契约见 [知识库本地优先重构](知识库本地优先重构-20261222.md)，实现 / 验证见 [CR-400](2026/CR-20261222-400-local-first-knowledge-hub.md)。
 
 ## 9. 关键文件索引
 
@@ -839,6 +866,8 @@ docker compose up -d --build
 | [scripts/launch_desktop.ps1](../../scripts/launch_desktop.ps1) | 桌面试用启动器：按需启动 API/web → Edge/Chrome app 模式独立窗口（CR-397） |
 | [IDCA 软件版.cmd](../../IDCA%20软件版.cmd) | 双击试用桌面窗口的入口（CR-397） |
 | [apps/web/public/splash-wave.html](../../apps/web/public/splash-wave.html) | 用户 V5 像素浪花启动动画（5s）（CR-397） |
+| [desktop/main.cjs](../../desktop/main.cjs) | Electron 原生桌面窗口壳（CR-399；白色标题栏由启动器 DWM 设置） |
+| [apps/web/public/manifest.webmanifest](../../apps/web/public/manifest.webmanifest) | PWA manifest（theme_color #f7f6f4 / standalone）（CR-399） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |
@@ -879,6 +908,14 @@ docker compose up -d --build
 | [src/idca/domains/knowledge/rag_eval.py](../../src/idca/domains/knowledge/rag_eval.py) | RAG 评测纯函数：数据集校验、五维评分（状态 / 检索 / 引用完整性 / 事实覆盖 / 禁止词）、汇总与 Markdown（CR-394） |
 | [docs/知识库RAG评测-20261222.md](../知识库RAG评测-20261222.md) | 知识库 RAG 评测方法与两次实测（摘录式 15/16、LLM 桩 15/16）、`unanswer-002` 误命中发现、真实模型复跑步骤、真实目录选择器验收（CR-394） |
 | [tests/test_knowledge_rag_eval.py](../../tests/test_knowledge_rag_eval.py) | RAG 评测 harness 11 项：数据集 / 评分 / 汇总 / Markdown / 本地桩 / HTTP 冒烟（CR-394） |
+| [src/idca/domains/knowledge/local_store.py](../../src/idca/domains/knowledge/local_store.py) | 本地优先知识库领域服务：安装根 `knowledge/` 文件扫描 / CRUD / frontmatter / 双链改写 / 搜索 / 摘录问答 / 同步对账 / pull / 旧云端库迁移（CR-400） |
+| [src/idca/api/routers/knowledge_workspace.py](../../src/idca/api/routers/knowledge_workspace.py) | `/api/v1/knowledge/workspace` 15 个端点：总知识库 meta / 分知识库 CRUD / 同步 / 恢复 / 本地笔记 / 搜索 / 本机摘录问答 / 审计（CR-400） |
+| [alembic/versions/0085_knowledge_local_hub.py](../../alembic/versions/0085_knowledge_local_hub.py) | 迁移 0085：`knowledge_local_bases` 分知识库登记表（sync_enabled / dir_name / last_synced_at / sync_error）（CR-400） |
+| [tests/test_knowledge_workspace.py](../../tests/test_knowledge_workspace.py) | 本地优先知识库 12 项验收：默认库 / 未登记目录 / CRUD / frontmatter / 双链 / 导入 / 搜索 / 摘录问答 / 同步生命周期 / pull / 旧云端迁移 / 隔离 / 审计 / 上限（CR-400） |
+| [apps/web/src/components/KnowledgeHub.tsx](../../apps/web/src/components/KnowledgeHub.tsx) | 新知识库工作区：总知识库 / 分知识库、本机目录、同步云端开关 / 立即同步 / 从云端恢复、笔记 CRUD / 导入 / 搜索 / 本机摘录问答 / 图谱、旧本地文件夹一次性导入（CR-400） |
+| [apps/web/src/lib/knowledgeWorkspaceApi.ts](../../apps/web/src/lib/knowledgeWorkspaceApi.ts) | 知识库 workspace API 封装（meta / bases / sync / pull / notes / import / search / ask）（CR-400） |
+| [apps/web/scripts/knowledge-hub-e2e.mjs](../../apps/web/scripts/knowledge-hub-e2e.mjs) | 本地优先工作区 E2E：129 项（真实 API + 页面 + OPFS 旧登记；同步开关 / 旧导入 / 响应式 / 清理）（CR-400） |
+| [docs/知识库本地优先重构-20261222.md](../知识库本地优先重构-20261222.md) | 本地优先重构设计 / API 契约 / 同步 / 迁移 / UI / 验收规格（CR-400） |
 | [deploy/api.Dockerfile](../../deploy/api.Dockerfile) | API 镜像：uv 依赖 + 启动自动迁移 + 中文字体（fonts-wqy-microhei，供 PDF 报告） |
 | [apps/web/Dockerfile](../../apps/web/Dockerfile) | 前端镜像：Next standalone 三阶段构建 |
 | [deploy/compose/docker-compose.yml](../../deploy/compose/docker-compose.yml) | postgres / api / web 一键启动 |

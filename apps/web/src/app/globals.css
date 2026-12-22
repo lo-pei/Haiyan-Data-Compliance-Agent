@@ -104,6 +104,19 @@ html {
   background: transparent;
 }
 
+/* CR-401：Electron 无边框窗口可拖动区域（仅网页顶栏空白处/品牌文字），
+   所有按钮、链接、菜单恢复可点击；普通浏览器忽略 -webkit-app-region。 */
+.app-drag-region {
+  -webkit-app-region: drag;
+}
+
+.app-drag-region button,
+.app-drag-region a,
+.app-drag-region input,
+.app-drag-region [role="menu"] {
+  -webkit-app-region: no-drag;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

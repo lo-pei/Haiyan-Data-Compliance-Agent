@@ -1,4 +1,4 @@
-// 知识库本地优先工作区端到端验收（CR-20261222-395）
+// 知识库本地优先工作区端到端验收（CR-20261222-400）
 // 真实 API + 真实 Next.js 页面 + Headless Chrome；旧本地文件夹登记用 OPFS 目录句柄伪造（真实 IndexedDB 登记）。
 // 覆盖：登录 → 默认总知识库 / 默认分知识库 → 新建分知识库 → 新建/保存笔记（Ctrl+S）→ 文件落在 account_dir →
 //   frontmatter（tags / aliases / 额外属性）→ 双链 / 改名改写 → 搜索 → 本机摘录问答（local-extractive）→ 关系图谱 →
@@ -272,6 +272,28 @@ async function apiData(apiPath, options = {}) {
   return result.payload.data;
 }
 
+// 用 Node 直接请求 API（带浏览器 Cookie），用于验证「旧 id 已 404」等预期失败响应，避免在浏览器控制台留下 404 资源错误。
+async function nodeApi(apiPath, options = {}) {
+  const cookies = await page.cookies();
+  const cookie = cookies.map((item) => `${item.name}=${item.value}`).join("; ");
+  const base = API_UPSTREAM || API_ORIGIN;
+  const response = await fetch(`${base}${apiPath}`, {
+    method: options.method || "GET",
+    headers: {
+      Cookie: cookie,
+      ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  return { status: response.status, payload };
+}
+
 async function poll(fn, predicate, { timeout = 20000, interval = 400, label = "条件" } = {}) {
   const deadline = Date.now() + timeout;
   let last;
@@ -305,6 +327,10 @@ async function openKnowledge() {
     () => document.querySelectorAll('[data-testid="base-item"]').length > 0,
     { timeout: 30000 },
   );
+  // 程序级开屏（AppSplash，首次加载约 5s）结束后再截图 / 操作，保证初始截图不是开屏遮罩。
+  await page
+    .waitForFunction(() => !document.querySelector(".app-boot-splash"), { timeout: 15000 })
+    .catch(() => undefined);
   await sleep(500);
 }
 
@@ -1022,7 +1048,9 @@ check(
   path2.includes(`${createdBase.dir_name}/法规/新规/${NOTE2_NEW}.md`),
   path2,
 );
-const oldIdResponse = await api(`${WORKSPACE}/bases/${encodeURIComponent(createdBase.id)}/notes/${encodeURIComponent(oldNote2Id)}`);
+const oldIdResponse = await nodeApi(
+  `${WORKSPACE}/bases/${encodeURIComponent(createdBase.id)}/notes/${encodeURIComponent(oldNote2Id)}`,
+);
 check("旧笔记 id 已失效（404）", oldIdResponse.status === 404, `status=${oldIdResponse.status}`);
 const detail2New = await apiData(
   `${WORKSPACE}/bases/${encodeURIComponent(createdBase.id)}/notes/${encodeURIComponent(newNote2Id)}`,
@@ -1496,7 +1524,7 @@ await screenshot("sync-disabled");
 // 同步关闭后，回到笔记视图再导入。
 await clickByText("笔记", { selector: "[role=tab]", exact: true });
 await openNoteByTitle(NOTE1);
-await clickByText("导入 Markdown", { selector: "[data-testid='notes-panel'] button", exact: true });
+await clickByText("导入", { selector: "[data-testid='notes-panel'] button", exact: true });
 await waitDialog();
 await page.waitForSelector("#knowledge-import-files", { timeout: 10000 });
 const fileInput = await page.$("#knowledge-import-files");
@@ -1545,7 +1573,7 @@ await sleep(400);
 check("导入完成后笔记列表含 4 条笔记行", (await page.$$('[data-testid="note-row"]')).length === 4);
 
 // 文件夹导入：保留相对目录（去掉根文件夹段），同名默认跳过不覆盖
-await clickByText("导入 Markdown", { selector: "[data-testid='notes-panel'] button", exact: true });
+await clickByText("导入", { selector: "[data-testid='notes-panel'] button", exact: true });
 await waitDialog();
 await page.waitForSelector("#knowledge-import-folder", { timeout: 10000 });
 const folderPayload = [
@@ -1618,9 +1646,9 @@ const importedCDetail = await apiData(
   `${WORKSPACE}/bases/${encodeURIComponent(createdBase.id)}/notes/${encodeURIComponent(importedC.id)}`,
 );
 check(
-  "文件夹导入保留相对目录（法规汇编 / 法规汇编/子目录）",
-  importedBDetail.folder === "法规汇编" &&
-    importedCDetail.folder === "法规汇编/子目录" &&
+  "文件夹导入保留选中文件夹内的相对子目录（根内文件在根目录，子目录文件保留 子目录/）",
+  importedBDetail.folder === "" &&
+    importedCDetail.folder === "子目录" &&
     importedBDetail.tags.includes("法规汇编") &&
     importedCDetail.tags.includes("跨境"),
   JSON.stringify({ b: importedBDetail.folder, c: importedCDetail.folder }),
@@ -1634,7 +1662,7 @@ check(
     !duplicateDetail.content.includes("重名文件不应覆盖已有笔记"),
 );
 if (fsReadable) {
-  const diskC = await readDisk([createdBase.dir_name, "法规汇编", "子目录", "跨境规则.md"]);
+  const diskC = await readDisk([createdBase.dir_name, "子目录", "跨境规则.md"]);
   check("文件夹导入的笔记文件写入对应子目录（含 frontmatter）", Boolean(diskC) && diskC.includes("跨境提供个人信息") && diskC.includes("tags:"));
 } else {
   skip("文件夹导入的笔记文件写入对应子目录", "account_dir 在本机不可读");
@@ -1896,7 +1924,7 @@ const pickDetail = await apiData(
 );
 check(
   "选择其他旧文件夹导入的笔记保留正文 / 标签",
-  pickDetail.content.includes("登记后也能一次性导入") && pickDetail.tags.includes("选择旧文件夹"),
+  pickDetail.content.includes("登记的旧文件夹也能一次性导入") && pickDetail.tags.includes("选择旧文件夹"),
 );
 const pickIdsAfter = await poll(
   () => legacyIndexedDbIds(),

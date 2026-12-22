@@ -50,6 +50,29 @@ export default function TopBar({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const barRef = useRef<HTMLElement | null>(null);
+  const [isDesktopWindow, setIsDesktopWindow] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  // CR-401：Electron 无边框窗口才显示最小化/最大化按钮（preload 注入 idcaDesktop）。
+  useEffect(() => {
+    const bridge = window.idcaDesktop;
+    if (!bridge) return;
+    setIsDesktopWindow(true);
+    let cancelled = false;
+    void bridge
+      .isMaximized()
+      .then((value) => {
+        if (!cancelled) setIsMaximized(Boolean(value));
+      })
+      .catch(() => undefined);
+    const unsubscribe = bridge.onMaximizedChange?.((value) => {
+      if (!cancelled) setIsMaximized(Boolean(value));
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -217,7 +240,7 @@ export default function TopBar({
     <>
       <header
         ref={barRef}
-        className="relative z-40 hidden h-9 shrink-0 items-center border-b border-line bg-[#f5f5f4] px-2 text-xs text-ink-muted lg:flex"
+        className="app-drag-region relative z-40 hidden h-9 shrink-0 items-center border-b border-line bg-[#f5f5f4] px-2 text-xs text-ink-muted lg:flex"
       >
         <div className="flex items-center gap-0.5">
           <button
@@ -282,6 +305,44 @@ export default function TopBar({
         </nav>
         <div className="ml-auto flex items-center gap-0.5">
           <span className="truncate px-2 text-xs text-ink-muted">IDCA · 智能数据合规</span>
+          {isDesktopWindow ? (
+            <>
+              <button
+                type="button"
+                onClick={() => window.idcaDesktop?.minimize()}
+                aria-label="最小化窗口"
+                title="最小化"
+                className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
+                  <path d="M3.5 8h9" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void window.idcaDesktop
+                    ?.toggleMaximize()
+                    .then((value) => setIsMaximized(Boolean(value)))
+                    .catch(() => undefined);
+                }}
+                aria-label={isMaximized ? "还原窗口" : "最大化窗口"}
+                title={isMaximized ? "还原" : "最大化"}
+                className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+              >
+                {isMaximized ? (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <rect x="5" y="5" width="7" height="7" rx="1" />
+                    <path d="M3.5 10V4.5a1 1 0 0 1 1-1H10" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+                  </svg>
+                )}
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             onClick={onCloseProgram}

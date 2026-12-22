@@ -15,6 +15,19 @@ const REDUCED_BOOT_MS = 240;
 const CLOSE_SHRINK_MS = 380;
 const CLOSE_FLASH_MS = 260;
 
+// Electron 无边框窗口通过 preload 桥关闭；普通浏览器仍走 window.close()。
+function closeProgramWindow() {
+  try {
+    if (window.idcaDesktop) {
+      window.idcaDesktop.close();
+      return;
+    }
+    window.close();
+  } catch {
+    // 浏览器阻止脚本关闭窗口时，静态关闭页会留在原地。
+  }
+}
+
 export default function AppSplash() {
   const [phase, setPhase] = useState<SplashPhase>("boot");
   const timersRef = useRef<number[]>([]);
@@ -38,11 +51,7 @@ export default function AppSplash() {
         setPhase("closed");
         timersRef.current.push(
           window.setTimeout(() => {
-            try {
-              window.close();
-            } catch {
-              // 浏览器阻止脚本关闭窗口时，静态关闭页会留在原地。
-            }
+            closeProgramWindow();
           }, 0),
         );
         return;
@@ -54,11 +63,7 @@ export default function AppSplash() {
         window.setTimeout(() => {
           delete document.documentElement.dataset.programClosing;
           setPhase("closed");
-          try {
-            window.close();
-          } catch {
-            // 同 reduced 分支：失败则显示静态关闭页。
-          }
+          closeProgramWindow();
         }, CLOSE_SHRINK_MS + CLOSE_FLASH_MS),
       );
     };

@@ -67,7 +67,7 @@ import {
   type LocalWorkspaceRead,
 } from "@/lib/knowledgeWorkspaceApi";
 
-// 知识库本地优先工作区（CR-20261222-395）
+// 知识库本地优先工作区（CR-20261222-400）
 // - 每个账号一个「总知识库」：安装根 <knowledge>/<租户>/<用户>/（由后端提供绝对路径）；
 // - 总知识库下是若干「分知识库」（子文件夹），笔记就是真实 .md 文件，默认仅保存在本机；
 // - 每个分知识库一个「同步云端」开关（默认关）：开启后本地为唯一写源，自动镜像到当前账号云端副本；
@@ -1770,7 +1770,11 @@ export default function KnowledgeHub() {
 
   // 选中笔记后加载详情；编辑期间不覆盖编辑器状态，保存 / 取消后再取最新。
   useEffect(() => {
-    if (!selectedBaseId || !selectedNoteId || editor) {
+    // 本地笔记 id 形如 local:<base_id>:<b64url>：切换分知识库的同一帧里 selectedNoteId 仍是旧库的 id，
+    // 不能拿它去新分知识库请求详情（否则会留下一次 404）；等重置 / 列表加载后选中的新 id 再取。
+    const belongsToBase =
+      !selectedNoteId.startsWith("local:") || selectedNoteId.startsWith(`local:${selectedBaseId}:`);
+    if (!selectedBaseId || !selectedNoteId || editor || !belongsToBase) {
       if (!selectedNoteId && !editor) {
         setNoteDetail(null);
         setNoteLoading(false);
@@ -2670,14 +2674,14 @@ export default function KnowledgeHub() {
           <p className="mt-1 max-w-3xl text-xs leading-6 text-ink-muted">
             默认保存在本机安装目录；可按分知识库同步到云端。每账号一个总知识库，下面是若干分知识库；笔记是真实的 Markdown 文件，支持 [[双向链接]]、标签、本机摘录问答与关系图谱。
           </p>
-          <div className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-xs text-ink-muted">
-            <span className="shrink-0">本机目录：</span>
+          <div className="mt-2 flex min-w-0 max-w-full items-center gap-1.5 text-xs text-ink-muted">
+            <span className="shrink-0 whitespace-nowrap">本机目录：</span>
             {accountDir ? (
               <>
                 <code
                   id="knowledge-account-dir"
                   title={accountDir}
-                  className="inline-block min-w-0 max-w-full truncate rounded-control border border-line bg-surface px-2 py-1 font-mono text-[12px] text-ink"
+                  className="block min-w-0 flex-1 truncate rounded-control border border-line bg-surface px-2 py-1 font-mono text-[12px] text-ink"
                 >
                   {accountDir}
                 </code>
@@ -2686,7 +2690,7 @@ export default function KnowledgeHub() {
                   onClick={() => void copyAccountDir()}
                   aria-label="复制本机目录"
                   title="复制本机目录"
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-control border border-line bg-surface px-2 text-[12px] text-ink-muted transition-colors duration-150 hover:border-ink hover:text-ink"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-control border border-line bg-surface px-2 text-[12px] text-ink-muted transition-colors duration-150 hover:border-ink hover:text-ink"
                 >
                   <CopyMark />
                   复制
@@ -2767,9 +2771,12 @@ export default function KnowledgeHub() {
           </section>
         )
       ) : (
-        <div className="mt-4 grid gap-4 @min-[1000px]:grid-cols-[212px_minmax(0,1fr)]">
+        <div className="mt-4 grid gap-4 @min-[880px]:grid-cols-[212px_minmax(0,1fr)]">
           {/* ------------------------------ 左栏：总知识库 + 分知识库 ------------------------------ */}
-          <aside className="min-w-0 space-y-3" aria-label="总知识库与分知识库">
+          <aside
+            className="min-w-0 space-y-3 @min-[880px]:sticky @min-[880px]:top-4 @min-[880px]:max-h-[calc(100vh-110px)] @min-[880px]:self-start @min-[880px]:overflow-y-auto"
+            aria-label="总知识库与分知识库"
+          >
             <section
               className="rounded-card border border-line bg-surface p-3 shadow-card"
               aria-label="总知识库"
@@ -2829,7 +2836,7 @@ export default function KnowledgeHub() {
               <div
                 role="list"
                 aria-label="分知识库"
-                className="flex gap-1.5 overflow-x-auto pb-1 @min-[1000px]:flex-col @min-[1000px]:overflow-visible @min-[1000px]:pb-0"
+                className="flex gap-1.5 overflow-x-auto pb-1 @min-[880px]:flex-col @min-[880px]:overflow-visible @min-[880px]:pb-0"
               >
                 {bases.map((base) => {
                   const active = base.id === selectedBaseId;
@@ -2837,7 +2844,7 @@ export default function KnowledgeHub() {
                     <div
                       key={base.id}
                       role="listitem"
-                      className={`min-w-[196px] shrink-0 rounded-control border transition-colors duration-150 @min-[1000px]:w-full @min-[1000px]:min-w-0 ${
+                      className={`min-w-[196px] shrink-0 rounded-control border transition-colors duration-150 @min-[880px]:w-full @min-[880px]:min-w-0 ${
                         active
                           ? "border-ink bg-paper"
                           : "border-transparent hover:border-line hover:bg-paper/60"
@@ -3176,7 +3183,7 @@ export default function KnowledgeHub() {
                             <button
                               type="button"
                               onClick={() => openCreateEditor()}
-                              className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-control bg-ink px-2.5 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+                              className="inline-flex h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-control bg-ink px-2.5 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
                             >
                               <PlusMark />
                               新建笔记
@@ -3185,9 +3192,11 @@ export default function KnowledgeHub() {
                               type="button"
                               onClick={openImportModal}
                               disabled={!canImport}
-                              className="inline-flex h-9 items-center justify-center rounded-control border border-line px-2.5 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                              title="导入 Markdown 文件 / 文件夹"
+                              aria-label="导入 Markdown 文件或文件夹"
+                              className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-control border border-line px-2.5 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
                             >
-                              导入 Markdown
+                              导入
                             </button>
                           </div>
                         </div>

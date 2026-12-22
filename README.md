@@ -10,14 +10,14 @@
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2-D71F00)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Rules](https://img.shields.io/badge/Rules-33%20%C2%B7%202026.12.18-informational)
-![Tests](https://img.shields.io/badge/Tests-944%20collected-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-956%20collected-brightgreen)
 ![Stage](https://img.shields.io/badge/Stage-M1%20%E5%86%85%E6%B5%8B-yellow)
 
 [项目概览](#1-项目概览) · [核心链路](#2-核心链路) · [设计底线](#3-设计底线) · [功能矩阵](#4-功能矩阵) · [快速开始](#5-快速开始) · [账号与权限](#6-账号与权限) · [数据与隐私](#7-数据与隐私重要) · [目录结构](#8-目录结构) · [质量保障](#9-质量保障) · [已知限制](#10-已知限制) · [文档导航](#11-文档导航) · [许可与第三方](#12-许可与第三方)
 
 > **核心约束**：风险结论由 YAML 规则 DSL 给出；语义模型只判 8 条指定规则且默认关闭；规则与语义结论冲突时显式标记交人工复核，不静默合并；失败一律显式停或降级，不伪造通过。
 >
-> 当前基线：`v0.305.0` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
+> 当前基线：`v0.308.0` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
 
 ---
 
@@ -45,7 +45,7 @@ IDCA 做的事只有一件：**把企业数据合规里能被规则判定的风�
 
 ### 1.2 技术面貌
 
-`Python 3.12` · `FastAPI` · `SQLAlchemy 2 async` · `Alembic` · `PostgreSQL 16 / SQLite` · `Next.js 15.5` · `React 19` · `Tailwind CSS v4` · `228 个路由端点` · `57 张表` · `84 个迁移` · `约 3.9 万行 Python`
+`Python 3.12` · `FastAPI` · `SQLAlchemy 2 async` · `Alembic` · `PostgreSQL 16 / SQLite` · `Next.js 15.5` · `React 19` · `Tailwind CSS v4` · `243 个路由端点` · `58 张表` · `85 个迁移` · `约 4.2 万行 Python`
 
 ### 1.3 当前状态
 
@@ -53,7 +53,7 @@ IDCA 做的事只有一件：**把企业数据合规里能被规则判定的风�
 | :--- | :---: | :--- |
 | 文档合规审查（C1） | ✅ 可用 | 上传 → 解析切分 → 规则 + 语义 → 人工复核 → 三格式报告 |
 | 法规检索与问答（C2） | ✅ 可用 | 3 部法律 210 条；引用逐条核验；会话多轮、列表、重命名、导出与删除 |
-| 个人知识库（文档库） | ✅ 可用 | `/knowledge`：Markdown 笔记、双链 / 别名 / 反链 / 标签 / 历史版本 / 关系图谱；随账号云端或仅本机文件夹双模式；带引用的 RAG 问答（未配模型自动回退原文摘录） |
+| 个人知识库（文档库） | ✅ 可用 | `/knowledge` 本地优先：每账号一个总知识库（安装根 `knowledge/`），下分若干分知识库；笔记是真实 `.md`；每分库可按开关同步到账号云端（本机摘录问答不调用模型）；支持双链 / 别名 / 反链 / 标签 / 搜索 / 图谱 / 导入；旧云端库自动迁移、旧本地文件夹一次性导入 |
 | 数据资产分类分级（C3） | ✅ 可用 | 3 类连接器、3 套内置矩阵、自定义规则、数据地图与分级台账 |
 | 合规流程（C4） | ✅ 可用 | 产品审查、出境评估、DPIA、安全事件、整改闭环与通知投递 |
 | 开放接口 | ✅ 只读试点 | `/open/v1` 6 个只读端点；API Key、限流配额与请求级审计 |
@@ -106,7 +106,7 @@ IDCA 做的事只有一件：**把企业数据合规里能被规则判定的风�
 | 能力 | 说明 |
 | :--- | :--- |
 | **文档接入与解析** | 支持 txt / md / pdf / docx；条款切分保留页码与字符偏移；11 个章节识别用于完整性判断；上传可声明全文/片段且声明优先于自动推断；默认单文件上限 200 MB |
-| **个人知识库** | 文档库下 `/knowledge`：Markdown 笔记编辑 / 实时预览、frontmatter tags / aliases、`[[双链]]`（别名 / 章节）、反链、大纲、全文搜索、关系图谱、云端历史版本（≤50 条）与导入；**随账号转移**（云端按账号隔离，登录即浏览）或**不随账号转移**（File System Access 直读本地文件夹 `.md`，内容不出浏览器、本地检索与摘录问答）；RAG 标题感知分块 + 中文 bigram/IDF 检索、可选模型、逐条引用核验与摘录式回退；设计依据见 [知识库设计参考](docs/知识库设计参考-20261222.md) |
+| **个人知识库（本地优先）** | 文档库下 `/knowledge`：**每账号一个总知识库**，默认落在软件安装根 `<安装根>/knowledge/<租户>/<用户>/`（`IDCA_KNOWLEDGE_ROOT` 可覆盖），其下可建若干**分知识库**（真实子文件夹）；笔记即 `.md`（frontmatter tags / aliases / 额外字段），支持编辑 / 实时预览、`[[双链]]`（别名 / 章节）、反链、大纲、搜索、关系图谱、导入与旧本地文件夹一次性导入；**默认本地**：读写 / 搜索 / 本机摘录问答（`local-extractive`，不调用模型）都在本机完成；**每个分知识库可独立「同步云端」**（默认关；开启后本地为源镜像到账号云端副本；关闭确认后删除云端副本、本地保留；立即同步 / 从云端恢复）；旧云端知识库自动迁移为已同步分知识库；旧云端 `/api/v1/knowledge` 仍保留（助手工具 / 评测 / 兼容）。设计 / 契约见 [知识库本地优先重构](docs/知识库本地优先重构-20261222.md)，历史参考见 [知识库设计参考](docs/知识库设计参考-20261222.md) |
 | **规则库与 DSL** | 内置 33 条《个人信息保护法》规则，分 9 个义务域；支持 `any_match` / `all_match` / `none_match` / `near` / `regex_match` / `negated` / `unless` 及组合谓词；规则集 `2026.12.18` |
 | **语义通道** | OpenAI 兼容端点（DeepSeek、通义、GLM、本地 vLLM）；默认关闭；`semantic-v4` 按「动作 + 业务对象」判定目的具体性；异常自动降级，冲突显式标记 |
 | **异步审查任务** | 创建即入队返回 `running`；任务带租约、心跳续租、超时（默认 300 秒）与最多 3 次退避重试；进度按 10/25/55/85/100 落库；支持失败重试与陈旧任务回收 |
@@ -150,9 +150,9 @@ npm run dev
 
 ### 5.1.1 桌面软件版试用（Windows）
 
-双击项目根目录的 [`IDCA 软件版.cmd`](IDCA%20软件版.cmd)：脚本会检测并启动本地 API（8000）与前端（3000，若尚未运行），再用本机 Edge / Chrome 的 **app 模式**打开一个独立窗口（独立 profile，启动时播放 V5 像素浪花动画）。启动日志写入 `var/desktop-launch.log`。
+双击项目根目录的 [`IDCA 软件版.cmd`](IDCA%20软件版.cmd)：脚本会检测并启动本地 API（8000）与前端（3000，若尚未运行），优先用 Electron 窗口打开（`desktop/main.cjs`；启动时播放 V5 像素浪花动画）。**桌面窗口无原生标题栏**：网页内 TopBar 即应用最顶部，空白/品牌区可拖动窗口，右侧提供最小化、最大化/还原与关闭按钮（关闭仍先播放凝缩黑点动画）。启动日志写入 `var/desktop-launch.log`。
 
-> 这是基于本机浏览器的轻量桌面应用窗口，**不是离线安装包**：仍需现有的 Python venv 与 Node 依赖；若 8000 / 3000 已在运行会直接复用。需要真正可分发的 `.exe` 安装包时，再评估 Electron / Tauri 打包。
+> 首次启用 Electron shell（在 `desktop/` 下）：`npm install`，如 Electron 二进制未自动下载再执行 `node node_modules/electron/install.js`。未安装 Electron 时启动器会回落到 Edge / Chrome 的 app 窗口（独立 profile，标题栏为浏览器默认色）。这两者都是本机运行壳，**不是离线安装包**：仍需 Python venv 与 Node 依赖，若 8000 / 3000 已在运行会直接复用；正式可分发安装包需后续用 Electron Builder / Tauri 打包。
 
 > **为什么默认用 `127.0.0.1`**：前端默认按页面主机名访问 8000 端口后端，与 Compose 端口映射一致；跨主机/域名部署时设置 `NEXT_PUBLIC_API_BASE`，该变量在构建期内联，修改后需重新构建。
 >
@@ -266,7 +266,7 @@ IDCA_LLM_MODEL=deepseek-chat
 
 - **数据不出域**：只有显式配置后才会访问外部——语义/复核模型端点、SMTP、Webhook、归档 S3/HTTP 网关、法规来源页、产品审查抓取地址；未配置即关闭。
 - **模型调用边界**：语义通道只发送判定所需文本（默认截取文档前 8 000 字符）；产品抓取不执行 JS、不带 Cookie；API Key 只存 SHA-256 哈希，明文仅在签发响应出现一次。
-- **个人知识库数据边界**：云端知识库按 `tenant_id + user_id` 隔离，登录同一账号可跨设备浏览；笔记正文、问题原文与引用片段不写入审计（只记 ID / 长度 / 计数 / 版本）。本地知识库通过浏览器 File System Access API 直接读写用户选择的文件夹，目录句柄与登记仅存当前浏览器 IndexedDB（按账号隔离显示），**内容不上传、不调用云端模型、不写服务端审计**；移除本地知识库只移除登记，不删除本地 Markdown 文件。云端知识库存在数据库中，备份规则同其他业务数据；本地文件由用户自行备份 / 版本管理。
+- **个人知识库数据边界**：本地优先工作区按 `tenant_id + user_id` 隔离，默认把笔记作为真实 `.md` 写在软件安装根的 `knowledge/<租户>/<用户>/` 下（相对当前启动目录，Docker / 软件版需用 `IDCA_KNOWLEDGE_ROOT` 指向持久目录）；本地读写 / 搜索 / 摘录问答走本机服务，**不调用模型、不上传云端副本**；本地写操作与问答只写元数据审计（不记正文 / 问题原文）。开启某分知识库「同步云端」后才会把该分库笔记镜像到当前账号的云端副本（`knowledge_bases` 等表，供跨设备 / 恢复 / 助手工具读取）；关闭同步会删除该云端副本、本地文件保留；删除分知识库把目录移入 `.trash/` 不直接永久删除。云端副本与本地 `.md` 均需自行备份；旧浏览器本地文件夹登记只作一次性导入来源（导入成功移除登记、不删原文件）。旧云端 `/api/v1/knowledge` 数据仍按账号存于数据库，审计同样只记元数据。
 - **数据源凭据**：连接器 DSN 从环境变量读取，不落库；只读内省，禁止读取系统 schema，限量采样，样例先掩码入库；历史样例可用 `scripts/remask_field_samples.py` 重新掩码。
 - **审计与留痕**：审计日志记录租户、操作者、IP、User-Agent、`trace_id` 与事件详情；查询与导出本身也写审计；法规问答单条删除的审计不记录问题与结论原文；`X-Trace-Id` 贯穿响应与开放接口请求流水。
 - **留存与清理**：审查、产品审查等默认 `0`（长期保留）；审计流水与来源变化历史默认 180 天、同步历史与投递记录默认 90 天、开放接口请求流水默认 30 天；清理脚本需显式调度（如 cron），通常支持 `--dry-run`，归档投递失败不会触发删除。
@@ -279,23 +279,23 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ```text
 .
-├── src/idca/                  # FastAPI 后端（145 个 Python 文件）
-│   ├── api/                   # main.py、schemas.py、deps.py、routers/（24 个模块，228 个路由）
+├── src/idca/                  # FastAPI 后端（148 个 Python 文件）
+│   ├── api/                   # main.py、schemas.py、deps.py、routers/（25 个模块，243 个路由）
 │   ├── domains/               # auth · documents · reviews · law · assets · compliance · assistant · knowledge · open_api · settings
 │   ├── knowledge/             # 法规语料（3 部 210 条）、DPIA 问卷、分级矩阵、画像/解析/切分、HTML 抽取
 │   ├── rules/                 # 规则 DSL 与引擎；builtin/*.yaml（9 个义务域 33 条）
 │   ├── llm/                   # OpenAI 兼容客户端、语义通道、独立复核、版本化 Prompt
-│   └── platform/              # 配置、数据库、ORM（57 张表）、RBAC、审计、归档、通知、PDF、Web 抓取
+│   └── platform/              # 配置、数据库、ORM（58 张表）、RBAC、审计、归档、通知、PDF、Web 抓取
 ├── apps/web/                  # Next.js 15 控制台（22 个页面）
-├── alembic/                   # 84 个数据库迁移（0001–0084）
+├── alembic/                   # 85 个数据库迁移（0001–0085）
 ├── eval/                      # 23 个评测数据集、评测脚本、81 份封存报告、agent / knowledge 专项评测
 ├── scripts/                   # 29 个运维、导入、清理与校验脚本
 ├── deploy/                    # compose 三服务、API 与 Web 镜像、vLLM 叠加编排
-├── tests/                     # 115 个测试文件（pytest 收集 944 项）
-└── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 393 条变更记录
+├── tests/                     # 116 个测试文件（pytest 收集 956 项）
+└── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 400 条变更记录
 ```
 
-代码规模：Python 39,204 行（`src/idca`，145 个文件）、测试 26,684 行（115 个文件，pytest 收集 944 项）、前端 TypeScript/TSX 36,192 行（`apps/web/src`，41 个文件）；57 张表、84 个迁移、228 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
+代码规模：Python 42,263 行（`src/idca`，148 个文件）、测试 28,733 行（116 个文件，pytest 收集 956 项）、前端 TypeScript/TSX 37,348 行（`apps/web/src`，41 个文件）；58 张表、85 个迁移、243 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
 
 ---
 
@@ -303,7 +303,7 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ```bash
 uv run ruff check .                                       # 静态检查
-uv run pytest -q                                          # 全量测试（pytest 收集 944 项；当前 938 passed + 6 skipped）
+uv run pytest -q                                          # 全量测试（pytest 收集 956 项；当前 950 passed + 6 skipped）
 uv run alembic check                                      # 迁移零漂移（需可用数据库）
 uv run python scripts/check_compose.py                    # 编排静态校验
 uv run python scripts/check_compose.py deploy/vllm/docker-compose.vllm.yml
@@ -315,7 +315,7 @@ cd apps/web && npx tsc --noEmit && npm run build          # 前端类型与生�
 | :--- | :--- |
 | 变更日志门禁 | CI `changelog` 任务：每次改动必须附带独立 CR 文件、追加索引、重写 `STATE.md` 并递增版本；`check_changelog.py --mode all/diff` 校验 |
 | 代码质量 | `ruff check .`、`check_compose.py` 校验基础与 vLLM 叠加编排（context / Dockerfile / 端口 / 健康依赖 / 命名卷） |
-| 单元与集成测试 | 115 个文件、944 项，覆盖认证与锁定、审计、规则引擎、解析切分、审查队列、复核决策、三格式报告、资产分级与同步、DPIA、事件、整改会签、出境评估、产品审查、法规问答与更新、开放接口与限流、对话助手、个人知识库（云端 / 本地适配 / 双链 / 历史 / RAG 引用核验 / RAG 评测 harness） |
+| 单元与集成测试 | 116 个文件、956 项，覆盖认证与锁定、审计、规则引擎、解析切分、审查队列、复核决策、三格式报告、资产分级与同步、DPIA、事件、整改会签、出境评估、产品审查、法规问答与更新、开放接口与限流、对话助手、个人知识库（本地优先文件工作区 / 分知识库 / 同步 / 旧云端迁移 / 旧本地导入 / 双链 / 摘录问答 / RAG 评测 harness） |
 | 数据库与 RLS | CI `rls` 任务起 PostgreSQL 16：全量迁移、`alembic check`、RLS 越权用例、PG 连接器用例 |
 | MySQL 连接器 | CI `mysql` 任务起 MySQL 8.0 执行连接器用例 |
 | 镜像构建 | CI `images` 任务实际构建 API 镜像与前端镜像 |
@@ -324,7 +324,7 @@ cd apps/web && npx tsc --noEmit && npm run build          # 前端类型与生�
 
 ### 9.1 评测数字怎么读
 
-- 评测集共 23 个：`dev`、`dev-3`~`dev-5`、`regression`、`robust-1`~`robust-7`、`semantic-1`~`semantic-2`、`test`、`test-v2`~`test-v9`；封存报告 81 份。另有专项评测：`eval/agent`（对话助手 27 条轨迹）与 `eval/knowledge`（个人知识库 RAG：10 篇合成内训笔记 + 16 题；摘录式与本地 LLM 桩基线各 15/16，详见 [知识库RAG评测](docs/知识库RAG评测-20261222.md)）。
+- 评测集共 23 个：`dev`、`dev-3`~`dev-5`、`regression`、`robust-1`~`robust-7`、`semantic-1`~`semantic-2`、`test`、`test-v2`~`test-v9`；封存报告 81 份。另有专项评测：`eval/agent`（对话助手 27 条轨迹）与 `eval/knowledge`（旧云端知识库 RAG：10 篇合成内训笔记 + 16 题；摘录式与本地 LLM 桩基线各 15/16，详见 [知识库RAG评测](docs/知识库RAG评测-20261222.md)；CR-400 后的本地 workspace 摘录问答暂未纳入该 harness）。
 - 样本均为小规模人工构造；早期为单轮单人标注，`test-v9` 为两遍 AI 标注（Kappa 0.954）而非人类双人标注。
 - 历史数据集一旦运行即视为「已消耗」，只能作回归，不得用于调参；对外数字必须来自新一批封存样本。
 - 指标口径：精确率 P、召回率 R、F1、高风险子集召回、引用可定位率、规则/语义冲突率；只反映规则在这些场景下的表现，**不能外推为通用准确率**。

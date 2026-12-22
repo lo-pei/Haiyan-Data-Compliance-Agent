@@ -489,7 +489,7 @@ class KnowledgeAskRead(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 本地优先总知识库 / 分知识库（CR-395）
+# 本地优先总知识库 / 分知识库（CR-400）
 #
 # 总知识库 = 账号目录；分知识库 = 账号目录下的子文件夹（登记在 knowledge_local_bases）。
 # 笔记类型沿用上面的 KnowledgeNoteSummary / Detail / List / Import / Search / Ask。
