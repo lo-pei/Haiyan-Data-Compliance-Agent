@@ -1585,7 +1585,7 @@ export default function KnowledgeWorkspace() {
         </div>
         <button
           type="button"
-          onClick={() => openKbModal("create", "cloud")}
+          onClick={() => guardNavigation(() => openKbModal("create", "cloud"))}
           className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-control border border-ink bg-surface px-4 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
         >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
@@ -1634,7 +1634,7 @@ export default function KnowledgeWorkspace() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => openKbModal("create", "cloud")}
+                  onClick={() => guardNavigation(() => openKbModal("create", "cloud"))}
                   className="mt-4 inline-flex h-10 items-center justify-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
                 >
                   创建云端知识库
@@ -1675,7 +1675,7 @@ export default function KnowledgeWorkspace() {
               <h2 className="text-xs font-medium text-ink-muted">知识库空间</h2>
               <button
                 type="button"
-                onClick={() => openKbModal("create", "cloud")}
+                onClick={() => guardNavigation(() => openKbModal("create", "cloud"))}
                 aria-label="新建知识库"
                 title="新建知识库"
                 className="flex h-8 w-8 items-center justify-center rounded-control text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
@@ -1980,14 +1980,14 @@ export default function KnowledgeWorkspace() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => openKbModal("edit")}
+                        onClick={() => guardNavigation(() => openKbModal("edit"))}
                         className="inline-flex h-8 items-center rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-surface hover:text-ink"
                       >
                         重命名
                       </button>
                       <button
                         type="button"
-                        onClick={requestDeleteBase}
+                        onClick={() => guardNavigation(requestDeleteBase)}
                         className="inline-flex h-8 items-center rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-surface hover:text-danger"
                       >
                         删除知识库

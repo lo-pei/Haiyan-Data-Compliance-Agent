@@ -27,11 +27,13 @@
   --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
 
-  /* 字号整体抬高（CR-343 / CR-370）：正文字号 16、辅助 14、标题 24/28 */
-  --text-xs: 14px;
-  --text-sm: 16px;
-  --text-xl: 24px;
-  --text-2xl: 28px;
+  /* 字号参考 WorkBuddy（CR-386）：辅助 15、正文 17、标题 26/32（原 14/16/24/28） */
+  --text-xs: 15px;
+  --text-sm: 17px;
+  --text-base: 17px;
+  --text-lg: 19px;
+  --text-xl: 26px;
+  --text-2xl: 32px;
 }
 
 /* WorkBuddy 配色（CR-330）：冷浅灰蓝底 + 藏蓝主色 + 金色点缀；语义色与主色分离 */
@@ -66,9 +68,40 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 16px;
-  line-height: 1.6;
+  font-size: 17px;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+}
+
+/* CR-386：取消纵向滚动条默认的白底轨道，改用透明轨道 + 细圆角滑块。
+   主内容区仍保留 scrollbar-gutter:stable 以稳定切换 tab 时的宽度。 */
+html {
+  scrollbar-color: rgba(123, 130, 138, 0.42) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: rgba(123, 130, 138, 0.42);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(99, 108, 118, 0.6);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 :focus-visible {

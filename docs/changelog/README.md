@@ -535,6 +535,8 @@ docs/changelog/
 
 | [CR-20261222-385](2026/CR-20261222-385-plugins-mcp-skills.md) | 2026-12-22 | v0.302.0 → v0.302.1 | feat/fix | 插件页：MCP 自助添加（标准范式 JSON/预设/令牌加密/移除）、技能本机 localStorage/云端双模式、5 个内置技能启停、启用后按 triggers 自动选技能（本地/模型均出 thinking，模型注入 prompt）；顶栏去返回前进箭头；main `scrollbar-gutter:stable` 稳定切 tab 宽度；插件页删除只读字样；新增 assistant_skills 表/迁移 0082/4 个技能接口；同时带上并行 CR-380/382/383/384 已完成工作 | apps/web、assistant、docs | A | 生效 |
 
+| [CR-20261222-386](2026/CR-20261222-386-typography-scrollbars-context-nav.md) | 2026-12-22 | v0.302.1 → v0.302.2 | feat/fix | 透明轨道+细圆角滚动条（去白底）；字号整体上调 WorkBuddy 尺度（xs15/sm17/base17/2xl32、侧栏16、hero38、输入17）；插件页 MCP/技能统一滑动开关；上下文弹层 340px 重排不再挤；右侧悬停对话位置导航（当前项高亮+点击平滑跳转）；侧栏收起/展开 300ms 宽度+位移+淡入淡出 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```

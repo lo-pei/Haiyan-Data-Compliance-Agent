@@ -98,8 +98,8 @@ IDCA 是多租户 Web 合规 Agent，不是桌面客户端。因此先在 [设�
 - `python -m pytest -q tests/test_user_ui_preferences.py`：**4 passed**。
 - 助手 + 评测相关 10 个文件：**55 passed**。
 - `npx tsc --noEmit`：通过。
-- `ruff check`（本 CR 新增 / 修改的 Python 文件）：待收尾确认；临时库 `alembic upgrade head` + `alembic check`：**无漂移**；本地 dev 库已升级到 `0084_user_ui_preferences`。
-- 全量回归：待本轮收尾执行（见交付记录）。
+- `ruff check .`：通过；临时库 `alembic upgrade head` + `alembic check`：**无漂移**；本地 dev 库已升级到 `0084_user_ui_preferences`。
+- 全量回归：`python -m pytest -q` → **923 passed, 6 skipped**（505.86s；含本 CR 新增 4 项与并行合入的其它用例）。
 - 未做浏览器逐像素截图验证深色主题覆盖度；桌面端功能按开发文档不适用。
 
 ## 6. 回滚方案

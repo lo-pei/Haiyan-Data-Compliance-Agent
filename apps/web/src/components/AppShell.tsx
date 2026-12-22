@@ -210,7 +210,7 @@ function SideRow({
   return (
     <Link
       href={href}
-      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[14px] transition-colors duration-150 ${
+      className={`flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[16px] transition-colors duration-150 ${
         active
           ? "bg-side-active font-medium text-ink"
           : muted
@@ -218,7 +218,7 @@ function SideRow({
             : "text-side-ink hover:bg-side-hover"
       }`}
     >
-      <Icon name={icon} className="h-4 w-4 shrink-0" />
+      <Icon name={icon} className="h-[18px] w-[18px] shrink-0" />
       <span className="truncate">{label}</span>
     </Link>
   );
@@ -584,12 +584,23 @@ export default function AppShell({
         </details>
       </header>
 
-      {/* Codex 式侧栏（CR-361：左上角可收起） */}
-      {sidebarCollapsed ? null : (
-      <aside className="hidden w-[248px] shrink-0 flex-col border-r border-side-line bg-side text-side-ink lg:flex">
+      {/* Codex 式侧栏（CR-361：左上角可收起；CR-386：收起/展开滑动 + 渐变） */}
+      <aside
+        aria-hidden={sidebarCollapsed}
+        className={`hidden shrink-0 overflow-hidden border-side-line bg-side text-side-ink transition-[width,opacity] duration-300 ease-out motion-reduce:transition-none lg:flex ${
+          sidebarCollapsed
+            ? "pointer-events-none w-0 border-r-0 opacity-0"
+            : "w-[248px] border-r opacity-100"
+        }`}
+      >
+        <div
+          className={`flex h-full w-[248px] shrink-0 flex-col transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
+            sidebarCollapsed ? "-translate-x-4 opacity-0" : "translate-x-0 opacity-100"
+          }`}
+        >
         <div className="flex items-center gap-2 px-3 pb-2 pt-4">
           <Link href="/" className="flex min-w-0 items-baseline gap-2">
-            <span className="font-mono text-base tracking-[0.2em] text-ink">IDCA</span>
+            <span className="font-mono text-[20px] tracking-[0.2em] text-ink">IDCA</span>
             <span className="text-xs text-side-muted">智能数据合规</span>
           </Link>
         </div>
@@ -628,7 +639,7 @@ export default function AppShell({
                     key={item.id}
                     href={`/reviews/${item.id}`}
                     title={item.document_filename}
-                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-xs text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[15px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
                   >
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -664,7 +675,7 @@ export default function AppShell({
               }`}
             >
               <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
-              <span className="min-w-0 flex-1 truncate text-xs text-side-ink">
+              <span className="min-w-0 flex-1 truncate text-[14px] text-side-ink">
                 {displayName}
               </span>
               <QuotaBalance quota={quota} />
@@ -697,8 +708,8 @@ export default function AppShell({
             ) : null}
           </div>
         </div>
+        </div>
       </aside>
-      )}
 
       <main className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">

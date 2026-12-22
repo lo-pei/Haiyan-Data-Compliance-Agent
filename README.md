@@ -10,14 +10,14 @@
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2-D71F00)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Rules](https://img.shields.io/badge/Rules-33%20%C2%B7%202026.12.18-informational)
-![Tests](https://img.shields.io/badge/Tests-795%20functions-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-929%20collected-brightgreen)
 ![Stage](https://img.shields.io/badge/Stage-M1%20%E5%86%85%E6%B5%8B-yellow)
 
 [项目概览](#1-项目概览) · [核心链路](#2-核心链路) · [设计底线](#3-设计底线) · [功能矩阵](#4-功能矩阵) · [快速开始](#5-快速开始) · [账号与权限](#6-账号与权限) · [数据与隐私](#7-数据与隐私重要) · [目录结构](#8-目录结构) · [质量保障](#9-质量保障) · [已知限制](#10-已知限制) · [文档导航](#11-文档导航) · [许可与第三方](#12-许可与第三方)
 
 > **核心约束**：风险结论由 YAML 规则 DSL 给出；语义模型只判 8 条指定规则且默认关闭；规则与语义结论冲突时显式标记交人工复核，不静默合并；失败一律显式停或降级，不伪造通过。
 >
-> 当前基线：`v0.282.4` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
+> 当前基线：`v0.302.1` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
 
 ---
 
@@ -45,7 +45,7 @@ IDCA 做的事只有一件：**把企业数据合规里能被规则判定的风�
 
 ### 1.2 技术面貌
 
-`Python 3.12` · `FastAPI` · `SQLAlchemy 2 async` · `Alembic` · `PostgreSQL 16 / SQLite` · `Next.js 15.5` · `React 19` · `Tailwind CSS v4` · `175 个路由端点` · `43 张表` · `72 个迁移` · `约 3.2 万行 Python`
+`Python 3.12` · `FastAPI` · `SQLAlchemy 2 async` · `Alembic` · `PostgreSQL 16 / SQLite` · `Next.js 15.5` · `React 19` · `Tailwind CSS v4` · `228 个路由端点` · `57 张表` · `84 个迁移` · `约 3.9 万行 Python`
 
 ### 1.3 当前状态
 
@@ -53,6 +53,7 @@ IDCA 做的事只有一件：**把企业数据合规里能被规则判定的风�
 | :--- | :---: | :--- |
 | 文档合规审查（C1） | ✅ 可用 | 上传 → 解析切分 → 规则 + 语义 → 人工复核 → 三格式报告 |
 | 法规检索与问答（C2） | ✅ 可用 | 3 部法律 210 条；引用逐条核验；会话多轮、列表、重命名、导出与删除 |
+| 个人知识库（文档库） | ✅ 可用 | `/knowledge`：Markdown 笔记、双链 / 别名 / 反链 / 标签 / 历史版本 / 关系图谱；随账号云端或仅本机文件夹双模式；带引用的 RAG 问答（未配模型自动回退原文摘录） |
 | 数据资产分类分级（C3） | ✅ 可用 | 3 类连接器、3 套内置矩阵、自定义规则、数据地图与分级台账 |
 | 合规流程（C4） | ✅ 可用 | 产品审查、出境评估、DPIA、安全事件、整改闭环与通知投递 |
 | 开放接口 | ✅ 只读试点 | `/open/v1` 6 个只读端点；API Key、限流配额与请求级审计 |
@@ -105,6 +106,7 @@ IDCA 做的事只有一件：**把企业数据合规里能被规则判定的风�
 | 能力 | 说明 |
 | :--- | :--- |
 | **文档接入与解析** | 支持 txt / md / pdf / docx；条款切分保留页码与字符偏移；11 个章节识别用于完整性判断；上传可声明全文/片段且声明优先于自动推断；默认单文件上限 200 MB |
+| **个人知识库** | 文档库下 `/knowledge`：Markdown 笔记编辑 / 实时预览、frontmatter tags / aliases、`[[双链]]`（别名 / 章节）、反链、大纲、全文搜索、关系图谱、云端历史版本（≤50 条）与导入；**随账号转移**（云端按账号隔离，登录即浏览）或**不随账号转移**（File System Access 直读本地文件夹 `.md`，内容不出浏览器、本地检索与摘录问答）；RAG 标题感知分块 + 中文 bigram/IDF 检索、可选模型、逐条引用核验与摘录式回退；设计依据见 [知识库设计参考](docs/知识库设计参考-20261222.md) |
 | **规则库与 DSL** | 内置 33 条《个人信息保护法》规则，分 9 个义务域；支持 `any_match` / `all_match` / `none_match` / `near` / `regex_match` / `negated` / `unless` 及组合谓词；规则集 `2026.12.18` |
 | **语义通道** | OpenAI 兼容端点（DeepSeek、通义、GLM、本地 vLLM）；默认关闭；`semantic-v4` 按「动作 + 业务对象」判定目的具体性；异常自动降级，冲突显式标记 |
 | **异步审查任务** | 创建即入队返回 `running`；任务带租约、心跳续租、超时（默认 300 秒）与最多 3 次退避重试；进度按 10/25/55/85/100 落库；支持失败重试与陈旧任务回收 |
@@ -258,6 +260,7 @@ IDCA_LLM_MODEL=deepseek-chat
 
 - **数据不出域**：只有显式配置后才会访问外部——语义/复核模型端点、SMTP、Webhook、归档 S3/HTTP 网关、法规来源页、产品审查抓取地址；未配置即关闭。
 - **模型调用边界**：语义通道只发送判定所需文本（默认截取文档前 8 000 字符）；产品抓取不执行 JS、不带 Cookie；API Key 只存 SHA-256 哈希，明文仅在签发响应出现一次。
+- **个人知识库数据边界**：云端知识库按 `tenant_id + user_id` 隔离，登录同一账号可跨设备浏览；笔记正文、问题原文与引用片段不写入审计（只记 ID / 长度 / 计数 / 版本）。本地知识库通过浏览器 File System Access API 直接读写用户选择的文件夹，目录句柄与登记仅存当前浏览器 IndexedDB（按账号隔离显示），**内容不上传、不调用云端模型、不写服务端审计**；移除本地知识库只移除登记，不删除本地 Markdown 文件。云端知识库存在数据库中，备份规则同其他业务数据；本地文件由用户自行备份 / 版本管理。
 - **数据源凭据**：连接器 DSN 从环境变量读取，不落库；只读内省，禁止读取系统 schema，限量采样，样例先掩码入库；历史样例可用 `scripts/remask_field_samples.py` 重新掩码。
 - **审计与留痕**：审计日志记录租户、操作者、IP、User-Agent、`trace_id` 与事件详情；查询与导出本身也写审计；法规问答单条删除的审计不记录问题与结论原文；`X-Trace-Id` 贯穿响应与开放接口请求流水。
 - **留存与清理**：审查、产品审查等默认 `0`（长期保留）；审计流水与来源变化历史默认 180 天、同步历史与投递记录默认 90 天、开放接口请求流水默认 30 天；清理脚本需显式调度（如 cron），通常支持 `--dry-run`，归档投递失败不会触发删除。
@@ -270,23 +273,23 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ```text
 .
-├── src/idca/                  # FastAPI 后端（108 个 Python 文件）
-│   ├── api/                   # main.py、schemas.py、deps.py、routers/（19 个模块，175 个路由）
-│   ├── domains/               # auth · documents · reviews · law · assets · compliance · open_api · settings
+├── src/idca/                  # FastAPI 后端（144 个 Python 文件）
+│   ├── api/                   # main.py、schemas.py、deps.py、routers/（24 个模块，228 个路由）
+│   ├── domains/               # auth · documents · reviews · law · assets · compliance · assistant · knowledge · open_api · settings
 │   ├── knowledge/             # 法规语料（3 部 210 条）、DPIA 问卷、分级矩阵、画像/解析/切分、HTML 抽取
 │   ├── rules/                 # 规则 DSL 与引擎；builtin/*.yaml（9 个义务域 33 条）
 │   ├── llm/                   # OpenAI 兼容客户端、语义通道、独立复核、版本化 Prompt
-│   └── platform/              # 配置、数据库、ORM（43 张表）、RBAC、审计、归档、通知、PDF、Web 抓取
-├── apps/web/                  # Next.js 15 控制台（14 个页面）
-├── alembic/                   # 72 个数据库迁移（0001–0072）
-├── eval/                      # 23 个评测数据集、评测脚本、45 份封存报告
-├── scripts/                   # 28 个运维、导入、清理与校验脚本
+│   └── platform/              # 配置、数据库、ORM（57 张表）、RBAC、审计、归档、通知、PDF、Web 抓取
+├── apps/web/                  # Next.js 15 控制台（22 个页面）
+├── alembic/                   # 84 个数据库迁移（0001–0084）
+├── eval/                      # 23 个评测数据集、评测脚本、81 份封存报告
+├── scripts/                   # 29 个运维、导入、清理与校验脚本
 ├── deploy/                    # compose 三服务、API 与 Web 镜像、vLLM 叠加编排
-├── tests/                     # 98 个测试文件（795 个测试函数）
-└── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 326 条变更记录
+├── tests/                     # 113 个测试文件（pytest 收集 929 项）
+└── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 385 条变更记录
 ```
 
-代码规模：Python 31,720 行（`src/idca`，108 个文件）、测试 23,874 行（98 个文件、795 个测试函数，pytest 收集 811 项）、前端 TypeScript/TSX 22,502 行（`apps/web/src`）；43 张表、72 个迁移、175 个路由端点（含 `/open/v1` 6 个）、28 个脚本、23 个评测数据集、45 份封存报告。
+代码规模：Python 38,562 行（`src/idca`，144 个文件）、测试 26,046 行（113 个文件，pytest 收集 929 项）、前端 TypeScript/TSX 35,631 行（`apps/web/src`，41 个文件）；57 张表、84 个迁移、228 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
 
 ---
 
@@ -294,7 +297,7 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ```bash
 uv run ruff check .                                       # 静态检查
-uv run pytest -q                                          # 全量测试（795 个测试函数，收集 811 项）
+uv run pytest -q                                          # 全量测试（pytest 收集 929 项）
 uv run alembic check                                      # 迁移零漂移（需可用数据库）
 uv run python scripts/check_compose.py                    # 编排静态校验
 uv run python scripts/check_compose.py deploy/vllm/docker-compose.vllm.yml
@@ -306,7 +309,7 @@ cd apps/web && npx tsc --noEmit && npm run build          # 前端类型与生�
 | :--- | :--- |
 | 变更日志门禁 | CI `changelog` 任务：每次改动必须附带独立 CR 文件、追加索引、重写 `STATE.md` 并递增版本；`check_changelog.py --mode all/diff` 校验 |
 | 代码质量 | `ruff check .`、`check_compose.py` 校验基础与 vLLM 叠加编排（context / Dockerfile / 端口 / 健康依赖 / 命名卷） |
-| 单元与集成测试 | 98 个文件、795 个测试函数，覆盖认证与锁定、审计、规则引擎、解析切分、审查队列、复核决策、三格式报告、资产分级与同步、DPIA、事件、整改会签、出境评估、产品审查、法规问答与更新、开放接口与限流 |
+| 单元与集成测试 | 113 个文件、929 项，覆盖认证与锁定、审计、规则引擎、解析切分、审查队列、复核决策、三格式报告、资产分级与同步、DPIA、事件、整改会签、出境评估、产品审查、法规问答与更新、开放接口与限流、对话助手、个人知识库（云端 / 本地适配 / 双链 / 历史 / RAG 引用核验） |
 | 数据库与 RLS | CI `rls` 任务起 PostgreSQL 16：全量迁移、`alembic check`、RLS 越权用例、PG 连接器用例 |
 | MySQL 连接器 | CI `mysql` 任务起 MySQL 8.0 执行连接器用例 |
 | 镜像构建 | CI `images` 任务实际构建 API 镜像与前端镜像 |

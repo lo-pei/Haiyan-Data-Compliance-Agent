@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.302.1` · 对应 CR [CR-20261222-385](2026/CR-20261222-385-plugins-mcp-skills.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.302.2` · 对应 CR [CR-20261222-386](2026/CR-20261222-386-typography-scrollbars-context-nav.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.302.1` |
+| 当前版本 | `v0.302.2` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -39,7 +39,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0083，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0084，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -358,6 +358,8 @@
 
 | 插件 MCP 自助接入 / 技能自动选择 / 顶栏与滚动条 | 顶栏删除返回/前进箭头；main 增加 scrollbar-gutter:stable（实测切 tab clientWidth 恒 1177），插件页删除只读字样；「添加 MCP」弹窗含 Streamable HTTP 标准范式、8 预设 chip、URL/Token/权限/工具/超时/私网字段，POST 创建后按 connector 关联移除；技能新增 5 内置（默认停用，可启停）+ 自定义云端/本机 localStorage 双模式 + 本机后上传 + 删除；新增 AssistantSkill 模型/迁移 0082/skills 模块与 4 个 `/assistant/skills` 接口；运行前按 triggers 自动选已启用技能，本地/模型均出 thinking，模型 system prompt 注入技能提示词（CR-385） |
 
+| 透明滚动条 / WorkBuddy 字号 / 技能开关 / 上下文弹层 / 右侧对话导航 / 侧栏动效 | globals：滚动条透明轨道+8px 圆角滑块（html scrollbar-color/width + webkit）；字号 token xs15/sm17/base17/lg19/xl26/2xl32、body17；侧栏导航16/图标18/品牌20/历史15（账号名保持14）；对话 hero38、textarea17、页面标题32；plugins 页新增 `SlidingSwitch`（role=switch）替换技能与 MCP 按钮；上下文弹层宽 340、p4、大号百分比与分行 token、进度条8px；对话右侧用户提问导航（滚动高亮当前提问 + hover 360px 摘要浮层 + 点击平滑跳转）；侧栏始终挂载，width/opacity 300ms + 内层 translate/opacity 200ms（motion-reduce 关闭） | apps/web、docs | A | 生效（CR-386） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -591,7 +593,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 839 passed + 6 skipped（RLS/PG/MySQL 用例需对应数据库；设 IDCA_TEST_POSTGRES_URL 后实测 470 passed + 1 skipped，本轮新表后未复跑）
+uv run pytest -q            # 923 passed + 6 skipped（8m02s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-383 收尾在迁移 0084 后复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -843,13 +845,17 @@ docker compose up -d --build
 | [apps/web/src/app](../../apps/web/src/app) | 前端页面（登录/工作台/审查详情/审计日志/开放接口管理） |
 | [apps/web/scripts/shoot.mjs](../../apps/web/scripts/shoot.mjs) | 多视口截图与溢出检测 |
 | [apps/web/scripts/scan-authed.mjs](../../apps/web/scripts/scan-authed.mjs) | 登录态 CDP 设计扫描（工作台 + 审查详情） |
+| [src/idca/domains/knowledge/service.py](../../src/idca/domains/knowledge/service.py) | 个人知识库：账号级 KB / 笔记 CRUD、别名与标题双链 / 反链、改名级联改写、历史快照 / 恢复、导入、分块与检索（CR-383） |
+| [src/idca/api/routers/knowledge.py](../../src/idca/api/routers/knowledge.py) | 知识库 16 个 `/api/v1/knowledge` 端点：账号隔离、`expected_version` 409、导入、搜索、RAG 摘录 / 模型 / 引用核验回退与审计（CR-383） |
+| [apps/web/src/components/KnowledgeWorkspace.tsx](../../apps/web/src/components/KnowledgeWorkspace.tsx) | `/knowledge` 工作区：云端 / 本地知识库、笔记树 / 搜索 / 标签、Markdown 编辑预览、历史 / 导入、RAG 问答、关系图谱（CR-383） |
+| [docs/知识库设计参考-20261222.md](../知识库设计参考-20261222.md) | 个人知识库规范参考：Wiki / RAG / Obsidian / 开源项目对照、双模式边界、RAG 与验收清单、49 个核实来源（CR-383） |
 | [deploy/api.Dockerfile](../../deploy/api.Dockerfile) | API 镜像：uv 依赖 + 启动自动迁移 + 中文字体（fonts-wqy-microhei，供 PDF 报告） |
 | [apps/web/Dockerfile](../../apps/web/Dockerfile) | 前端镜像：Next standalone 三阶段构建 |
 | [deploy/compose/docker-compose.yml](../../deploy/compose/docker-compose.yml) | postgres / api / web 一键启动 |
 | [tests/test_rls_postgres.py](../../tests/test_rls_postgres.py) | PostgreSQL RLS 越权用例（需 `IDCA_TEST_POSTGRES_URL`） |
 | [scripts/seed_demo_review.py](../../scripts/seed_demo_review.py) | CI 现场造审查样本 |
 | [eval](../../eval) | 金标集、标注与评测脚本 |
-| [alembic/versions](../../alembic/versions) | 迁移链 0001–0060 |
+| [alembic/versions](../../alembic/versions) | 迁移链 0001–0084 |
 | [alembic/env.py](../../alembic/env.py) | 迁移入口：PostgreSQL 上预建/加宽版本表到 VARCHAR(255) 后再执行迁移（CR-146） |
 | [scripts/check_compose.py](../../scripts/check_compose.py) | compose 编排静态校验：context/dockerfile、端口 vs EXPOSE、健康依赖、命名卷、NEXT_PUBLIC_* 构建参数 |
 | [deploy/vllm/docker-compose.vllm.yml](../../deploy/vllm/docker-compose.vllm.yml) | vLLM 私有化推理叠加编排：GPU 预留、权重只读挂载、`/health` 健康检查与 api 接入（`service_healthy` 依赖） |

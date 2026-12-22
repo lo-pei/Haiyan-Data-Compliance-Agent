@@ -166,6 +166,38 @@ function errText(err: unknown, fallback: string): string {
   return err instanceof ApiError || err instanceof Error ? err.message : fallback;
 }
 
+function SlidingSwitch({
+  checked,
+  onChange,
+  disabled,
+  label,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+        checked ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${
+          checked ? "left-3.5" : "left-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
 export default function PluginsPage() {
   const [tab, setTab] = useState<PluginsTab>("plugins");
   const [query, setQuery] = useState("");
@@ -668,19 +700,12 @@ export default function PluginsPage() {
                         ) : null}
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1">
-                        <button
-                          type="button"
+                        <SlidingSwitch
+                          checked={enabled}
+                          onChange={() => void toggleConnector(item)}
                           disabled={!available || !prefs || busyId === item.id}
-                          onClick={() => void toggleConnector(item)}
-                          title={!available ? item.reason : enabled ? "停用该连接器" : "启用该连接器"}
-                          className={`h-8 rounded-full border px-3 text-xs transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${
-                            enabled
-                              ? "border-[#1b3555] bg-[#1b3555] text-white"
-                              : "border-line text-ink hover:border-ink"
-                          }`}
-                        >
-                          {busyId === item.id ? "…" : enabled ? "已启用" : "+"}
-                        </button>
+                          label={`${!available ? "未配置 " : ""}${item.name} 连接器`}
+                        />
                         {managed ? (
                           <button
                             type="button"
@@ -743,21 +768,12 @@ export default function PluginsPage() {
                         ) : null}
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={item.enabled}
-                          aria-label={`${item.enabled ? "停用" : "启用"}技能 ${item.name}`}
+                        <SlidingSwitch
+                          checked={item.enabled}
+                          onChange={() => void toggleSkill(item)}
                           disabled={skillBusyId === item.id}
-                          onClick={() => void toggleSkill(item)}
-                          className={`h-8 rounded-full border px-3 text-xs transition-colors duration-150 disabled:opacity-40 ${
-                            item.enabled
-                              ? "border-[#1b3555] bg-[#1b3555] text-white"
-                              : "border-line text-ink hover:border-ink"
-                          }`}
-                        >
-                          {skillBusyId === item.id ? "…" : item.enabled ? "已启用" : "启用"}
-                        </button>
+                          label={`${item.enabled ? "停用" : "启用"}技能 ${item.name}`}
+                        />
                         {!item.builtin ? (
                           <div className="flex items-center gap-2 text-xs">
                             {!item.cloud ? (

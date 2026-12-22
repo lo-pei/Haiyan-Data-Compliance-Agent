@@ -334,6 +334,7 @@ export default function ChatPage() {
   const [inputOverflow, setInputOverflow] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesListRef = useRef<HTMLDivElement | null>(null);
+  const [activeMessageId, setActiveMessageId] = useState<number | null>(null);
   const composerExpandedPrev = useRef(false);
   // 级联菜单安全三角（CR-361）：飞层面板引用与延迟关闭状态
   const skillFlyRef = useRef<HTMLDivElement | null>(null);
@@ -377,6 +378,62 @@ export default function ChatPage() {
     const el = messagesListRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  // CR-386：右侧对话导航——随消息区滚动更新当前所在提问，并支持点击快速跳转。
+  useEffect(() => {
+    const el = messagesListRef.current;
+    if (!el) {
+      setActiveMessageId(null);
+      return;
+    }
+    let frame = 0;
+    const compute = () => {
+      const nodes = Array.from(el.querySelectorAll<HTMLElement>("[data-message-role='user']"));
+      if (nodes.length === 0) {
+        setActiveMessageId(null);
+        return;
+      }
+      const anchor = el.getBoundingClientRect().top + Math.min(180, el.clientHeight * 0.35);
+      let current = nodes[0];
+      for (const node of nodes) {
+        if (node.getBoundingClientRect().top <= anchor) current = node;
+        else break;
+      }
+      // 滚到最底部时高亮最后一条提问，避免长回答把高亮留在上方。
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 12) {
+        current = nodes[nodes.length - 1];
+      }
+      const next = Number(current.dataset.messageId);
+      setActiveMessageId(Number.isFinite(next) ? next : null);
+    };
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        compute();
+      });
+    };
+    compute();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(onScroll) : null;
+    observer?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      observer?.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [messages.length]);
+
+  function jumpToMessage(messageId: number) {
+    const el = messagesListRef.current;
+    const target = el?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+    if (!el || !target) return;
+    const top =
+      target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
+    el.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    setActiveMessageId(messageId);
+  }
 
   // 受限上下文：只取当前会话的 messages 摘录与所选项目名（不送历史审查记录/其它数据）
   function buildOptimizeContext(): PromptOptimizeContext {
@@ -1075,7 +1132,7 @@ export default function ChatPage() {
             rows={2}
             placeholder="在此输入内容…"
             style={{ outline: "none" }}
-            className={`block w-full resize-none bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted ${
+            className={`block w-full resize-none bg-transparent px-4 pb-2 pt-3 text-base leading-7 text-ink outline-none placeholder:text-ink-muted ${
               composerExpanded ? "min-h-0 flex-1" : "max-h-56"
             } ${showExpandToggle ? "pr-12" : ""}`}
           />
@@ -1555,8 +1612,9 @@ export default function ChatPage() {
                 if (!contextOpen) {
                   const rect = contextAnchorRef.current?.getBoundingClientRect();
                   // 始终以指示器左缘为起点向右上展开；若会出右边，只向左平移最小距离。
+                  // 弹窗宽度 340px（CR-386：原 256px 过窄导致标题/数字换行拥挤）。
                   setContextPanelOffset(
-                    rect ? Math.min(0, window.innerWidth - 16 - 256 - rect.left) : 0,
+                    rect ? Math.min(0, window.innerWidth - 16 - 340 - rect.left) : 0,
                   );
                 }
                 setContextOpen((value) => !value);
@@ -1596,21 +1654,28 @@ export default function ChatPage() {
                   role="dialog"
                   aria-label="上下文使用情况"
                   style={{ left: contextPanelOffset }}
-                  className="absolute bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card"
+                  className="absolute bottom-full z-30 mb-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-4 shadow-card"
                 >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm text-ink">上下文已用 {contextPct}%</span>
-                    <span className="font-mono text-xs text-ink-muted">
-                      {lastUsage ? "" : "~"}
-                      {fmtTokens(contextUsed)} / {fmtTokens(contextWindow)}
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="text-sm text-ink">上下文已用</span>
+                    <span className="font-mono text-[28px] font-medium leading-none tracking-tight text-ink">
+                      {contextPct}%
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-ink-muted">
+                  <div className="mt-2.5 flex items-baseline justify-between gap-4">
+                    <span className="text-xs text-ink-muted">已用 / 上下文窗口</span>
+                    <span className="font-mono text-sm text-ink">
+                      {lastUsage ? "" : "~"}
+                      {fmtTokens(contextUsed)}
+                      <span className="text-ink-muted"> / {fmtTokens(contextWindow)}</span>
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs text-ink-muted">
                     {lastUsage
                       ? "来自最近一次模型调用的服务端 usage"
                       : "估算值（未获得服务端 usage）"}
                   </p>
-                  <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[#eceae6]">
+                  <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-[#eceae6]">
                     {contextRows.map((row) => (
                       <span
                         key={row.key}
@@ -1621,31 +1686,31 @@ export default function ChatPage() {
                       />
                     ))}
                   </div>
-                  <div className="mt-3 space-y-1.5">
+                  <div className="mt-4 space-y-2">
                     {contextRows.map((row) => (
-                      <div key={row.key} className="flex items-center gap-2 text-xs text-ink-muted">
+                      <div key={row.key} className="flex items-center gap-2.5 text-xs text-ink-muted">
                         <span
-                          className="h-2 w-2 shrink-0 rounded-[3px]"
+                          className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
                           style={{ backgroundColor: row.color }}
                         />
-                        <span className="flex-1">{row.label}</span>
-                        <span className="font-mono text-xs text-ink-muted">
+                        <span className="flex-1 leading-relaxed">{row.label}</span>
+                        <span className="shrink-0 font-mono text-xs text-ink-muted">
                           {lastUsage ? "" : "~"}
                           {fmtTokens(row.tokens)}
                         </span>
                       </div>
                     ))}
-                    <div className="flex items-center gap-2 border-t border-line pt-1.5 text-xs text-ink-muted">
-                      <span className="h-2 w-2 shrink-0 rounded-[3px] bg-[#eceae6]" />
+                    <div className="flex items-center gap-2.5 border-t border-line pt-2 text-xs text-ink-muted">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-[4px] bg-[#eceae6]" />
                       <span className="flex-1">剩余空间</span>
-                      <span className="font-mono text-xs">
+                      <span className="shrink-0 font-mono text-xs">
                         {lastUsage ? "" : "~"}
                         {fmtTokens(Math.max(0, contextWindow - contextUsed))}
                       </span>
                     </div>
                   </div>
                   {assistantUsage ? (
-                    <div className="mt-2 border-t border-line pt-1.5 text-xs leading-relaxed text-ink-muted">
+                    <div className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-ink-muted">
                       今日助手：{assistantUsage.runs} 次运行 ·{" "}
                       {fmtTokens(assistantUsage.total_tokens)} tokens
                       {assistantUsage.quota_tokens > 0
@@ -1720,20 +1785,30 @@ export default function ChatPage() {
     );
   }
 
+  const userMessages = messages.filter(
+    (message) => message.role === "user" && message.text.trim().length > 0,
+  );
+
   return (
     <AppShell active="chat">
       <div className="mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full max-w-[760px] flex-col lg:h-[calc(100dvh-92px)]">
         {!started ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-4 pt-2">
-            <h1 className="select-none text-center text-[28px] font-medium leading-tight text-ink">
+            <h1 className="select-none text-center text-[38px] font-medium leading-tight tracking-[-0.01em] text-ink">
               今天我们要创造什么？
             </h1>
           </div>
         ) : (
-          <div ref={messagesListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto py-1 pr-1">
+          <div className="relative flex min-h-0 flex-1">
+            <div ref={messagesListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto py-1 pr-8">
             {messages.map((message) =>
               message.role === "user" ? (
-                <div key={message.id} className="flex justify-end">
+                <div
+                  key={message.id}
+                  data-message-id={message.id}
+                  data-message-role="user"
+                  className="flex justify-end"
+                >
                   <div className="chat-message-text max-w-[560px] rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
                     {message.text}
                   </div>
@@ -1856,6 +1931,73 @@ export default function ChatPage() {
                 </div>
               ),
             )}
+            </div>
+            {userMessages.length > 0 ? (
+              <div className="group absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 md:block">
+                <div
+                  role="navigation"
+                  aria-label="对话位置导航"
+                  className="flex flex-col items-end gap-1.5 py-2"
+                >
+                  {userMessages.map((message, index) => {
+                    const active = activeMessageId === message.id;
+                    const label = `跳转到第 ${index + 1} 条提问`;
+                    return (
+                      <button
+                        key={message.id}
+                        type="button"
+                        onClick={() => jumpToMessage(message.id)}
+                        aria-label={label}
+                        aria-current={active ? "true" : undefined}
+                        title={label}
+                        className="flex h-3.5 w-7 items-center justify-end rounded-full px-1"
+                      >
+                        <span
+                          className={`block h-[2px] rounded-full transition-all duration-200 ${
+                            active
+                              ? "w-5 bg-ink"
+                              : "w-2.5 bg-[#d5d1ca] group-hover:bg-[#b6b1a9]"
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="invisible absolute right-full top-1/2 w-[360px] max-w-[calc(100vw-2rem)] -translate-y-1/2 rounded-card border border-line bg-surface p-2 opacity-0 shadow-card transition-[opacity,visibility] duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+                  <div className="max-h-[340px] overflow-y-auto">
+                    {userMessages.map((message, index) => {
+                      const active = activeMessageId === message.id;
+                      const snippet = message.text.replace(/\s+/g, " ").trim();
+                      return (
+                        <button
+                          key={message.id}
+                          type="button"
+                          onClick={() => jumpToMessage(message.id)}
+                          aria-label={`跳转到第 ${index + 1} 条提问：${snippet.slice(0, 50)}`}
+                          aria-current={active ? "true" : undefined}
+                          className={`flex w-full items-center gap-3 rounded-control px-3 py-2 text-right transition-colors duration-150 ${
+                            active ? "bg-[#f1f0ed]" : "hover:bg-[#f5f5f4]"
+                          }`}
+                        >
+                          <span
+                            className={`min-w-0 flex-1 truncate text-[15px] ${
+                              active ? "font-semibold text-ink" : "text-ink-muted"
+                            }`}
+                          >
+                            {snippet}
+                          </span>
+                          <span
+                            className={`h-[2px] shrink-0 rounded-full transition-all duration-150 ${
+                              active ? "w-5 bg-ink" : "w-2.5 bg-[#d5d1ca]"
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
         <div className="shrink-0 pb-1">{composer("")}</div>
