@@ -494,8 +494,14 @@ export default function ChatPage() {
   const [connectorNote, setConnectorNote] = useState("");
   const [connectors, setConnectors] = useState<Record<string, boolean>>({});
   const [contextOpen, setContextOpen] = useState(false);
+  const [contextAlignLeft, setContextAlignLeft] = useState(false);
+  const contextAnchorRef = useRef<HTMLDivElement | null>(null);
   const [fullConfirmOpen, setFullConfirmOpen] = useState(false);
+  const [composerExpanded, setComposerExpanded] = useState(false);
+  const [inputOverflow, setInputOverflow] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const messagesListRef = useRef<HTMLDivElement | null>(null);
+  const composerExpandedPrev = useRef(false);
   // 级联菜单安全三角（CR-361）：飞层面板引用与延迟关闭状态
   const skillFlyRef = useRef<HTMLDivElement | null>(null);
   const mcpFlyRef = useRef<HTMLDivElement | null>(null);
@@ -514,6 +520,30 @@ export default function ChatPage() {
       setOptimizeToggle(null);
     }
   }, [input, optimizeToggle]);
+
+  // 长文本才显示右上角放大按钮；全屏编辑时输入区随视口伸展
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    setInputOverflow(el.scrollHeight > el.clientHeight + 2);
+  }, [input, composerExpanded]);
+
+  useEffect(() => {
+    if (composerExpandedPrev.current === composerExpanded) return;
+    composerExpandedPrev.current = composerExpanded;
+    const timer = window.setTimeout(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [composerExpanded]);
+
+  useEffect(() => {
+    const el = messagesListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages]);
 
   // 受限上下文：只取当前会话的 messages 摘录与所选项目名（不送历史审查记录/其它数据）
   function buildOptimizeContext(): PromptOptimizeContext {
@@ -760,6 +790,7 @@ export default function ChatPage() {
         setConnectorNote("");
         setContextOpen(false);
         setFullConfirmOpen(false);
+        setComposerExpanded(false);
         return;
       }
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
@@ -905,6 +936,7 @@ export default function ChatPage() {
     });
     setInput("");
     setOptimizeError("");
+    setComposerExpanded(false);
   }
 
   // Codex 式输入框（CR-341）：白卡在上（输入区 + 底栏 + / 模型选择 / 麦克风 / ↑），灰条在下（选择项目 / 默认权限）
@@ -920,6 +952,7 @@ export default function ChatPage() {
     const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
     const optimizeLoading = optimizeStatus === "loading";
     const hasInput = input.trim().length > 0;
+    const showExpandToggle = composerExpanded || inputOverflow;
     const currentApproval =
       APPROVAL_OPTIONS.find((option) => option.id === approval) ?? APPROVAL_OPTIONS[1];
     // 上下文使用估算（CR-359）：窗口按 1M tokens；对话消息按字符数 ×0.7 近似
@@ -956,8 +989,29 @@ export default function ChatPage() {
             event.preventDefault();
             send(input);
           }}
-          className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
+          className={`relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20 ${
+            composerExpanded ? "flex min-h-0 flex-1 flex-col" : ""
+          }`}
         >
+          {showExpandToggle ? (
+            <button
+              type="button"
+              onClick={() => setComposerExpanded((value) => !value)}
+              aria-label={composerExpanded ? "收起对话框" : "放大对话框"}
+              className="group absolute right-3 top-3 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+            >
+              {composerExpanded ? (
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M6.2 9.8L2.8 13.2M2.8 13.2V9.8M2.8 13.2h3.4M9.8 6.2l3.4-3.4M13.2 2.8v3.4M13.2 2.8h-3.4" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M6.5 2.5h-4v4M9.5 13.5h4v-4M2.5 6.5l4-4M13.5 9.5l-4 4" />
+                </svg>
+              )}
+              <TooltipHint label={composerExpanded ? "收起" : "放大"} />
+            </button>
+          ) : null}
           <textarea
             ref={textareaRef}
             value={input}
@@ -974,7 +1028,9 @@ export default function ChatPage() {
             rows={2}
             placeholder="在此输入内容…"
             style={{ outline: "none" }}
-            className="block max-h-56 w-full resize-none bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted"
+            className={`block w-full resize-none bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-ink outline-none placeholder:text-ink-muted ${
+              composerExpanded ? "min-h-0 flex-1" : "max-h-56"
+            } ${showExpandToggle ? "pr-12" : ""}`}
           />
           {optimizeError ? (
             <p role="alert" className="px-4 pb-1 text-xs leading-5 text-danger">
@@ -1059,7 +1115,7 @@ export default function ChatPage() {
                       {flyout === "skill" ? (
                         <div
                           ref={skillFlyRef}
-                          className="absolute left-full top-0 z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
+                          className="absolute bottom-0 left-full z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
                         >
                           <div className="w-56 rounded-card border border-line bg-surface p-1.5 shadow-card">
                             {SKILLS.map((skill) => (
@@ -1286,7 +1342,7 @@ export default function ChatPage() {
                 type="button"
                 onClick={() => void handleOptimizeClick()}
                 disabled={optimizeLoading}
-                aria-label={optimizeActive ? "还原优化前的提示词" : "优化提示词"}
+                aria-label={optimizeActive ? "还原" : "优化提示词"}
                 aria-pressed={optimizeActive}
                 className={`${TOOL_BTN} ${optimizeActive ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE} ${
                   optimizeLoading ? "cursor-default opacity-60" : ""
@@ -1304,7 +1360,7 @@ export default function ChatPage() {
                   </svg>
                 )}
                 <TooltipHint
-                  label={optimizeLoading ? "优化中…" : optimizeActive ? "还原优化前的提示词" : "优化提示词"}
+                  label={optimizeLoading ? "优化中…" : optimizeActive ? "还原" : "优化提示词"}
                 />
               </button>
               <button
@@ -1423,10 +1479,15 @@ export default function ChatPage() {
             ) : null}
           </div>
           {/* 上下文使用情况（CR-359）：灰条最右侧的小环 + 百分比，点击看明细 */}
-          <div className="relative ml-auto">
+          <div ref={contextAnchorRef} className="relative ml-auto">
             <button
               type="button"
               onClick={() => {
+                if (!contextOpen) {
+                  const rect = contextAnchorRef.current?.getBoundingClientRect();
+                  // 优先在指示器右上方展开（左缘对齐）；右侧空间不足时回落到右对齐
+                  setContextAlignLeft(Boolean(rect && rect.left + 256 + 16 <= window.innerWidth));
+                }
                 setContextOpen((value) => !value);
                 setApprovalOpen(false);
                 setModelOpen(false);
@@ -1438,7 +1499,7 @@ export default function ChatPage() {
                 contextOpen ? "text-ink" : "text-ink-muted"
               }`}
             >
-              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90" aria-hidden="true">
+              <svg viewBox="0 0 16 16" className="h-[18px] w-[18px] -rotate-90" aria-hidden="true">
                 <circle cx="8" cy="8" r="5.5" fill="none" stroke="#ddd9d2" strokeWidth="2" />
                 <circle
                   cx="8"
@@ -1463,7 +1524,9 @@ export default function ChatPage() {
                 <div
                   role="dialog"
                   aria-label="上下文使用情况"
-                  className="absolute bottom-full right-0 z-30 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card"
+                  className={`absolute bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card ${
+                    contextAlignLeft ? "left-0" : "right-0"
+                  }`}
                 >
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="text-[13px] text-ink">上下文已用 {contextPct}%</span>
@@ -1625,20 +1688,31 @@ export default function ChatPage() {
     );
   }
 
+  if (composerExpanded) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-paper px-4 py-4 sm:px-8 sm:py-6">
+        <div className="mx-auto flex min-h-0 w-full max-w-[1100px] flex-1 flex-col">
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+            <span className="text-sm text-ink">全屏编辑</span>
+            <span className="text-xs text-ink-muted">Esc 收起</span>
+          </div>
+          {composer("flex min-h-0 flex-1 flex-col")}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <AppShell active="chat">
-      {!started ? (
-        <div className="flex min-h-[calc(100vh-96px)] flex-col items-center lg:min-h-[calc(100vh-56px)]">
-          <div className="flex flex-1 flex-col items-center justify-center pb-4 pt-2">
+      <div className="mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full max-w-[760px] flex-col lg:h-[calc(100dvh-56px)]">
+        {!started ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-4 pt-2">
             <h1 className="select-none text-center text-[28px] font-medium leading-tight text-ink">
               今天我们要创造什么？
             </h1>
           </div>
-          {composer("max-w-[760px]")}
-        </div>
-      ) : (
-        <div className="mx-auto flex min-h-[calc(100vh-180px)] w-full max-w-[760px] flex-col">
-          <div className="flex-1 space-y-3 py-1">
+        ) : (
+          <div ref={messagesListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto py-1 pr-1">
             {messages.map((message) =>
               message.role === "user" ? (
                 <div key={message.id} className="flex justify-end">
@@ -1679,9 +1753,9 @@ export default function ChatPage() {
               ),
             )}
           </div>
-          <div className="pb-1">{composer("")}</div>
-        </div>
-      )}
+        )}
+        <div className="shrink-0 pb-1">{composer("")}</div>
+      </div>
     </AppShell>
   );
 }
