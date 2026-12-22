@@ -1559,20 +1559,20 @@ export default function ChatPage() {
                         aria-selected={selected}
                         title={option.effect || option.desc}
                         onClick={() => void chooseApproval(option)}
-                        className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-sm text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[14px] leading-5 text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
                       >
                         <ApprovalIcon
                           name={option.icon}
-                          className={`mt-0.5 h-4 w-4 shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
+                          className={`mt-0.5 h-[15px] w-[15px] shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block">{option.label}</span>
-                          <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+                          <span className="mt-0.5 block text-[13px] leading-[1.55] text-ink-muted">
                             {option.desc}
                           </span>
                         </span>
                         {option.exp ? (
-                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-xs leading-none text-ink-muted">
+                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-[11px] leading-none text-ink-muted">
                             EXP
                           </span>
                         ) : null}

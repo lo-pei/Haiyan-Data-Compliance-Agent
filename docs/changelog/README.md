@@ -540,6 +540,8 @@ docs/changelog/
 
 | [CR-20261222-388](2026/CR-20261222-388-dark-topbar-hover-contrast.md) | 2026-12-22 | v0.303.0 → v0.303.1 | fix | 深色主题顶栏 hover 闪白/文字不可见：TopBar 改用 `hover:bg-side-active`/`bg-side-active`/`hover:bg-side-hover` 主题 token；globals 补齐 hover 硬编码浅灰的深色兜底（eceae6/e9e8e5/e2e0db/f3f2ef/f5f5f4/white → #2d353e）；实测深浅色 hover 文字均可见、菜单项可读 | apps/web、docs | A | 生效 |
 
+| [CR-20261222-389](2026/CR-20261222-389-permission-menu-typography.md) | 2026-12-22 | v0.303.1 → v0.303.2 | fix | 对话页底部权限菜单字号回收：标题 17→14px、说明 15→13px、图标 15px、EXP 11px；菜单宽仍 288px、高约 291px，无溢出，文案/选择逻辑不变 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```

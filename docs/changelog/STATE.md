@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.303.1` · 对应 CR [CR-20261222-388](2026/CR-20261222-388-dark-topbar-hover-contrast.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.303.2` · 对应 CR [CR-20261222-389](2026/CR-20261222-389-permission-menu-typography.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.303.1` |
+| 当前版本 | `v0.303.2` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -363,6 +363,8 @@
 | 对话助手接入云端个人知识库只读工具 | `domains/assistant/tools.py` 新增 `SearchKnowledgeArgs` / `ReadKnowledgeNoteArgs`、`_search_knowledge_base` / `_read_knowledge_note` 与两个 ToolSpec：`search_knowledge_base`（`query` 1–200、`kb_id` 可选≤36、`limit` 1–5；按当前 tenant+user 聚合全部云端知识库，复用 CR-383 `search_kb_notes`；返回 hits[`kb_id/kb_name/note_id/title/folder/tags/snippet/score`]、`total`、`searched_bases`；本地文件夹知识库不在服务端）与 `read_knowledge_note`（`kb_id`+`note_id`，`get_note_detail`，最多 4000 字并标 `truncated`）；均 `document:read`、只读；跨账号/未知 ID → `not_found`，无权限 → `permission_denied`；无云端库 → `ok=True` 空结果说明；加入 `TOOL_SPECS`（模型 tool-loop 自动发现，本地规划器不变）；`runtime._MODEL_SYSTEM_PROMPT` 增补云端知识库工具说明；新增 `tests/test_assistant_knowledge_tools.py` 4 项（工具注册 / 自有库检索与读取 / 账号隔离与权限 / 空结果）（CR-387） |
 
 | 深色顶栏 hover 对比度修复 | 根因：CR-384 深色兜底只覆盖 `.bg-[#e9e8e5]` 等静态类，未覆盖 `.hover:bg-[#e9e8e5]:hover`；TopBar 按钮 hover 后仍是亮底+浅字。修复：TopBar 开关/菜单按钮用 `hover:bg-side-active`、打开态 `bg-side-active`、弹窗关闭按钮 `hover:bg-side-hover`；globals 深色补齐 6 个 hover 浅灰类 → `#2d353e`（`hover:bg-[#f1f0ed]` 仍为 `#262d35`）。实测浅色 hover bg rgba(0,0,0,.07)、深色 rgba(255,255,255,.1) 配 #e8ecf1 文字，菜单项深色 hover #262d35 可读（CR-388） |
+
+| 权限菜单字号回收 | CR-386 全局字号抬高后，对话页底栏四档权限 listbox 字太大：标题 text-sm(17)→`text-[14px] leading-5`、说明 text-xs(15)→`text-[13px] leading-[1.55]`、图标 16→15px、EXP 15→11px；宽 288px 不变，实测高约 291px、标题均 14px/说明均 13px、无横向溢出（CR-389） |
 
 ## 3. 接口清单
 
