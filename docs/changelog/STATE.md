@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.295.1` · 对应 CR [CR-20261222-374](2026/CR-20261222-374-topbar-plugins-account-layout.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.297.0` · 对应 CR [CR-20261222-376](2026/CR-20261222-376-assistant-hooks-audit-usage-ui.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.295.1` |
+| 当前版本 | `v0.297.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -336,6 +336,10 @@
 
 | 顶部菜单栏 / 插件页 / 账号左栏弹窗 / 莫比乌斯缩回 | 新增 `components/TopBar.tsx`（36px 桌面通栏：侧栏开关、后退前进、文件/编辑/视图/帮助下拉、快捷键与关于弹窗、Ctrl+Shift+S）；`AppShell` 根改顶栏+内层 flex row，侧栏/收起态按钮移除，聊天桌面高度 `100dvh-92px`；新增 `/plugins` 页面（插件 8 个 MCP + 技能 5 个、搜索、服务端偏好开关、添加说明）并加入侧栏/移动菜单；AccountSettings 3 分区改左侧竖排导航（弹窗宽 900）并同步 /account；QuotaBalance 235×31→32×18 缩到账号行内名字右侧，中心数字 11px；账号名 16→14px（CR-374） |
 
+| 对话助手限流 / 每日 token 配额 / 用量账本 | 迁移 0080 新建 `assistant_usage_daily`（tenant_id/user_id/day，`(user_id,day)` 唯一；runs/tool_calls/compressions/prompt_tokens/completion_tokens/total_tokens/updated_at）；`domains/assistant/usage.py`：`normalize_usage`（缺 total 用 prompt+completion 补）、`usage_snapshot`、`enforce_daily_token_quota`（超限 429 + Retry-After 到 UTC 日界）、`record_usage`（`UPDATE x=x+?` 原子累加，首次插入撞唯一键回滚后重试更新）；`domains/assistant/ratelimit.py` 进程内 60s 滑动窗口（默认 60 次/分钟，0 关闭，429 + Retry-After: 60）；`POST /assistant/runs` 与 `/sessions/{id}/compress` 在 prepare 前检查每用户限流与每日 token 配额；`_persist_run` 每次收尾记 runs/tool_calls/usage（失败只记日志）、压缩成功记 compressions+usage；新增 `GET /assistant/usage` 返回当日用量与配额/限流配置；新增 `IDCA_ASSISTANT_RATE_LIMIT_PER_MINUTE`（60）/ `IDCA_ASSISTANT_DAILY_TOKEN_QUOTA`（0 不限制）；新增 `tests/test_assistant_usage.py` 5 项（CR-375） |
+
+| 对话助手 hooks 超时/matcher + 逐工具审计 + 前端今日用量 | `hooks.py` 改 `HookSpec`（name/fn/matcher/timeout）并保留 `register_hook(event,name,fn,*,matcher=None,timeout_seconds=None)` 旧调用兼容；`dispatch_hooks` 先判 matcher（异常跳过）、async hook 用 `asyncio.wait_for` 按默认 `IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS`（2.0s，0.1–30）或注册时 timeout 限时，超时/异常只记日志跳过、`CancelledError` 上抛；`describe_hooks` 仍返回名称；`tools.py` 新增 `ToolContext.audit_context`、`_audit_tool_call`，`execute_tool` 全部路径在 `ctx.run_id` 非空时写 `assistant_tool_called` 审计（run_id/tool/ok/code/duration_ms/permission_profile/read_only/MCP server_id，带 IP/UA/trace，不记参数与结果正文）；runtime local/model 的 `AgentPrincipal.tool_context(..., audit_context=audit_ctx)` 传入，子 agent 继承；前端新增 `getAssistantUsage` 与上下文浮层「今日助手 N 次运行 · tokens · 配额剩余/不限额」，挂载及每次 send 后刷新；新增 `tests/test_assistant_hooks.py` 3 项（CR-376） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -519,6 +523,7 @@
 | GET | `/api/v1/assistant/runs/{id}` 与 `/events` | 已登录，运行元数据（status/engine/model/permission_profile/trace/reply/usage）与逐条 SSE 事件回放；跨用户 404（CR-369） |
 | POST | `/api/v1/assistant/runs/{id}/cancel` | 已登录，取消运行：同进程登记的运行发取消事件（SSE 收尾 cancelled）；孤立 running 行直接标 cancelled；审计 `assistant_run_cancelled`（CR-369） |
 | POST | `/api/v1/assistant/sessions/{id}/compress` | 已登录，服务端上下文压缩：`keep_last` 2–20（默认 6），较早轮次折叠为 ≤2000 字摘要（模型优先，失败/未配置回落确定性规则）、原 runs 标 `compacted` 保留；运行中会话 409；返回压缩元数据 + 压缩后会话详情；写 `assistant_session_compressed` 审计（只记元数据，不记摘要正文）（CR-373） |
+| GET | `/api/v1/assistant/usage` | 已登录，返回本人 UTC 今日用量 `{day,runs,tool_calls,compressions,prompt_tokens,completion_tokens,total_tokens,quota_tokens,remaining_tokens,rate_limit_per_minute}`；只读，不写审计（CR-375） |
 
 ## 4. 未开始
 
@@ -644,7 +649,7 @@ docker compose up -d --build
 
 - 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页已支持「基于此版本再评估」（回填标题与答案、显示 `vN` 与版本对比面板，CR-283）；列表已支持状态/路径筛选、分页、页大小（10/20/50）与 URL 还原（CR-240 / CR-248），页码跳转已支持（CR-270）；导出为整份报告、无单章导出。
 
-- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），但成本账本 / 每用户限流 / token 预算仍未做；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 仅环境级 `IDCA_ASSISTANT_MCP_SERVERS` 配置（无租户管理 UI / 凭据加密 / OAuth），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 仅 `law_researcher`（仅 search_law_articles、摘要回主模型），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；未引入 Claude Agent SDK（取舍见审核 §6）。
+- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 仅环境级 `IDCA_ASSISTANT_MCP_SERVERS` 配置（无租户管理 UI / 凭据加密 / OAuth），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 仅 `law_researcher`（仅 search_law_articles、摘要回主模型），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；未引入 Claude Agent SDK（取舍见审核 §6）。
 
 ## 8. 下一步（按优先级）
 
@@ -657,7 +662,7 @@ docker compose up -d --build
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计已完成（CR-180，v0.140.0：迁移 0059 + 查询接口 + 留存清理脚本），版本化与弃用已完成（CR-182，v0.142.0：X-API-Version 响应头、Deprecation/Sunset 配置开关、公开 `/open/v1/meta` 与集成方 OpenAPI 子集），管理端页面已交付（CR-183，v0.143.0：`/open-api` 的 Key 管理与请求流水），Key 当日用量可见与用量留存清理已完成（CR-184，v0.144.0），请求流水导出与自动刷新已完成（CR-185，v0.145.0），Key 按日用量趋势已完成（CR-186，v0.146.0）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 8. 提示词优化按钮：阶段 1 已完成（CR-352 账号偏好 / CR-353 后端接口 / CR-354 前端就地改写 + 再点还原）；阶段 2 候选：租户自定义优化模板（`{content}` 必填、`{context}/{preferences}` 可选，迁移 0076）、原稿/优化稿对照与 changes/questions 展开面板、风格档（standard/concise/thorough）、继续优化（两轮迭代）/ 换一版、空输入 starter 菜单、Ctrl+Shift+O、intent 流程提示；阶段 3：反馈采集与离线评测（eval 数据集 + promptfoo 可选 + held-out/回归门禁）。详见 [提示词优化按钮设计规划](../提示词优化按钮设计规划-20261221.md)。
 
-9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：成本账本 / 每用户限流 / token 预算、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 租户管理界面与凭据加密 / OAuth、更多 subagent 与并行、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
+9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373 → CR-375 → CR-376）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）；CR-375 补每用户每分钟限流、每日 token 配额与用量账本（`GET /assistant/usage`，迁移 0080）；CR-376 补 hooks callable matcher / async 超时、逐工具 `assistant_tool_called` 审计与前端上下文浮层今日用量。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：模型单价/成本金额账本与每轮预算预扣、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 租户管理界面与凭据加密 / OAuth、更多 subagent 与并行、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
 
 ## 9. 关键文件索引
 
@@ -750,6 +755,10 @@ docker compose up -d --build
 | [tests/test_assistant_streaming.py](../../tests/test_assistant_streaming.py) | 助手真流式 / usage / 会话运行锁 / 启动回收用例（CR-372） |
 | [src/idca/domains/assistant/compaction.py](../../src/idca/domains/assistant/compaction.py) | 服务端上下文压缩：较早轮次生成摘要（模型优先/规则回落）、标记 compacted、合并 history_summary（CR-373） |
 | [tests/test_assistant_compression.py](../../tests/test_assistant_compression.py) | 服务端上下文压缩：保留轮次、摘要入历史、审计、运行中 409、模型摘要用例（CR-373） |
+| [src/idca/domains/assistant/usage.py](../../src/idca/domains/assistant/usage.py) | 助手用量账本：UTC 日聚合、token 归一化、每日配额检查、原子 upsert（CR-375） |
+| [src/idca/domains/assistant/ratelimit.py](../../src/idca/domains/assistant/ratelimit.py) | 助手每用户 60 秒滑动窗口限流（CR-375） |
+| [tests/test_assistant_usage.py](../../tests/test_assistant_usage.py) | 助手限流 / 每日 token 配额 / 用量累计用例（CR-375） |
+| [tests/test_assistant_hooks.py](../../tests/test_assistant_hooks.py) | hooks matcher / 超时跳过 / 逐工具审计用例（CR-376） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |

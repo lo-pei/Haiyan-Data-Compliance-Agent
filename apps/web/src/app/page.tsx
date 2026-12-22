@@ -11,6 +11,7 @@ import {
   getAssistantOptions,
   getAssistantPreferences,
   getAssistantSession,
+  getAssistantUsage,
   optimizePrompt,
   streamAssistantRun,
   updateAssistantPreferences,
@@ -21,6 +22,7 @@ import {
   type AssistantStreamBlock,
   type AssistantToolResult,
   type AssistantUsage,
+  type AssistantUsageSummary,
 } from "@/lib/api";
 import type { PromptOptimizeContext } from "@/lib/types";
 
@@ -676,6 +678,7 @@ export default function ChatPage() {
   const [preferenceError, setPreferenceError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [assistantUsage, setAssistantUsage] = useState<AssistantUsageSummary | null>(null);
   const activeConnectorOptions =
     assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
 
@@ -716,6 +719,11 @@ export default function ChatPage() {
           next[connector.id] = prefs.mcp_connectors.includes(connector.id);
         }
         setConnectors(next);
+        void getAssistantUsage()
+          .then((usage) => {
+            if (!cancelled) setAssistantUsage(usage);
+          })
+          .catch(() => undefined);
       } catch (error) {
         if (!cancelled) {
           setPreferenceError(
@@ -932,6 +940,9 @@ export default function ChatPage() {
       }));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
+      void getAssistantUsage()
+        .then(setAssistantUsage)
+        .catch(() => undefined);
     }
   }
 
@@ -1618,6 +1629,15 @@ export default function ChatPage() {
                       </span>
                     </div>
                   </div>
+                  {assistantUsage ? (
+                    <div className="mt-2 border-t border-line pt-1.5 text-xs leading-relaxed text-ink-muted">
+                      今日助手：{assistantUsage.runs} 次运行 ·{" "}
+                      {fmtTokens(assistantUsage.total_tokens)} tokens
+                      {assistantUsage.quota_tokens > 0
+                        ? ` · 配额剩余 ${fmtTokens(assistantUsage.remaining_tokens)}`
+                        : " · 今日 token 不限额"}
+                    </div>
+                  ) : null}
                 </div>
               </>
             ) : null}

@@ -16,6 +16,8 @@ Hook 返回 ``HookResult(decision="deny", ...)`` 即可拒绝本次工具调用�
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -58,38 +60,102 @@ class HookResult:
 
 
 HookFn = Callable[[HookContext], "HookResult | Awaitable[HookResult]"]
-
-# 事件 → [(名称, 回调)]；名称用于 describe_hooks / 测试中卸载。
-HOOKS: dict[str, list[tuple[str, HookFn]]] = {event: [] for event in HOOK_EVENTS}
+HookMatcher = Callable[[HookContext], bool]
 
 
-def register_hook(event: str, name: str, fn: HookFn) -> None:
+@dataclass(frozen=True)
+class HookSpec:
+    name: str
+    fn: HookFn
+    matcher: HookMatcher | None = None
+    timeout_seconds: float | None = None
+
+
+# 事件 → [HookSpec]；名称用于 describe_hooks / 测试中卸载。
+HOOKS: dict[str, list[HookSpec]] = {event: [] for event in HOOK_EVENTS}
+
+
+def register_hook(
+    event: str,
+    name: str,
+    fn: HookFn,
+    *,
+    matcher: HookMatcher | None = None,
+    timeout_seconds: float | None = None,
+) -> None:
+    """注册 hook；同名覆盖。matcher 只对匹配的上下文执行；timeout 仅约束 async hook。"""
     if event not in HOOKS:
         raise ValueError(f"未知的 hook 事件：{event}")
-    items = [
-        (existing_name, existing_fn)
-        for existing_name, existing_fn in HOOKS[event]
-        if existing_name != name
-    ]
-    items.append((name, fn))
+    if timeout_seconds is not None and timeout_seconds <= 0:
+        raise ValueError("hook timeout_seconds 必须大于 0")
+    items = [spec for spec in HOOKS[event] if spec.name != name]
+    items.append(
+        HookSpec(
+            name=name,
+            fn=fn,
+            matcher=matcher,
+            timeout_seconds=timeout_seconds,
+        )
+    )
     HOOKS[event] = items
 
 
 def unregister_hook(event: str, name: str) -> None:
     if event in HOOKS:
-        HOOKS[event] = [(n, fn) for n, fn in HOOKS[event] if n != name]
+        HOOKS[event] = [spec for spec in HOOKS[event] if spec.name != name]
 
 
 async def dispatch_hooks(event: str, context: HookContext) -> HookResult:
-    """按注册顺序执行，遇到 deny 立即停止；后者可以覆盖 input / outcome。"""
+    """按注册顺序执行，遇到 deny 立即停止；后者可以覆盖 input / outcome。
+
+    - matcher 不匹配的 hook 直接跳过；
+    - async hook 受 `IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS`（默认 2s）或注册时
+      指定的 timeout 约束；超时/抛异常只记日志并跳过，不拖垮主流程（权限码
+      闸门仍在 hooks 之后独立执行，安全边界不依赖自定义 hook）。
+    """
+    from idca.platform.config import get_settings
+
+    default_timeout = float(
+        getattr(get_settings(), "assistant_hook_timeout_seconds", 2.0)
+    )
     result = HookResult()
-    for name, fn in list(HOOKS.get(event, [])):
+    for spec in list(HOOKS.get(event, [])):
+        if spec.matcher is not None:
+            try:
+                if not spec.matcher(context):
+                    continue
+            except Exception:
+                logger.warning(
+                    "assistant hook matcher failed: %s/%s",
+                    event,
+                    spec.name,
+                    exc_info=True,
+                )
+                continue
         try:
-            outcome = fn(context)
-            if hasattr(outcome, "__await__"):
-                outcome = await outcome
+            outcome = spec.fn(context)
+            if inspect.isawaitable(outcome):
+                timeout = (
+                    spec.timeout_seconds
+                    if spec.timeout_seconds is not None
+                    else default_timeout
+                )
+                try:
+                    outcome = await asyncio.wait_for(outcome, timeout=timeout)
+                except TimeoutError:
+                    logger.warning(
+                        "assistant hook timed out: %s/%s after %.3fs",
+                        event,
+                        spec.name,
+                        timeout,
+                    )
+                    continue
+        except asyncio.CancelledError:
+            raise
         except Exception:  # hook 自身故障不能拖垮主流程，记录后跳过
-            logger.warning("assistant hook failed: %s/%s", event, name, exc_info=True)
+            logger.warning(
+                "assistant hook failed: %s/%s", event, spec.name, exc_info=True
+            )
             continue
         if not isinstance(outcome, HookResult):
             continue
@@ -177,4 +243,4 @@ _register_builtins()
 
 def describe_hooks() -> dict[str, list[str]]:
     """给 /assistant/options 的只读描述（不暴露回调地址）。"""
-    return {event: [name for name, _ in items] for event, items in HOOKS.items()}
+    return {event: [spec.name for spec in items] for event, items in HOOKS.items()}

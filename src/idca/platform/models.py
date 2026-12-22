@@ -1613,3 +1613,32 @@ class AssistantRunEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class AssistantUsageDaily(Base):
+    """助手按用户 + UTC 日的 token / 运行用量账本（CR-375）。
+
+    用于每日 token 配额与成本观测；本地确定性规划的运行也计 runs/tool_calls，
+    但没有 token 时 token 字段为 0。跨副本共享（数据库唯一键 + 原子自增）。
+    """
+
+    __tablename__ = "assistant_usage_daily"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "day", name="uq_assistant_usage_daily_user_day"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    day: Mapped[str] = mapped_column(String(10))
+    runs: Mapped[int] = mapped_column(Integer, default=0)
+    tool_calls: Mapped[int] = mapped_column(Integer, default=0)
+    compressions: Mapped[int] = mapped_column(Integer, default=0)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

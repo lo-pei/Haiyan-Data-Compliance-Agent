@@ -106,8 +106,8 @@ CR-369 之后仍有两个「看起来完成、实际不完整」的点（见 [Ag
 
 - `python -m pytest -q tests/test_assistant_streaming.py tests/test_assistant_v2.py tests/test_assistant_runtime.py`：**26 passed**。
 - `ruff check .`：通过；`npx tsc --noEmit`：通过。
-- 临时 SQLite 库 `alembic upgrade head` + `alembic check`：无漂移；本地 dev 库待升级到 0078（见 §7）。
-- 全量回归：待本轮收尾执行（见交付记录/STATE）。
+- 临时 SQLite 库 `alembic upgrade head` + `alembic check`：无漂移；本地 dev 库已升级到 0078（随后 CR-373 升到 0079）。
+- 全量回归：`python -m pytest -q` → **868 passed, 6 skipped**（318.42s；含 CR-372 的 5 项与 CR-373 的 3 项压缩测试）。
 
 ## 6. 回滚方案
 

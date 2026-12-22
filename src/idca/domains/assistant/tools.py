@@ -12,6 +12,7 @@ import asyncio
 import dataclasses
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -46,6 +47,8 @@ class ToolContext:
     # 子 agent 派遣工具需要同一模型客户端；本地规划器为 None
     model_client: Any = None
     subagent_depth: int = 0
+    # 运行审计上下文（IP/UA/trace_id）；用于 assistant_tool_called 逐工具审计
+    audit_context: Any = None
 
     def allows(self, permission: str | None) -> bool:
         if not permission or self.is_superuser:
@@ -344,6 +347,47 @@ def openai_tool_definitions(
     ]
 
 
+async def _audit_tool_call(
+    session: AsyncSession,
+    ctx: ToolContext,
+    name: str,
+    spec: AnyToolSpec | None,
+    outcome: ToolOutcome,
+    started: float,
+) -> None:
+    """逐工具审计（CR-376）：只记元数据，不记参数值与结果正文。"""
+    if not ctx.run_id:
+        return
+    from idca.platform.audit import record_audit
+
+    detail: dict[str, Any] = {
+        "run_id": ctx.run_id,
+        "tool": name,
+        "ok": outcome.ok,
+        "code": outcome.code,
+        "duration_ms": int((time.perf_counter() - started) * 1000),
+        "permission_profile": ctx.permission_profile,
+        "read_only": bool(getattr(spec, "read_only", True))
+        if spec is not None
+        else None,
+    }
+    server_id = getattr(spec, "server_id", "") if spec is not None else ""
+    if server_id:
+        detail["server_id"] = server_id
+    try:
+        await record_audit(
+            session,
+            event="assistant_tool_called",
+            context=ctx.audit_context,
+            tenant_id=ctx.tenant_id,
+            actor_id=ctx.user_id,
+            actor_email=ctx.user_email,
+            detail=detail,
+        )
+    except Exception:
+        logger.warning("assistant tool audit failed: %s", name, exc_info=True)
+
+
 async def execute_tool(
     session: AsyncSession,
     ctx: ToolContext,
@@ -356,31 +400,47 @@ async def execute_tool(
 
     顺序：未知工具 → 参数校验 → PreToolUse hooks → 权限码 → 执行（超时）→
     PostToolUse hooks。未知工具 / 参数非法 / 缺权限 / 超时 / 异常都转成
-    is_error 结果回填给 planner，不把异常抛给 SSE 连接。
+    is_error 结果回填给 planner，不把异常抛给 SSE 连接。带 run_id 的调用会
+    写一条 `assistant_tool_called` 元数据审计（CR-376）。
     """
     from idca.domains.assistant.hooks import HookContext, dispatch_hooks
 
+    started = time.perf_counter()
     registry = specs if specs is not None else TOOL_SPECS
     spec = registry.get(name)
     if spec is None:
-        return ToolOutcome(ok=False, code="unknown_tool", summary="工具不在允许清单中")
+        outcome = ToolOutcome(
+            ok=False, code="unknown_tool", summary="工具不在允许清单中"
+        )
+        await _audit_tool_call(session, ctx, name, spec, outcome, started)
+        return outcome
+
+    async def finish(outcome: ToolOutcome) -> ToolOutcome:
+        await _audit_tool_call(session, ctx, name, spec, outcome, started)
+        return outcome
 
     args: BaseModel | dict[str, Any]
     if isinstance(spec, RemoteToolSpec):
         if not isinstance(raw_args, dict):
-            return ToolOutcome(
-                ok=False, code="invalid_arguments", summary="工具参数校验失败"
+            return await finish(
+                ToolOutcome(
+                    ok=False, code="invalid_arguments", summary="工具参数校验失败"
+                )
             )
         error = _remote_args_error(spec.input_schema(), raw_args)
         if error:
-            return ToolOutcome(ok=False, code="invalid_arguments", summary=error)
+            return await finish(
+                ToolOutcome(ok=False, code="invalid_arguments", summary=error)
+            )
         args = dict(raw_args)
     else:
         try:
             args = spec.args_model.model_validate(raw_args or {})
         except ValidationError:
-            return ToolOutcome(
-                ok=False, code="invalid_arguments", summary="工具参数校验失败"
+            return await finish(
+                ToolOutcome(
+                    ok=False, code="invalid_arguments", summary="工具参数校验失败"
+                )
             )
 
     tool_input = args if isinstance(args, dict) else args.model_dump()
@@ -402,28 +462,36 @@ async def execute_tool(
         if isinstance(spec, RemoteToolSpec):
             error = _remote_args_error(spec.input_schema(), pre.input_override)
             if error:
-                return ToolOutcome(
-                    ok=False, code="invalid_arguments", summary=error
+                return await finish(
+                    ToolOutcome(ok=False, code="invalid_arguments", summary=error)
                 )
             args = dict(pre.input_override)
         else:
             try:
                 args = spec.args_model.model_validate(pre.input_override)
             except ValidationError:
-                return ToolOutcome(
-                    ok=False, code="invalid_arguments", summary="工具参数校验失败"
+                return await finish(
+                    ToolOutcome(
+                        ok=False,
+                        code="invalid_arguments",
+                        summary="工具参数校验失败",
+                    )
                 )
     if pre.decision == "deny":
-        return ToolOutcome(
-            ok=False,
-            code=pre.code or "hook_denied",
-            summary=pre.reason or "工具调用被安全策略拒绝",
+        return await finish(
+            ToolOutcome(
+                ok=False,
+                code=pre.code or "hook_denied",
+                summary=pre.reason or "工具调用被安全策略拒绝",
+            )
         )
     if not ctx.allows(spec.permission):
-        return ToolOutcome(
-            ok=False,
-            code="permission_denied",
-            summary=f"当前账号无权调用此工具（缺少 {spec.permission}）",
+        return await finish(
+            ToolOutcome(
+                ok=False,
+                code="permission_denied",
+                summary=f"当前账号无权调用此工具（缺少 {spec.permission}）",
+            )
         )
     try:
         if isinstance(spec, RemoteToolSpec):
@@ -436,10 +504,14 @@ async def execute_tool(
             )
     except TimeoutError:
         logger.warning("assistant tool timed out: %s", name)
-        return ToolOutcome(ok=False, code="timeout", summary="工具执行超时")
+        return await finish(
+            ToolOutcome(ok=False, code="timeout", summary="工具执行超时")
+        )
     except Exception:
         logger.exception("assistant tool failed: %s", name)
-        return ToolOutcome(ok=False, code="execution_failed", summary="工具执行失败")
+        return await finish(
+            ToolOutcome(ok=False, code="execution_failed", summary="工具执行失败")
+        )
 
     post = await dispatch_hooks(
         "PostToolUse",
@@ -457,14 +529,16 @@ async def execute_tool(
         ),
     )
     if post.decision == "deny":
-        return ToolOutcome(
-            ok=False,
-            code=post.code or "hook_denied",
-            summary=post.reason or "工具结果被安全策略拒绝",
+        return await finish(
+            ToolOutcome(
+                ok=False,
+                code=post.code or "hook_denied",
+                summary=post.reason or "工具结果被安全策略拒绝",
+            )
         )
     if post.outcome_overrides:
         try:
             outcome = dataclasses.replace(outcome, **post.outcome_overrides)
         except TypeError:
             logger.warning("assistant post hook produced unknown overrides")
-    return outcome
+    return await finish(outcome)

@@ -309,6 +309,8 @@ class Settings(BaseSettings):
     assistant_max_tool_calls: int = Field(default=8, ge=1, le=50)
     # 进入模型上下文 / 前端展示前的单次工具结果摘要上限（PostToolUse hook 截断）
     assistant_tool_result_max_chars: int = Field(default=4000, ge=200, le=20000)
+    # async hook 的默认超时（秒）：超时只记日志并跳过，不拖垮主流程
+    assistant_hook_timeout_seconds: float = Field(default=2.0, ge=0.1, le=30.0)
     # 服务端会话留存（天）；脚本按此默认清理，0 表示长期保留
     assistant_session_retention_days: int = Field(default=90, ge=0)
     # 会话 / 事件列表与响应上限
@@ -316,6 +318,10 @@ class Settings(BaseSettings):
     assistant_run_event_limit: int = Field(default=200, ge=10, le=1000)
     # 会话级运行租约（秒）：同一会话同时只允许一个运行；崩溃/断线超时后可被新运行接管
     assistant_run_lease_seconds: int = Field(default=1800, ge=5, le=86400)
+    # 每用户助手请求限流（每分钟，进程内滑动窗口；0 关闭）
+    assistant_rate_limit_per_minute: int = Field(default=60, ge=0)
+    # 每用户每日 token 配额（0 不限制；按 assistant_usage_daily.total_tokens 计，UTC 日界）
+    assistant_daily_token_quota: int = Field(default=0, ge=0)
     # 真实 MCP 连接：默认关闭；服务器清单只由部署方通过环境变量配置
     # （JSON 数组，元素见 domains/assistant/mcp.py 的 McpServerConfig）
     assistant_mcp_enabled: bool = False

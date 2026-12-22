@@ -35,6 +35,7 @@ from idca.domains.assistant.sessions import (
     release_session_lock,
     renew_session_lock,
 )
+from idca.domains.assistant.usage import record_usage
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory, set_tenant_context
@@ -292,6 +293,21 @@ async def _persist_run(
                     actor_id=principal.user_id,
                     actor_email=principal.user_email,
                     detail={"run_id": prepared.run_id, "engine": (result or {}).get("engine", "")},
+                )
+            try:
+                await record_usage(
+                    db,
+                    tenant_id=principal.tenant_id,
+                    user_id=principal.user_id,
+                    usage=(result or {}).get("usage"),
+                    runs=1,
+                    tool_calls=len((result or {}).get("tool_calls") or []),
+                )
+            except Exception:
+                logger.warning(
+                    "assistant usage record failed: %s",
+                    prepared.run_id,
+                    exc_info=True,
                 )
     except Exception:
         logger.warning("assistant run persist failed: %s", prepared.run_id, exc_info=True)

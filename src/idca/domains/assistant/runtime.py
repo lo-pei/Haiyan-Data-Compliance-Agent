@@ -94,6 +94,7 @@ class AgentPrincipal:
         run_id: str = "",
         hook_state: dict[str, Any] | None = None,
         model_client: Any = None,
+        audit_context: Any = None,
     ) -> ToolContext:
         return ToolContext(
             tenant_id=self.tenant_id,
@@ -105,6 +106,7 @@ class AgentPrincipal:
             run_id=run_id,
             hook_state=hook_state if hook_state is not None else {},
             model_client=model_client,
+            audit_context=audit_context,
         )
 
 
@@ -399,6 +401,7 @@ async def stream_local_assistant_run(
             permission_profile=context.permission_profile,
             run_id=run_id,
             hook_state=context.hook_state,
+            audit_context=audit_ctx,
         )
         async with get_session_factory()() as session:
             await set_tenant_context(session, principal.tenant_id)
@@ -575,6 +578,7 @@ async def stream_model_assistant_run(
         run_id=run_id,
         hook_state=context.hook_state,
         model_client=client,
+        audit_context=audit_ctx,
     )
 
     registry: dict[str, Any] = dict(TOOL_SPECS)

@@ -85,8 +85,8 @@ CR-369 引入服务端会话后，「压缩上下文」按钮被迫改成「只�
 
 - `python -m pytest -q tests/test_assistant_compression.py tests/test_assistant_streaming.py tests/test_assistant_v2.py tests/test_assistant_runtime.py`：**29 passed**。
 - `ruff check .`：通过；`npx tsc --noEmit`：通过。
-- 临时 SQLite 库 `alembic upgrade head` + `alembic check`：待本轮收尾确认（0079 迁移已写）。
-- 全量回归：待收尾执行。
+- 临时 SQLite 库 `alembic upgrade head` + `alembic check`：无漂移；本地 dev 库已升级到 0079。
+- 全量回归：`python -m pytest -q` → **868 passed, 6 skipped**（318.42s；含 CR-372 的 5 项与 CR-373 的 3 项）。
 
 ## 6. 回滚方案
 

@@ -629,6 +629,23 @@ export function cancelAssistantRun(
   });
 }
 
+export type AssistantUsageSummary = {
+  day: string;
+  runs: number;
+  tool_calls: number;
+  compressions: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  quota_tokens: number;
+  remaining_tokens: number;
+  rate_limit_per_minute: number;
+};
+
+export function getAssistantUsage(): Promise<AssistantUsageSummary> {
+  return request<AssistantUsageSummary>("/api/v1/assistant/usage");
+}
+
 export function listUserRoles(): Promise<RoleOption[]> {
   return request<RoleOption[]>("/api/v1/users/roles");
 }

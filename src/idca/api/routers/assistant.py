@@ -32,6 +32,7 @@ from idca.domains.assistant.preferences import (
     save_preferences,
     validate_preferences_payload,
 )
+from idca.domains.assistant.ratelimit import check_user_rate_limit
 from idca.domains.assistant.run_service import (
     is_run_active,
     prepare_run,
@@ -48,6 +49,11 @@ from idca.domains.assistant.sessions import (
     require_session,
     run_events,
     session_detail,
+)
+from idca.domains.assistant.usage import (
+    enforce_daily_token_quota,
+    record_usage,
+    usage_snapshot,
 )
 from idca.llm import build_llm_client
 from idca.platform.audit import record_audit
@@ -137,6 +143,19 @@ class AssistantCancelRead(BaseModel):
     status: str
 
 
+class AssistantUsageRead(BaseModel):
+    day: str
+    runs: int = 0
+    tool_calls: int = 0
+    compressions: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    quota_tokens: int = 0
+    remaining_tokens: int = -1
+    rate_limit_per_minute: int = 0
+
+
 def _prefs_read(row: Any) -> AssistantPreferencesRead:
     if row is None:
         return AssistantPreferencesRead(
@@ -167,6 +186,29 @@ async def get_assistant_preferences(
 ) -> ApiResponse[AssistantPreferencesRead]:
     row = await get_preferences(session, user.id)
     return ApiResponse(data=_prefs_read(row), trace_id=_trace(request))
+
+
+@router.get("/usage", response_model=ApiResponse[AssistantUsageRead])
+async def get_assistant_usage(
+    request: Request, user: CurrentUser, session: SessionDep
+) -> ApiResponse[AssistantUsageRead]:
+    """当前用户今日助手用量（UTC 日）：运行 / 工具调用 / token / 压缩 / 配额。"""
+    settings = get_settings()
+    snapshot = await usage_snapshot(
+        session,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+        quota=int(getattr(settings, "assistant_daily_token_quota", 0) or 0),
+    )
+    return ApiResponse(
+        data=AssistantUsageRead(
+            **snapshot,
+            rate_limit_per_minute=int(
+                getattr(settings, "assistant_rate_limit_per_minute", 0) or 0
+            ),
+        ),
+        trace_id=_trace(request),
+    )
 
 
 @router.put("/preferences", response_model=ApiResponse[AssistantPreferencesRead])
@@ -320,6 +362,15 @@ async def compress_assistant_session(
 ) -> ApiResponse[AssistantSessionCompressRead]:
     """把较早轮次折叠为服务端摘要，保留最近 keep_last 轮（CR-373）。"""
     settings = get_settings()
+    check_user_rate_limit(
+        user.id, int(getattr(settings, "assistant_rate_limit_per_minute", 0) or 0)
+    )
+    await enforce_daily_token_quota(
+        session,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+        quota=int(getattr(settings, "assistant_daily_token_quota", 0) or 0),
+    )
     client = (
         build_llm_client() if getattr(settings, "assistant_llm_enabled", False) else None
     )
@@ -336,6 +387,13 @@ async def compress_assistant_session(
     )
     if result.compressed:
         usage = result.usage or {}
+        await record_usage(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            usage=result.usage,
+            compressions=1,
+        )
         await record_audit(
             session,
             event="assistant_session_compressed",
@@ -378,6 +436,16 @@ async def create_assistant_run(
     """返回 SSE：每行 `data: {json}`，形状对齐 Agent SDK 的核心消息类型。"""
     principal = principal_from_user(user)
     audit_ctx = audit_context(request)
+    settings = get_settings()
+    check_user_rate_limit(
+        user.id, int(getattr(settings, "assistant_rate_limit_per_minute", 0) or 0)
+    )
+    await enforce_daily_token_quota(
+        session,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+        quota=int(getattr(settings, "assistant_daily_token_quota", 0) or 0),
+    )
     prepared = await prepare_run(session, payload=payload, principal=principal)
 
     async def events() -> AsyncIterator[str]:
