@@ -543,6 +543,8 @@ docs/changelog/
 | [CR-20261222-389](2026/CR-20261222-389-permission-menu-typography.md) | 2026-12-22 | v0.303.1 → v0.303.2 | fix | 对话页底部权限菜单字号回收：标题 17→14px、说明 15→13px、图标 15px、EXP 11px；菜单宽仍 288px、高约 291px，无溢出，文案/选择逻辑不变 | apps/web、docs | A | 生效 |
 | [CR-20261222-390](2026/CR-20261222-390-context-popover-compact.md) | 2026-12-22 | v0.303.2 → v0.303.3 | fix | 上下文用量浮层：删除底部「今日助手」页脚（及对话页只为该页脚做的 usage 状态 / 请求清理；`GET /assistant/usage` 保留）；浮层整体 `zoom: 0.8` 等比例缩放（基准 340px → 约 272px，字号/间距/色条一起缩），横向偏移钳制按 `340 * 0.8` 计算；不涉及后端 / 迁移 | apps/web、docs | A | 生效 |
 
+| [CR-20261222-392](2026/CR-20261222-392-chat-skill-menu-switches.md) | 2026-12-22 | v0.303.3 → v0.303.4 | feat/fix | 对话页快捷 Skill 菜单每行增加 MCP 同款滑动开关（role=switch）：读取 `/assistant/skills` + 合并本机 localStorage 技能，服务端/本机启停分别 PATCH/写回 localStorage，与插件页及 AI 自动匹配共用状态；飞层加宽至 224px、可滚动；点击技能名仍填入提示词 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```

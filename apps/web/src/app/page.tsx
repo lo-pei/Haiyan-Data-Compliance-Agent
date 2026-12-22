@@ -12,12 +12,15 @@ import {
   getAssistantPreferences,
   getAssistantSession,
   getUiPreferences,
+  listAssistantSkills,
   optimizePrompt,
   streamAssistantRun,
   updateAssistantPreferences,
+  updateAssistantSkill,
   type AssistantMcpConnectorOption,
   type AssistantModelOption,
   type AssistantOptions,
+  type AssistantSkill,
   type AssistantStreamEvent,
   type AssistantStreamBlock,
   type AssistantToolResult,
@@ -84,6 +87,46 @@ const SKILLS = [
     prompt: "请审查以下产品的隐私合规要点（隐私政策、权限索取、第三方共享）：",
   },
 ];
+
+// CR-391：对话页快捷 Skill 菜单与插件页技能状态共用服务端 /assistant/skills。
+// 本机技能（插件页未上传云端）只存在 localStorage，同样可在菜单中启停；读取失败时用静态 SKILLS 兜底。
+const LOCAL_SKILL_STORAGE_KEY = "idca.localSkills.v1";
+
+type MenuSkill = {
+  id: string;
+  name: string;
+  prompt: string;
+  enabled: boolean;
+  local?: boolean;
+  fallback?: boolean;
+};
+
+function readLocalSkillRows(): AssistantSkill[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SKILL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Partial<AssistantSkill> => Boolean(item) && typeof item === "object")
+      .filter((item) => typeof item.id === "string" && typeof item.name === "string")
+      .map((item) => ({
+        id: String(item.id),
+        key: String(item.key || item.id),
+        name: String(item.name || ""),
+        description: String(item.description || ""),
+        prompt: String(item.prompt || ""),
+        triggers: Array.isArray(item.triggers)
+          ? item.triggers.map((trigger) => String(trigger)).filter(Boolean)
+          : [],
+        builtin: false,
+        enabled: Boolean(item.enabled),
+        cloud: false,
+      }));
+  } catch {
+    return [];
+  }
+}
 
 // 底栏圆钮统一样式（CR-359）：尺寸回调到 30px；默认无背景，悬停加深；选中 / 展开再加深一档
 const TOOL_BTN =
@@ -480,6 +523,37 @@ export default function ChatPage() {
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   }
 
+  // CR-391：快捷菜单里的滑动开关与插件页 / AI 自动匹配共用同一份 enabled 状态。
+  async function toggleSkillSwitch(skill: MenuSkill) {
+    if (skill.fallback || skillBusyId) return;
+    setSkillBusyId(skill.id);
+    setPreferenceError("");
+    try {
+      if (skill.local) {
+        const next = localSkillRows.map((item) =>
+          item.id === skill.id ? { ...item, enabled: !skill.enabled } : item,
+        );
+        setLocalSkillRows(next);
+        try {
+          window.localStorage.setItem(LOCAL_SKILL_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // 本机存储不可用时仍在当前页面 state 生效。
+        }
+      } else {
+        const saved = await updateAssistantSkill(skill.id, { enabled: !skill.enabled });
+        setAssistantSkills((prev) =>
+          prev.map((item) => (item.id === skill.id ? saved : item)),
+        );
+      }
+    } catch (error) {
+      setPreferenceError(
+        error instanceof ApiError ? error.message : "更新技能开关失败，请稍后重试",
+      );
+    } finally {
+      setSkillBusyId("");
+    }
+  }
+
   // 级联菜单安全三角（CR-361）：从菜单项斜向移向右侧飞层时，指针只要还在
   // 「离开点 → 飞层左侧上下两角」三角形内就不关闭；越出三角或超时才收起
   function cancelSafeLeave() {
@@ -736,6 +810,9 @@ export default function ChatPage() {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [uiPrefs, setUiPrefs] = useState<UiPreferences | null>(null);
+  const [assistantSkills, setAssistantSkills] = useState<AssistantSkill[]>([]);
+  const [localSkillRows, setLocalSkillRows] = useState<AssistantSkill[]>([]);
+  const [skillBusyId, setSkillBusyId] = useState("");
   const activeConnectorOptions =
     assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
 
@@ -744,6 +821,20 @@ export default function ChatPage() {
     void getUiPreferences()
       .then((prefs) => {
         if (!cancelled) setUiPrefs(prefs);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // CR-391：快捷 Skill 菜单读取用户已启用 / 全部云端与内置技能，并合并本机技能。
+  useEffect(() => {
+    let cancelled = false;
+    setLocalSkillRows(readLocalSkillRows());
+    void listAssistantSkills()
+      .then((rows) => {
+        if (!cancelled) setAssistantSkills(rows);
       })
       .catch(() => undefined);
     return () => {
@@ -1210,18 +1301,41 @@ export default function ChatPage() {
                           ref={skillFlyRef}
                           className="absolute bottom-0 left-full z-40 pl-1.5 max-sm:static max-sm:pl-0 max-sm:pt-1"
                         >
-                          <div className="w-48 rounded-card border border-line bg-surface p-1 shadow-card">
-                            {SKILLS.map((skill) => (
-                              <button
-                                key={skill.name}
-                                type="button"
-                                role="menuitem"
-                                onClick={() => applySkill(skill.prompt)}
-                                className="flex w-full items-center rounded-control px-2 py-1 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
-                              >
-                                <span>{skill.name}</span>
-                              </button>
-                            ))}
+                          <div className="w-56 rounded-card border border-line bg-surface p-1 shadow-card">
+                            <div className="max-h-64 overflow-y-auto">
+                              {skillMenuItems.map((skill) => (
+                                <div
+                                  key={skill.id}
+                                  className="flex items-center gap-1 rounded-control pr-1 transition-colors duration-150 hover:bg-[#f1f0ed]"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => applySkill(skill.prompt)}
+                                    className="min-w-0 flex-1 rounded-control px-2 py-1.5 text-left text-xs text-ink"
+                                  >
+                                    <span className="block truncate">{skill.name}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={skill.enabled}
+                                    aria-label={`${skill.enabled ? "停用" : "启用"}技能 ${skill.name}`}
+                                    disabled={skill.fallback || skillBusyId === skill.id}
+                                    onClick={() => void toggleSkillSwitch(skill)}
+                                    className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+                                      skill.enabled ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${
+                                        skill.enabled ? "left-3.5" : "left-0.5"
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         </div>
                       ) : null}
@@ -1769,6 +1883,30 @@ export default function ChatPage() {
       </div>
     );
   }
+
+  const skillMenuItems: MenuSkill[] = [
+    ...(assistantSkills.length > 0
+      ? assistantSkills.map((skill) => ({
+          id: skill.id,
+          name: skill.name,
+          prompt: skill.prompt,
+          enabled: skill.enabled,
+        }))
+      : SKILLS.map((skill) => ({
+          id: `fallback-${skill.name}`,
+          name: skill.name,
+          prompt: skill.prompt,
+          enabled: false,
+          fallback: true,
+        }))),
+    ...localSkillRows.map((skill) => ({
+      id: skill.id,
+      name: skill.name,
+      prompt: skill.prompt,
+      enabled: skill.enabled,
+      local: true,
+    })),
+  ];
 
   const userMessages = messages.filter(
     (message) => message.role === "user" && message.text.trim().length > 0,
