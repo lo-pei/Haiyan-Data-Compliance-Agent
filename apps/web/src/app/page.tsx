@@ -12,6 +12,7 @@ import {
   getAssistantPreferences,
   getAssistantSession,
   getAssistantUsage,
+  getUiPreferences,
   optimizePrompt,
   streamAssistantRun,
   updateAssistantPreferences,
@@ -23,6 +24,7 @@ import {
   type AssistantToolResult,
   type AssistantUsage,
   type AssistantUsageSummary,
+  type UiPreferences,
 } from "@/lib/api";
 import type { PromptOptimizeContext } from "@/lib/types";
 
@@ -679,8 +681,21 @@ export default function ChatPage() {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [assistantUsage, setAssistantUsage] = useState<AssistantUsageSummary | null>(null);
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences | null>(null);
   const activeConnectorOptions =
     assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
+
+  useEffect(() => {
+    let cancelled = false;
+    void getUiPreferences()
+      .then((prefs) => {
+        if (!cancelled) setUiPrefs(prefs);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1719,7 +1734,7 @@ export default function ChatPage() {
             {messages.map((message) =>
               message.role === "user" ? (
                 <div key={message.id} className="flex justify-end">
-                  <div className="max-w-[560px] rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
+                  <div className="chat-message-text max-w-[560px] rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
                     {message.text}
                   </div>
                 </div>
@@ -1808,7 +1823,7 @@ export default function ChatPage() {
                     </div>
                   ) : null}
                   {(message.reply?.body ?? message.text) ? (
-                    <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-ink-muted">
+                    <p className="chat-message-text mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-ink-muted">
                       {message.reply?.body ?? message.text}
                     </p>
                   ) : message.streaming ? (
@@ -1825,6 +1840,8 @@ export default function ChatPage() {
                         <Link
                           key={action.href}
                           href={action.href}
+                          target={uiPrefs?.link_open_mode === "new_tab" ? "_blank" : undefined}
+                          rel={uiPrefs?.link_open_mode === "new_tab" ? "noreferrer" : undefined}
                           className={
                             index === 0
                               ? "inline-block h-8 rounded-control bg-ink px-3 text-xs leading-8 text-paper transition-colors duration-150 hover:bg-ink/90"

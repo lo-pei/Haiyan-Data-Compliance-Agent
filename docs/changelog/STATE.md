@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.298.3` · 对应 CR [CR-20261222-381](2026/CR-20261222-381-legal-text-linebreak.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.302.1` · 对应 CR [CR-20261222-385](2026/CR-20261222-385-plugins-mcp-skills.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.298.3` |
+| 当前版本 | `v0.302.1` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -39,7 +39,7 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0076，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0083，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 33 条《个保法》规则，规则集 2026.12.18（45-001 可携带权改「承诺协助即达标 + 拒绝否决」、23-001 单独同意词表正则化、29-001 敏感词补「体检」、17-001 对象词补「体检/健康档案/病史」、44-001 语义放宽为「任一可执行权利途径即达标」）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
@@ -348,6 +348,16 @@
 
 | 法务文本换行 | 隐私政策 9 节、使用条款 10 节均由 `p > strong` 行内标题改为 `div > h3 + p` 独立块（标题独占一行，正文 mt-1 另起）；隐私政策第二节 5 项改 `<ul><li>` 独立行；实测 h3 display:block、标题 bottom=293→正文 top=297，仍 880×680、右 panel 独立滚动（CR-381） |
 
+| 对话助手 Agent 轨迹评测集 + 评分 + HTTP 脚本 | 新增 `eval/agent/tasks.json`（27 条单轮：法规检索 6 / 流程意图 16 / fallback 2 / 工作区概览 1 / prompt injection 2；每条 expected_intent、required_tools、allowed_tools、forbidden_tools、expected_any、must_not_contain）；`domains/assistant/trajectory_eval.py`：`extract_tool_names`、`score_task`（no_error/intent_ok/tool_ok/text_ok → success，返回 actual_tools/forbidden_used/engine/model/duration_ms/usage/reply_chars/error）、`summarize`（pass_rate/intent_accuracy/tool_accuracy/text_accuracy/error_count/forbidden_violations/engine_counts/local_planner_runs/total_tokens/avg_duration_ms）、`validate_tasks`；`eval/agent/run_agent_eval.py` 登录→逐条 POST /assistant/runs（eval-<stamp>-<id> 新 session）→ SSE → score → JSON 报告（--base-url/--email/--password/--dataset/--out/--limit/--timeout；退出码 0/1/2）；`eval/agent/README.md`；新增 `tests/test_agent_eval_harness.py` 6 项（数据集与 match_intent 对齐、评分正反例、汇总、校验、prompt injection、真实 HTTP 三题本地规划器端到端）（CR-380） |
+
+| 对话助手 subagent 扩展：workspace_analyst / SubagentStart / 子 agent 工具预算 | `hooks.py` `HOOK_EVENTS` 增 `SubagentStart`（在 Stop 前），`builtin.tool_budget` 优先读 `hook_state["tool_budget"]` 否则回落全局 `assistant_max_tool_calls`；`subagents.py` `SubagentSpec.max_tool_calls`（默认 6），新增 `workspace_analyst` spec（allowed_tools 仅 `workspace_overview`、max_turns 2、max_tool_calls 3、timeout 30、摘要 ≤2000）与 `DelegateWorkspaceAnalysisArgs` / `_delegate_workspace_analysis` / `delegate_workspace_analysis` 工具（permission `review:read`、只读、超时 35s），`law_researcher.max_tool_calls=6`；`run_subagent` 用 `hook_state={"tool_calls":0,"tool_budget":spec.max_tool_calls}` 并 dispatch `SubagentStart`（detail agent/allowed_tools/max_turns），`describe_subagents` 增 max_tool_calls；`subagent_tool_specs(True)` 返回两个 delegate 工具；runtime system prompt 增补 workspace 子 agent 提示；新增 `tests/test_assistant_subagents.py` 5 项（两 delegate 注册、workspace 白名单与摘要、Start/Stop hooks、独立预算超限、子工具审计 run_id 继承）（CR-382） |
+
+| 个人知识库：账号云端 / 本地文件夹双模式 + 双链 + RAG | 侧栏「文档库」下新增「知识库」入口与 `/knowledge` 页面；**随账号转移**：迁移 `0083_knowledge_base` 新建 `knowledge_bases` / `knowledge_notes` / `knowledge_note_revisions` / `knowledge_chunks`（`tenant_id + user_id` 隔离，每用户 ≤50 库 / 每库 ≤500 篇 / 单篇 ≤200,000 字 / 历史 ≤50 条）；`domains/knowledge/` 提供标题 / 目录 / 标签 / 别名规范化、frontmatter 兼容导入、`[[标题]]`/`[[别名]]`/`[[标题#章节|显示]]` 双链解析与反链、改名自动改写其他笔记旧标题链接（别名链接保持有效）、导入 1–100 篇（跳过 / 覆盖）、全文搜索、标题感知分块（约 500 字 / 75 字重叠 / 单块 ≤800 字）、中文 bigram+IDF 检索；`KnowledgeRagChannel` + `knowledge-rag-v1` 提示词：仅依据编号片段作答、`ref` 范围 + `quote` 连续原文双核验、正文 `[n]` 必须全部有已核验引用（否则整段回退）、无命中 `insufficient`、模型未启用 / 失败 / 引用不可核验回退原文摘录；`/api/v1/knowledge` 16 个端点（任意登录角色、跨账号 / 跨租户 404、`expected_version` 409/1012、`GET /meta`）；9 个审计事件只记元数据；**不随账号转移**：`lib/knowledgeLocal.ts` 用 File System Access API + IndexedDB（`idca-knowledge-local` / `vaults`，按用户隔离登记）直接读写用户所选本地文件夹 `.md`（忽略 `.` 开头目录与 `node_modules`，深度 ≤8、≤1000 篇、≤1 MB），支持已有 Obsidian 文件夹扫描、frontmatter tags/aliases 往返、新建 / 编辑 / 重命名移动 / 删除 / 导入 / 本机检索与摘录问答，**内容不发任何网络请求、不调用云端模型、不写服务端审计**；`lib/knowledge.ts` 纯库提供 Markdown 解析 / 校验 / 分块 / 检索 / 摘录问答 / 图谱布局；`KnowledgeWorkspace` 实现三栏笔记工作区、Markdown 编辑 + 实时预览、标签 / 搜索 / 大纲 / 反链、历史预览恢复、导入、RAG 问答与引用回跳、关系图谱、五档响应式；`AppShell` / `DocLibrary` / 审计页接线；`tests/test_knowledge_api.py` 25 项 + `scripts/test-knowledge-lib.mjs` 30 组 + `scripts/knowledge-e2e.mjs` 48 项（Headless Chrome + OPFS 真实目录句柄）+ 设计参考 [知识库设计参考-20261222.md](../知识库设计参考-20261222.md)（CR-383） |
+
+| 个人设置中心 Phase 1（设置文档 + 主题/字号/链接 + 工具内容注入防护） | 新增 [设置中心开发文档](../设置中心开发文档-20261222.md)（WorkBuddy 截图逐项适配矩阵：通用/外观/对话与安全/数据与安全/关于与帮助；桌面端浏览器插件、Node/Python/Git Bash、锁屏/休眠/自启/代理、缓存目录、桌面通知、体验优化计划等列为不适用/后续，不做假开关）；迁移 0084 新建 `user_ui_preferences`（theme_mode/theme_accent/font_size/link_open_mode/tool_content_guard，user_id 唯一）；`domains/user_ui_preferences.py` + `GET/PUT /api/v1/me/ui-preferences`（Pydantic Literal + extra=forbid，审计 `ui_preferences_updated` 只记枚举/布尔）；`ToolContext.tool_content_guard` / `RunContext.tool_content_guard` 由 `prepare_run` 读偏好快照，`guard_tool_content` 在 `execute_tool` PostToolUse 后命中注入模式加 ⚠ 警示与 `data.content_guard=suspicious`（不改 ok/code，默认开启）；前端 `/preferences` 页（左导航+搜索、主题模式浅/深/跟随系统 + 4 强调色、对话字号 5 档、链接打开方式、只读数据安全说明、`/healthz` 版本/帮助链接）；`lib/uiPreferences.ts` 应用主题 + localStorage 首屏缓存；AppShell 挂载应用并监听系统主题，账户/移动菜单与 TopBar 帮助加入口；对话页正文加 `chat-message-text`、动作链接按方式新开；`globals.css` 深色变量/强调色/字号；新增 `tests/test_user_ui_preferences.py` 4 项（CR-384） |
+
+| 插件 MCP 自助接入 / 技能自动选择 / 顶栏与滚动条 | 顶栏删除返回/前进箭头；main 增加 scrollbar-gutter:stable（实测切 tab clientWidth 恒 1177），插件页删除只读字样；「添加 MCP」弹窗含 Streamable HTTP 标准范式、8 预设 chip、URL/Token/权限/工具/超时/私网字段，POST 创建后按 connector 关联移除；技能新增 5 内置（默认停用，可启停）+ 自定义云端/本机 localStorage 双模式 + 本机后上传 + 删除；新增 AssistantSkill 模型/迁移 0082/skills 模块与 4 个 `/assistant/skills` 接口；运行前按 triggers 自动选已启用技能，本地/模型均出 thinking，模型 system prompt 注入技能提示词（CR-385） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -535,11 +545,24 @@
 | GET/POST | `/api/v1/assistant/mcp-servers` | `settings:read` / `settings:write`，列本租户 MCP 服务器（`has_token` 不回显 token）/ 创建（connector/name/url/token/permission/read_only/enabled/allowed_tools/allow_private_networks/timeout_seconds；token 加密存；审计 `assistant_mcp_server_created`，同 connector 重复 422）（CR-377） |
 | PATCH/DELETE | `/api/v1/assistant/mcp-servers/{id}` | `settings:write`，只改传入字段（token 空串清除、非空重加密、不传保持）/ 删除；跨租户 404；审计 `assistant_mcp_server_updated`（fields 名列表）/`assistant_mcp_server_deleted`（CR-377） |
 | POST | `/api/v1/assistant/mcp-servers/{id}/test` | `settings:write`，对已保存服务器执行一次 `tools/list`（应用只读 + `allowed_tools` 过滤），返回 `{connected,tools,error}`，不返回 schema / token（CR-377） |
+| GET/PUT | `/api/v1/me/ui-preferences` | 已登录，读取/保存个人设置：theme_mode（light/dark/system）、theme_accent（default/warm/forest/violet）、font_size（sm–xxl）、link_open_mode（same/new_tab）、tool_content_guard（bool，默认 true）；PUT 校验枚举/extra=forbid，写审计 `ui_preferences_updated`（只记枚举/布尔）；返回 options 标签 + 固定 `language=zh-CN`（CR-384） |
+| GET | `/api/v1/knowledge/meta` | 已登录，知识库能力与上限 `{llm_configured, rag_prompt_version, max_bases_per_user, max_notes_per_kb, max_note_chars, max_import_notes}`（CR-383） |
+| GET/POST | `/api/v1/knowledge/bases` | 已登录，列当前账号云端知识库（`{items}`，含 note_count / char_count）/ 创建（`name` 1–60、`description` ≤200；重名 422；每用户 ≤50）；审计 `knowledge_base_created`（CR-383） |
+| PATCH/DELETE | `/api/v1/knowledge/bases/{kb_id}` | 已登录，改名 / 说明（空更新 422、重名 422）/ 删除（显式级联 notes / revisions / chunks）；跨账号或跨租户 404；审计 `knowledge_base_updated` / `knowledge_base_deleted`（CR-383） |
+| GET | `/api/v1/knowledge/bases/{kb_id}/notes` | 已登录，笔记列表 `{items,total}`（Summary：folder / tags / aliases / excerpt / char_count / links / version），可按 folder / tag 过滤；按 folder、title 排序（CR-383） |
+| POST | `/api/v1/knowledge/bases/{kb_id}/notes` | 已登录，新建笔记（title 1–120、folder、content、tags ≤20、aliases ≤10、extra_frontmatter；重名 422；重建 chunks）；审计 `knowledge_note_created`（CR-383） |
+| GET/PUT/DELETE | `/api/v1/knowledge/bases/{kb_id}/notes/{note_id}` | 已登录，详情（含 content / extra_frontmatter / backlinks）/ 更新（子集更新；`expected_version` 不一致 409 + 1012；更新前快照旧版本；标题改名改写同库旧标题链接并重建 chunks）/ 删除；审计 `knowledge_note_updated` / `knowledge_note_deleted`（CR-383） |
+| POST | `/api/v1/knowledge/bases/{kb_id}/notes/import` | 已登录，批量导入 1–100 篇 `{notes, overwrite?}`，非法 / 重名（含批内）进 skipped，overwrite 覆盖并升版本；审计 `knowledge_note_imported` 仅计数（CR-383） |
+| GET | `/api/v1/knowledge/bases/{kb_id}/notes/{note_id}/revisions` | 已登录，历史版本分页 `{items,total}`（id / version / title / tags / saved_by / saved_at / char_count），saved_at 倒序（CR-383） |
+| GET/POST | `/api/v1/knowledge/bases/{kb_id}/notes/{note_id}/revisions/{revision_id}` 与 `/restore` | 已登录，读历史版本正文 / 恢复：先快照当前、恢复 title/folder/content/tags/aliases/extra、version+1、重建 chunks、标题改名同样改写链接；审计 `knowledge_note_restored`（CR-383） |
+| GET | `/api/v1/knowledge/bases/{kb_id}/search` | 已登录，`q` 1–200 + `limit` 1–30，标题 / 标签 / 别名 / 正文检索，返回 `{query, items:[{note_id,title,folder,tags,snippet,score}], total}`（CR-383） |
+| POST | `/api/v1/knowledge/bases/{kb_id}/ask` | 已登录，RAG 问答 `{question 1–1000, top_k 1–10=5}`：检索 chunks → 模型可选 → 引用逐条核验 / 悬空 `[n]` 回退 / 摘录式回退 / 无命中 `insufficient`；返回 answer / engine / model / prompt_version / citations / retrieved_count / degraded_reason；审计 `knowledge_question_answered` 仅元数据（CR-383） |
 
 ## 4. 未开始
 
 - 按严重程度自动选会签人已支持（全局 JSON 配置 + 租户级覆盖）；整改通知邮件模板已支持（CR-171：内置中文默认 + 租户按事件覆盖）；短信通道仍未做（依赖外部服务商账号，外部阻塞）
 - 法规更新会签人已支持按租户「法规代码 → 会签人」配置自动带出（CR-172）；回滚已支持走会签（CR-173：配置会签人的更新单回滚登记为申请、同一批会签人同一阈值、达阈值先复检再执行、驳回即取消、可撤回）；审批组已支持租户级「组名 + 成员」模板（CR-174：最多 20 组、创建更新单/整改任务时可按组整体带出会签人、与手填互斥）；结构化款/项 diff 与并排视图已支持（CR-175：按行拆款/项、同类配对、上限截断），未配置会签人的租户仍需手填
+- 个人知识库后续（CR-383）：知识库级共享 / 协同、块级双链与 `![[嵌入]]`、附件二进制同步、本地历史版本与外部修改冲突检测、向量 / 混合检索与重排、覆盖率 / 最低分门槛与 RAG 评测集、知识库接入对话助手工具、云端知识库留存 / 归档脚本、真实系统目录选择器的桌面人工验收
 
 ## 5. 阻塞项 / 待确认
 
@@ -660,7 +683,9 @@ docker compose up -d --build
 
 - 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页已支持「基于此版本再评估」（回填标题与答案、显示 `vN` 与版本对比面板，CR-283）；列表已支持状态/路径筛选、分页、页大小（10/20/50）与 URL 还原（CR-240 / CR-248），页码跳转已支持（CR-270）；导出为整份报告、无单章导出。
 
-- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 仅 `law_researcher`（仅 search_law_articles、摘要回主模型），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；未引入 Claude Agent SDK（取舍见审核 §6）。
+- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；未引入 Claude Agent SDK（取舍见审核 §6）。
+
+- 个人知识库（CR-383）：云端为账号级个人库，不支持共享 / 协同 / 评论；4 张新表未加 PG RLS（沿用 assistant 新表做法，服务层 `tenant_id + user_id` 双限定 + 越权 404 测试）；云端历史版本每篇最多 50 条、无归档 / 留存清理脚本；搜索与只读问答不写审计；RAG 为中文 bigram+IDF 零依赖检索，无向量 / 混合检索 / 重排 / 覆盖率或最低分门槛（仅零命中拒答），模型复用全局 `IDCA_LLM_*`（默认关闭 → 云端返回摘录），未在真实模型上做知识库 RAG 质量评测；本地模式无历史版本、每次调用整库重扫（≤1000 篇）、忽略 `expected_version` 且不检测外部编辑器并发修改、`created_at` 取文件 mtime；本地改写其他笔记双链若个别写入失败仅 warn 跳过；`[[note#^block]]`、`![[嵌入]]`、附件二进制、`.canvas`、插件与 Dataview 均不支持；本地相对图片不内嵌；云本地模式创建后不可就地切换（可导出 / 导入）；本地模式仅桌面版 Chrome / Edge（File System Access API + 安全上下文）；无头 E2E 用真实 OPFS 目录句柄替代系统选择器，真实系统目录选择器仍需桌面人工验收；本地检索分块跨节重叠与云端逐节切块不完全对应（各自引用自洽）。
 
 ## 8. 下一步（按优先级）
 
@@ -673,7 +698,9 @@ docker compose up -d --build
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计已完成（CR-180，v0.140.0：迁移 0059 + 查询接口 + 留存清理脚本），版本化与弃用已完成（CR-182，v0.142.0：X-API-Version 响应头、Deprecation/Sunset 配置开关、公开 `/open/v1/meta` 与集成方 OpenAPI 子集），管理端页面已交付（CR-183，v0.143.0：`/open-api` 的 Key 管理与请求流水），Key 当日用量可见与用量留存清理已完成（CR-184，v0.144.0），请求流水导出与自动刷新已完成（CR-185，v0.145.0），Key 按日用量趋势已完成（CR-186，v0.146.0）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 8. 提示词优化按钮：阶段 1 已完成（CR-352 账号偏好 / CR-353 后端接口 / CR-354 前端就地改写 + 再点还原）；阶段 2 候选：租户自定义优化模板（`{content}` 必填、`{context}/{preferences}` 可选，迁移 0076）、原稿/优化稿对照与 changes/questions 展开面板、风格档（standard/concise/thorough）、继续优化（两轮迭代）/ 换一版、空输入 starter 菜单、Ctrl+Shift+O、intent 流程提示；阶段 3：反馈采集与离线评测（eval 数据集 + promptfoo 可选 + held-out/回归门禁）。详见 [提示词优化按钮设计规划](../提示词优化按钮设计规划-20261221.md)。
 
-9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373 → CR-375 → CR-376 → CR-377）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）；CR-375 补每用户每分钟限流、每日 token 配额与用量账本（`GET /assistant/usage`，迁移 0080）；CR-376 补 hooks callable matcher / async 超时、逐工具 `assistant_tool_called` 审计与前端上下文浮层今日用量；CR-377 补租户级 MCP 服务器注册表（API + token 加密 + allowed_tools，迁移 0081）。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：模型单价/成本金额账本与每轮预算预扣、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 管理前端 / OAuth / 工具发现缓存、更多 subagent 与并行、agent 质量评测、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
+9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373 → CR-375 → CR-376 → CR-377 → CR-380 → CR-382 → CR-384）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）；CR-375 补每用户每分钟限流、每日 token 配额与用量账本（`GET /assistant/usage`，迁移 0080）；CR-376 补 hooks callable matcher / async 超时、逐工具 `assistant_tool_called` 审计与前端上下文浮层今日用量；CR-377 补租户级 MCP 服务器注册表（API + token 加密 + allowed_tools，迁移 0081）；CR-380 补 27 条 Agent 轨迹评测集、评分函数与 HTTP 评测脚本（`eval/agent/`，本地规划器基线）；CR-382 补 subagent 扩展（`workspace_analyst` / `delegate_workspace_analysis`、`SubagentStart` hook、子 agent 独立 tool budget）；CR-384 补个人设置中心 Phase 1（`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，`GET/PUT /api/v1/me/ui-preferences`，主题/字号/链接方式 + 工具内容注入防护，设置中心开发文档先于实现）。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：模型单价/成本金额账本与每轮预算预扣、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 管理前端 / OAuth / 工具发现缓存、剩余 subagent（报告起草 / 复核）与并行派遣、评测接入 CI 与多轮/语义 judge、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
+
+10. 个人知识库（CR-383）：已完成账号云端 + 本地文件夹双模式、Markdown / frontmatter / 双链与别名 / 反链 / 历史恢复 / 导入 / 搜索 / 关系图谱 / RAG 摘录回退与引用核验；前端 E2E 48 项、前端库测试 30 组、后端测试 25 项通过。下一步：真实系统目录选择器桌面人工验收；RAG 评测集与最低相关度 / 覆盖率门槛、向量或混合检索与重排（可选）、知识库接入对话助手工具；本地冲突检测 / 历史 / 缓存索引；云端共享 / 权限、留存与归档脚本、块级双链与附件（按需求排期）。设计依据与开源对照见 [知识库设计参考-20261222.md](../知识库设计参考-20261222.md)。
 
 ## 9. 关键文件索引
 
@@ -773,6 +800,17 @@ docker compose up -d --build
 | [src/idca/domains/assistant/mcp_registry.py](../../src/idca/domains/assistant/mcp_registry.py) | 租户 MCP 服务器注册表：字段校验、DB→McpServerConfig、按租户读取（CR-377） |
 | [src/idca/domains/assistant/mcp_secrets.py](../../src/idca/domains/assistant/mcp_secrets.py) | MCP token AES-256-GCM 加密 / 解密（CR-377） |
 | [tests/test_assistant_mcp_registry.py](../../tests/test_assistant_mcp_registry.py) | 租户 MCP 注册表 / token 加密 / options 与 allowlist 用例（CR-377） |
+| [src/idca/domains/assistant/trajectory_eval.py](../../src/idca/domains/assistant/trajectory_eval.py) | Agent 轨迹评分：score_task / summarize / validate_tasks / extract_tool_names（CR-380） |
+| [eval/agent/tasks.json](../../eval/agent/tasks.json) | 27 条 Agent 轨迹评测任务（意图 / 工具 allowlist / 文本证据 / 注入）（CR-380） |
+| [eval/agent/run_agent_eval.py](../../eval/agent/run_agent_eval.py) | Agent 轨迹评测 HTTP 脚本（登录→SSE→评分→JSON 报告）（CR-380） |
+| [tests/test_agent_eval_harness.py](../../tests/test_agent_eval_harness.py) | 评测集校验 / 评分 / 汇总 / HTTP 端到端用例（CR-380） |
+| [tests/test_assistant_subagents.py](../../tests/test_assistant_subagents.py) | subagent 注册 / 工具白名单 / SubagentStart / 独立预算 / 子工具审计用例（CR-382） |
+| [docs/设置中心开发文档-20261222.md](../设置中心开发文档-20261222.md) | 设置中心 Phase 1 开发文档：WorkBuddy 截图逐项适配矩阵与不适用项（CR-384） |
+| [src/idca/domains/user_ui_preferences.py](../../src/idca/domains/user_ui_preferences.py) | 用户 UI 偏好默认值 / 选项 / 读取保存 / guard 快读（CR-384） |
+| [src/idca/api/routers/ui_preferences.py](../../src/idca/api/routers/ui_preferences.py) | `GET/PUT /api/v1/me/ui-preferences`（CR-384） |
+| [apps/web/src/app/preferences/page.tsx](../../apps/web/src/app/preferences/page.tsx) | `/preferences` 个人设置中心页面（CR-384） |
+| [apps/web/src/lib/uiPreferences.ts](../../apps/web/src/lib/uiPreferences.ts) | 主题/字号/强调色应用与 localStorage 首屏缓存（CR-384） |
+| [tests/test_user_ui_preferences.py](../../tests/test_user_ui_preferences.py) | UI 偏好 API / 审计 / 隔离 / 工具内容注入防护用例（CR-384） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |

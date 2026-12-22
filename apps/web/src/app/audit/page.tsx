@@ -108,6 +108,15 @@ const EVENT_OPTIONS = [
   { value: "api_key_revoked", label: "开放接口 Key 吊销" },
   { value: "open_api_request_logs_read", label: "开放接口流水查询" },
   { value: "open_api_request_logs_exported", label: "开放接口流水导出" },
+  { value: "knowledge_base_created", label: "知识库创建" },
+  { value: "knowledge_base_updated", label: "知识库更新" },
+  { value: "knowledge_base_deleted", label: "知识库删除" },
+  { value: "knowledge_note_created", label: "知识库笔记创建" },
+  { value: "knowledge_note_updated", label: "知识库笔记更新" },
+  { value: "knowledge_note_deleted", label: "知识库笔记删除" },
+  { value: "knowledge_note_imported", label: "知识库笔记导入" },
+  { value: "knowledge_note_restored", label: "知识库历史恢复" },
+  { value: "knowledge_question_answered", label: "知识库问答" },
 ] as const;
 
 const EVENT_LABEL: Record<string, string> = Object.fromEntries(
@@ -205,6 +214,15 @@ const EVENT_COLOR: Record<string, string> = {
   api_key_revoked: "text-danger",
   open_api_request_logs_read: "text-ink-muted",
   open_api_request_logs_exported: "text-warn",
+  knowledge_base_created: "text-accent",
+  knowledge_base_updated: "text-accent",
+  knowledge_base_deleted: "text-danger",
+  knowledge_note_created: "text-ink",
+  knowledge_note_updated: "text-accent",
+  knowledge_note_deleted: "text-danger",
+  knowledge_note_imported: "text-accent",
+  knowledge_note_restored: "text-accent",
+  knowledge_question_answered: "text-accent",
 };
 
 const AUDIT_ROLES = ["platform_admin", "tenant_admin", "auditor"];

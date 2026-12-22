@@ -197,6 +197,7 @@ export default function TopBar({
       width: "w-52",
       items: [
         { label: "显示键盘快捷键", shortcut: "Ctrl+/", action: () => { close(); setShortcutsOpen(true); } },
+        { label: "偏好设置", action: () => go("/preferences") },
         { divider: true },
         { label: "关于 IDCA", action: () => { close(); setAboutOpen(true); } },
       ],
@@ -220,26 +221,6 @@ export default function TopBar({
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
               <rect x="2" y="2.5" width="12" height="11" rx="2" />
               <path d="M6 2.5v11" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => router.back()}
-            aria-label="返回"
-            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-[#e9e8e5] hover:text-ink"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-              <path d="M9.5 4L6 8l3.5 4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => router.forward()}
-            aria-label="前进"
-            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-[#e9e8e5] hover:text-ink"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-              <path d="M6.5 4L10 8l-3.5 4" />
             </svg>
           </button>
         </div>

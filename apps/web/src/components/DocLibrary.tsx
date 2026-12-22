@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -382,10 +383,24 @@ export default function DocLibrary() {
 
   return (
     <div className="mx-auto w-full max-w-[860px]">
-      <h1 className="font-serif text-2xl text-ink">文档库</h1>
-      <p className="mt-1 text-xs text-ink-muted">
-        历史对话与项目产出文档；点击文件可打开或下载，文件类型按颜色区分（可在「个性化」中修改配色）。
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-2xl text-ink">文档库</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            历史对话与项目产出文档；点击文件可打开或下载，文件类型按颜色区分（可在「个性化」中修改配色）。
+          </p>
+        </div>
+        <Link
+          href="/knowledge"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+            <rect x="3" y="2.8" width="10" height="10.4" rx="1.7" />
+            <path d="M6 2.8v10.4M8.3 6h2.7M8.3 8.4h2.7" />
+          </svg>
+          知识库
+        </Link>
+      </div>
       <div className="relative mt-4 max-w-sm">
         <svg
           viewBox="0 0 16 16"

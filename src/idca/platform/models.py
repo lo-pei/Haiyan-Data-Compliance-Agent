@@ -1678,3 +1678,177 @@ class AssistantMcpServer(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class UserUiPreferences(Base):
+    """用户个人设置中心偏好（CR-384）：外观 / 通用 / 工具内容注入防护。
+
+    每用户一行；`tenant_id` 仅用于隔离与审计。与 `assistant_preferences`
+    （权限档位 / 模型 / MCP 开关）和人设偏好分开，避免互改整表。
+    """
+
+    __tablename__ = "user_ui_preferences"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    # light / dark / system
+    theme_mode: Mapped[str] = mapped_column(String(10), default="system")
+    # default / warm / forest / violet
+    theme_accent: Mapped[str] = mapped_column(String(20), default="default")
+    # sm / md / lg / xl / xxl（仅作用于对话正文）
+    font_size: Mapped[str] = mapped_column(String(10), default="md")
+    # same / new_tab（对话内助手操作链接）
+    link_open_mode: Mapped[str] = mapped_column(String(10), default="same")
+    # 工具返回内容注入防护（运行时 execute_tool 实际生效）
+    tool_content_guard: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class KnowledgeBase(Base):
+    """账号级个人知识库（云端模式）：按 tenant_id + user_id 归属，仅本人可见。
+
+    每个用户可建多个知识库；`name` 在「租户 + 用户」内唯一（应用层按 casefold
+    判重，数据库唯一约束兜底）。删除时由服务层显式清理 notes / revisions / chunks。
+    """
+
+    __tablename__ = "knowledge_bases"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "user_id", "name", name="uq_knowledge_bases_owner_name"
+        ),
+        Index("ix_knowledge_bases_owner_updated", "tenant_id", "user_id", "updated_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class KnowledgeNote(Base):
+    """知识库内的 Markdown 笔记：标题在同库内唯一（应用层 casefold + 唯一约束兜底）。"""
+
+    __tablename__ = "knowledge_notes"
+    __table_args__ = (
+        UniqueConstraint("kb_id", "title", name="uq_knowledge_notes_kb_title"),
+        Index("ix_knowledge_notes_kb_folder", "kb_id", "folder"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    kb_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(120))
+    folder: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    extra_frontmatter: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class KnowledgeNoteRevision(Base):
+    """笔记历史版本快照：每次更新 / 恢复前写入旧状态，每篇最多保留 50 条。"""
+
+    __tablename__ = "knowledge_note_revisions"
+    __table_args__ = (
+        Index("ix_knowledge_revisions_note_saved", "note_id", "saved_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    kb_id: Mapped[str] = mapped_column(String(36), index=True)
+    note_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_notes.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(120), default="")
+    folder: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    extra_frontmatter: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    saved_by: Mapped[str] = mapped_column(String(255), default="")
+    saved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class KnowledgeChunk(Base):
+    """笔记的检索分块：`content[start:end]` 恒等于 `content` 字段，供引用核验与摘录。"""
+
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        Index("ix_knowledge_chunks_kb_note", "kb_id", "note_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    kb_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True
+    )
+    note_id: Mapped[str] = mapped_column(
+        ForeignKey("knowledge_notes.id", ondelete="CASCADE"), index=True
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, default=0)
+    heading: Mapped[str] = mapped_column(String(300), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    char_start: Mapped[int] = mapped_column(Integer, default=0)
+    char_end: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class AssistantSkill(Base):
+    """用户级对话技能（CR-382）：自定义云端技能与内置技能启停覆盖。
+
+    - 内置技能 `builtin=True`：定义在 `assistant.skills.BUILTIN_SKILLS`，只保存
+      用户级的 enabled 覆盖；未落库时默认停用。
+    - 自定义技能 `builtin=False`：用户创建并上传到服务端（cloud=True）后落库；
+      未上传云端的自定义技能只保存在浏览器 localStorage，不进入此表。
+    - `key` 为稳定 slug（内置技能为预置 key，自定义由名称生成）。
+    """
+
+    __tablename__ = "assistant_skills"
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_assistant_skills_user_key"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(120), default="")
+    description: Mapped[str] = mapped_column(String(500), default="")
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    triggers: Mapped[list] = mapped_column(JSON, default=list)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    cloud: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

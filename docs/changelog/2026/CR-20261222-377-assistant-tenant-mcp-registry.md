@@ -93,7 +93,7 @@ CR-369 的真实 MCP 客户端只能通过 `IDCA_ASSISTANT_MCP_SERVERS` 环境�
 - `python -m pytest -q tests/test_assistant_mcp_registry.py tests/test_assistant_hooks.py tests/test_assistant_usage.py tests/test_assistant_compression.py tests/test_assistant_streaming.py tests/test_assistant_v2.py tests/test_assistant_runtime.py`：**40 passed**。
 - `ruff check .`：通过；`npx tsc --noEmit`：通过（未改前端）。
 - 临时 SQLite 库 `alembic upgrade head` + `alembic check`：无漂移。
-- 全量回归：待本轮收尾执行（见交付记录）。
+- 全量回归：`python -m pytest -q` → **879 passed, 6 skipped**（368.26s；含 CR-377 新增 3 项）。
 
 ## 6. 回滚方案
 

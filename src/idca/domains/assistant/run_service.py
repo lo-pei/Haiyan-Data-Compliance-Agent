@@ -36,6 +36,7 @@ from idca.domains.assistant.sessions import (
     release_session_lock,
     renew_session_lock,
 )
+from idca.domains.assistant.skills import enabled_skills_for_runtime
 from idca.domains.assistant.usage import record_usage
 from idca.platform.audit import AuditContext, record_audit
 from idca.platform.config import get_settings
@@ -80,6 +81,8 @@ class PreparedRun:
     model_id: str
     mcp_connectors: tuple[str, ...]
     mcp_transport: Any = None
+    skills: tuple[dict[str, Any], ...] = ()
+    tool_content_guard: bool = True
     hook_state: dict[str, Any] = field(default_factory=dict)
 
 
@@ -100,11 +103,18 @@ async def prepare_run(
     model_id = (prefs.model_id if prefs is not None else DEFAULT_MODEL_ID) or DEFAULT_MODEL_ID
     requested_connectors = list(prefs.mcp_connectors or []) if prefs is not None else []
     tenant_mcp_servers = await load_tenant_mcp_servers(session, principal.tenant_id)
+    from idca.domains.user_ui_preferences import get_ui_preferences
+
+    ui_prefs = await get_ui_preferences(session, principal.user_id)
+    tool_content_guard = True if ui_prefs is None else bool(ui_prefs.tool_content_guard)
     config = build_run_config(
         permission_mode=permission_mode,
         model_id=model_id,
         mcp_connectors=requested_connectors,
         tenant_servers=tenant_mcp_servers,
+    )
+    skills = tuple(
+        await enabled_skills_for_runtime(session, principal.tenant_id, principal.user_id)
     )
 
     session_row = await get_or_create_session(
@@ -164,6 +174,8 @@ async def prepare_run(
         model_id=config.model_id,
         mcp_connectors=config.mcp_connectors,
         mcp_transport=mcp_transport,
+        tool_content_guard=tool_content_guard,
+        skills=skills,
     )
 
 
@@ -341,6 +353,8 @@ async def recorded_stream(
         model_id=prepared.model_id,
         mcp_connectors=prepared.mcp_connectors,
         mcp_transport=prepared.mcp_transport,
+        skills=prepared.skills,
+        tool_content_guard=prepared.tool_content_guard,
         cancel_event=cancel_event,
         hook_state=prepared.hook_state,
     )

@@ -566,6 +566,136 @@ export function updateAssistantPreferences(
   });
 }
 
+// MCP 服务器管理（CR-377 服务端租户级注册表）：仅租户管理员可写，token 只在请求体传入、不回显。
+export type AssistantMcpServer = {
+  id: string;
+  connector: string;
+  name: string;
+  url: string;
+  permission: string;
+  read_only: boolean;
+  enabled: boolean;
+  allowed_tools: string[];
+  allow_private_networks: boolean;
+  timeout_seconds: number;
+  has_token: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type AssistantMcpServerCreate = {
+  connector: string;
+  name: string;
+  url: string;
+  token?: string;
+  permission?: string;
+  read_only?: boolean;
+  enabled?: boolean;
+  allowed_tools?: string[];
+  allow_private_networks?: boolean;
+  timeout_seconds?: number;
+};
+
+export type AssistantMcpServerPatch = Partial<Omit<AssistantMcpServerCreate, "connector">>;
+
+export type AssistantMcpServerTestResult = {
+  connected: boolean;
+  tools: string[];
+  error: string;
+};
+
+export function listAssistantMcpServers(): Promise<AssistantMcpServer[]> {
+  return request<AssistantMcpServer[]>("/api/v1/assistant/mcp-servers");
+}
+
+export function createAssistantMcpServer(
+  payload: AssistantMcpServerCreate,
+): Promise<AssistantMcpServer> {
+  return request<AssistantMcpServer>("/api/v1/assistant/mcp-servers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAssistantMcpServer(
+  serverId: string,
+  payload: AssistantMcpServerPatch,
+): Promise<AssistantMcpServer> {
+  return request<AssistantMcpServer>(
+    `/api/v1/assistant/mcp-servers/${encodeURIComponent(serverId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export function deleteAssistantMcpServer(serverId: string): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(
+    `/api/v1/assistant/mcp-servers/${encodeURIComponent(serverId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function testAssistantMcpServer(
+  serverId: string,
+): Promise<AssistantMcpServerTestResult> {
+  return request<AssistantMcpServerTestResult>(
+    `/api/v1/assistant/mcp-servers/${encodeURIComponent(serverId)}/test`,
+    { method: "POST" },
+  );
+}
+
+// 对话助手技能（CR-382）：内置技能启停 + 用户自定义技能（云端）。
+export type AssistantSkill = {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  prompt: string;
+  triggers: string[];
+  builtin: boolean;
+  enabled: boolean;
+  cloud: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type AssistantSkillCreate = {
+  name: string;
+  description: string;
+  prompt: string;
+  triggers: string[];
+  enabled: boolean;
+};
+
+export type AssistantSkillPatch = Partial<AssistantSkillCreate>;
+
+export function listAssistantSkills(): Promise<AssistantSkill[]> {
+  return request<AssistantSkill[]>("/api/v1/assistant/skills");
+}
+
+export function createAssistantSkill(payload: AssistantSkillCreate): Promise<AssistantSkill> {
+  return request<AssistantSkill>("/api/v1/assistant/skills", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAssistantSkill(
+  skillId: string,
+  payload: AssistantSkillPatch,
+): Promise<AssistantSkill> {
+  return request<AssistantSkill>(
+    `/api/v1/assistant/skills/${encodeURIComponent(skillId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export function deleteAssistantSkill(skillId: string): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(
+    `/api/v1/assistant/skills/${encodeURIComponent(skillId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export function listAssistantSessions(
   limit = 20,
   offset = 0,
@@ -644,6 +774,46 @@ export type AssistantUsageSummary = {
 
 export function getAssistantUsage(): Promise<AssistantUsageSummary> {
   return request<AssistantUsageSummary>("/api/v1/assistant/usage");
+}
+
+export type UiPreferencesUpdate = {
+  theme_mode: "light" | "dark" | "system";
+  theme_accent: "default" | "warm" | "forest" | "violet";
+  font_size: "sm" | "md" | "lg" | "xl" | "xxl";
+  link_open_mode: "same" | "new_tab";
+  tool_content_guard: boolean;
+};
+
+export type UiPreferences = UiPreferencesUpdate & {
+  language: string;
+  options: {
+    theme_modes: { id: string; label: string }[];
+    theme_accents: { id: string; label: string }[];
+    font_sizes: { id: string; label: string }[];
+    link_open_modes: { id: string; label: string }[];
+    languages: { id: string; label: string; available: boolean }[];
+  };
+  updated_at?: string | null;
+};
+
+export function getUiPreferences(): Promise<UiPreferences> {
+  return request<UiPreferences>("/api/v1/me/ui-preferences");
+}
+
+export function updateUiPreferences(payload: UiPreferencesUpdate): Promise<UiPreferences> {
+  return request<UiPreferences>("/api/v1/me/ui-preferences", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getHealth(): Promise<{
+  status: string;
+  version: string;
+  edition: string;
+  env: string;
+}> {
+  return request("/healthz");
 }
 
 export function listUserRoles(): Promise<RoleOption[]> {
@@ -2370,3 +2540,6 @@ export function remediationAttachmentPreviewUrl(
 ): string {
   return `${baseUrl()}/api/v1/remediation/tasks/${taskId}/attachments/${attachmentId}?inline=1`;
 }
+
+// 知识库云端接口独立拆分到 knowledgeApi.ts；这里仅导出通用请求器（含 Cookie 与 401 刷新）。
+export { request as apiRequest };

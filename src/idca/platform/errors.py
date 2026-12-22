@@ -91,6 +91,14 @@ class AssistantRunConflictError(AppError):
     message = "当前会话已有运行中的请求，请等待完成或先停止"
 
 
+class KnowledgeConflictError(AppError):
+    """知识库笔记版本冲突（expected_version 与当前版本不一致）：409，客户端应刷新后重试。"""
+
+    code = 1012
+    status_code = 409
+    message = "笔记已被其他设备修改，请刷新后重试"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     response = UTF8JSONResponse(
         status_code=exc.status_code,

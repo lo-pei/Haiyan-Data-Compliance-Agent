@@ -7,6 +7,7 @@
 - ``PreToolUse``：工具参数校验后、执行前（权限档位闸门、工具调用预算）
 - ``PostToolUse``：工具执行后（如截断过长结果）
 - ``Stop``：一次运行结束
+- ``SubagentStart``：子 agent 开始执行
 - ``SubagentStop``：子 agent 结束
 
 Hook 返回 ``HookResult(decision="deny", ...)`` 即可拒绝本次工具调用；拒绝会
@@ -30,6 +31,7 @@ HOOK_EVENTS = (
     "PreToolUse",
     "PostToolUse",
     "Stop",
+    "SubagentStart",
     "SubagentStop",
 )
 
@@ -207,7 +209,12 @@ def _builtin_mode_gate(ctx: HookContext) -> HookResult:
 def _builtin_tool_budget(ctx: HookContext) -> HookResult:
     from idca.platform.config import get_settings
 
-    limit = int(getattr(get_settings(), "assistant_max_tool_calls", 8))
+    override = ctx.state.get("tool_budget")
+    limit = (
+        int(override)
+        if override is not None
+        else int(getattr(get_settings(), "assistant_max_tool_calls", 8))
+    )
     used = int(ctx.state.get("tool_calls", 0)) + 1
     if used > limit:
         return HookResult(

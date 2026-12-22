@@ -12,10 +12,15 @@ import {
   clearSession,
   fetchMe,
   getMyQuota,
+  getUiPreferences,
   getUser,
   listReviews,
   logout as signOut,
 } from "@/lib/api";
+import {
+  applyCachedUiPreferences,
+  applyUiPreferences,
+} from "@/lib/uiPreferences";
 import type { AccountQuota, ReviewSummary, User } from "@/lib/types";
 
 // Codex 式侧边栏（CR-332）：顶部「对话」+「新建任务」，下部「项目」模块与「历史对话」，账号固定在左下角。
@@ -60,6 +65,12 @@ function Icon({
       <>
         <path d="M2.5 4.3a1 1 0 0 1 1-1h2.3l1.3 1.3h5.4a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" />
         <path d="M5.6 7.4h4.8M5.6 9.8h3.2" />
+      </>
+    ),
+    knowledge: (
+      <>
+        <rect x="3" y="2.8" width="10" height="10.4" rx="1.7" />
+        <path d="M6 2.8v10.4M8.3 6h2.7M8.3 8.4h2.7M8.3 10.8h1.6" />
       </>
     ),
     plugins: (
@@ -304,6 +315,10 @@ function AccountMenu({
         <Icon name="user" className="h-3 w-3 text-ink-muted" />
         账号设置
       </button>
+      <Link href="/preferences" role="menuitem" className={item}>
+        <Icon name="settings" className="h-3 w-3 text-ink-muted" />
+        偏好设置
+      </Link>
       {canManage ? (
         <Link href="/users" role="menuitem" className={item}>
           <Icon name="users" className="h-3 w-3 text-ink-muted" />
@@ -357,6 +372,24 @@ export default function AppShell({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // 个性化弹窗（CR-364）；文档库为独立页面 /library
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
+
+  // 个人设置中心（CR-384）：主题 / 字号 / 链接方式全站应用；localStorage 只做首屏缓存
+  useEffect(() => {
+    applyCachedUiPreferences();
+    let cancelled = false;
+    void getUiPreferences()
+      .then((prefs) => {
+        if (!cancelled) applyUiPreferences(prefs);
+      })
+      .catch(() => undefined);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemThemeChange = () => applyCachedUiPreferences();
+    media.addEventListener?.("change", onSystemThemeChange);
+    return () => {
+      cancelled = true;
+      media.removeEventListener?.("change", onSystemThemeChange);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -507,6 +540,14 @@ export default function AppShell({
               文档库
             </Link>
             <Link
+              href="/knowledge"
+              className={`block rounded-control px-2 py-1.5 text-xs hover:bg-accent-weak ${
+                active === "knowledge" ? "font-medium text-accent" : "text-ink"
+              }`}
+            >
+              知识库
+            </Link>
+            <Link
               href="/plugins"
               className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak"
             >
@@ -528,6 +569,9 @@ export default function AppShell({
             <div className="my-1 border-t border-line" />
             <Link href="/account" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
               账号设置
+            </Link>
+            <Link href="/preferences" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
+              偏好设置
             </Link>
             <button
               type="button"
@@ -556,6 +600,8 @@ export default function AppShell({
           <SideRow href="/new" label="新建任务" icon="compose" active={active === "new"} />
           {/* 文档库（CR-364）：独立页面，树状浏览历史对话与项目产出文档 */}
           <SideRow href="/library" label="文档库" icon="library" active={active === "library"} />
+          {/* 知识库（CR-383）：在文档库下新增；云端随账号 / 本地文件夹两种模式 */}
+          <SideRow href="/knowledge" label="知识库" icon="knowledge" active={active === "knowledge"} />
           <SideRow href="/plugins" label="插件" icon="plugins" active={active === "plugins"} />
         </div>
 
@@ -654,7 +700,7 @@ export default function AppShell({
       </aside>
       )}
 
-      <main className="min-w-0 flex-1 overflow-y-auto">
+      <main className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">
           {children}
         </div>

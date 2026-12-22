@@ -69,6 +69,12 @@ from idca.domains.assistant.sessions import (
     run_events,
     session_detail,
 )
+from idca.domains.assistant.skills import (
+    create_custom_skill,
+    delete_skill,
+    list_skills,
+    update_skill,
+)
 from idca.domains.assistant.usage import (
     enforce_daily_token_quota,
     record_usage,
@@ -196,6 +202,36 @@ class AssistantMcpServerTestRead(BaseModel):
     connected: bool
     tools: list[str] = Field(default_factory=list)
     error: str = ""
+
+
+class AssistantSkillRead(BaseModel):
+    id: str
+    key: str = ""
+    name: str
+    description: str = ""
+    prompt: str
+    triggers: list[str] = Field(default_factory=list)
+    builtin: bool = False
+    enabled: bool = False
+    cloud: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class AssistantSkillCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    prompt: str = Field(min_length=1, max_length=8000)
+    triggers: list[str] = Field(default_factory=list, max_length=24)
+    enabled: bool = True
+
+
+class AssistantSkillUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    prompt: str | None = Field(default=None, min_length=1, max_length=8000)
+    triggers: list[str] | None = Field(default=None, max_length=24)
+    enabled: bool | None = None
 
 
 def _mcp_server_read(row: Any) -> AssistantMcpServerRead:
@@ -494,6 +530,96 @@ async def test_assistant_mcp_server(
             error=discovery.error,
         ),
         trace_id=_trace(request),
+    )
+
+
+@router.get("/skills", response_model=ApiResponse[list[AssistantSkillRead]])
+async def list_assistant_skills(
+    request: Request, user: CurrentUser, session: SessionDep
+) -> ApiResponse[list[AssistantSkillRead]]:
+    """当前用户的技能：内置 5 项（含启停状态）+ 已上传云端的自定义技能。"""
+    rows = await list_skills(session, user.tenant_id, user.id)
+    return ApiResponse(
+        data=[AssistantSkillRead(**row) for row in rows], trace_id=_trace(request)
+    )
+
+
+@router.post("/skills", response_model=ApiResponse[AssistantSkillRead])
+async def create_assistant_skill(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    payload: AssistantSkillCreate,
+) -> ApiResponse[AssistantSkillRead]:
+    """创建自定义技能并上传到云端（服务端保存，跨设备可用）。"""
+    name = payload.name.strip()
+    prompt = payload.prompt.strip()
+    if not name:
+        raise InvalidPayloadError("技能名称不能为空")
+    if not prompt:
+        raise InvalidPayloadError("技能提示词不能为空")
+    try:
+        row = await create_custom_skill(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            name=name,
+            description=payload.description,
+            prompt=prompt,
+            triggers=payload.triggers,
+            enabled=payload.enabled,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from None
+    return ApiResponse(data=AssistantSkillRead(**row), trace_id=_trace(request))
+
+
+@router.patch("/skills/{skill_id}", response_model=ApiResponse[AssistantSkillRead])
+async def update_assistant_skill(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    skill_id: str,
+    payload: AssistantSkillUpdate,
+) -> ApiResponse[AssistantSkillRead]:
+    """启停内置技能，或更新云端自定义技能。"""
+    fields = payload.model_dump(exclude_unset=True)
+    try:
+        row = await update_skill(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            skill_id=skill_id,
+            fields=fields,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from None
+    if row is None:
+        raise NotFoundError("技能不存在")
+    return ApiResponse(data=AssistantSkillRead(**row), trace_id=_trace(request))
+
+
+@router.delete("/skills/{skill_id}", response_model=ApiResponse[dict])
+async def delete_assistant_skill(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    skill_id: str,
+) -> ApiResponse[dict]:
+    """删除自定义技能；内置技能只能停用。"""
+    try:
+        deleted = await delete_skill(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            skill_id=skill_id,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from None
+    if not deleted:
+        raise NotFoundError("技能不存在")
+    return ApiResponse(
+        data={"deleted": True, "skill_id": skill_id}, trace_id=_trace(request)
     )
 
 
