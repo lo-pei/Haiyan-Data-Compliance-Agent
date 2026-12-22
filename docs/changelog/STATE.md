@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.291.11` · 对应 CR [CR-20261222-367](2026/CR-20261222-367-composer-fixed-expand-popovers.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.292.0` · 对应 CR [CR-20261222-368](2026/CR-20261222-368-assistant-streaming-agent-runtime.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.291.11` |
+| 当前版本 | `v0.292.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -322,6 +322,8 @@
 
 | 对话页输入框固定与全屏编辑、浮层位置修正 | 开始态与对话态共用同一视口高度 flex 列（`h-[calc(100dvh-96px)] lg:h-[calc(100dvh-56px)]`）+ 消息区内部滚动、底部 composer `shrink-0` → 发送前后 composer 实测均为 x=464 / y=724 / w=760 / h=110（改前 y 729→601；消息区自动滚到底）；超过可视高度（scrollHeight > clientHeight+2）时右上角出现「放大对话框」按钮 → 固定全屏编辑层（隐藏 AppShell、textarea flex 撑满 743px、保留控件/内容、Esc 或发送退出、按钮变「收起对话框」、焦点回文末）；上下文圆环 14→18px、明细浮层 w-80→w-64（320→256）并优先 `left-0` 右上展开、右侧空间不足回落右对齐；Skill 飞层 top-0→bottom-0 同 MCP 右上展开；魔法棒 tooltip/aria「还原优化前的提示词」→「还原」（CR-367） |
 
+| 对话页 SSE 流式合规助手 + Agent 架构审核 | 新增 `src/idca/domains/assistant/`：`contracts.py` 请求校验、`tools.py` 只读工具注册表（`workspace_overview` 需 review:read、`search_law_articles` 需 law:read，参数/权限/超时闸门；法规精确条号）、`planner.py` 本地确定性规划器（原前端 routeIntent 后端化）、`runtime.py` 发 SDK 形状 SSE（system init → assistant thinking/tool_use → user tool_result → stream_event 文本 delta → assistant text → result；审计只记元数据）；可选 `IDCA_ASSISTANT_LLM_ENABLED` 走 OpenAI 兼容 tool-calling loop，失败回退本地；`POST /api/v1/assistant/runs`（login，text/event-stream）；`openai_compat.complete_chat`；前端 `streamAssistantRun` 流式解析、删前端 routeIntent、Message trace/streaming/error 与「执行过程」渲染、完成后写 localStorage；新增 `docs/Agent架构审核-20261222.md`（13 维审核 + P0/P1/P2 路线）与 `tests/test_assistant_runtime.py` 7 项（CR-368） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -631,6 +633,8 @@ docker compose up -d --build
 6. 报告补充：Word 模板化（审查报告与 DPIA 的 Word 封面与页脚均已完成，CR-161 / CR-160；审查报告 PDF 导出已完成，CR-162：三模板封面 + 页码页脚、与 Markdown 字段同构；DOCX 与 Markdown 的字段缺口已补齐，CR-163：标准补判定来源、监管举证补判定来源/复核人/通道冲突，三格式逐条字段同构；DPIA PDF 与问答反馈差评原因分类已完成，CR-159 / CR-158；封面附加文案（报送对象 + 附加说明）已完成，CR-176；Word 报告版式三选一按租户配置已完成，CR-177）；报告侧无剩余开发项。
 7. 外部阻塞：B1 已拍板（D1–D7 按推荐默认，2026-12-04），D1 的法规语料已补齐三部 210 条（PIPL 74 + 数安法 55 + 网安法 81，v0.115.0），D6 的 vLLM 部署脚本已交付（v0.116.0，`deploy/vllm` 编排 + 端点自检）；剩余 B2 排期口径确认、B5/B6 账号操作与 B3 顾问引入按 [决策与外部阻塞推进](../决策与外部阻塞推进.md) 执行。工程侧 D5 的 M2 步骤已交付（v0.117.0：`/open/v1` 只读接口 + 受限 API Key），按 Key 限流已完成（CR-179，v0.139.0：QPS + 每日配额 + 429/Retry-After + Key 级覆盖），请求级审计已完成（CR-180，v0.140.0：迁移 0059 + 查询接口 + 留存清理脚本），版本化与弃用已完成（CR-182，v0.142.0：X-API-Version 响应头、Deprecation/Sunset 配置开关、公开 `/open/v1/meta` 与集成方 OpenAPI 子集），管理端页面已交付（CR-183，v0.143.0：`/open-api` 的 Key 管理与请求流水），Key 当日用量可见与用量留存清理已完成（CR-184，v0.144.0），请求流水导出与自动刷新已完成（CR-185，v0.145.0），Key 按日用量趋势已完成（CR-186，v0.146.0）；D4 占位符与可配置项清单已交付（v0.117.1，《报告占位符与可配置项清单》进试点交付包，法务核对表待客户书面确认）。D2 私有化语义回归仍待 GPU 环境，按 `deploy/vllm/README.md` §5 执行。
 8. 提示词优化按钮：阶段 1 已完成（CR-352 账号偏好 / CR-353 后端接口 / CR-354 前端就地改写 + 再点还原）；阶段 2 候选：租户自定义优化模板（`{content}` 必填、`{context}/{preferences}` 可选，迁移 0076）、原稿/优化稿对照与 changes/questions 展开面板、风格档（standard/concise/thorough）、继续优化（两轮迭代）/ 换一版、空输入 starter 菜单、Ctrl+Shift+O、intent 流程提示；阶段 3：反馈采集与离线评测（eval 数据集 + promptfoo 可选 + held-out/回归门禁）。详见 [提示词优化按钮设计规划](../提示词优化按钮设计规划-20261221.md)。
+
+9. Agent 架构（CR-368）：已落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落 / 前端「执行过程」渲染；审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md)。下一步按报告 §5：先把前端权限四档、模型选择器、MCP 开关与真实服务端会话接上（P0），再补 hooks、subagents、真实 token usage 与预算（P1）。
 
 ## 9. 关键文件索引
 

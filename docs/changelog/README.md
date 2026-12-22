@@ -510,6 +510,7 @@ docs/changelog/
 | [CR-20261221-365](2026/CR-20261221-365-splash-condense-flash.md) | 2026-12-21 | v0.291.8 → v0.291.9 | feat | 开屏退场动画改为：整页（纸色底 + 内容）向中心凝缩成 68px 黑色圆球 → 白色闪光一下 → 黑球缩小淡出并卸载；保留 reduced-motion 直通 | apps/web、docs | A | 生效 |
 | [CR-20261222-366](2026/CR-20261222-366-mcp-upward-send-feedback.md) | 2026-12-22 | v0.291.9 → v0.291.10 | fix | 对话页：MCP 连接器飞层改底边对齐、向上展开（不再被视口底部截断）；移除「已优化 · … · 再点魔棒还原」状态行及配套状态；发送按钮空输入淡蓝 `#9cc2ee`、有内容深蓝 `#4176e6`（hover `#3567d2`），清空回落 | apps/web、docs | A | 生效 |
 | [CR-20261222-367](2026/CR-20261222-367-composer-fixed-expand-popovers.md) | 2026-12-22 | v0.291.10 → v0.291.11 | fix | 对话页：开始与对话共用定高 flex 列，输入框固定在初始位置、消息区内部滚动；超长输入右上角放大按钮进入全屏编辑（textarea 撑满、Esc/收起/发送退出）；上下文指示环 14→18px、浮层 320→256px 并优先右上展开（不足回落右对齐）；Skill 同 MCP 右上展开；tooltip/aria「还原优化前的提示词」→「还原」 | apps/web、docs | A | 生效 |
+| [CR-20261222-368](2026/CR-20261222-368-assistant-streaming-agent-runtime.md) | 2026-12-22 | v0.291.11 → v0.292.0 | feat | 对话页合规助手 SSE 流式 agent 运行时：新增 `domains/assistant`（contracts / 只读工具注册表与权限/超时/参数闸门 / 本地规划器 / SDK 形状事件 runtime，可选模型 tool-calling loop + 失败回落）、`POST /api/v1/assistant/runs`、`openai_compat.complete_chat`、两个 `IDCA_ASSISTANT_*` 配置；前端改流式消费并展示「思考/工具调用」trace，删除前端正则路由；新增 `Agent架构审核-20261222.md` 与 7 项测试 | src、apps/web、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

@@ -297,6 +297,11 @@ class Settings(BaseSettings):
     prompt_optimize_context_max_chars: int = 2000
     prompt_optimize_context_max_turns: int = 6
 
+    # 对话页合规助手的模型规划器：默认关闭（本地确定性规划器）；开启且主 LLM
+    # 已启用时走模型 tool-calling loop，失败自动回落本地规划
+    assistant_llm_enabled: bool = False
+    assistant_max_turns: int = Field(default=4, ge=1, le=12)
+
 
 @lru_cache
 def get_settings() -> Settings:

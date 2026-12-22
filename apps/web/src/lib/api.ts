@@ -297,6 +297,143 @@ export function optimizePrompt(
   });
 }
 
+// 对话页合规助手：服务端 SSE（CR-368）。事件形状对齐 Agent SDK 的核心消息类型：
+// system(init) → assistant(thinking/tool_use) → user(tool_result) → stream_event →
+// assistant(text) → result。`reply` / `title` / `actions` 是给对话页的扩展字段。
+export type AssistantStreamBlock = {
+  type: string;
+  thinking?: string;
+  text?: string;
+  id?: string;
+  name?: string;
+  title?: string;
+  input?: Record<string, unknown>;
+};
+
+export type AssistantToolResult = {
+  type: "tool_result";
+  tool_use_id: string;
+  name?: string;
+  title?: string;
+  content: string;
+  is_error?: boolean;
+  code?: string;
+  data?: unknown;
+};
+
+export type AssistantStreamReply = {
+  title: string;
+  body: string;
+  actions: { label: string; href: string }[];
+};
+
+export type AssistantStreamEvent = {
+  type: "system" | "assistant" | "user" | "stream_event" | "result";
+  subtype?: string;
+  is_error?: boolean;
+  run_id?: string;
+  session_id?: string;
+  model?: string;
+  provider?: string;
+  permission_mode?: string;
+  tools?: string[];
+  duration_ms?: number;
+  num_turns?: number;
+  result?: string;
+  reply?: AssistantStreamReply | null;
+  errors?: string[];
+  engine?: string;
+  intent?: string;
+  message?: {
+    role?: string;
+    content?: (AssistantStreamBlock | AssistantToolResult)[];
+  };
+  event?: {
+    type?: string;
+    index?: number;
+    delta?: { type?: string; text?: string };
+  };
+};
+
+export async function streamAssistantRun(
+  messages: { role: "user" | "assistant"; text: string }[],
+  options: {
+    sessionId?: string | null;
+    project?: string;
+    signal?: AbortSignal;
+    onEvent: (event: AssistantStreamEvent) => void;
+  },
+): Promise<void> {
+  const body = JSON.stringify({
+    messages,
+    session_id: options.sessionId ?? null,
+    project: options.project ?? "",
+  });
+  const start = async (retry: boolean): Promise<void> => {
+    const response = await fetch(`${baseUrl()}/api/v1/assistant/runs`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body,
+      signal: options.signal,
+    });
+    if (response.status === 401 && retry) {
+      if (await refreshSession()) return start(false);
+      clearSession();
+      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
+      throw new ApiError(401, "登录状态已失效，请重新登录", 401);
+    }
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as
+        | Envelope<unknown>
+        | { detail?: unknown }
+        | null;
+      const message =
+        payload && "message" in payload && typeof payload.message === "string"
+          ? payload.message
+          : "请求失败，请稍后重试";
+      const code = payload && "code" in payload && typeof payload.code === "number"
+        ? payload.code
+        : response.status;
+      throw new ApiError(code, message, response.status);
+    }
+    if (!response.body) throw new ApiError(0, "当前浏览器不支持流式响应", 0);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        let split = buffer.indexOf("\n\n");
+        while (split >= 0) {
+          const block = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          const data = block
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n");
+          if (data) {
+            try {
+              options.onEvent(JSON.parse(data) as AssistantStreamEvent);
+            } catch {
+              // 单个坏事件不终止整条流；后续事件仍可送达。
+            }
+          }
+          split = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  };
+  await start(true);
+}
+
 export function listUserRoles(): Promise<RoleOption[]> {
   return request<RoleOption[]>("/api/v1/users/roles");
 }

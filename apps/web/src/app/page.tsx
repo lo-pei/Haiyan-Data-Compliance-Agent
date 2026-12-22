@@ -5,14 +5,64 @@ import { useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import { TooltipHint } from "@/components/TooltipHint";
-import { ApiError, optimizePrompt } from "@/lib/api";
+import {
+  ApiError,
+  optimizePrompt,
+  streamAssistantRun,
+  type AssistantStreamEvent,
+  type AssistantStreamBlock,
+  type AssistantToolResult,
+} from "@/lib/api";
 import { loadChatSessions, upsertChatSession } from "@/lib/docLibrary";
 import type { PromptOptimizeContext } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
 type Action = { label: string; href: string };
 type Reply = { title: string; body: string; actions: Action[] };
-type Message = { id: number; role: "user" | "assistant"; text: string; reply?: Reply };
+type TraceStep = {
+  id: string;
+  kind: "thinking" | "tool";
+  text?: string;
+  name?: string;
+  title?: string;
+  input?: string;
+  status?: "running" | "done" | "error";
+  summary?: string;
+};
+type Message = {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  reply?: Reply;
+  trace?: TraceStep[];
+  streaming?: boolean;
+  error?: string;
+};
+
+// 只上送最近若干条消息，单条与总量双截断（服务端还会再校验 30 条 / 16000 字）。
+function agentHistory(list: Message[]): { role: "user" | "assistant"; text: string }[] {
+  const picked: { role: "user" | "assistant"; text: string }[] = [];
+  let total = 0;
+  for (let index = list.length - 1; index >= 0 && picked.length < 16; index -= 1) {
+    const message = list[index];
+    const raw =
+      message.role === "user" ? message.text : message.reply?.body || message.text || "";
+    const text = raw.trim();
+    if (!text) continue;
+    const room = 15000 - total;
+    if (room <= 0) break;
+    const clipped = text.slice(0, Math.min(4000, room));
+    picked.unshift({ role: message.role, text: clipped });
+    total += clipped.length;
+  }
+  return picked;
+}
+
+function explainToolInput(input?: Record<string, unknown>): string {
+  if (!input || Object.keys(input).length === 0) return "";
+  const text = JSON.stringify(input);
+  return text.length > 180 ? `${text.slice(0, 180)}…` : text;
+}
 
 // 优化提示词（CR-354）：只上送当前会话最近 6 条 / 2000 字（与后端默认一致，服务端再截断兜底）
 const OPTIMIZE_CONTEXT_TURNS = 6;
@@ -199,84 +249,6 @@ function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; class
   );
 }
 
-function routeIntent(raw: string): Reply {
-  const text = raw.toLowerCase();
-  if (/出境|跨境|境外|海外|transfer|标准合同|安全评估/.test(text)) {
-    return {
-      title: "数据出境评估",
-      body: "按场景问卷答案判定应走「安全评估 / 标准合同备案或认证 / 豁免」哪条路径，并给出义务清单与缺项；结论基于自述，需法务复核。",
-      actions: [{ label: "打开数据出境评估", href: "/cross-border" }],
-    };
-  }
-  if (/影响评估|dpia|pia/.test(text)) {
-    return {
-      title: "影响评估（DPIA）",
-      body: "按场景问卷作答，系统按选项分值给出风险等级与结论；支持基于上一版本再评估与差异对比。",
-      actions: [{ label: "打开影响评估", href: "/dpia" }],
-    };
-  }
-  if (/产品|网站|网页|app|小程序|商城|平台|接口/.test(text)) {
-    return {
-      title: "产品 / 平台合规审查",
-      body: "输入产品网址或粘贴页面正文：系统抓取取证、做 7 项页面观测并审查隐私政策文本，独立复核角色可给出意见。",
-      actions: [{ label: "打开产品审查", href: "/product-review" }],
-    };
-  }
-  if (/事件|泄露|事故/.test(text)) {
-    return {
-      title: "安全事件响应",
-      body: "登记事件后自动判定是否应当通知监管与个人并开始 72 小时计时；支持看板与转整改任务。",
-      actions: [{ label: "打开安全事件", href: "/incidents" }],
-    };
-  }
-  if (/整改|整改任务|整改闭环/.test(text)) {
-    return {
-      title: "整改闭环",
-      body: "整改任务支持五状态流转、会签、转派、附件与逾期提醒。",
-      actions: [{ label: "打开整改闭环", href: "/remediation" }],
-    };
-  }
-  if (/分级|数据资产|数据源|分类分级/.test(text)) {
-    return {
-      title: "数据资产分级",
-      body: "接入数据库/CSV 同步字段，按分级矩阵识别敏感级别并维护台账与数据地图。",
-      actions: [{ label: "打开数据资产", href: "/assets" }],
-    };
-  }
-  if (/审计日志|审计流水/.test(text)) {
-    return {
-      title: "审计日志",
-      body: "查看登录、上传、审查、复核、导出等关键操作流水，可按事件/操作者/时间筛选并导出。",
-      actions: [{ label: "打开审计日志", href: "/audit" }],
-    };
-  }
-  if (/法规|法律|法条|第[\d一二三四五六七八九十百]+条|个保法|个人信息保护法|数据安全法|网络安全法|条文/.test(text)) {
-    return {
-      title: "法规检索与问答",
-      body: "可检索三部法律 210 条条文，或发起多轮法规问答；答案附条号引用与适用条件，供人工复核。",
-      actions: [{ label: "打开法规检索", href: "/law" }],
-    };
-  }
-  if (/隐私政策|协议|文档|审查|复核|报告/.test(text)) {
-    return {
-      title: "文档合规审查",
-      body: "上传隐私政策或数据协议，系统切分条款后执行内置规则集（可叠加语义通道），输出绑定原文位置与法条依据的风险清单。",
-      actions: [{ label: "去上传文档", href: "/workbench" }],
-    };
-  }
-  return {
-    title: "还没识别到具体流程",
-    body: "可以换个说法再描述一次，或直接从这些入口开始：",
-    actions: [
-      { label: "文档审查", href: "/workbench" },
-      { label: "产品审查", href: "/product-review" },
-      { label: "数据出境", href: "/cross-border" },
-      { label: "影响评估", href: "/dpia" },
-      { label: "法规检索", href: "/law" },
-    ],
-  };
-}
-
 // 模型标识（CR-345）：模型选择器收起为与其他按钮同尺寸的圆形，只显示当前模型的几何标识；展开列表才显示名称
 function ModelMark({ id, className = "h-4 w-4" }: { id: string; className?: string }) {
   const props = {
@@ -451,6 +423,10 @@ export default function ChatPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const seq = useRef(1);
   const started = messages.length > 0;
+  const streaming = messages.some(
+    (message) => message.role === "assistant" && message.streaming,
+  );
+  const abortRef = useRef<AbortController | null>(null);
 
   // 对话历史本地持久化（CR-364）：文档库点击「历史对话」经 ?session=<id> 恢复该会话
   useEffect(() => {
@@ -467,6 +443,19 @@ export default function ChatPage() {
       // 本机存储不可用时忽略
     }
   }, []);
+  // 流式结束后统一把完整消息（含执行过程）写入本机会话；流式中的半成品不落盘。
+  useEffect(() => {
+    if (!sessionId || messages.length === 0) return;
+    if (messages.some((message) => message.streaming)) return;
+    const firstUser = messages.find((message) => message.role === "user");
+    upsertChatSession({
+      id: sessionId,
+      title: (firstUser?.text || "新对话").slice(0, 28),
+      updatedAt: Date.now(),
+      messages,
+    });
+  }, [messages, sessionId]);
+  useEffect(() => () => abortRef.current?.abort(), []);
   // Codex 式「选择项目文件夹」：只记录所选文件夹名作为项目上下文，不上传文件
   const [projectName, setProjectName] = useState("");
   const dirInputRef = useRef<HTMLInputElement | null>(null);
@@ -693,6 +682,7 @@ export default function ChatPage() {
 
   // 快捷操作 · 压缩上下文（CR-355）：本地把较早消息折叠为一条摘要，保留最近 2 条原样
   function compressContext() {
+    if (streaming) return;
     const keep = messages.slice(-2);
     const dropped = messages.slice(0, Math.max(0, messages.length - 2));
     if (dropped.length === 0) return;
@@ -913,30 +903,142 @@ export default function ChatPage() {
     }
   }
 
-  function send(raw: string) {
+  async function send(raw: string) {
     const text = raw.trim();
-    if (!text) return;
-    const reply = routeIntent(text);
-    const next: Message[] = [
-      ...messages,
-      { id: seq.current++, role: "user", text },
-      { id: seq.current++, role: "assistant", text: "", reply },
-    ];
-    setMessages(next);
-    // 对话历史本地持久化（CR-364）：同一会话持续更新，标题取首条用户消息
-    const id =
+    if (!text || abortRef.current) return;
+    const userMessage: Message = { id: seq.current++, role: "user", text };
+    const assistantId = seq.current++;
+    const history = agentHistory([...messages, userMessage]);
+    const newSessionId =
       sessionId ?? `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    if (!sessionId) setSessionId(id);
-    const firstUser = next.find((message) => message.role === "user");
-    upsertChatSession({
-      id,
-      title: (firstUser?.text || "新对话").slice(0, 28),
-      updatedAt: Date.now(),
-      messages: next,
-    });
+    if (!sessionId) setSessionId(newSessionId);
+    const placeholder: Message = {
+      id: assistantId,
+      role: "assistant",
+      text: "",
+      trace: [],
+      streaming: true,
+    };
+    setMessages([...messages, userMessage, placeholder]);
     setInput("");
     setOptimizeError("");
     setComposerExpanded(false);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let accumulated = "";
+    let stepSeq = 0;
+    const updateAssistant = (updater: (message: Message) => Message) => {
+      setMessages((previous) =>
+        previous.map((message) => (message.id === assistantId ? updater(message) : message)),
+      );
+    };
+
+    try {
+      await streamAssistantRun(history, {
+        sessionId: newSessionId,
+        project: projectName,
+        signal: controller.signal,
+        onEvent: (event: AssistantStreamEvent) => {
+          if (event.type === "assistant") {
+            for (const rawBlock of event.message?.content ?? []) {
+              const block = rawBlock as AssistantStreamBlock;
+              if (block.type === "thinking" && block.thinking) {
+                updateAssistant((message) => ({
+                  ...message,
+                  trace: [
+                    ...(message.trace ?? []),
+                    {
+                      id: `think-${assistantId}-${stepSeq++}`,
+                      kind: "thinking",
+                      text: block.thinking,
+                    },
+                  ],
+                }));
+              } else if (block.type === "tool_use" && block.name) {
+                const toolId = block.id || `tool-${assistantId}-${stepSeq++}`;
+                updateAssistant((message) => ({
+                  ...message,
+                  trace: [
+                    ...(message.trace ?? []),
+                    {
+                      id: toolId,
+                      kind: "tool",
+                      name: block.name,
+                      title: block.title || block.name,
+                      input: explainToolInput(block.input),
+                      status: "running",
+                    },
+                  ],
+                }));
+              } else if (block.type === "text" && block.text && !accumulated) {
+                // 非流式 planner 可能只给 assistant text 块；流式时已累计 delta，不覆盖。
+                accumulated = block.text;
+                updateAssistant((message) => ({ ...message, text: accumulated }));
+              }
+            }
+          } else if (event.type === "user") {
+            for (const rawBlock of event.message?.content ?? []) {
+              if (rawBlock.type !== "tool_result") continue;
+              const block = rawBlock as AssistantToolResult;
+              const status: TraceStep["status"] = block.is_error ? "error" : "done";
+              updateAssistant((message) => ({
+                ...message,
+                trace: (message.trace ?? []).map((step) =>
+                  step.id === block.tool_use_id
+                    ? { ...step, status, summary: block.content }
+                    : step,
+                ),
+              }));
+            }
+          } else if (event.type === "stream_event") {
+            const delta = event.event?.delta;
+            if (delta?.type === "text_delta" && typeof delta.text === "string") {
+              accumulated += delta.text;
+              updateAssistant((message) => ({ ...message, text: accumulated }));
+            }
+          } else if (event.type === "result") {
+            if (event.is_error) {
+              const errorMessage = event.errors?.[0] || "助手服务暂时不可用，请稍后重试";
+              updateAssistant((message) => ({
+                ...message,
+                streaming: false,
+                error: errorMessage,
+              }));
+            } else if (event.reply) {
+              const reply = event.reply;
+              updateAssistant((message) => ({
+                ...message,
+                streaming: false,
+                text: "",
+                reply,
+                error: undefined,
+              }));
+            } else {
+              updateAssistant((message) => ({ ...message, streaming: false }));
+            }
+          }
+        },
+      });
+      updateAssistant((message) =>
+        message.streaming
+          ? {
+              ...message,
+              streaming: false,
+              error: message.reply ? undefined : "助手没有返回结果，请稍后重试",
+            }
+          : message,
+      );
+    } catch (error) {
+      if ((error as { name?: string })?.name === "AbortError") return;
+      updateAssistant((message) => ({
+        ...message,
+        streaming: false,
+        error: error instanceof ApiError ? error.message : "无法连接助手服务，请稍后重试",
+      }));
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+    }
   }
 
   // Codex 式输入框（CR-341）：白卡在上（输入区 + 底栏 + / 模型选择 / 麦克风 / ↑），灰条在下（选择项目 / 默认权限）
@@ -987,7 +1089,7 @@ export default function ChatPage() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            send(input);
+            void send(input);
           }}
           className={`relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20 ${
             composerExpanded ? "flex min-h-0 flex-1 flex-col" : ""
@@ -1022,7 +1124,7 @@ export default function ChatPage() {
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                send(input);
+                void send(input);
               }
             }}
             rows={2}
@@ -1378,7 +1480,7 @@ export default function ChatPage() {
               {/* 发送（CR-355/359/366）：空输入淡蓝，有内容转深蓝；清空后回落淡蓝 */}
               <button
                 type="submit"
-                disabled={!hasInput}
+                disabled={!hasInput || streaming}
                 aria-label="发送"
                 className={`group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150 ${
                   hasInput ? "bg-[#4176e6] hover:bg-[#3567d2]" : "bg-[#9cc2ee]"
@@ -1724,31 +1826,115 @@ export default function ChatPage() {
                 <div
                   key={message.id}
                   className="max-w-[620px] rounded-card border border-line bg-surface px-4 py-3 shadow-card"
+                  aria-live="polite"
                 >
-                  <div className="select-none text-xs text-ink-muted">
-                    IDCA 合规助手 · 意图识别
+                  <div className="flex items-center gap-2 select-none text-xs text-ink-muted">
+                    <span>IDCA 合规助手</span>
+                    {message.streaming ? (
+                      <span className="inline-flex items-center gap-1 text-[#3567d2]">
+                        <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+                        正在执行
+                      </span>
+                    ) : null}
                   </div>
-                  <div className="mt-1 font-serif text-base text-ink">
-                    {message.reply?.title}
-                  </div>
-                  <p className="mt-1 text-sm leading-relaxed text-ink-muted">
-                    {message.reply?.body}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(message.reply?.actions ?? []).map((action, index) => (
-                      <Link
-                        key={action.href}
-                        href={action.href}
-                        className={
-                          index === 0
-                            ? "inline-block h-8 rounded-control bg-ink px-3 text-xs leading-8 text-paper transition-colors duration-150 hover:bg-ink/90"
-                            : "inline-block h-8 rounded-control border border-line px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
-                        }
-                      >
-                        {action.label} →
-                      </Link>
-                    ))}
-                  </div>
+                  {message.trace && message.trace.length > 0 ? (
+                    <div className="mt-3 rounded-control border border-line bg-[#faf9f7] px-3 py-2">
+                      <div className="select-none text-xs text-ink-muted">执行过程</div>
+                      <ol className="mt-2 space-y-2">
+                        {message.trace.map((step) =>
+                          step.kind === "thinking" ? (
+                            <li
+                              key={step.id}
+                              className="flex gap-2 text-xs leading-relaxed text-ink-muted"
+                            >
+                              <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#a8a29e]" />
+                              <span className="min-w-0">{step.text}</span>
+                            </li>
+                          ) : (
+                            <li key={step.id} className="flex gap-2">
+                              <svg
+                                viewBox="0 0 16 16"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted"
+                                aria-hidden="true"
+                              >
+                                <path d="M6.2 4.2L2.6 8l3.6 3.8M9.8 4.2L13.4 8l-3.6 3.8" />
+                              </svg>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink">
+                                  <span>{step.title || step.name}</span>
+                                  <span className="font-mono text-ink-muted">{step.name}</span>
+                                  <span
+                                    className={
+                                      step.status === "error"
+                                        ? "text-danger"
+                                        : step.status === "running"
+                                          ? "text-[#3567d2]"
+                                          : "text-ink-muted"
+                                    }
+                                  >
+                                    {step.status === "running"
+                                      ? "调用中…"
+                                      : step.status === "error"
+                                        ? "失败"
+                                        : "完成"}
+                                  </span>
+                                </div>
+                                {step.input ? (
+                                  <div className="mt-0.5 break-all font-mono text-xs text-ink-muted">
+                                    {step.input}
+                                  </div>
+                                ) : null}
+                                {step.summary ? (
+                                  <div className="mt-0.5 break-words text-xs leading-relaxed text-ink-muted">
+                                    {step.summary}
+                                  </div>
+                                ) : null}
+                              </div>
+                            </li>
+                          ),
+                        )}
+                      </ol>
+                    </div>
+                  ) : null}
+                  {message.reply?.title ? (
+                    <div className="mt-3 font-serif text-base text-ink">
+                      {message.reply.title}
+                    </div>
+                  ) : null}
+                  {(message.reply?.body ?? message.text) ? (
+                    <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-ink-muted">
+                      {message.reply?.body ?? message.text}
+                    </p>
+                  ) : message.streaming ? (
+                    <p className="mt-2 text-xs text-ink-muted">正在等待助手响应…</p>
+                  ) : null}
+                  {message.error ? (
+                    <p role="alert" className="mt-2 text-xs text-danger">
+                      {message.error}
+                    </p>
+                  ) : null}
+                  {message.reply?.actions?.length ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {message.reply.actions.map((action, index) => (
+                        <Link
+                          key={action.href}
+                          href={action.href}
+                          className={
+                            index === 0
+                              ? "inline-block h-8 rounded-control bg-ink px-3 text-xs leading-8 text-paper transition-colors duration-150 hover:bg-ink/90"
+                              : "inline-block h-8 rounded-control border border-line px-3 text-xs leading-8 text-ink transition-colors duration-150 hover:border-ink"
+                          }
+                        >
+                          {action.label} →
+                        </Link>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ),
             )}

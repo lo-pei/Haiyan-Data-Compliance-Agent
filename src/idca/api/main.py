@@ -11,6 +11,7 @@ from idca.api.routers import (
     alert_deliveries,
     api_keys,
     assets,
+    assistant,
     audit,
     auth,
     cross_border,
@@ -142,6 +143,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/api/v1")
+    app.include_router(assistant.router, prefix="/api/v1")
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(reviews.router, prefix="/api/v1")
     app.include_router(product_reviews.router, prefix="/api/v1")
