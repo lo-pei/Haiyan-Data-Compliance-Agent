@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.303.4` · 对应 CR [CR-20261222-392](2026/CR-20261222-392-chat-skill-menu-switches.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.305.0` · 对应 CR [CR-20261222-394](2026/CR-20261222-394-knowledge-rag-eval-and-picker-acceptance.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.303.4` |
+| 当前版本 | `v0.305.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -370,6 +370,10 @@
 
 | 对话页快捷 Skill 滑动开关 | 快捷 Skill 飞层读取 `GET /assistant/skills`（内置+云端自定义）并合并 `localStorage["idca.localSkills.v1"]` 本机技能；每行右侧新增 28×16 `role=switch` 滑动开关（与 MCP 同款），服务端技能 `PATCH /assistant/skills/{id}` 持久化、本机技能写回 localStorage；与插件页和 AI 自动选择共享 enabled 状态；点击技能名仍填入提示词并关闭菜单；飞层 w-48→w-56、列表 max-h-64 可滚（CR-392） |
 
+| 侧边栏「插件」下方重构为「项目 / 最近」 | `AppShell.tsx`：项目标题行 = 折叠按钮（aria-expanded/controls）+ 筛选图标（切换 `筛选项目` 输入 / aria-pressed）+ `+` 图标（`TooltipHint`「新建项目」）；项目名 = localStorage `idca.projects.v1`（最多 30 个本机新建名）+ 最近 30 条会话 `project` 字段去重排序；空态「没有项目」/筛选无匹配「没有匹配的项目」；点击项目过滤最近会话（再点或「全部」清除）；新建项目弹窗（必填 / 折叠空格 / ≤40 字 / Esc / 遮罩）→ 保存本机名册后 `window.location.assign('/?project=<name>')`；`page.tsx` 初次 mount 读取 `?project=` 预填 composer 项目名，恢复 `?session=` 且会话有 project 时同步，发送走既有 project 字段，运行 finally 派发 `idca:sessions-updated`；「最近」改用 `listAssistantSessions(30,0)` 最多 5 条（`/?session=id`，空标题「未命名对话」，空态「无聊天」），监听事件刷新；移除侧栏 `listReviews`/`history`/`REVIEW_ROLES` 历史对话；业务模块收进可折叠「合规工具」（默认收起），移动端菜单不变（CR-393） |
+
+| 个人知识库 RAG 评测 + 真实目录选择器验收 | 新增 `eval/knowledge/tasks.json`（10 篇合成合规内训笔记 + 16 题：12 single_note / 1 multi_note / 2 out_of_scope / 1 hallucination_probe）；`src/idca/domains/knowledge/rag_eval.py` 纯函数：数据集校验、`score_task`（status_ok / retrieval_ok / citation_integrity：quote 连续原文 + index 唯一 + `[n]` 全有引用 + LLM 作答必须有标注 / facts_ok 关键词组覆盖 / forbidden_ok）、`summarize`、`render_markdown`；`eval/knowledge/run_knowledge_eval.py`：登录 → 建临时云端知识库 → 导入 10 篇 → 逐题 `/ask` → 评分 → 自动清理 → JSON + Markdown 报告（`--base-url/--email/--password/--dataset/--out/--label/--limit/--top-k/--timeout/--keep-kb`；`trust_env=False` 避开本机代理）；`eval/knowledge/local_llm_stub.py`：本地 OpenAI 兼容桩（**不是模型**；回显编号片段 + 连续原文 quote，验证 `engine=llm` 协议 / 引用核验 / 回退链路）；`tests/test_knowledge_rag_eval.py` 11 项（含真实接口 HTTP 冒烟 3 题）。实测：摘录式 **15/16**（作答 13/13、拒答 1/2、引用完整性 16/16、事实覆盖 100%、禁止词 0、均 18 ms）；LLM 桩 **15/16**（**15 题 engine=llm / stub-grounded-v1** + 1 题零命中 extractive、引用完整性 16/16、均 87 ms）；两次唯一失败 `unanswer-002`（「软件著作权登记」仅「登记」命中 DPA 笔记，证明无最低相关度 / 覆盖率门槛）。真实外部模型因 `.env` 缺 `IDCA_LLM_API_KEY` **未跑**；报告明确标注 stub。**真实目录选择器验收**（Windows 桌面 Chrome 158，临时 profile，未覆盖 `showDirectoryPicker`）：原生「选择要让此网站将所做更改保存到何处」→ 选择 `var/knowledge-picker-test` → Chrome「允许此网站修改文件？」允许 → 本地库创建，扫描 2/2 篇（含 `法规笔记/子目录笔记`）、读取 `#真实选择器` 标签与本地路径说明；证据 `var/knowledge-picker-result.png/.json`；真实目录写盘未在该次手动验收中操作（OPFS E2E 覆盖）。文档 `docs/知识库RAG评测-20261222.md`、`eval/knowledge/README.md`、`eval/README.md` 专项评测链接（CR-394） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -574,7 +578,7 @@
 
 - 按严重程度自动选会签人已支持（全局 JSON 配置 + 租户级覆盖）；整改通知邮件模板已支持（CR-171：内置中文默认 + 租户按事件覆盖）；短信通道仍未做（依赖外部服务商账号，外部阻塞）
 - 法规更新会签人已支持按租户「法规代码 → 会签人」配置自动带出（CR-172）；回滚已支持走会签（CR-173：配置会签人的更新单回滚登记为申请、同一批会签人同一阈值、达阈值先复检再执行、驳回即取消、可撤回）；审批组已支持租户级「组名 + 成员」模板（CR-174：最多 20 组、创建更新单/整改任务时可按组整体带出会签人、与手填互斥）；结构化款/项 diff 与并排视图已支持（CR-175：按行拆款/项、同类配对、上限截断），未配置会签人的租户仍需手填
-- 个人知识库后续（CR-383）：知识库级共享 / 协同、块级双链与 `![[嵌入]]`、附件二进制同步、本地历史版本与外部修改冲突检测、向量 / 混合检索与重排、覆盖率 / 最低分门槛与 RAG 评测集、知识库接入对话助手工具、云端知识库留存 / 归档脚本、真实系统目录选择器的桌面人工验收
+- 个人知识库后续（CR-383 / CR-387 / CR-394）：已完成助手云端知识库只读工具（CR-387）、RAG 评测集与摘录 / LLM 桩基线（CR-394）、真实系统目录选择器选择 / 授权 / 扫描读取验收（CR-394）；仍待：知识库级共享 / 协同、块级双链与 `![[嵌入]]`、附件二进制同步、本地历史版本与外部修改冲突检测、向量 / 混合检索与重排、覆盖率 / 最低分门槛（`unanswer-002` 已证明需要）、真实外部模型评测（缺 `IDCA_LLM_API_KEY`）、云端留存 / 归档脚本、真实目录写入人工验收
 
 ## 5. 阻塞项 / 待确认
 
@@ -603,7 +607,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 923 passed + 6 skipped（8m02s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-383 收尾在迁移 0084 后复跑）
+uv run pytest -q            # 938 passed + 6 skipped（6m45s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-394 收尾在迁移 0084 后复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -695,9 +699,9 @@ docker compose up -d --build
 
 - 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页已支持「基于此版本再评估」（回填标题与答案、显示 `vN` 与版本对比面板，CR-283）；列表已支持状态/路径筛选、分页、页大小（10/20/50）与 URL 还原（CR-240 / CR-248），页码跳转已支持（CR-270）；导出为整份报告、无单章导出。
 
-- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；已接入云端个人知识库只读工具 `search_knowledge_base` / `read_knowledge_note`（CR-387；仅当前账号云端库，本地文件夹知识库不在服务端；词法检索/无向量；真实模型工具选择未实测）；未引入 Claude Agent SDK（取舍见审核 §6）。
+- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；已接入云端个人知识库只读工具 `search_knowledge_base` / `read_knowledge_note`（CR-387；仅当前账号云端库，本地文件夹知识库不在服务端；词法检索/无向量；真实模型工具选择未实测）；侧边栏已改为「项目 / 最近」（CR-393；项目名=本机名册+会话 project，无独立项目表/共享/重命名；最近=最近 5 条助手会话，原业务模块收进「合规工具」折叠区）；未引入 Claude Agent SDK（取舍见审核 §6）。
 
-- 个人知识库（CR-383）：云端为账号级个人库，不支持共享 / 协同 / 评论；4 张新表未加 PG RLS（沿用 assistant 新表做法，服务层 `tenant_id + user_id` 双限定 + 越权 404 测试）；云端历史版本每篇最多 50 条、无归档 / 留存清理脚本；搜索与只读问答不写审计；RAG 为中文 bigram+IDF 零依赖检索，无向量 / 混合检索 / 重排 / 覆盖率或最低分门槛（仅零命中拒答），模型复用全局 `IDCA_LLM_*`（默认关闭 → 云端返回摘录），未在真实模型上做知识库 RAG 质量评测；本地模式无历史版本、每次调用整库重扫（≤1000 篇）、忽略 `expected_version` 且不检测外部编辑器并发修改、`created_at` 取文件 mtime；本地改写其他笔记双链若个别写入失败仅 warn 跳过；`[[note#^block]]`、`![[嵌入]]`、附件二进制、`.canvas`、插件与 Dataview 均不支持；本地相对图片不内嵌；云本地模式创建后不可就地切换（可导出 / 导入）；本地模式仅桌面版 Chrome / Edge（File System Access API + 安全上下文）；无头 E2E 用真实 OPFS 目录句柄替代系统选择器，真实系统目录选择器仍需桌面人工验收；本地检索分块跨节重叠与云端逐节切块不完全对应（各自引用自洽）。
+- 个人知识库（CR-383）：云端为账号级个人库，不支持共享 / 协同 / 评论；4 张新表未加 PG RLS（沿用 assistant 新表做法，服务层 `tenant_id + user_id` 双限定 + 越权 404 测试）；云端历史版本每篇最多 50 条、无归档 / 留存清理脚本；搜索与只读问答不写审计；RAG 为中文 bigram+IDF 零依赖检索，无向量 / 混合检索 / 重排 / 覆盖率或最低分门槛（仅零命中拒答），模型复用全局 `IDCA_LLM_*`（默认关闭 → 云端返回摘录），未在真实模型上做知识库 RAG 质量评测；本地模式无历史版本、每次调用整库重扫（≤1000 篇）、忽略 `expected_version` 且不检测外部编辑器并发修改、`created_at` 取文件 mtime；本地改写其他笔记双链若个别写入失败仅 warn 跳过；`[[note#^block]]`、`![[嵌入]]`、附件二进制、`.canvas`、插件与 Dataview 均不支持；本地相对图片不内嵌；云本地模式创建后不可就地切换（可导出 / 导入）；本地模式仅桌面版 Chrome / Edge（File System Access API + 安全上下文）；无头 E2E 用真实 OPFS 目录句柄替代系统选择器；真实系统目录选择器已于 CR-394 在 Windows 桌面 Chrome 158 人工点选验收（选择 / 授权 / 扫描读取真实目录，含子目录与 tags；真实目录新建 / 改写未在该次手动验收中操作，写盘由 OPFS E2E 覆盖）；本地检索分块跨节重叠与云端逐节切块不完全对应（各自引用自洽）。**CR-394 RAG 评测补充**：10 篇 / 16 题合成评测集下，摘录式 15/16、本地 LLM 协议桩 15/16（15 题 `engine=llm`、引用完整性 16/16、事实覆盖 100%）；`unanswer-002` 因仅「登记」弱词面命中 DPA 笔记而误答，是「无最低相关度 / 覆盖率门槛」的可复现证据；真实外部模型因缺 `IDCA_LLM_API_KEY` 未评测，本地桩仅验证协议链路不代表模型质量；评测集小、合成且与问题同源，未接入 CI。
 
 ## 8. 下一步（按优先级）
 
@@ -712,7 +716,7 @@ docker compose up -d --build
 
 9. Agent 架构（CR-368 → CR-369 → CR-372 → CR-373 → CR-375 → CR-376 → CR-377 → CR-380 → CR-382 → CR-384 → CR-387）：CR-368 落地 SSE 流式运行时 / 只读工具 / 本地默认规划器 / 可选模型 tool-calling loop + 失败回落；CR-369 补服务端运行配置（权限四档 / 模型 / MCP 开关）、服务端会话 / run / 事件持久化与恢复 / fork / 删除、真实 MCP Streamable HTTP 客户端（只读 + 权限码 / SSRF / 超时闸门）、hooks 注册表与 `law_researcher` 子 agent；CR-372 补 provider 真流式（`stream_chat`）、多轮 usage 汇总（`assistant_runs.usage` / 前端上下文环用真实 usage）、会话级运行锁（409/1011）+ 租约续租 + 启动回收；CR-373 补服务端上下文压缩（`POST /assistant/sessions/{id}/compress`，较早轮次标 compacted 并存摘要，手动按钮已接）；CR-375 补每用户每分钟限流、每日 token 配额与用量账本（`GET /assistant/usage`，迁移 0080）；CR-376 补 hooks callable matcher / async 超时、逐工具 `assistant_tool_called` 审计与前端上下文浮层今日用量；CR-377 补租户级 MCP 服务器注册表（API + token 加密 + allowed_tools，迁移 0081）；CR-380 补 27 条 Agent 轨迹评测集、评分函数与 HTTP 评测脚本（`eval/agent/`，本地规划器基线）；CR-382 补 subagent 扩展（`workspace_analyst` / `delegate_workspace_analysis`、`SubagentStart` hook、子 agent 独立 tool budget）；CR-384 补个人设置中心 Phase 1（`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，`GET/PUT /api/v1/me/ui-preferences`，主题/字号/链接方式 + 工具内容注入防护，设置中心开发文档先于实现）；CR-387 补对话助手云端知识库只读工具（`search_knowledge_base` / `read_knowledge_note`，仅当前账号云端库）。审核与差距清单见 [Agent 架构审核](../Agent架构审核-20261222.md) §5 / §9。下一步（P1/P2）：模型单价/成本金额账本与每轮预算预扣、持久 run 队列与跨副本取消、流式取消在下个分片/读超时才生效、MCP 管理前端 / OAuth / 工具发现缓存、剩余 subagent（报告起草 / 复核）与并行派遣、评测接入 CI 与多轮/语义 judge、写工具 + auto_review 人工审批（当前全部只读）；仍不直接引入 Claude Agent SDK。
 
-10. 个人知识库（CR-383）：已完成账号云端 + 本地文件夹双模式、Markdown / frontmatter / 双链与别名 / 反链 / 历史恢复 / 导入 / 搜索 / 关系图谱 / RAG 摘录回退与引用核验；前端 E2E 48 项、前端库测试 30 组、后端测试 25 项通过。知识库接入对话助手工具已完成（CR-387：云端库只读检索 / 读取，本地库不在服务端）。下一步：真实系统目录选择器桌面人工验收；RAG 评测集与最低相关度 / 覆盖率门槛、向量或混合检索与重排（可选）；本地冲突检测 / 历史 / 缓存索引；云端共享 / 权限、留存与归档脚本、块级双链与附件（按需求排期）。设计依据与开源对照见 [知识库设计参考-20261222.md](../知识库设计参考-20261222.md)。
+10. 个人知识库（CR-383）：已完成账号云端 + 本地文件夹双模式、Markdown / frontmatter / 双链与别名 / 反链 / 历史恢复 / 导入 / 搜索 / 关系图谱 / RAG 摘录回退与引用核验；前端 E2E 48 项、前端库测试 30 组、后端测试 25 项通过。知识库接入对话助手工具已完成（CR-387：云端库只读检索 / 读取，本地库不在服务端）。CR-394 已完成：10 篇 / 16 题 RAG 评测集、评分器 / runner / 本地 LLM 协议桩、11 项测试；摘录式与桩各 15/16（桩 15 题 `engine=llm`）；真实系统目录选择器已在 Windows 桌面 Chrome 158 验收（选择 / 授权 / 扫描读取真实目录 2/2 篇含子目录 / tags）。下一步：提供真实 `IDCA_LLM_API_KEY` 跑真实模型并对比摘录式；按 `unanswer-002` 证据设计最低相关度 / 覆盖率门槛（另立 CR，扩集验证，不特判业务词）；评测集扩到 30–50 题并考虑 CI；真实目录新建 / 改写 / 重命名补人工验收；本地冲突检测 / 历史 / 缓存索引；云端共享 / 权限、留存与归档脚本、块级双链与附件（按需求排期）。设计依据与开源对照见 [知识库设计参考-20261222.md](../知识库设计参考-20261222.md)；评测方法与两次实测见 [知识库RAG评测-20261222.md](../知识库RAG评测-20261222.md)。
 
 ## 9. 关键文件索引
 
@@ -860,6 +864,10 @@ docker compose up -d --build
 | [src/idca/api/routers/knowledge.py](../../src/idca/api/routers/knowledge.py) | 知识库 16 个 `/api/v1/knowledge` 端点：账号隔离、`expected_version` 409、导入、搜索、RAG 摘录 / 模型 / 引用核验回退与审计（CR-383） |
 | [apps/web/src/components/KnowledgeWorkspace.tsx](../../apps/web/src/components/KnowledgeWorkspace.tsx) | `/knowledge` 工作区：云端 / 本地知识库、笔记树 / 搜索 / 标签、Markdown 编辑预览、历史 / 导入、RAG 问答、关系图谱（CR-383） |
 | [docs/知识库设计参考-20261222.md](../知识库设计参考-20261222.md) | 个人知识库规范参考：Wiki / RAG / Obsidian / 开源项目对照、双模式边界、RAG 与验收清单、49 个核实来源（CR-383） |
+| [eval/knowledge/run_knowledge_eval.py](../../eval/knowledge/run_knowledge_eval.py) | 知识库 RAG 评测 runner：10 篇 / 16 题、临时知识库 HTTP 评测、JSON + Markdown 报告、自动清理；`tasks.json` / `local_llm_stub.py` / `README.md` 同目录（CR-394） |
+| [src/idca/domains/knowledge/rag_eval.py](../../src/idca/domains/knowledge/rag_eval.py) | RAG 评测纯函数：数据集校验、五维评分（状态 / 检索 / 引用完整性 / 事实覆盖 / 禁止词）、汇总与 Markdown（CR-394） |
+| [docs/知识库RAG评测-20261222.md](../知识库RAG评测-20261222.md) | 知识库 RAG 评测方法与两次实测（摘录式 15/16、LLM 桩 15/16）、`unanswer-002` 误命中发现、真实模型复跑步骤、真实目录选择器验收（CR-394） |
+| [tests/test_knowledge_rag_eval.py](../../tests/test_knowledge_rag_eval.py) | RAG 评测 harness 11 项：数据集 / 评分 / 汇总 / Markdown / 本地桩 / HTTP 冒烟（CR-394） |
 | [deploy/api.Dockerfile](../../deploy/api.Dockerfile) | API 镜像：uv 依赖 + 启动自动迁移 + 中文字体（fonts-wqy-microhei，供 PDF 报告） |
 | [apps/web/Dockerfile](../../apps/web/Dockerfile) | 前端镜像：Next standalone 三阶段构建 |
 | [deploy/compose/docker-compose.yml](../../deploy/compose/docker-compose.yml) | postgres / api / web 一键启动 |

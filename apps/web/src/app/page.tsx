@@ -321,7 +321,10 @@ export default function ChatPage() {
 
   // 对话历史由服务端会话提供（CR-369）：文档库点击「历史对话」经 ?session=<id> 恢复
   useEffect(() => {
-    const sid = new URLSearchParams(window.location.search).get("session");
+    const params = new URLSearchParams(window.location.search);
+    const project = params.get("project");
+    if (project) setProjectName(project.slice(0, 120));
+    const sid = params.get("session");
     if (!sid) return;
     let cancelled = false;
     void (async () => {
@@ -331,6 +334,7 @@ export default function ChatPage() {
         const restored = detail.messages as unknown as Message[];
         setSessionId(detail.id);
         setMessages(restored);
+        if (detail.project) setProjectName(detail.project);
         seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
       } catch {
         // 会话不存在 / 已删除 / 无权访问：保持空白新建态
@@ -1095,6 +1099,7 @@ export default function ChatPage() {
       }));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
+      window.dispatchEvent(new Event("idca:sessions-updated"));
     }
   }
 

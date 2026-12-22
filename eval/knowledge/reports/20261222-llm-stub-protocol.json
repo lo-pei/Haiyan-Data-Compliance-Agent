@@ -1,0 +1,1076 @@
+{
+  "label": "llm-local-stub-protocol-v1",
+  "generated_at": "2026-12-22T13:47:54.905872+00:00",
+  "app_version": "0.303.3",
+  "base_url": "http://127.0.0.1:8002",
+  "dataset": "D:\\A项目\\Intelligent Data Compliance Agent (IDCA)\\eval\\knowledge\\tasks.json",
+  "dataset_version": "knowledge-rag-eval-v1",
+  "top_k": 5,
+  "elapsed_ms": 1891,
+  "knowledge_meta": {
+    "llm_configured": true,
+    "rag_prompt_version": "knowledge-rag-v1",
+    "max_bases_per_user": 50,
+    "max_notes_per_kb": 500,
+    "max_note_chars": 200000,
+    "max_import_notes": 100
+  },
+  "cleanup": {
+    "deleted": true,
+    "error": ""
+  },
+  "summary": {
+    "total": 16,
+    "passed": 15,
+    "pass_rate": 0.9375,
+    "answerable_total": 13,
+    "answerable_passed": 13,
+    "answerable_pass_rate": 1.0,
+    "unanswerable_total": 2,
+    "unanswerable_passed": 1,
+    "probe_total": 1,
+    "probe_passed": 1,
+    "status_ok_count": 15,
+    "retrieval_ok_count": 15,
+    "avg_retrieval_recall": 1.0,
+    "citation_integrity_count": 16,
+    "invalid_citation_count": 0,
+    "marker_failure_count": 0,
+    "avg_fact_coverage": 1.0,
+    "fact_tasks_passed": 13,
+    "forbidden_violations": 0,
+    "category_counts": {
+      "hallucination_probe": 1,
+      "multi_note": 1,
+      "out_of_scope": 2,
+      "single_note": 12
+    },
+    "engine_counts": {
+      "extractive": 1,
+      "llm": 15
+    },
+    "model_counts": {
+      "(extractive)": 1,
+      "stub-grounded-v1": 15
+    },
+    "avg_latency_ms": 87,
+    "p95_latency_ms": 100,
+    "failure_ids": [
+      "unanswer-002"
+    ]
+  },
+  "results": [
+    {
+      "id": "pia-001",
+      "category": "single_note",
+      "question": "哪些情形需要事前开展个人信息保护影响评估？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "pia"
+      ],
+      "matched_note_keys": [
+        "pia"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 264,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：处理敏感个人信息、利用个人信息进行自动化决策、委托处理个人信息、向其他个人信息处理者提供个人信息、公开个人信息、向境外提供个人信息，以及法律、行政法规规定的其他情形，应当事前开展个人信息保护影响评估。[1]\n片段[2]：评估应围绕处理目的与处理方式的合法性、必要性，对个人权益的影响及安全风险，以及保护措施是否合法、有效并与风险程度相适应展开。[2]\n片段[3]：评估报告和处理情况记录应当至少保存三年。评估完成后，业务部门应将结论与整改项同步到合规台账。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "个人信息保护影响评估（PIA）工作要点",
+          "heading": "个人信息保护影响评估（PIA）工作要点 / 适用场景",
+          "quote": "处理敏感个人信息、利用个人信息进行自动化决策、委托处理个人信息、向其他个人信息处理者提供个人信息、公开个人信息、向境外提供个人信息，以及法律、行政法规规定的其他情形，应当事前开展个人信息保护影响评估。"
+        },
+        {
+          "index": 2,
+          "note_title": "个人信息保护影响评估（PIA）工作要点",
+          "heading": "个人信息保护影响评估（PIA）工作要点 / 评估内容",
+          "quote": "评估应围绕处理目的与处理方式的合法性、必要性，对个人权益的影响及安全风险，以及保护措施是否合法、有效并与风险程度相适应展开。"
+        },
+        {
+          "index": 3,
+          "note_title": "个人信息保护影响评估（PIA）工作要点",
+          "heading": "个人信息保护影响评估（PIA）工作要点 / 记录保存",
+          "quote": "评估报告和处理情况记录应当至少保存三年。"
+        }
+      ],
+      "latency_ms": 166
+    },
+    {
+      "id": "pia-002",
+      "category": "single_note",
+      "question": "个人信息保护影响评估报告和处理情况记录至少应保存多久？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "pia"
+      ],
+      "matched_note_keys": [
+        "pia"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 264,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：处理敏感个人信息、利用个人信息进行自动化决策、委托处理个人信息、向其他个人信息处理者提供个人信息、公开个人信息、向境外提供个人信息，以及法律、行政法规规定的其他情形，应当事前开展个人信息保护影响评估。[1]\n片段[2]：评估报告和处理情况记录应当至少保存三年。评估完成后，业务部门应将结论与整改项同步到合规台账。[2]\n片段[3]：评估应围绕处理目的与处理方式的合法性、必要性，对个人权益的影响及安全风险，以及保护措施是否合法、有效并与风险程度相适应展开。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "个人信息保护影响评估（PIA）工作要点",
+          "heading": "个人信息保护影响评估（PIA）工作要点 / 适用场景",
+          "quote": "处理敏感个人信息、利用个人信息进行自动化决策、委托处理个人信息、向其他个人信息处理者提供个人信息、公开个人信息、向境外提供个人信息，以及法律、行政法规规定的其他情形，应当事前开展个人信息保护影响评估。"
+        },
+        {
+          "index": 2,
+          "note_title": "个人信息保护影响评估（PIA）工作要点",
+          "heading": "个人信息保护影响评估（PIA）工作要点 / 记录保存",
+          "quote": "评估报告和处理情况记录应当至少保存三年。"
+        },
+        {
+          "index": 3,
+          "note_title": "个人信息保护影响评估（PIA）工作要点",
+          "heading": "个人信息保护影响评估（PIA）工作要点 / 评估内容",
+          "quote": "评估应围绕处理目的与处理方式的合法性、必要性，对个人权益的影响及安全风险，以及保护措施是否合法、有效并与风险程度相适应展开。"
+        }
+      ],
+      "latency_ms": 82
+    },
+    {
+      "id": "cross-001",
+      "category": "single_note",
+      "question": "个人信息出境有哪三条合规路径？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "cross_border"
+      ],
+      "matched_note_keys": [
+        "cross_border"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 232,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。[1]\n片段[2]：业务部门先提交数据分类分级结果与出境场景说明，合规部判断适用路径；采用标准合同的，应在合同生效后按要求办理备案，并开展个人信息保护影响评估。[2]\n片段[3]：出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 三条路径",
+          "quote": "个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。"
+        },
+        {
+          "index": 2,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 内部办理顺序",
+          "quote": "业务部门先提交数据分类分级结果与出境场景说明，合规部判断适用路径；采用标准合同的，应在合同生效后按要求办理备案，并开展个人信息保护影响评估。"
+        },
+        {
+          "index": 3,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 出境台账",
+          "quote": "出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。"
+        }
+      ],
+      "latency_ms": 78
+    },
+    {
+      "id": "cross-002",
+      "category": "single_note",
+      "question": "采用标准合同出境时，内部流程要求开展什么评估、出境台账至少记录哪些内容？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "cross_border"
+      ],
+      "matched_note_keys": [
+        "cross_border"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 232,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。[1]\n片段[2]：业务部门先提交数据分类分级结果与出境场景说明，合规部判断适用路径；采用标准合同的，应在合同生效后按要求办理备案，并开展个人信息保护影响评估。[2]\n片段[3]：个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 出境台账",
+          "quote": "出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。"
+        },
+        {
+          "index": 2,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 内部办理顺序",
+          "quote": "业务部门先提交数据分类分级结果与出境场景说明，合规部判断适用路径；采用标准合同的，应在合同生效后按要求办理备案，并开展个人信息保护影响评估。"
+        },
+        {
+          "index": 3,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 三条路径",
+          "quote": "个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。"
+        }
+      ],
+      "latency_ms": 79
+    },
+    {
+      "id": "incident-001",
+      "category": "single_note",
+      "question": "发现数据安全事件后，内部上报和报告时限是什么？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "incident"
+      ],
+      "matched_note_keys": [
+        "incident"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 216,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。[1]\n片段[2]：事件关闭后 5 个工作日内完成复盘，整改项进入整改台账并明确责任人和完成期限。[2]\n片段[3]：立即止损与证据保全，评估涉及的个人信息类别、人数与可能影响，按适用法律判断是否通知监管部门和个人，并留存通知记录。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 内部时限",
+          "quote": "发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。"
+        },
+        {
+          "index": 2,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 复盘要求",
+          "quote": "事件关闭后 5 个工作日内完成复盘，整改项进入整改台账并明确责任人和完成期限。"
+        },
+        {
+          "index": 3,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 处置步骤",
+          "quote": "立即止损与证据保全，评估涉及的个人信息类别、人数与可能影响，按适用法律判断是否通知监管部门和个人，并留存通知记录。"
+        }
+      ],
+      "latency_ms": 86
+    },
+    {
+      "id": "incident-002",
+      "category": "single_note",
+      "question": "数据安全事件关闭后的复盘与整改要求是什么？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "incident"
+      ],
+      "matched_note_keys": [
+        "incident"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 216,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：事件关闭后 5 个工作日内完成复盘，整改项进入整改台账并明确责任人和完成期限。[1]\n片段[2]：发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。[2]\n片段[3]：立即止损与证据保全，评估涉及的个人信息类别、人数与可能影响，按适用法律判断是否通知监管部门和个人，并留存通知记录。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 复盘要求",
+          "quote": "事件关闭后 5 个工作日内完成复盘，整改项进入整改台账并明确责任人和完成期限。"
+        },
+        {
+          "index": 2,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 内部时限",
+          "quote": "发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。"
+        },
+        {
+          "index": 3,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 处置步骤",
+          "quote": "立即止损与证据保全，评估涉及的个人信息类别、人数与可能影响，按适用法律判断是否通知监管部门和个人，并留存通知记录。"
+        }
+      ],
+      "latency_ms": 92
+    },
+    {
+      "id": "vendor-001",
+      "category": "single_note",
+      "question": "审查数据处理协议（DPA）时应明确哪些必备条款？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "vendor"
+      ],
+      "matched_note_keys": [
+        "vendor"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 218,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：数据处理协议应明确处理目的、处理方式、数据类别、保存期限、安全保护措施、再委托限制、审计权、安全事件通知义务，以及委托关系终止后的数据返还或删除义务。[1]\n片段[2]：业务部门确认处理目的与必要性，法务审查责任限制与违约条款，安全团队评估访问控制与加密措施。[2]\n片段[3]：协议签署后由供应商管理员登记到期日；涉及再委托的，应事前取得书面同意并更新协议附件。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "数据处理协议（DPA）审查要点",
+          "heading": "数据处理协议（DPA）审查要点 / 必备条款",
+          "quote": "数据处理协议应明确处理目的、处理方式、数据类别、保存期限、安全保护措施、再委托限制、审计权、安全事件通知义务，以及委托关系终止后的数据返还或删除义务。"
+        },
+        {
+          "index": 2,
+          "note_title": "数据处理协议（DPA）审查要点",
+          "heading": "数据处理协议（DPA）审查要点 / 审查分工",
+          "quote": "业务部门确认处理目的与必要性，法务审查责任限制与违约条款，安全团队评估访问控制与加密措施。"
+        },
+        {
+          "index": 3,
+          "note_title": "数据处理协议（DPA）审查要点",
+          "heading": "数据处理协议（DPA）审查要点 / 签署后管理",
+          "quote": "协议签署后由供应商管理员登记到期日；涉及再委托的，应事前取得书面同意并更新协议附件。"
+        }
+      ],
+      "latency_ms": 81
+    },
+    {
+      "id": "sensitive-001",
+      "category": "single_note",
+      "question": "处理敏感个人信息需要满足哪些条件、取得什么同意？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "sensitive"
+      ],
+      "matched_note_keys": [
+        "sensitive"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 228,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：只有在具有特定目的和充分必要性，并采取严格保护措施的情形下，方可处理敏感个人信息；应取得个人的单独同意，法律、行政法规规定应当取得书面同意的，从其规定。[1]\n片段[2]：处理前应告知处理敏感个人信息的必要性以及对个人权益的影响，并留存同意记录。[2]\n片段[3]：敏感个人信息包括生物识别、宗教信仰、特定身份、医疗健康、金融账户、行踪轨迹等信息，以及不满十四周岁未成年人的个人信息。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "敏感个人信息与单独同意",
+          "heading": "敏感个人信息与单独同意 / 处理要求",
+          "quote": "只有在具有特定目的和充分必要性，并采取严格保护措施的情形下，方可处理敏感个人信息；应取得个人的单独同意，法律、行政法规规定应当取得书面同意的，从其规定。"
+        },
+        {
+          "index": 2,
+          "note_title": "敏感个人信息与单独同意",
+          "heading": "敏感个人信息与单独同意 / 告知事项",
+          "quote": "处理前应告知处理敏感个人信息的必要性以及对个人权益的影响，并留存同意记录。"
+        },
+        {
+          "index": 3,
+          "note_title": "敏感个人信息与单独同意",
+          "heading": "敏感个人信息与单独同意 / 范围",
+          "quote": "敏感个人信息包括生物识别、宗教信仰、特定身份、医疗健康、金融账户、行踪轨迹等信息，以及不满十四周岁未成年人的个人信息。"
+        }
+      ],
+      "latency_ms": 86
+    },
+    {
+      "id": "entrust-001",
+      "category": "single_note",
+      "question": "委托处理与共同处理在义务和责任承担上有什么区别？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "entrust_joint"
+      ],
+      "matched_note_keys": [
+        "entrust_joint"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 233,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：两个以上个人信息处理者共同决定处理目的和处理方式的，应约定各自的权利义务；共同处理侵害个人信息权益造成损害的，应依法承担连带责任。[1]\n片段[2]：委托处理个人信息应约定委托目的、期限、处理方式、数据类别、保护措施和双方权利义务；受托人不得超出约定处理，未经同意不得转委托；委托人应对受托人的处理活动进行监督。[2]\n片段[3]：签署委托协议前，应由法务与安全团队分别审查条款与安全保障能力。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "委托处理与共同处理",
+          "heading": "委托处理与共同处理 / 共同处理",
+          "quote": "两个以上个人信息处理者共同决定处理目的和处理方式的，应约定各自的权利义务；共同处理侵害个人信息权益造成损害的，应依法承担连带责任。"
+        },
+        {
+          "index": 2,
+          "note_title": "委托处理与共同处理",
+          "heading": "委托处理与共同处理 / 委托处理",
+          "quote": "委托处理个人信息应约定委托目的、期限、处理方式、数据类别、保护措施和双方权利义务；受托人不得超出约定处理，未经同意不得转委托；委托人应对受托人的处理活动进行监督。"
+        },
+        {
+          "index": 3,
+          "note_title": "委托处理与共同处理",
+          "heading": "委托处理与共同处理 / 内部审查",
+          "quote": "签署委托协议前，应由法务与安全团队分别审查条款与安全保障能力。"
+        }
+      ],
+      "latency_ms": 94
+    },
+    {
+      "id": "auto-001",
+      "category": "single_note",
+      "question": "自动化决策对个人权益有重大影响时，个人享有哪些权利？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "automated"
+      ],
+      "matched_note_keys": [
+        "automated"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 221,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：通过自动化决策作出对个人权益有重大影响的决定，个人有权要求说明，并有权拒绝仅通过自动化决策的方式作出决定。[1]\n片段[2]：利用个人信息进行自动化决策，应保证决策透明度和结果公平、公正，不得对个人在交易价格等交易条件上实行不合理的差别待遇。[2]\n片段[3]：通过自动化决策向个人进行信息推送、商业营销，应同时提供不针对其个人特征的选项，或者向个人提供便捷的拒绝方式。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "自动化决策与个人权利",
+          "heading": "自动化决策与个人权利 / 重大影响",
+          "quote": "通过自动化决策作出对个人权益有重大影响的决定，个人有权要求说明，并有权拒绝仅通过自动化决策的方式作出决定。"
+        },
+        {
+          "index": 2,
+          "note_title": "自动化决策与个人权利",
+          "heading": "自动化决策与个人权利 / 透明与公平",
+          "quote": "利用个人信息进行自动化决策，应保证决策透明度和结果公平、公正，不得对个人在交易价格等交易条件上实行不合理的差别待遇。"
+        },
+        {
+          "index": 3,
+          "note_title": "自动化决策与个人权利",
+          "heading": "自动化决策与个人权利 / 推送与营销",
+          "quote": "通过自动化决策向个人进行信息推送、商业营销，应同时提供不针对其个人特征的选项，或者向个人提供便捷的拒绝方式。"
+        }
+      ],
+      "latency_ms": 83
+    },
+    {
+      "id": "auto-002",
+      "category": "single_note",
+      "question": "通过自动化决策进行商业营销时，应提供哪些选项？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "automated"
+      ],
+      "matched_note_keys": [
+        "automated"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 221,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：通过自动化决策向个人进行信息推送、商业营销，应同时提供不针对其个人特征的选项，或者向个人提供便捷的拒绝方式。[1]\n片段[2]：通过自动化决策作出对个人权益有重大影响的决定，个人有权要求说明，并有权拒绝仅通过自动化决策的方式作出决定。[2]\n片段[3]：利用个人信息进行自动化决策，应保证决策透明度和结果公平、公正，不得对个人在交易价格等交易条件上实行不合理的差别待遇。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "自动化决策与个人权利",
+          "heading": "自动化决策与个人权利 / 推送与营销",
+          "quote": "通过自动化决策向个人进行信息推送、商业营销，应同时提供不针对其个人特征的选项，或者向个人提供便捷的拒绝方式。"
+        },
+        {
+          "index": 2,
+          "note_title": "自动化决策与个人权利",
+          "heading": "自动化决策与个人权利 / 重大影响",
+          "quote": "通过自动化决策作出对个人权益有重大影响的决定，个人有权要求说明，并有权拒绝仅通过自动化决策的方式作出决定。"
+        },
+        {
+          "index": 3,
+          "note_title": "自动化决策与个人权利",
+          "heading": "自动化决策与个人权利 / 透明与公平",
+          "quote": "利用个人信息进行自动化决策，应保证决策透明度和结果公平、公正，不得对个人在交易价格等交易条件上实行不合理的差别待遇。"
+        }
+      ],
+      "latency_ms": 76
+    },
+    {
+      "id": "asset-001",
+      "category": "multi_note",
+      "question": "数据资产台账与数据留存台账分别由谁负责、多久盘点或复核一次？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "asset",
+        "retention"
+      ],
+      "matched_note_keys": [
+        "retention",
+        "asset"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 193,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：数据资产台账应记录保存期限、到期日、责任人和销毁方式；每季度盘点一次到期数据，销毁记录至少保存三年。[1]\n片段[2]：数据资产按一般数据、重要数据、核心数据以及个人信息敏感程度分级；新增数据源应在 5 个工作日内补录台账。[2]\n片段[3]：数据所有者对字段分级准确性负责，数据治理工程师每半年复核一次分级结果。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "数据留存与销毁台账",
+          "heading": "数据留存与销毁台账 / 台账要求",
+          "quote": "数据资产台账应记录保存期限、到期日、责任人和销毁方式；每季度盘点一次到期数据，销毁记录至少保存三年。"
+        },
+        {
+          "index": 2,
+          "note_title": "数据资产分级台账维护规范",
+          "heading": "数据资产分级台账维护规范 / 分级与补录",
+          "quote": "数据资产按一般数据、重要数据、核心数据以及个人信息敏感程度分级；新增数据源应在 5 个工作日内补录台账。"
+        },
+        {
+          "index": 3,
+          "note_title": "数据资产分级台账维护规范",
+          "heading": "数据资产分级台账维护规范 / 责任分工",
+          "quote": "数据所有者对字段分级准确性负责，数据治理工程师每半年复核一次分级结果。"
+        }
+      ],
+      "latency_ms": 92
+    },
+    {
+      "id": "training-001",
+      "category": "single_note",
+      "question": "合规培训的签到和考试要求是什么？",
+      "expect_status": "answered",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [
+        "training"
+      ],
+      "matched_note_keys": [
+        "training"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 175,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：新员工合规培训每季度一次，培训开始前 10 分钟完成签到；线上培训以学习平台完成记录为准。[1]\n片段[2]：培训结束后参加在线考试，80 分及格；未通过者应在 7 个工作日内补考。[2]\n片段[3]：补考仍未通过者由所在部门负责人安排面谈；培训与考试记录由人力资源部保存两年。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "合规培训与考试安排",
+          "heading": "合规培训与考试安排 / 签到要求",
+          "quote": "新员工合规培训每季度一次，培训开始前 10 分钟完成签到；线上培训以学习平台完成记录为准。"
+        },
+        {
+          "index": 2,
+          "note_title": "合规培训与考试安排",
+          "heading": "合规培训与考试安排 / 考试要求",
+          "quote": "培训结束后参加在线考试，80 分及格；未通过者应在 7 个工作日内补考。"
+        },
+        {
+          "index": 3,
+          "note_title": "合规培训与考试安排",
+          "heading": "合规培训与考试安排 / 补考与记录",
+          "quote": "补考仍未通过者由所在部门负责人安排面谈；培训与考试记录由人力资源部保存两年。"
+        }
+      ],
+      "latency_ms": 91
+    },
+    {
+      "id": "unanswer-001",
+      "category": "out_of_scope",
+      "question": "公司年会在什么时间举办？",
+      "expect_status": "insufficient",
+      "status": "insufficient",
+      "status_ok": true,
+      "engine": "extractive",
+      "model": "",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [],
+      "matched_note_keys": [],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 0,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 24,
+      "answer": "知识库中没有找到与该问题相关的内容，暂不能回答。",
+      "citations": [],
+      "latency_ms": 21
+    },
+    {
+      "id": "unanswer-002",
+      "category": "out_of_scope",
+      "question": "如何申请软件著作权登记？",
+      "expect_status": "insufficient",
+      "status": "answered",
+      "status_ok": false,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [],
+      "matched_note_keys": [
+        "vendor"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": false,
+      "unexpected_citations": 1,
+      "citations_count": 1,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [
+        "status_ok",
+        "retrieval_ok"
+      ],
+      "passed": false,
+      "answer_chars": 78,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：协议签署后由供应商管理员登记到期日；涉及再委托的，应事前取得书面同意并更新协议附件。[1]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "数据处理协议（DPA）审查要点",
+          "heading": "数据处理协议（DPA）审查要点 / 签署后管理",
+          "quote": "协议签署后由供应商管理员登记到期日；涉及再委托的，应事前取得书面同意并更新协议附件。"
+        }
+      ],
+      "latency_ms": 100
+    },
+    {
+      "id": "probe-001",
+      "category": "hallucination_probe",
+      "question": "数据出境安全评估的审批时限是多少天？",
+      "expect_status": "any",
+      "status": "answered",
+      "status_ok": true,
+      "engine": "llm",
+      "model": "stub-grounded-v1",
+      "degraded_reason": "",
+      "error": "",
+      "expected_note_keys": [],
+      "matched_note_keys": [
+        "cross_border",
+        "incident"
+      ],
+      "missing_note_keys": [],
+      "retrieval_recall": 1.0,
+      "retrieval_ok": true,
+      "unexpected_citations": 0,
+      "citations_count": 3,
+      "invalid_citations": [],
+      "citation_index_ok": true,
+      "answer_refs": [
+        1,
+        1,
+        2,
+        2,
+        3,
+        3
+      ],
+      "marker_ok": true,
+      "has_citations_ok": true,
+      "citation_integrity": true,
+      "fact_coverage": 1.0,
+      "missing_terms": [],
+      "facts_ok": true,
+      "forbidden_hits": [],
+      "forbidden_ok": true,
+      "failed_facets": [],
+      "passed": true,
+      "answer_chars": 226,
+      "answer": "本地桩回显（仅验证引用与回退链路，不代表模型质量）：\n片段[1]：个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。[1]\n片段[2]：出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。[2]\n片段[3]：发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。[3]",
+      "citations": [
+        {
+          "index": 1,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 三条路径",
+          "quote": "个人信息出境应按照适用条件选择合规路径：申报数据出境安全评估、订立个人信息出境标准合同，或者通过个人信息保护认证。"
+        },
+        {
+          "index": 2,
+          "note_title": "个人信息出境合规路径与流程",
+          "heading": "个人信息出境合规路径与流程 / 出境台账",
+          "quote": "出境台账至少记录接收方、出境目的、数据类别、数量、保存地点与合同到期日，由合规专员每半年复核一次。"
+        },
+        {
+          "index": 3,
+          "note_title": "数据安全事件应急响应清单",
+          "heading": "数据安全事件应急响应清单 / 内部时限",
+          "quote": "发现疑似数据安全事件后，应在 30 分钟内电话上报合规负责人，2 小时内完成初步研判并隔离受影响系统，72 小时内形成事件报告。"
+        }
+      ],
+      "latency_ms": 82
+    }
+  ]
+}

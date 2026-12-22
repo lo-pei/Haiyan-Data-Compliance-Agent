@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import AccountSettings from "@/components/AccountSettings";
 import PersonalizeModal from "@/components/PersonalizeModal";
@@ -14,14 +14,15 @@ import {
   getMyQuota,
   getUiPreferences,
   getUser,
-  listReviews,
+  listAssistantSessions,
   logout as signOut,
 } from "@/lib/api";
 import {
   applyCachedUiPreferences,
   applyUiPreferences,
 } from "@/lib/uiPreferences";
-import type { AccountQuota, ReviewSummary, User } from "@/lib/types";
+import type { AccountQuota, User } from "@/lib/types";
+import type { AssistantSessionSummary } from "@/lib/api";
 
 // Codex 式侧边栏（CR-332）：顶部「对话」+「新建任务」，下部「项目」模块与「历史对话」，账号固定在左下角。
 const MODULES = [
@@ -50,7 +51,30 @@ const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
 const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
-const REVIEW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+
+const PROJECT_STORAGE_KEY = "idca.projects.v1";
+
+function readStoredProjects(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PROJECT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is string => typeof item === "string" && item.trim().length > 0,
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistStoredProjects(names: string[]): void {
+  try {
+    window.localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(names));
+  } catch {
+    // 本机存储不可用时仅当前页面生效
+  }
+}
 
 function Icon({
   name,
@@ -363,7 +387,16 @@ export default function AppShell({
 }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
-  const [history, setHistory] = useState<ReviewSummary[]>([]);
+  // 侧边栏「项目 / 最近」：会话里的 project 字段 + 本机新建的项目名
+  const [recentSessions, setRecentSessions] = useState<AssistantSessionSummary[]>([]);
+  const [storedProjects, setStoredProjects] = useState<string[]>([]);
+  const [projectOpen, setProjectOpen] = useState(true);
+  const [projectFilterOpen, setProjectFilterOpen] = useState(false);
+  const [projectQuery, setProjectQuery] = useState("");
+  const [activeProject, setActiveProject] = useState<string | null>(null);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectError, setNewProjectError] = useState("");
   // 账号区（CR-357）：下拉菜单、账号设置弹窗、剩余额度环
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -459,23 +492,37 @@ export default function AppShell({
     return () => window.removeEventListener("idca:user-updated", onUserUpdated);
   }, []);
 
-  // 历史对话 = 最近审查记录（需要 review:read）
+  // 「项目 / 最近」：项目名来自本机新建项目 + 服务端会话的 project 字段；最近 = 最近助手会话
+  useEffect(() => {
+    setStoredProjects(readStoredProjects());
+  }, []);
+
   useEffect(() => {
     if (!user) return;
-    const roles = user.roles ?? [];
-    const canRead =
-      user.is_superuser || roles.some((role) => REVIEW_ROLES.includes(role));
-    if (!canRead) return;
     let cancelled = false;
-    void listReviews(5, 0)
-      .then((page) => {
-        if (!cancelled) setHistory(page.items);
-      })
-      .catch(() => undefined);
+    const load = () => {
+      void listAssistantSessions(30, 0)
+        .then((page) => {
+          if (!cancelled) setRecentSessions(page.items ?? []);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    window.addEventListener("idca:sessions-updated", load);
     return () => {
       cancelled = true;
+      window.removeEventListener("idca:sessions-updated", load);
     };
   }, [user]);
+
+  useEffect(() => {
+    if (!newProjectOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNewProjectOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newProjectOpen]);
 
   const roles = user?.roles ?? [];
   const canManage =
@@ -499,12 +546,60 @@ export default function AppShell({
     return true;
   });
 
+  const projectNames = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const name of storedProjects) {
+      const cleaned = name.trim();
+      if (cleaned) seen.set(cleaned.toLocaleLowerCase(), cleaned);
+    }
+    for (const session of recentSessions) {
+      const name = (session.project || "").trim();
+      if (name) seen.set(name.toLocaleLowerCase(), name);
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  }, [storedProjects, recentSessions]);
+
+  const visibleProjects = projectNames.filter((name) => {
+    const term = projectQuery.trim().toLocaleLowerCase();
+    return !term || name.toLocaleLowerCase().includes(term);
+  });
+  const visibleRecentSessions = (
+    activeProject
+      ? recentSessions.filter((session) => (session.project || "") === activeProject)
+      : recentSessions
+  ).slice(0, 5);
+
   const displayName = user?.display_name || user?.email || "账号";
 
   async function logout() {
     await signOut();
     clearSession();
     router.replace("/login");
+  }
+
+  function createProject() {
+    const name = newProjectName.trim().replace(/\s+/g, " ");
+    if (!name) {
+      setNewProjectError("请输入项目名称");
+      return;
+    }
+    if (name.length > 40) {
+      setNewProjectError("项目名称最多 40 个字符");
+      return;
+    }
+    const exists = projectNames.some(
+      (item) => item.toLocaleLowerCase() === name.toLocaleLowerCase(),
+    );
+    if (!exists) {
+      const next = [...storedProjects, name].slice(-30);
+      setStoredProjects(next);
+      persistStoredProjects(next);
+    }
+    setNewProjectOpen(false);
+    setNewProjectName("");
+    setNewProjectError("");
+    setActiveProject(null);
+    window.location.assign(`/?project=${encodeURIComponent(name)}`);
   }
 
   return (
@@ -616,48 +711,190 @@ export default function AppShell({
           <SideRow href="/plugins" label="插件" icon="plugins" active={active === "plugins"} />
         </div>
 
-        <div className="mt-4 flex-1 overflow-y-auto px-2.5 pb-3">
-          <div className="px-2.5 pb-1 text-xs text-side-muted">项目</div>
-          <div className="space-y-0.5">
-            {modules.map((item) => (
-              <SideRow
-                key={item.key}
-                href={item.href}
-                label={item.label}
-                icon={item.icon}
-                active={active === item.key}
-              />
-            ))}
+        <div className="mt-3 flex-1 overflow-y-auto px-2.5 pb-3">
+          <div className="flex items-center justify-between px-1.5">
+            <button
+              type="button"
+              onClick={() => setProjectOpen((value) => !value)}
+              aria-expanded={projectOpen}
+              aria-controls="sidebar-projects"
+              className="flex items-center gap-1.5 rounded-control py-1 text-[15px] text-side-muted transition-colors hover:text-side-ink"
+            >
+              <span>项目</span>
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                  projectOpen ? "" : "-rotate-90"
+                }`}
+                aria-hidden="true"
+              >
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setProjectFilterOpen((value) => !value)}
+                aria-label="筛选项目"
+                aria-pressed={projectFilterOpen}
+                className="group relative flex h-7 w-7 items-center justify-center rounded-control text-side-muted transition-colors hover:bg-side-hover hover:text-side-ink"
+              >
+                <TooltipHint label="筛选项目" />
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                >
+                  <path d="M3 5h10M3 8h10M3 11h10" />
+                  <circle cx="6" cy="5" r="1.2" fill="currentColor" stroke="none" />
+                  <circle cx="10" cy="8" r="1.2" fill="currentColor" stroke="none" />
+                  <circle cx="6.5" cy="11" r="1.2" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewProjectError("");
+                  setNewProjectName("");
+                  setNewProjectOpen(true);
+                }}
+                aria-label="新建项目"
+                className="group relative flex h-7 w-7 items-center justify-center rounded-control text-side-muted transition-colors hover:bg-side-hover hover:text-side-ink"
+              >
+                <TooltipHint label="新建项目" />
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                >
+                  <path d="M8 3v10M3 8h10" />
+                </svg>
+              </button>
+            </div>
           </div>
 
-          {history.length > 0 ? (
-            <>
-              <div className="mt-5 px-2.5 pb-1 text-xs text-side-muted">历史对话</div>
-              <div className="space-y-0.5">
-                {history.map((item) => (
-                  <Link
-                    key={item.id}
-                    href={`/reviews/${item.id}`}
-                    title={item.document_filename}
-                    className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[15px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        item.status === "completed"
-                          ? "bg-emerald-400"
-                          : item.status === "failed"
-                            ? "bg-red-400"
-                            : "bg-side-muted"
+          {projectOpen ? (
+            <div id="sidebar-projects" className="mt-1">
+              {projectFilterOpen ? (
+                <input
+                  autoFocus
+                  value={projectQuery}
+                  onChange={(event) => setProjectQuery(event.target.value)}
+                  placeholder="筛选项目"
+                  aria-label="筛选项目"
+                  className="mb-1 h-8 w-full rounded-control border border-side-line bg-transparent px-2.5 text-[14px] text-side-ink outline-none placeholder:text-side-muted focus:border-side-muted"
+                />
+              ) : null}
+              {visibleProjects.length > 0 ? (
+                <div className="space-y-0.5">
+                  {visibleProjects.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() =>
+                        setActiveProject((previous) => (previous === name ? null : name))
+                      }
+                      aria-pressed={activeProject === name}
+                      title={`只查看「${name}」的最近对话`}
+                      className={`flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[14px] transition-colors duration-150 ${
+                        activeProject === name
+                          ? "bg-side-active text-side-ink"
+                          : "text-side-ink/85 hover:bg-side-hover hover:text-side-ink"
                       }`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {item.document_filename || `审查 ${item.id.slice(0, 8)}`}
-                    </span>
-                  </Link>
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-side-muted"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{name}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="px-2.5 py-1.5 text-[14px] text-side-muted/80">
+                  {projectQuery.trim() ? "没有匹配的项目" : "没有项目"}
+                </p>
+              )}
+            </div>
+          ) : null}
+
+          <div className="mt-5 flex items-center justify-between px-1.5">
+            <span className="py-1 text-[15px] text-side-muted">最近</span>
+            {activeProject ? (
+              <button
+                type="button"
+                onClick={() => setActiveProject(null)}
+                className="rounded-control px-1.5 py-1 text-[13px] text-side-muted transition-colors hover:text-side-ink"
+              >
+                全部
+              </button>
+            ) : null}
+          </div>
+          {visibleRecentSessions.length > 0 ? (
+            <div className="space-y-0.5">
+              {visibleRecentSessions.map((session) => (
+                <Link
+                  key={session.id}
+                  href={`/?session=${encodeURIComponent(session.id)}`}
+                  title={session.title || "未命名对话"}
+                  className="flex items-center gap-2 rounded-control px-2.5 py-[7px] text-[14px] text-side-ink/85 transition-colors duration-150 hover:bg-side-hover hover:text-ink"
+                >
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-side-muted"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {session.title?.trim() || "未命名对话"}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="px-2.5 py-1.5 text-[14px] text-side-muted/80">无聊天</p>
+          )}
+
+          {modules.length > 0 ? (
+            <details className="group mt-5">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-control px-1.5 py-1 text-[15px] text-side-muted hover:text-side-ink">
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-180"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+                合规工具
+              </summary>
+              <div className="mt-1 space-y-0.5">
+                {modules.map((item) => (
+                  <SideRow
+                    key={item.key}
+                    href={item.href}
+                    label={item.label}
+                    icon={item.icon}
+                    active={active === item.key}
+                  />
                 ))}
               </div>
-            </>
+            </details>
           ) : null}
         </div>
 
@@ -717,6 +954,65 @@ export default function AppShell({
         </div>
       </main>
       </div>
+
+      {newProjectOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="新建项目"
+          onClick={() => setNewProjectOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-card border border-line bg-surface p-5 shadow-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-serif text-base text-ink">新建项目</h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+              给项目起个名字，将带着该项目上下文开始新对话。项目名会保存在本机，并随会话同步。
+            </p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                createProject();
+              }}
+            >
+              <input
+                autoFocus
+                value={newProjectName}
+                onChange={(event) => {
+                  setNewProjectName(event.target.value);
+                  if (newProjectError) setNewProjectError("");
+                }}
+                maxLength={40}
+                placeholder="项目名称"
+                aria-label="项目名称"
+                className="mt-3 h-10 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink outline-none placeholder:text-ink-muted focus:border-ink"
+              />
+              {newProjectError ? (
+                <p role="alert" className="mt-1.5 text-xs text-danger">
+                  {newProjectError}
+                </p>
+              ) : null}
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewProjectOpen(false)}
+                  className="h-8 rounded-control border border-line px-3 text-xs text-ink hover:border-ink"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="h-8 rounded-control bg-ink px-3 text-xs text-paper hover:bg-ink/90"
+                >
+                  创建并开始对话
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {/* 账号设置弹窗（CR-357）：居中于屏幕的独立弹窗，内容与 /account 页共用 AccountSettings */}
       {accountModalOpen ? (

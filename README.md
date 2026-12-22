@@ -10,14 +10,14 @@
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2-D71F00)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Rules](https://img.shields.io/badge/Rules-33%20%C2%B7%202026.12.18-informational)
-![Tests](https://img.shields.io/badge/Tests-929%20collected-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-944%20collected-brightgreen)
 ![Stage](https://img.shields.io/badge/Stage-M1%20%E5%86%85%E6%B5%8B-yellow)
 
 [项目概览](#1-项目概览) · [核心链路](#2-核心链路) · [设计底线](#3-设计底线) · [功能矩阵](#4-功能矩阵) · [快速开始](#5-快速开始) · [账号与权限](#6-账号与权限) · [数据与隐私](#7-数据与隐私重要) · [目录结构](#8-目录结构) · [质量保障](#9-质量保障) · [已知限制](#10-已知限制) · [文档导航](#11-文档导航) · [许可与第三方](#12-许可与第三方)
 
 > **核心约束**：风险结论由 YAML 规则 DSL 给出；语义模型只判 8 条指定规则且默认关闭；规则与语义结论冲突时显式标记交人工复核，不静默合并；失败一律显式停或降级，不伪造通过。
 >
-> 当前基线：`v0.302.2` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
+> 当前基线：`v0.305.0` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条） · 私有化单租户 / SaaS 多租户双形态
 
 ---
 
@@ -273,7 +273,7 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ```text
 .
-├── src/idca/                  # FastAPI 后端（144 个 Python 文件）
+├── src/idca/                  # FastAPI 后端（145 个 Python 文件）
 │   ├── api/                   # main.py、schemas.py、deps.py、routers/（24 个模块，228 个路由）
 │   ├── domains/               # auth · documents · reviews · law · assets · compliance · assistant · knowledge · open_api · settings
 │   ├── knowledge/             # 法规语料（3 部 210 条）、DPIA 问卷、分级矩阵、画像/解析/切分、HTML 抽取
@@ -282,14 +282,14 @@ IDCA_LLM_MODEL=deepseek-chat
 │   └── platform/              # 配置、数据库、ORM（57 张表）、RBAC、审计、归档、通知、PDF、Web 抓取
 ├── apps/web/                  # Next.js 15 控制台（22 个页面）
 ├── alembic/                   # 84 个数据库迁移（0001–0084）
-├── eval/                      # 23 个评测数据集、评测脚本、81 份封存报告
+├── eval/                      # 23 个评测数据集、评测脚本、81 份封存报告、agent / knowledge 专项评测
 ├── scripts/                   # 29 个运维、导入、清理与校验脚本
 ├── deploy/                    # compose 三服务、API 与 Web 镜像、vLLM 叠加编排
-├── tests/                     # 113 个测试文件（pytest 收集 929 项）
-└── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 385 条变更记录
+├── tests/                     # 115 个测试文件（pytest 收集 944 项）
+└── docs/                      # 计划书、设计规范、规则 DSL、评测方案、接口说明、维护指南与 393 条变更记录
 ```
 
-代码规模：Python 38,562 行（`src/idca`，144 个文件）、测试 26,046 行（113 个文件，pytest 收集 929 项）、前端 TypeScript/TSX 35,631 行（`apps/web/src`，41 个文件）；57 张表、84 个迁移、228 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
+代码规模：Python 39,204 行（`src/idca`，145 个文件）、测试 26,684 行（115 个文件，pytest 收集 944 项）、前端 TypeScript/TSX 36,192 行（`apps/web/src`，41 个文件）；57 张表、84 个迁移、228 个路由端点（含 `/open/v1` 6 个）、29 个脚本、23 个评测数据集、81 份封存报告。
 
 ---
 
@@ -297,7 +297,7 @@ IDCA_LLM_MODEL=deepseek-chat
 
 ```bash
 uv run ruff check .                                       # 静态检查
-uv run pytest -q                                          # 全量测试（pytest 收集 929 项）
+uv run pytest -q                                          # 全量测试（pytest 收集 944 项；当前 938 passed + 6 skipped）
 uv run alembic check                                      # 迁移零漂移（需可用数据库）
 uv run python scripts/check_compose.py                    # 编排静态校验
 uv run python scripts/check_compose.py deploy/vllm/docker-compose.vllm.yml
@@ -309,7 +309,7 @@ cd apps/web && npx tsc --noEmit && npm run build          # 前端类型与生�
 | :--- | :--- |
 | 变更日志门禁 | CI `changelog` 任务：每次改动必须附带独立 CR 文件、追加索引、重写 `STATE.md` 并递增版本；`check_changelog.py --mode all/diff` 校验 |
 | 代码质量 | `ruff check .`、`check_compose.py` 校验基础与 vLLM 叠加编排（context / Dockerfile / 端口 / 健康依赖 / 命名卷） |
-| 单元与集成测试 | 113 个文件、929 项，覆盖认证与锁定、审计、规则引擎、解析切分、审查队列、复核决策、三格式报告、资产分级与同步、DPIA、事件、整改会签、出境评估、产品审查、法规问答与更新、开放接口与限流、对话助手、个人知识库（云端 / 本地适配 / 双链 / 历史 / RAG 引用核验） |
+| 单元与集成测试 | 115 个文件、944 项，覆盖认证与锁定、审计、规则引擎、解析切分、审查队列、复核决策、三格式报告、资产分级与同步、DPIA、事件、整改会签、出境评估、产品审查、法规问答与更新、开放接口与限流、对话助手、个人知识库（云端 / 本地适配 / 双链 / 历史 / RAG 引用核验 / RAG 评测 harness） |
 | 数据库与 RLS | CI `rls` 任务起 PostgreSQL 16：全量迁移、`alembic check`、RLS 越权用例、PG 连接器用例 |
 | MySQL 连接器 | CI `mysql` 任务起 MySQL 8.0 执行连接器用例 |
 | 镜像构建 | CI `images` 任务实际构建 API 镜像与前端镜像 |
@@ -318,7 +318,7 @@ cd apps/web && npx tsc --noEmit && npm run build          # 前端类型与生�
 
 ### 9.1 评测数字怎么读
 
-- 评测集共 23 个：`dev`、`dev-3`~`dev-5`、`regression`、`robust-1`~`robust-7`、`semantic-1`~`semantic-2`、`test`、`test-v2`~`test-v9`；封存报告 45 份。
+- 评测集共 23 个：`dev`、`dev-3`~`dev-5`、`regression`、`robust-1`~`robust-7`、`semantic-1`~`semantic-2`、`test`、`test-v2`~`test-v9`；封存报告 81 份。另有专项评测：`eval/agent`（对话助手 27 条轨迹）与 `eval/knowledge`（个人知识库 RAG：10 篇合成内训笔记 + 16 题；摘录式与本地 LLM 桩基线各 15/16，详见 [知识库RAG评测](docs/知识库RAG评测-20261222.md)）。
 - 样本均为小规模人工构造；早期为单轮单人标注，`test-v9` 为两遍 AI 标注（Kappa 0.954）而非人类双人标注。
 - 历史数据集一旦运行即视为「已消耗」，只能作回归，不得用于调参；对外数字必须来自新一批封存样本。
 - 指标口径：精确率 P、召回率 R、F1、高风险子集召回、引用可定位率、规则/语义冲突率；只反映规则在这些场景下的表现，**不能外推为通用准确率**。

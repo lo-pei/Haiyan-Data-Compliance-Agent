@@ -544,6 +544,9 @@ docs/changelog/
 | [CR-20261222-390](2026/CR-20261222-390-context-popover-compact.md) | 2026-12-22 | v0.303.2 → v0.303.3 | fix | 上下文用量浮层：删除底部「今日助手」页脚（及对话页只为该页脚做的 usage 状态 / 请求清理；`GET /assistant/usage` 保留）；浮层整体 `zoom: 0.8` 等比例缩放（基准 340px → 约 272px，字号/间距/色条一起缩），横向偏移钳制按 `340 * 0.8` 计算；不涉及后端 / 迁移 | apps/web、docs | A | 生效 |
 
 | [CR-20261222-392](2026/CR-20261222-392-chat-skill-menu-switches.md) | 2026-12-22 | v0.303.3 → v0.303.4 | feat/fix | 对话页快捷 Skill 菜单每行增加 MCP 同款滑动开关（role=switch）：读取 `/assistant/skills` + 合并本机 localStorage 技能，服务端/本机启停分别 PATCH/写回 localStorage，与插件页及 AI 自动匹配共用状态；飞层加宽至 224px、可滚动；点击技能名仍填入提示词 | apps/web、docs | A | 生效 |
+| [CR-20261222-393](2026/CR-20261222-393-sidebar-projects-recent.md) | 2026-12-22 | v0.303.4 → v0.304.0 | feat | 侧边栏「插件」下方改为「项目 / 最近」：项目标题带折叠箭头 + 筛选图标 + `+`（Tooltip「新建项目」）；项目名来自本机新建名册（localStorage 最多 30 个）+ 会话 `project` 字段去重；无项目显示「没有项目」/无匹配「没有匹配的项目」；新建弹窗（必填、≤40 字、Esc）→ 跳 `/?project=name`，对话页读取并在发送时走既有 project 字段；项目点击过滤最近会话；「最近」改用 `listAssistantSessions(30)` 最多 5 条（标题/空「未命名对话」或「无聊天」）→ `/?session=id`，运行结束派发 `idca:sessions-updated` 刷新；原业务模块收进可折叠「合规工具」；移除侧栏 listReviews/历史对话 | apps/web、docs | A | 生效 |
+
+| [CR-20261222-394](2026/CR-20261222-394-knowledge-rag-eval-and-picker-acceptance.md) | 2026-12-22 | v0.304.0 → v0.305.0 | feat | 个人知识库 RAG 评测体系：新增 `eval/knowledge/tasks.json`（10 篇合成合规内训笔记 + 16 题：12 单笔记 / 1 多笔记 / 2 域外拒答 / 1 幻觉探针）；`src/idca/domains/knowledge/rag_eval.py` 纯函数评分（状态 / 检索命中 / 引用完整性含 quote 连续原文 + `[n]` 校验 / 事实关键词覆盖 / 禁止词 / 错误响应）；`eval/knowledge/run_knowledge_eval.py`（独立临时知识库 HTTP 评测、JSON+Markdown 报告、自动清理）；`local_llm_stub.py` 本地 OpenAI 兼容桩（仅验证 `engine=llm` 协议与引用链路，不是模型）；`tests/test_knowledge_rag_eval.py` 11 项；实测摘录式 15/16、LLM 桩 15/16（15 题 engine=llm、引用完整性 16/16、事实覆盖 100%）；发现 `unanswer-002` 弱词面误命中（仅「登记」命中 DPA 笔记，证明缺少最低相关度/覆盖率门槛）；真实外部模型因无 `IDCA_LLM_API_KEY` 未跑；真实 Windows 桌面 Chrome 158 系统文件夹选择器验收通过（原生对话框选择 + 文件编辑授权 + 扫描真实目录 2/2 篇含子目录/tags） | eval/knowledge、src、tests、docs | A | 生效 |
 
 ## 7. Agent 冷启动流程
 

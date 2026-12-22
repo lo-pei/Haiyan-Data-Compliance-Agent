@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""个人知识库 RAG 评测：数据集校验、单题评分与汇总（CR-389）。
+"""个人知识库 RAG 评测：数据集校验、单题评分与汇总（CR-394）。
 
 纯函数模块，不依赖数据库 / FastAPI / 网络；`eval/knowledge/run_knowledge_eval.py`
 通过 HTTP 调用 `/api/v1/knowledge/ask`，再把响应交给本模块评分。

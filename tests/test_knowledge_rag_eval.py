@@ -1,9 +1,10 @@
 # ruff: noqa: E501
-"""知识库 RAG 评测 harness（CR-389）：数据集校验、评分、汇总与 HTTP 冒烟。"""
+"""知识库 RAG 评测 harness（CR-394）：数据集校验、评分、汇总与 HTTP 冒烟。"""
 
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -18,6 +19,7 @@ from idca.domains.knowledge.rag_eval import (
 )
 
 TASKS = Path(__file__).resolve().parents[1] / "eval" / "knowledge" / "tasks.json"
+STUB = Path(__file__).resolve().parents[1] / "eval" / "knowledge" / "local_llm_stub.py"
 
 
 def _dataset() -> dict:
@@ -72,6 +74,48 @@ def _ask_result(
         "degraded_reason": "",
         **extra,
     }
+
+
+def _load_stub():
+    spec = importlib.util.spec_from_file_location("knowledge_eval_stub", STUB)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_local_llm_stub_echoes_numbered_excerpts_with_valid_quotes():
+    from idca.llm.knowledge_rag import build_user_message, verify_quote
+
+    stub = _load_stub()
+    hits = [
+        {
+            "note_title": "个人信息保护影响评估（PIA）工作要点",
+            "folder": "评估与出境",
+            "heading": "适用场景",
+            "content": "处理敏感个人信息、利用个人信息进行自动化决策、委托处理个人信息，应当事前开展个人信息保护影响评估。",
+        },
+        {
+            "note_title": "数据留存与销毁台账",
+            "folder": "数据治理",
+            "heading": "到期处理",
+            "content": "保存期限届满，应删除个人信息或进行匿名化处理。",
+        },
+    ]
+    user = build_user_message("哪些情形需要开展影响评估？", hits)
+    question, blocks = stub.parse_user_message(user)
+    assert question == "哪些情形需要开展影响评估？"
+    assert blocks == [item["content"] for item in hits]
+
+    payload = stub.build_stub_payload(user)
+    assert payload["insufficient"] is False
+    assert [item["ref"] for item in payload["citations"]] == [1, 2]
+    assert "[1]" in payload["answer"] and "[2]" in payload["answer"]
+    for item in payload["citations"]:
+        assert verify_quote(item["quote"], hits[item["ref"] - 1]["content"])
+
+    empty = stub.build_stub_payload("## 问题\n没有片段\n\n## 检索片段\n请只依据以上片段回答。")
+    assert empty == {"answer": "", "citations": [], "insufficient": True}
 
 
 def test_knowledge_eval_dataset_is_valid_and_covers_categories():

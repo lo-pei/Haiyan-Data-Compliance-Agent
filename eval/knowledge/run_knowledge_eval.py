@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ruff: noqa: E501
-"""个人知识库 RAG 评测 runner（CR-389）。
+"""个人知识库 RAG 评测 runner（CR-394）。
 
 通过 HTTP 调用真实后端：
 1. 登录 → 创建临时云端知识库 → 导入 `eval/knowledge/tasks.json` 中的合成笔记；
@@ -99,7 +99,10 @@ def run(
     cleanup: dict[str, Any] = {"deleted": False, "error": ""}
     kb_id = ""
     meta: dict[str, Any] = {}
-    client = httpx.Client(follow_redirects=True, timeout=httpx.Timeout(timeout))
+    # 评测目标通常是本机 / 内网 API；trust_env=False 避免本机代理变量干扰
+    client = httpx.Client(
+        follow_redirects=True, timeout=httpx.Timeout(timeout), trust_env=False
+    )
     try:
         token = login(client, base_url, email, password)
         headers = {"Authorization": f"Bearer {token}"}

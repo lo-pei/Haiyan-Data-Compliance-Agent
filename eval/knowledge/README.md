@@ -1,4 +1,4 @@
-# 个人知识库 RAG 评测（CR-389）
+# 个人知识库 RAG 评测（CR-394）
 
 面向「知识库问答是否被所给笔记支撑」的轻量评测，不是法律金标集：用 10 篇合成的合规内训笔记 + 16 条单轮问题，检验检索是否命中、回答是否引用可核验的原文、是否覆盖关键事实、是否拒答域外问题，以及是否会在笔记没有写时限时编造一个「45 天」。
 
@@ -13,7 +13,7 @@
 - `run_knowledge_eval.py`：登录 → 创建临时云端知识库 → 导入全部笔记 → 逐条 `POST /api/v1/knowledge/bases/{kb_id}/ask`（`top_k` 默认 5）→ 评分 → 清理知识库（除非 `--keep-kb`）→ 输出 JSON + Markdown 报告。
 - 评分纯函数：[`src/idca/domains/knowledge/rag_eval.py`](../../src/idca/domains/knowledge/rag_eval.py)。
 - 报告目录：`eval/knowledge/reports/`（JSON + 同名 Markdown）。
-- 纯函数与 HTTP 冒烟测试：[`tests/test_knowledge_rag_eval.py`](../../tests/test_knowledge_rag_eval.py)。
+- 纯函数、本地桩与 HTTP 冒烟测试：[`tests/test_knowledge_rag_eval.py`](../../tests/test_knowledge_rag_eval.py)（11 项）。
 
 ## 用法
 
