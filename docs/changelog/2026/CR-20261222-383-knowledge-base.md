@@ -91,6 +91,7 @@
 | 前端类型 `npx tsc --noEmit` | 通过（0 错误） |
 | 前端基础库 `node scripts/test-knowledge-lib.mjs` | **30/30 组通过**（frontmatter 往返、导入解析、wikilink / 别名 / 反链、分块、检索、问答、图谱；本地 fake FS + fake IndexedDB：账号隔离、权限、CRUD、重命名改写、移动、导入、只动登记不删文件、不调用 `fetch`、上限 / 深度） |
 | 浏览器 E2E `node scripts/knowledge-e2e.mjs` | **48 项通过 / 0 失败 / 0 控制台错误**：真实登录 → 云端 KB 创建 → 新建 / 编辑 / 预览 / 保存 → 双链 / 别名 / 反链 → 搜索 → 改名后其他笔记链接自动改写 → 历史预览与恢复 → 摘录式问答与引用回跳 → 关系图谱 → 本地 KB（扫描已有 Obsidian 风格文件夹、写 `.md` 含 frontmatter / 别名、反链、本机问答且无云端知识库请求、刷新后登记与权限恢复、移除登记不删文件）→ 退出重登云端仍在 → 清理删除；1440 / 1280 / 1024 / 768 / 390 五档**无横向溢出** |
+| 导入弹窗浏览器探针 | 通过：真实选择 `.md` 文件 → 弹窗显示导入计数 → 侧栏出现笔记 → 正文与 frontmatter 标签入库 → 清理成功；0 控制台错误 |
 | 迁移 | 临时 SQLite：`alembic upgrade head` 通过、`alembic check` → `No new upgrade operations detected.`；当前迁移链 `0081 → 0082 → 0083_knowledge_base → 0084_user_ui_preferences`，单一 head（0084 为并行会话新增） |
 | 静态检查 | `ruff check` 知识库后端文件：All checks passed |
 | 截图 | `var/knowledge-e2e/`（本地运行产物，未提交）：空态、编辑器双栏、云端笔记、反链、搜索、RAG（云端 / 本地）、图谱、响应式等 |
@@ -99,6 +100,7 @@
 
 - 2026-12-22 收尾复跑（在迁移 0084 与全部并行会话代码落地后、后端 / 测试文件稳定时启动）：`pytest -q` → **923 passed, 6 skipped in 482.85s**，无失败；pytest 收集 929 项，6 项跳过为需要 PostgreSQL / MySQL 或外部环境的既有 RLS / 连接器用例。
 - 说明：首次全量运行（20:56 启动）时并行会话在运行中途新增 `UserUiPreferences` 模型与迁移 0084，导致 `tests/test_sample_remask.py::test_cli_dry_run_on_migrated_db` 的夹具 `init_db`（旧模型集合）与子进程 CLI（新模型集合）短暂不一致而失败（914 passed / 1 failed / 6 skipped）；模型与迁移落地后复跑通过，与知识库实现无关。
+- 最终在并行会话完成 CR-386（纯前端，版本 v0.302.2）后再次复跑 `npx tsc --noEmit`（通过）与浏览器 E2E（48/48、0 错误）；后端与测试文件自全量回归启动后未再变化。
 
 ## 5. 回滚方案
 

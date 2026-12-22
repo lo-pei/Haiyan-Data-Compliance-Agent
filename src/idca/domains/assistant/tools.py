@@ -269,6 +269,137 @@ async def _search_law_articles(
     )
 
 
+class SearchKnowledgeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=200)
+    kb_id: str | None = Field(default=None, max_length=36)
+    limit: int = Field(default=3, ge=1, le=5)
+
+
+class ReadKnowledgeNoteArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kb_id: str = Field(min_length=1, max_length=36)
+    note_id: str = Field(min_length=1, max_length=36)
+
+
+async def _search_knowledge_base(
+    session: AsyncSession, ctx: ToolContext, args: BaseModel
+) -> ToolOutcome:
+    """只读检索当前账号的**云端**知识库（本地文件夹知识库不在服务端）。"""
+    assert isinstance(args, SearchKnowledgeArgs)
+    from types import SimpleNamespace
+
+    from idca.domains.knowledge import service as knowledge_service
+    from idca.platform.errors import NotFoundError
+
+    user = SimpleNamespace(tenant_id=ctx.tenant_id, id=ctx.user_id)
+    bases = (await knowledge_service.list_bases(session, user=user)).items
+    if args.kb_id:
+        targets = [base for base in bases if base.id == args.kb_id]
+        if not targets:
+            return ToolOutcome(
+                ok=False, code="not_found", summary="知识库不存在或无权访问"
+            )
+    else:
+        targets = list(bases)
+    if not targets:
+        return ToolOutcome(
+            ok=True,
+            summary="当前账号还没有云端知识库；本地文件夹知识库只存在浏览器本地，服务端无法检索。",
+            data={"hits": [], "total": 0, "searched_bases": 0},
+        )
+    collected: list[dict[str, Any]] = []
+    try:
+        for base in targets:
+            result = await knowledge_service.search_kb_notes(
+                session,
+                user=user,
+                kb_id=base.id,
+                query=args.query,
+                limit=args.limit,
+            )
+            for item in result.items:
+                collected.append(
+                    {
+                        "kb_id": base.id,
+                        "kb_name": base.name,
+                        "note_id": item.note_id,
+                        "title": item.title,
+                        "folder": item.folder,
+                        "tags": list(item.tags),
+                        "snippet": item.snippet,
+                        "score": float(item.score or 0),
+                    }
+                )
+    except NotFoundError:
+        return ToolOutcome(
+            ok=False, code="not_found", summary="知识库不存在或无权访问"
+        )
+    collected.sort(key=lambda hit: hit["score"], reverse=True)
+    hits = collected[: args.limit]
+    if not hits:
+        return ToolOutcome(
+            ok=True,
+            summary=f"未在当前账号的云端知识库中检索到「{args.query}」相关内容。",
+            data={"hits": [], "total": len(collected), "searched_bases": len(targets)},
+        )
+    lines = [
+        f"· 《{hit['title']}》（知识库：{hit['kb_name']}）— {hit['snippet']}"
+        for hit in hits
+    ]
+    return ToolOutcome(
+        ok=True,
+        summary=(
+            f"云端知识库命中 {len(collected)} 条（仅当前账号；本地文件夹知识库不在服务端）：\n"
+            + "\n".join(lines)
+        ),
+        data={"hits": hits, "total": len(collected), "searched_bases": len(targets)},
+    )
+
+
+async def _read_knowledge_note(
+    session: AsyncSession, ctx: ToolContext, args: BaseModel
+) -> ToolOutcome:
+    assert isinstance(args, ReadKnowledgeNoteArgs)
+    from types import SimpleNamespace
+
+    from idca.domains.knowledge import service as knowledge_service
+    from idca.platform.errors import NotFoundError
+
+    user = SimpleNamespace(tenant_id=ctx.tenant_id, id=ctx.user_id)
+    try:
+        detail = await knowledge_service.get_note_detail(
+            session, user=user, kb_id=args.kb_id, note_id=args.note_id
+        )
+    except NotFoundError:
+        return ToolOutcome(
+            ok=False, code="not_found", summary="知识库笔记不存在或无权访问"
+        )
+    content = detail.content or ""
+    capped = content[:4000]
+    tags = "、".join(detail.tags) if detail.tags else "无"
+    summary = (
+        f"《{detail.title}》（云端知识库笔记）\n"
+        f"目录：{detail.folder or '根目录'} · 标签：{tags}\n\n{capped}"
+        + ("\n…（正文超过 4000 字，已截断）" if len(content) > 4000 else "")
+    )
+    return ToolOutcome(
+        ok=True,
+        summary=summary,
+        data={
+            "kb_id": args.kb_id,
+            "note_id": args.note_id,
+            "title": detail.title,
+            "folder": detail.folder,
+            "tags": list(detail.tags),
+            "content_chars": len(content),
+            "truncated": len(content) > 4000,
+        },
+    )
+
+
 TOOL_SPECS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (
@@ -287,6 +418,28 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             args_model=SearchLawArgs,
             handler=_search_law_articles,
             permission="law:read",
+        ),
+        ToolSpec(
+            name="search_knowledge_base",
+            title="检索云端知识库",
+            description=(
+                "检索当前账号的云端个人知识库笔记（只读）。返回命中的知识库 / 笔记标题、"
+                "片段与 note_id；只覆盖云端知识库，不包含只存在浏览器本地的知识库。"
+            ),
+            args_model=SearchKnowledgeArgs,
+            handler=_search_knowledge_base,
+            permission="document:read",
+        ),
+        ToolSpec(
+            name="read_knowledge_note",
+            title="读取云端知识库笔记",
+            description=(
+                "按 kb_id + note_id 读取当前账号的云端知识库笔记正文（只读，最多返回 4000 字）。"
+                "通常先用 search_knowledge_base 获取 id。"
+            ),
+            args_model=ReadKnowledgeNoteArgs,
+            handler=_read_knowledge_note,
+            permission="document:read",
         ),
     )
 }
