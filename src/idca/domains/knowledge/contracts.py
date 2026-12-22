@@ -486,3 +486,90 @@ class KnowledgeAskRead(BaseModel):
     citations: list[KnowledgeCitationRead] = Field(default_factory=list)
     retrieved_count: int = 0
     degraded_reason: str = ""
+
+
+# ---------------------------------------------------------------------------
+# 本地优先总知识库 / 分知识库（CR-395）
+#
+# 总知识库 = 账号目录；分知识库 = 账号目录下的子文件夹（登记在 knowledge_local_bases）。
+# 笔记类型沿用上面的 KnowledgeNoteSummary / Detail / List / Import / Search / Ask。
+# ---------------------------------------------------------------------------
+
+LOCAL_STORAGE_MODE = "local-first"
+DEFAULT_LOCAL_BASE_NAME = "默认知识库"
+LOCAL_ASK_ENGINE = "local-extractive"
+LOCAL_RAG_PROMPT_VERSION = "local-rag-v1"
+LOCAL_ASK_DEGRADED_REASON = "本地知识库仅在本机检索，不调用云端模型"
+
+
+class LocalBaseCreate(BaseModel):
+    """新建分知识库：默认本地、不同步；`sync_enabled=true` 时同时建云端副本并镜像。"""
+
+    name: str
+    description: str | None = None
+    sync_enabled: bool = False
+
+
+class LocalBaseUpdate(BaseModel):
+    """更新分知识库：显式传入的字段才生效；`sync_enabled` 切换同步开关。"""
+
+    name: str | None = None
+    description: str | None = None
+    sync_enabled: bool | None = None
+
+
+class LocalBaseRead(BaseModel):
+    """分知识库（本地登记 + 实时统计）。"""
+
+    id: str
+    name: str
+    description: str = ""
+    dir_name: str
+    sync_enabled: bool = False
+    last_synced_at: datetime | None = None
+    sync_error: str = ""
+    note_count: int = 0
+    char_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class LocalBaseListRead(BaseModel):
+    items: list[LocalBaseRead] = Field(default_factory=list)
+
+
+class LocalWorkspaceRead(BaseModel):
+    """`GET /workspace/bases`：总知识库（账号目录）+ 分知识库列表。"""
+
+    items: list[LocalBaseRead] = Field(default_factory=list)
+    root: str
+    account_dir: str
+    storage_mode: str = LOCAL_STORAGE_MODE
+    # 已开启同步 / 仅本地的分知识库数量
+    synced_count: int = 0
+    local_count: int = 0
+    default_base_name: str = DEFAULT_LOCAL_BASE_NAME
+
+
+class WorkspaceMetaRead(BaseModel):
+    """`GET /workspace/meta`：根路径、账号目录与上限（不暴露笔记内容）。"""
+
+    root: str
+    account_dir: str
+    storage_mode: str = LOCAL_STORAGE_MODE
+    default_base_name: str = DEFAULT_LOCAL_BASE_NAME
+    # 配置中的原始 knowledge_root（相对路径按 cwd 解析为 root）
+    root_configured: str = "knowledge"
+    limits: dict[str, int] = Field(default_factory=dict)
+
+
+class LocalPullRead(BaseModel):
+    """`POST /workspace/bases/{id}/pull`：从云端副本恢复本地的计数摘要。"""
+
+    base: LocalBaseRead
+    # 云端有而本地缺 → 新建的笔记数
+    created: int = 0
+    # 云端与本地同名 → 覆盖本地文件的笔记数
+    overwritten: int = 0
+    # 本地独有（云端没有）→ 保留的笔记数
+    kept_local: int = 0

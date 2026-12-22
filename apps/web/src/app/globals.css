@@ -161,7 +161,7 @@ a:focus-visible,
   }
 }
 
-/* 程序级开屏（CR-395）：使用 public/splash-wave.html 的 V3 浪花字符动画，
+/* 程序级开屏：使用 public/splash-wave.html 的 V5 像素浪花动画（CR-397，5s），
    只在 RootLayout 初次加载时覆盖全屏；不参与路由切换。 */
 .app-boot-splash {
   position: fixed;

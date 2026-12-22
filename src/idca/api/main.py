@@ -21,6 +21,7 @@ from idca.api.routers import (
     health,
     incidents,
     knowledge,
+    knowledge_workspace,
     law,
     open_api,
     open_api_logs,
@@ -151,6 +152,7 @@ def create_app() -> FastAPI:
     app.include_router(ui_preferences.router, prefix="/api/v1")
     app.include_router(assistant.router, prefix="/api/v1")
     app.include_router(knowledge.router, prefix="/api/v1")
+    app.include_router(knowledge_workspace.router, prefix="/api/v1")
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(reviews.router, prefix="/api/v1")
     app.include_router(product_reviews.router, prefix="/api/v1")

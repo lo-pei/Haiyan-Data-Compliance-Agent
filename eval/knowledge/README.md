@@ -77,6 +77,6 @@
 - **小样本、合成语料**：10 篇笔记 / 16 题，仅用于回归与冒烟，不能当成真实业务准确率或模型榜；问题与笔记同源，存在一定措辞重叠，结果偏乐观。
 - **关键词代理**：`expected_terms` 只检查关键词组是否出现，不能证明语义正确；同义改写、否定句、跨句推理可能误判；`forbidden_terms` 也只是抽样探针。
 - **真实模型未验收**：本机缺少 `IDCA_LLM_API_KEY`；LLM 链路用本地桩验证，真实模型的质量、拒答稳定性、延迟与成本需要在有密钥的环境运行本脚本后记录。
-- **只覆盖云端 `/knowledge/ask`**：不覆盖本地文件夹知识库的前端检索、不覆盖 `/search`、助手工具（CR-387）、写入 / 历史 / 双链；`/ask` 使用全局 `IDCA_LLM_*`，无知识库级模型开关。
+- **只覆盖旧云端 `/api/v1/knowledge/.../ask`**：不覆盖 CR-397 的本地优先工作区（`/api/v1/knowledge/workspace/.../ask` 为本机摘录式、不调用模型；其笔记来自安装目录文件）；也不覆盖 `/search`、助手工具（CR-387）、写入 / 历史 / 双链。旧云端 `/ask` 使用全局 `IDCA_LLM_*`，无知识库级模型开关。
 - **每次运行创建 / 删除一个临时知识库**：会在该账号留下审计事件（`knowledge_base_created/note_imported/base_deleted` 与 `knowledge_question_answered`，只含元数据）；`--keep-kb` 会保留知识库供排查，需手工删除。
 - **未接入 CI**：需要先启动后端与可用账号；纯函数与 HTTP 冒烟测试可进 CI（`tests/test_knowledge_rag_eval.py`），完整 runner 仍是手动 / 发版前执行。

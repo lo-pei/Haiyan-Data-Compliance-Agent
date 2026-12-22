@@ -36,6 +36,8 @@ data/
 uploads/
 tmp/
 var/
+# 本地优先知识库（每账号总知识库 / 分知识库 Markdown 文件；不入库）
+knowledge/
 
 # 编辑器与系统
 .idea/

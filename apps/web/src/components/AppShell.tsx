@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import AccountSettings from "@/components/AccountSettings";
-import PersonalizeModal from "@/components/PersonalizeModal";
 import { TooltipHint } from "@/components/TooltipHint";
 import TopBar from "@/components/TopBar";
 import {
@@ -51,7 +50,6 @@ const WORKFLOW_KEYS = [
 const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
-const OPEN_API_ROLES = ["platform_admin", "tenant_admin", "auditor"];
 
 const PROJECT_STORAGE_KEY = "idca.projects.v1";
 const SIDEBAR_WIDTH_STORAGE_KEY = "idca.sidebarWidth";
@@ -79,6 +77,70 @@ function persistStoredProjects(names: string[]): void {
   } catch {
     // 本机存储不可用时仅当前页面生效
   }
+}
+
+// CR-398：AppShell 目前由各页面独立挂载，路由切换会重建整个侧栏。
+// 用一个模块级快照保留跨页面的侧栏数据/宽度/滚动位置，避免重建时模块项、最近对话
+// 逐个补回造成的闪现与跳动；登录/退出时按 user.id 隔离，换账号不会复用旧数据。
+type SidebarMemory = {
+  userId: string | null;
+  user: User | null;
+  quota: AccountQuota | null;
+  recentSessions: AssistantSessionSummary[];
+  storedProjects: string[];
+  sidebarCollapsed: boolean | null;
+  sidebarWidth: number | null;
+  projectOpen: boolean | null;
+  projectQuery: string;
+  activeProject: string | null;
+  scrollTop: number;
+};
+
+const sidebarMemory: SidebarMemory = {
+  userId: null,
+  user: null,
+  quota: null,
+  recentSessions: [],
+  storedProjects: [],
+  sidebarCollapsed: null,
+  sidebarWidth: null,
+  projectOpen: null,
+  projectQuery: "",
+  activeProject: null,
+  scrollTop: 0,
+};
+
+function sidebarMemoryUser(): User | null {
+  try {
+    const current = getUser();
+    // 正常登录会把 user 写入 localStorage；若页面由测试/嵌入环境直接调登录接口，
+    // 同一 SPA 会话内仍可用内存快照（logout 会清空，换账号时 id 不一致则不复用）。
+    if (
+      sidebarMemory.userId &&
+      (!current || current.id === sidebarMemory.userId)
+    ) {
+      return sidebarMemory.user ?? current;
+    }
+  } catch {
+    // localStorage 不可用时视作无缓存
+  }
+  return null;
+}
+
+function cachedForSidebarUser<T>(value: T, fallback: T): T {
+  return sidebarMemoryUser() ? value : fallback;
+}
+
+function resetSidebarMemory(): void {
+  sidebarMemory.userId = null;
+  sidebarMemory.user = null;
+  sidebarMemory.quota = null;
+  sidebarMemory.recentSessions = [];
+  sidebarMemory.storedProjects = [];
+  sidebarMemory.projectOpen = null;
+  sidebarMemory.projectQuery = "";
+  sidebarMemory.activeProject = null;
+  sidebarMemory.scrollTop = 0;
 }
 
 function Icon({
@@ -321,16 +383,10 @@ function QuotaBalance({ quota }: { quota: AccountQuota | null }) {
 function AccountMenu({
   onLogout,
   onOpenAccountSettings,
-  onOpenPersonalize,
-  canManage,
-  canOpenApi,
   className,
 }: {
   onLogout: () => void;
   onOpenAccountSettings: () => void;
-  onOpenPersonalize: () => void;
-  canManage: boolean;
-  canOpenApi: boolean;
   className: string;
 }) {
   const item =
@@ -343,32 +399,6 @@ function AccountMenu({
       <button type="button" role="menuitem" onClick={onOpenAccountSettings} className={item}>
         <Icon name="user" className="h-3 w-3 text-ink-muted" />
         账号设置
-      </button>
-      <Link href="/preferences" role="menuitem" className={item}>
-        <Icon name="settings" className="h-3 w-3 text-ink-muted" />
-        偏好设置
-      </Link>
-      {canManage ? (
-        <Link href="/users" role="menuitem" className={item}>
-          <Icon name="users" className="h-3 w-3 text-ink-muted" />
-          用户管理
-        </Link>
-      ) : null}
-      {canManage ? (
-        <Link href="/settings" role="menuitem" className={item}>
-          <Icon name="settings" className="h-3 w-3 text-ink-muted" />
-          平台设置
-        </Link>
-      ) : null}
-      {canOpenApi ? (
-        <Link href="/open-api" role="menuitem" className={item}>
-          <Icon name="key" className="h-3 w-3 text-ink-muted" />
-          开放接口
-        </Link>
-      ) : null}
-      <button type="button" role="menuitem" onClick={onOpenPersonalize} className={item}>
-        <Icon name="palette" className="h-3 w-3 text-ink-muted" />
-        个性化
       </button>
       <div className="my-1 border-t border-line" />
       <button
@@ -391,28 +421,48 @@ export default function AppShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => sidebarMemoryUser());
   // 侧边栏「项目 / 最近」：会话里的 project 字段 + 本机新建的项目名
-  const [recentSessions, setRecentSessions] = useState<AssistantSessionSummary[]>([]);
-  const [storedProjects, setStoredProjects] = useState<string[]>([]);
-  const [projectOpen, setProjectOpen] = useState(true);
+  const [recentSessions, setRecentSessions] = useState<AssistantSessionSummary[]>(() =>
+    cachedForSidebarUser<AssistantSessionSummary[]>(sidebarMemory.recentSessions, []),
+  );
+  const [storedProjects, setStoredProjects] = useState<string[]>(() =>
+    cachedForSidebarUser<string[]>(sidebarMemory.storedProjects, []),
+  );
+  const [projectOpen, setProjectOpen] = useState(() =>
+    sidebarMemoryUser() ? (sidebarMemory.projectOpen ?? true) : true,
+  );
   const [projectFilterOpen, setProjectFilterOpen] = useState(false);
-  const [projectQuery, setProjectQuery] = useState("");
-  const [activeProject, setActiveProject] = useState<string | null>(null);
+  const [projectQuery, setProjectQuery] = useState(() =>
+    cachedForSidebarUser(sidebarMemory.projectQuery, ""),
+  );
+  const [activeProject, setActiveProject] = useState<string | null>(() =>
+    cachedForSidebarUser<string | null>(sidebarMemory.activeProject, null),
+  );
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectError, setNewProjectError] = useState("");
   // 账号区（CR-357）：下拉菜单、账号设置弹窗、剩余额度环
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [quota, setQuota] = useState<AccountQuota | null>(null);
+  const [quota, setQuota] = useState<AccountQuota | null>(() =>
+    cachedForSidebarUser<AccountQuota | null>(sidebarMemory.quota, null),
+  );
   // 侧边栏收起（CR-361）：左上角按钮切换，状态存本机 localStorage
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => sidebarMemory.sidebarCollapsed ?? false,
+  );
   // 侧边栏宽度（CR-395）：拖拽右缘调整，宽度存本机 localStorage
-  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH);
+  const [sidebarWidth, setSidebarWidth] = useState(
+    () => sidebarMemory.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH,
+  );
   const [resizingSidebar, setResizingSidebar] = useState(false);
-  // 个性化弹窗（CR-364）；文档库为独立页面 /library
-  const [personalizeOpen, setPersonalizeOpen] = useState(false);
+  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
+  // 用稳定回调在重建的提交阶段恢复滚动位置（早于浏览器绘制，避免先回顶再跳回）。
+  const restoreSidebarScroll = useCallback((node: HTMLDivElement | null) => {
+    sidebarScrollRef.current = node;
+    if (node) node.scrollTop = sidebarMemory.scrollTop;
+  }, []);
 
   // 个人设置中心（CR-384）：主题 / 字号 / 链接方式全站应用；localStorage 只做首屏缓存
   useEffect(() => {
@@ -434,24 +484,59 @@ export default function AppShell({
 
   useEffect(() => {
     try {
-      if (window.localStorage.getItem("idca.sidebarCollapsed") === "1") {
-        setSidebarCollapsed(true);
-      }
+      const storedCollapsed =
+        window.localStorage.getItem("idca.sidebarCollapsed") === "1";
+      sidebarMemory.sidebarCollapsed = storedCollapsed;
+      setSidebarCollapsed((previous) =>
+        previous === storedCollapsed ? previous : storedCollapsed,
+      );
       const storedWidth = Number(
         window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY),
       );
       if (Number.isFinite(storedWidth) && storedWidth > 0) {
-        setSidebarWidth(
-          Math.min(
-            SIDEBAR_MAX_WIDTH,
-            Math.max(SIDEBAR_MIN_WIDTH, Math.round(storedWidth)),
-          ),
+        const nextWidth = Math.min(
+          SIDEBAR_MAX_WIDTH,
+          Math.max(SIDEBAR_MIN_WIDTH, Math.round(storedWidth)),
         );
+        sidebarMemory.sidebarWidth = nextWidth;
+        setSidebarWidth((previous) => (previous === nextWidth ? previous : nextWidth));
+      } else {
+        sidebarMemory.sidebarWidth = SIDEBAR_DEFAULT_WIDTH;
       }
     } catch {
       // 本机存储不可用时忽略
     }
   }, []);
+
+  // 跨页面保留侧栏快照：路由切换导致 AppShell 重建时，首帧即可渲染上一页的
+  // 模块列表 / 最近对话 / 宽度 / 滚动位置，不再先空后满。
+  useEffect(() => {
+    if (!user) return;
+    sidebarMemory.user = user;
+    sidebarMemory.userId = user.id;
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    sidebarMemory.quota = quota;
+  }, [quota, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    sidebarMemory.recentSessions = recentSessions;
+  }, [recentSessions, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    sidebarMemory.storedProjects = storedProjects;
+  }, [storedProjects, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    sidebarMemory.projectOpen = projectOpen;
+    sidebarMemory.projectQuery = projectQuery;
+    sidebarMemory.activeProject = activeProject;
+  }, [activeProject, projectOpen, projectQuery, user]);
 
   function toggleSidebar() {
     setSidebarCollapsed((prev) => {
@@ -461,6 +546,7 @@ export default function AppShell({
       } catch {
         // 本机存储不可用时忽略
       }
+      sidebarMemory.sidebarCollapsed = next;
       return next;
     });
   }
@@ -479,6 +565,7 @@ export default function AppShell({
 
   function applySidebarWidth(value: number) {
     const next = clampSidebarWidth(value);
+    sidebarMemory.sidebarWidth = next;
     setSidebarWidth(next);
     persistSidebarWidth(next);
   }
@@ -545,17 +632,30 @@ export default function AppShell({
 
   useEffect(() => {
     const cached = getUser();
-    setUser(cached);
+    const memoryUser = sidebarMemoryUser();
+    const knownUser = cached ?? memoryUser;
+    if (knownUser) {
+      setUser((previous) => (previous?.id === knownUser.id ? previous : knownUser));
+    }
     // 本地缓存缺失但 Cookie 仍有效时补一次，避免导航与用户名显示为空
     if (!cached) {
       void fetchMe()
-        .then(setUser)
+        .then((next) => {
+          setUser(next);
+          sidebarMemory.user = next;
+          sidebarMemory.userId = next.id;
+        })
         .catch(() => undefined);
     }
     // 账号设置页保存显示名后，侧栏即时刷新
     const onUserUpdated = () => {
       const next = getUser();
-      if (next) setUser(next);
+      if (next) {
+        setUser(next);
+      } else {
+        setUser(null);
+        resetSidebarMemory();
+      }
     };
     window.addEventListener("idca:user-updated", onUserUpdated);
     return () => window.removeEventListener("idca:user-updated", onUserUpdated);
@@ -594,9 +694,6 @@ export default function AppShell({
   }, [newProjectOpen]);
 
   const roles = user?.roles ?? [];
-  const canManage =
-    Boolean(user?.is_superuser) ||
-    roles.some((role) => role === "tenant_admin" || role === "platform_admin");
   const canReadAssets =
     Boolean(user?.is_superuser) ||
     roles.some((role) => ASSET_ROLES.includes(role));
@@ -605,8 +702,6 @@ export default function AppShell({
   const canUseWorkflow =
     Boolean(user?.is_superuser) ||
     roles.some((role) => WORKFLOW_ROLES.includes(role));
-  const canOpenApi =
-    Boolean(user?.is_superuser) || roles.some((role) => OPEN_API_ROLES.includes(role));
 
   const modules = MODULES.filter((item) => {
     if (item.key === "assets") return canReadAssets;
@@ -643,6 +738,7 @@ export default function AppShell({
   async function logout() {
     await signOut();
     clearSession();
+    resetSidebarMemory();
     router.replace("/login");
   }
 
@@ -735,9 +831,6 @@ export default function AppShell({
             <Link href="/account" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
               账号设置
             </Link>
-            <Link href="/preferences" className="block rounded-control px-2 py-1.5 text-xs text-ink hover:bg-accent-weak">
-              偏好设置
-            </Link>
             <button
               type="button"
               onClick={() => void logout()}
@@ -795,7 +888,13 @@ export default function AppShell({
           <SideRow href="/plugins" label="插件" icon="plugins" active={active === "plugins"} />
         </div>
 
-        <div className="mt-3 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 pb-3">
+        <div
+          ref={restoreSidebarScroll}
+          onScroll={(event) => {
+            sidebarMemory.scrollTop = event.currentTarget.scrollTop;
+          }}
+          className="mt-3 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 pb-3"
+        >
           <div className="flex items-center justify-between px-1.5">
             <button
               type="button"
@@ -1021,12 +1120,6 @@ export default function AppShell({
                     setAccountOpen(false);
                     setAccountModalOpen(true);
                   }}
-                  onOpenPersonalize={() => {
-                    setAccountOpen(false);
-                    setPersonalizeOpen(true);
-                  }}
-                  canManage={canManage}
-                  canOpenApi={canOpenApi}
                   className="absolute bottom-full left-0 mb-1.5"
                 />
               </>
@@ -1152,16 +1245,15 @@ export default function AppShell({
               </button>
             </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-3">
-              <AccountSettings variant="modal" />
+              <AccountSettings
+                variant="modal"
+                onNavigate={() => setAccountModalOpen(false)}
+              />
             </div>
           </div>
         </div>
       ) : null}
 
-      {/* 个性化弹窗（CR-364） */}
-      {personalizeOpen ? (
-        <PersonalizeModal onClose={() => setPersonalizeOpen(false)} />
-      ) : null}
     </div>
   );
 }

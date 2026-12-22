@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # 开发默认 SQLite；生产由环境变量指向 postgresql+asyncpg://
     database_url: str = "sqlite+aiosqlite:///./var/idca.db"
     storage_root: Path = Path("./var/storage")
+    # 本地优先知识库总根目录：<knowledge_root>/<tenant_id>/<user_id>/<分知识库目录>/
+    # 默认随软件安装根（仓库根 / Docker 的 /app）；相对路径按进程 cwd 解析为绝对路径
+    knowledge_root: Path = Path("./knowledge")
     max_upload_mb: int = 200
     # 单租户整改附件总空间上限（MB），0 表示不限制
     remediation_attachment_quota_mb: int = 500

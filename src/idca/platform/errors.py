@@ -99,6 +99,14 @@ class KnowledgeConflictError(AppError):
     message = "笔记已被其他设备修改，请刷新后重试"
 
 
+class KnowledgeSyncError(AppError):
+    """本地分知识库手动同步失败：502，本地文件不回滚，sync_error 记录原因供重试。"""
+
+    code = 1013
+    status_code = 502
+    message = "同步知识库到云端失败，请稍后重试"
+
+
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     response = UTF8JSONResponse(
         status_code=exc.status_code,

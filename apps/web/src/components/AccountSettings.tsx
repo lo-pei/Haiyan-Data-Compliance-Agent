@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { PersonalizeSettings } from "@/components/PersonalizeModal";
 import {
   ApiError,
   changePassword,
@@ -19,6 +20,7 @@ const ACCOUNT_TABS = [
   { id: "profile", label: "基本资料" },
   { id: "security", label: "登录与安全" },
   { id: "preferences", label: "助手偏好" },
+  { id: "more", label: "更多设置" },
   { id: "privacy", label: "隐私政策" },
   { id: "terms", label: "使用条款" },
 ] as const;
@@ -85,7 +87,13 @@ function renderAvatar(draft: CropDraft): Promise<string> {
   });
 }
 
-export default function AccountSettings({ variant = "page" }: { variant?: "page" | "modal" }) {
+export default function AccountSettings({
+  variant = "page",
+  onNavigate,
+}: {
+  variant?: "page" | "modal";
+  onNavigate?: () => void;
+}) {
   const modal = variant === "modal";
   const card = "";
   const sectionTitle = "sr-only";
@@ -606,50 +614,72 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
     </section>
   );
 
-  const adminSection =
-    !modal && (canManage || canOpenApi) ? (
-      <section className="mt-6 border border-line rounded-card shadow-card bg-surface px-5 py-5">
-        <h2 className="font-serif text-lg text-ink">管理中心</h2>
-        <p className="mt-1 text-xs text-ink-muted">
-          管理类功能收纳在账号设置中：用户管理、平台设置与开放接口仅对相应管理员角色可见。
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          {canManage ? (
-            <Link
-              href="/users"
-              className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
-            >
-              <div className="text-sm text-ink">用户管理</div>
-              <div className="mt-1 text-xs text-ink-muted">
-                新建用户、分配角色、启停账号、重置密码
-              </div>
-            </Link>
-          ) : null}
-          {canManage ? (
-            <Link
-              href="/settings"
-              className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
-            >
-              <div className="text-sm text-ink">平台设置</div>
-              <div className="mt-1 text-xs text-ink-muted">
-                报告抬头、分级矩阵、通知模板与审批组
-              </div>
-            </Link>
-          ) : null}
-          {canOpenApi ? (
-            <Link
-              href="/open-api"
-              className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
-            >
-              <div className="text-sm text-ink">开放接口</div>
-              <div className="mt-1 text-xs text-ink-muted">
-                API Key 管理、限流配额与请求流水
-              </div>
-            </Link>
-          ) : null}
+  const moreSection = (
+    <section>
+      <h2 className="sr-only">更多设置</h2>
+      <p className="mt-1 text-xs text-ink-muted">
+        偏好设置、个性化与管理员入口集中在这里；管理员入口仅对相应角色显示。
+      </p>
+      <div className="mt-4 space-y-4">
+        <Link
+          href="/preferences"
+          onClick={onNavigate}
+          className="block rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+        >
+          <div className="text-sm text-ink">偏好设置</div>
+          <div className="mt-1 text-xs text-ink-muted">
+            主题 / 强调色、对话字号、链接打开方式、工具内容注入防护
+          </div>
+        </Link>
+        <div className="rounded-control border border-line px-4 py-3">
+          <PersonalizeSettings />
         </div>
-      </section>
-    ) : null;
+        {canManage || canOpenApi ? (
+          <>
+            <h3 className="font-serif text-base text-ink">管理中心</h3>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {canManage ? (
+                <Link
+                  href="/users"
+                  onClick={onNavigate}
+                  className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+                >
+                  <div className="text-sm text-ink">用户管理</div>
+                  <div className="mt-1 text-xs text-ink-muted">
+                    新建用户、分配角色、启停账号、重置密码
+                  </div>
+                </Link>
+              ) : null}
+              {canManage ? (
+                <Link
+                  href="/settings"
+                  onClick={onNavigate}
+                  className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+                >
+                  <div className="text-sm text-ink">平台设置</div>
+                  <div className="mt-1 text-xs text-ink-muted">
+                    报告抬头、分级矩阵、通知模板与审批组
+                  </div>
+                </Link>
+              ) : null}
+              {canOpenApi ? (
+                <Link
+                  href="/open-api"
+                  onClick={onNavigate}
+                  className="rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
+                >
+                  <div className="text-sm text-ink">开放接口</div>
+                  <div className="mt-1 text-xs text-ink-muted">
+                    API Key 管理、限流配额与请求流水
+                  </div>
+                </Link>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
 
   const cropDialog = crop ? (
     <div
@@ -923,9 +953,11 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
       ? profileSection
       : tab === "security"
         ? passwordSection
-        : tab === "preferences"
-          ? prefsSection
-          : tab === "privacy"
+          : tab === "preferences"
+            ? prefsSection
+            : tab === "more"
+              ? moreSection
+            : tab === "privacy"
             ? privacySection
             : termsSection;
 
@@ -961,7 +993,6 @@ export default function AccountSettings({ variant = "page" }: { variant?: "page"
           </div>
         </div>
       </div>
-      {adminSection}
       {cropDialog}
     </>
   );

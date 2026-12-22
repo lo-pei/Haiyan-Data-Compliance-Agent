@@ -1,0 +1,9 @@
+{
+  "name": "IDCA · 智能数据合规",
+  "short_name": "IDCA",
+  "description": "把合规结论做成可举证的证据链",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7f9",
+  "theme_color": "#f7f6f4"
+}

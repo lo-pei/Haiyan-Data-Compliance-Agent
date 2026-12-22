@@ -1,0 +1,13 @@
+{
+  "name": "idca-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IDCA desktop shell around the local web UI",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

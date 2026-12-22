@@ -1,0 +1,165 @@
+# IDCA desktop trial launcher (Windows): start local API/web if needed, then open
+# the app in a dedicated Edge/Chrome app-mode window with its own profile.
+# This is a lightweight desktop window, not an offline installer.
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+$LogDir = Join-Path $Root "var"
+if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+$LogFile = Join-Path $LogDir "desktop-launch.log"
+
+function Write-Log([string]$Message) {
+  $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+  Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
+}
+
+function Test-Url([string]$Url, [int]$TimeoutSec = 2) {
+  try {
+    $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
+    return $response.StatusCode -ge 200 -and $response.StatusCode -lt 500
+  } catch {
+    return $false
+  }
+}
+
+function Test-Port([int]$Port) {
+  $client = $null
+  try {
+    $client = New-Object System.Net.Sockets.TcpClient
+    $async = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
+    if (-not $async.AsyncWaitHandle.WaitOne(800)) { return $false }
+    $client.EndConnect($async)
+    return $true
+  } catch {
+    return $false
+  } finally {
+    if ($client) { $client.Close() }
+  }
+}
+
+function Wait-Url([string]$Url, [int]$TimeoutSeconds = 90) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-Url $Url) { return $true }
+    Start-Sleep -Milliseconds 700
+  }
+  return $false
+}
+
+if (-not ("IdcaDwmWindow" -as [type])) {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class IdcaDwmWindow {
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+  public static int PaintWhite(IntPtr hwnd) {
+    int caption = 0x00F4F6F7; // COLORREF #F7F6F4 (white series)
+    int text = 0x00241B14;    // COLORREF #141B24
+    int border = caption;
+    int hrCaption = DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));
+    int hrText = DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));
+    int hrBorder = DwmSetWindowAttribute(hwnd, 34, ref border, sizeof(int));
+    return hrCaption != 0 ? hrCaption : (hrBorder != 0 ? hrBorder : hrText);
+  }
+}
+"@
+}
+
+function Set-AppWindowWhite {
+  $deadline = (Get-Date).AddSeconds(20)
+  while ((Get-Date) -lt $deadline) {
+    $windows = @(Get-Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*IDCA*' })
+    if ($windows.Count -gt 0) {
+      foreach ($window in $windows) {
+        try {
+          $hr = [IdcaDwmWindow]::PaintWhite($window.MainWindowHandle)
+          Write-Log ("Window frame color result: 0x{0:X8}" -f $hr)
+        } catch {
+          Write-Log ("Window frame color failed: " + $_.Exception.Message)
+        }
+      }
+      return
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  Write-Log "Window frame color skipped: IDCA window not found."
+}
+
+$BackendBase = "http://127.0.0.1:8000"
+$FrontendBase = "http://127.0.0.1:3000"
+
+Write-Log "Launch requested."
+
+try {
+  if (-not (Test-Port 8000)) {
+    $Python = Join-Path $Root ".venv\Scripts\python.exe"
+    if (-not (Test-Path -LiteralPath $Python)) {
+      throw "Python venv not found: $Python"
+    }
+    Write-Log "Starting API server..."
+    Start-Process -FilePath $Python `
+      -ArgumentList @("-m", "uvicorn", "idca.api.main:app", "--host", "127.0.0.1", "--port", "8000") `
+      -WorkingDirectory $Root -WindowStyle Hidden | Out-Null
+  } else {
+    Write-Log "API server already running."
+  }
+
+  if (-not (Test-Port 3000)) {
+    $WebDir = Join-Path $Root "apps\web"
+    if (-not (Test-Path -LiteralPath $WebDir)) {
+      throw "Web directory not found: $WebDir"
+    }
+    Write-Log "Starting web dev server..."
+    Start-Process -FilePath "cmd.exe" `
+      -ArgumentList @("/c", "npm run dev") `
+      -WorkingDirectory $WebDir -WindowStyle Hidden | Out-Null
+  } else {
+    Write-Log "Web server already running."
+  }
+
+  if (-not (Wait-Url "$BackendBase/healthz" 90)) {
+    throw "API did not become ready: $BackendBase/healthz"
+  }
+  if (-not (Wait-Url $FrontendBase 150)) {
+    throw "Web did not become ready: $FrontendBase"
+  }
+
+  $ElectronExe = Join-Path $Root "desktop\node_modules\electron\dist\electron.exe"
+  if (Test-Path -LiteralPath $ElectronExe) {
+    Write-Log "Opening Electron desktop window..."
+    Start-Process -FilePath $ElectronExe -ArgumentList @((Join-Path $Root "desktop")) `
+      -WorkingDirectory $Root | Out-Null
+  } else {
+    $Browser = $null
+    foreach ($candidate in @(
+      "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+      "${env:ProgramFiles}\Microsoft\Edge\Application\msedge.exe",
+      "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+      "${env:ProgramFiles}\Google\Chrome\Application\chrome.exe"
+    )) {
+      if ($candidate -and (Test-Path -LiteralPath $candidate)) { $Browser = $candidate; break }
+    }
+    if (-not $Browser) {
+      throw "Electron, Edge and Chrome were not found. Open http://127.0.0.1:3000 in a browser."
+    }
+
+    $ProfileDir = Join-Path $env:LOCALAPPDATA "IDCA\desktop-profile"
+    New-Item -ItemType Directory -Path $ProfileDir -Force | Out-Null
+    Write-Log "Electron not installed; opening Edge/Chrome app window with $Browser"
+    Start-Process -FilePath $Browser -ArgumentList @(
+      "--app=$FrontendBase",
+      "--window-size=1320,900",
+      "--user-data-dir=$ProfileDir",
+      "--no-first-run",
+      "--no-default-browser-check"
+    ) | Out-Null
+  }
+  Set-AppWindowWhite
+  Write-Log "Done."
+  exit 0
+} catch {
+  Write-Log ("ERROR: " + $_.Exception.Message)
+  Write-Host ("IDCA desktop launcher failed: " + $_.Exception.Message)
+  exit 1
+}

@@ -1820,6 +1820,52 @@ class KnowledgeChunk(Base):
     )
 
 
+class KnowledgeLocalBase(Base):
+    """本地优先知识库的分知识库登记（每账号一个总知识库 = 账号目录）。
+
+    - `dir_name` 是账号目录下的子目录名，同账号唯一；真实笔记是磁盘上的 `.md` 文件。
+    - `sync_enabled=True` 时 `knowledge_bases` 存在同 `id` 的云端副本（本地为唯一写源）。
+    - `name` / `dir_name` 的 casefold 唯一性由应用层保证，数据库唯一约束兜底。
+    """
+
+    __tablename__ = "knowledge_local_bases"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "user_id", "name", name="uq_knowledge_local_bases_owner_name"
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "user_id",
+            "dir_name",
+            name="uq_knowledge_local_bases_owner_dir",
+        ),
+        Index(
+            "ix_knowledge_local_bases_owner_updated",
+            "tenant_id",
+            "user_id",
+            "updated_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(200), default="")
+    dir_name: Mapped[str] = mapped_column(String(120))
+    sync_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sync_error: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class AssistantSkill(Base):
     """用户级对话技能（CR-382）：自定义云端技能与内置技能启停覆盖。
 

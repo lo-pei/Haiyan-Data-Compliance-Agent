@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { CLOSE_PROGRAM_EVENT } from "@/lib/programLifecycle";
 
 // 程序级开屏/退场（CR-395）：
-// 1) 开启程序：播放参考页 V3 浪花字符动画（public/splash-wave.html，完整 9s），结束后直接露出版面；
+// 1) 开启程序：播放用户提供的 V5 像素浪花动画（public/splash-wave.html，完整 5s），结束后直接露出版面；
 // 2) 关闭程序：由「退出程序」入口触发——整页向中心凝缩为黑点 → 闪光 → 尝试 window.close()；
 // 3) 其余路由切换 / 退出登录 / 刷新之后的普通交互不播任何开屏或退场动画。
 type SplashPhase = "boot" | "idle" | "closing" | "flash" | "closed";
 
-const BOOT_MS = 9000;
+const BOOT_MS = 5000;
 const REDUCED_BOOT_MS = 240;
 const CLOSE_SHRINK_MS = 380;
 const CLOSE_FLASH_MS = 260;
@@ -19,7 +19,7 @@ export default function AppSplash() {
   const [phase, setPhase] = useState<SplashPhase>("boot");
   const timersRef = useRef<number[]>([]);
 
-  // 开启程序：浪花字符动画完整播放 9s 后卸载（reduced-motion 只做极短停留）。
+  // 开启程序：V5 像素浪花动画完整播放 5s 后卸载（reduced-motion 只做极短停留）。
   useEffect(() => {
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const timer = window.setTimeout(

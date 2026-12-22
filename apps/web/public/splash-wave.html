@@ -15,20 +15,20 @@ const c = document.getElementById('c');
 const ctx = c.getContext('2d');
 let W, H;
 
-const DURATION = 9.0;
-const CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ{}[]<>/\\|+-*=#%&@$';
+const DURATION = 5.0;
 const start = performance.now();
 
 // 字符网格：小而密
-const FS = 10, CW = 7.6, CH = 10.4;
-const FONT = `${FS}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+// 像素点网格：点距与点径
+const PITCH = 5.0, DOT = 2.6;
 
 let cols = 0, rows = 0;
-let charCanvas = null;   // 静态字符层（一次性绘制）
+let charCanvas = null;   // 静态点阵层（一次性绘制）
 let maskCanvas = null;   // 每帧更新的亮度/颜色遮罩
 let maskCtx = null, maskData = null;
 let foamCanvas = null, foamCtx = null, foamData = null;
-let charIdx = null;      // 每格字符序号
+let patchGrid = null;    // 浪块缓存（每两帧更新一次）
+let frameNo = 0;
 
 function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
 function smoothstep(a, b, x){
@@ -75,17 +75,15 @@ function vnoise(x, y){
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-// 细碎浪花：浪块上破碎的泡沫（单格粒度）+ 四散的飞沫
+// 细碎浪花：细颗粒泡沫 + 碎裂边缘的飞沫
 function foamField(i, j, t, patch){
-  // 单格粒度的碎泡沫：每格独立闪烁，形成细碎颗粒
-  const grain = vnoise(i * 1.9 - t * 0.9, j * 2.05 + t * 0.8);
-  // 飞沫：碎裂边缘溅出的亮点
-  const f2 = vnoise(i * 1.55 + t * 0.85, j * 1.68 - t * 0.72);
+  // 单格粒度的碎泡沫：更细，闪烁更快
+  const grain = vnoise(i * 2.6 - t * 0.9, j * 2.8 + t * 0.8);
 
-  const core = smoothstep(0.42, 0.70, patch) * smoothstep(0.35, 0.66, grain);
-  const spray = smoothstep(0.70, 0.88, f2) * (0.25 + 0.75 * patch);
+  const core = smoothstep(0.48, 0.76, patch) * smoothstep(0.34, 0.64, grain);
+  const spray = smoothstep(0.78, 0.92, grain * 0.65 + patch * 0.35) * (0.20 + 0.80 * patch);
 
-  return clamp(core + spray * 0.6, 0, 1);
+  return clamp(core + spray * 0.45, 0, 1);
 }
 
 function resize(){
@@ -96,29 +94,20 @@ function resize(){
   c.style.width = W + 'px';
   c.style.height = H + 'px';
 
-  cols = Math.ceil(W / CW);
-  rows = Math.ceil(H / CH);
+  cols = Math.ceil(W / PITCH);
+  rows = Math.ceil(H / PITCH);
 
-  // 每格固定字符，排列稳定
-  charIdx = new Uint8Array(cols * rows);
-  for (let j = 0; j < rows; j++){
-    for (let i = 0; i < cols; i++){
-      charIdx[j * cols + i] = (i * 7 + j * 13 + ((i * j) % 5)) % CHARS.length;
-    }
-  }
-
-  // 静态字符层：白色字符，之后用遮罩调亮度与颜色
+  // 静态点阵层：白色小方点，之后用遮罩调亮度与颜色
   charCanvas = document.createElement('canvas');
   charCanvas.width = W;
   charCanvas.height = H;
   const g = charCanvas.getContext('2d');
-  g.font = FONT;
-  g.textBaseline = 'top';
   g.fillStyle = '#ffffff';
+  const off = (PITCH - DOT) / 2;
   for (let j = 0; j < rows; j++){
-    const y = j * CH;
+    const y = j * PITCH + off;
     for (let i = 0; i < cols; i++){
-      g.fillText(CHARS[charIdx[j * cols + i]], i * CW, y);
+      g.fillRect(i * PITCH + off, y, DOT, DOT);
     }
   }
 
@@ -128,6 +117,8 @@ function resize(){
   maskCanvas.height = rows;
   maskCtx = maskCanvas.getContext('2d');
   maskData = maskCtx.createImageData(cols, rows);
+  patchGrid = new Float32Array(cols * rows);
+  frameNo = 0;
 
   // 只含泡沫的柔光层：放大后叠加，形成有体积感的浪花
   foamCanvas = document.createElement('canvas');
@@ -166,16 +157,26 @@ function draw(){
   const d = maskData.data;
   let k = 0;
   for (let j = 0; j < rows; j++){
-    const y = j * CH;
+    const y = j * PITCH;
     for (let i = 0; i < cols; i++){
-      const x = i * CW;
+      const x = i * PITCH;
 
-      // 浪块（成片泡沫出现的大范围区域）与细碎泡沫
-      const patch = vnoise(i * 0.100 + elapsed * 0.050, j * 0.300 - elapsed * 0.040);
-      const foam = foamField(i, j, elapsed, patch);
+      // 浪块（成片泡沫出现的大范围区域）：每两帧更新一次以提速
+      const cellIdx = j * cols + i;
+      let patch;
+      if (frameNo % 2 === 0){
+        patch = vnoise(i * 0.170 + elapsed * 0.050, j * 0.520 - elapsed * 0.040);
+        patchGrid[cellIdx] = patch;
+      } else {
+        patch = patchGrid[cellIdx];
+      }
+      // 浪块之外不起泡，直接跳过细碎噪声计算
+      const foam = patch > 0.42 ? foamField(i, j, elapsed, patch) : 0;
 
       // 亮度：字符底色很暗，泡沫处突然变亮
-      let L = 0.05 + 0.04 * patch + foam * 1.12;
+      // 亮度随进度持续上升，最后整体变白
+      const baseL = 0.05 + 0.95 * Math.pow(p, 0.9);
+      let L = baseL + 0.03 * patch + foam * 1.05;
 
       const sh = inShield(x, y, cx, cy, s);
       const ck = inCheck(x, y, cx, cy, s);
@@ -183,18 +184,29 @@ function draw(){
       if (sh) L += 0.06 * breath;
       if (ck) L += 0.16 * breath;
 
-      L = clamp(L, 0.02, 0.99);
+      L = clamp(L, 0.02, 0.995);
 
-      // 白灰黑 → 蓝：字符偏灰，泡沫偏白，随时间整体转蓝
-      const cr = 150 * (1 - blueMix) + 66 * blueMix;
-      const cg = 156 * (1 - blueMix) + 128 * blueMix;
-      const cb = 162 * (1 - blueMix) + 236 * blueMix;
+      // 白灰黑 → 蓝 → 全白：亮度与色彩随进度一起推进
+      const blueHump = smoothstep(0.12, 0.62, p) * (1 - smoothstep(0.78, 1.0, p));
+      const whiten = smoothstep(0.55, 0.98, p);
 
-      const fr = 238 * (1 - blueMix) + 196 * blueMix;
-      const fg = 242 * (1 - blueMix) + 216 * blueMix;
-      const fb = 247 * (1 - blueMix) + 255 * blueMix;
+      const cr0 = 150 * (1 - blueHump) + 70 * blueHump;
+      const cg0 = 156 * (1 - blueHump) + 132 * blueHump;
+      const cb0 = 162 * (1 - blueHump) + 240 * blueHump;
 
-      const m = clamp(0.12 + 0.88 * foam, 0, 1);
+      const fr0 = 238 * (1 - blueHump) + 172 * blueHump;
+      const fg0 = 242 * (1 - blueHump) + 212 * blueHump;
+      const fb0 = 247 * (1 - blueHump) + 255 * blueHump;
+
+      const cr = cr0 + (255 - cr0) * whiten;
+      const cg = cg0 + (255 - cg0) * whiten;
+      const cb = cb0 + (255 - cb0) * whiten;
+
+      const fr = fr0 + (255 - fr0) * whiten;
+      const fg = fg0 + (255 - fg0) * whiten;
+      const fb = fb0 + (255 - fb0) * whiten;
+
+      const m = clamp(0.10 + 0.90 * foam, 0, 1);
 
       d[k++] = (cr + (fr - cr) * m) * L;
       d[k++] = (cg + (fg - cg) * m) * L;
@@ -210,20 +222,33 @@ function draw(){
     }
   }
   maskCtx.putImageData(maskData, 0, 0);
+  frameNo++;
   foamCtx.putImageData(foamData, 0, 0);
 
   // 3) 遮罩与字符相乘：每格对齐自己的亮度，泡沫是清晰的碎点
   ctx.globalCompositeOperation = 'multiply';
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(maskCanvas, 0, 0, cols, rows, 0, 0, cols * CW, rows * CH);
+  ctx.drawImage(maskCanvas, 0, 0, cols, rows, 0, 0, cols * PITCH, rows * PITCH);
 
   // 4) 泡沫柔光：只把泡沫放大叠加，形成透亮的浪花
   ctx.globalCompositeOperation = 'lighter';
   ctx.imageSmoothingEnabled = true;
   ctx.globalAlpha = 0.5;
-  ctx.drawImage(foamCanvas, 0, 0, cols, rows, 0, 0, cols * CW, rows * CH);
+  ctx.drawImage(foamCanvas, 0, 0, cols, rows, 0, 0, cols * PITCH, rows * PITCH);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
+
+  // 5) 结尾：整屏冲白，然后渐隐
+  const flood = smoothstep(0.55, 0.78, p);
+  if (flood > 0){
+    ctx.fillStyle = `rgba(255,255,255,${flood})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  const fade = smoothstep(0.88, 1.0, p);
+  if (fade > 0){
+    ctx.fillStyle = `rgba(0,0,0,${fade})`;
+    ctx.fillRect(0, 0, W, H);
+  }
 
   requestAnimationFrame(draw);
 }
