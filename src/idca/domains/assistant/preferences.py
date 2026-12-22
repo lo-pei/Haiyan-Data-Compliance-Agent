@@ -148,16 +148,28 @@ def available_model_ids(settings: Any | None = None) -> set[str]:
     return {item["id"] for item in model_catalog(settings) if item["available"]}
 
 
-def mcp_connector_options(settings: Any | None = None) -> list[dict[str, Any]]:
+def _merged_mcp_servers(
+    settings: Any, tenant_servers: list[Any] | None = None
+) -> list[Any]:
+    """环境变量全局服务器 + 租户 DB 服务器；同 connector 时租户覆盖全局。"""
+    from idca.domains.assistant.mcp import load_mcp_servers
+
+    merged = {server.connector: server for server in load_mcp_servers(settings)}
+    for server in tenant_servers or []:
+        merged[server.connector] = server
+    return list(merged.values())
+
+
+def mcp_connector_options(
+    settings: Any | None = None, tenant_servers: list[Any] | None = None
+) -> list[dict[str, Any]]:
     """合并前端预设与服务端已配置的 MCP 服务器。
 
     未在服务端配置的连接器会显示为 `configured=false` / `available=false`，
     前端据此禁用开关，避免再出现「看起来已开启」的误导。
     """
-    from idca.domains.assistant.mcp import load_mcp_servers
-
     settings = settings or get_settings()
-    servers = load_mcp_servers(settings)
+    servers = _merged_mcp_servers(settings, tenant_servers)
     by_connector = {server.connector: server for server in servers}
     options: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -204,10 +216,12 @@ def _mcp_reason(server: Any | None) -> str:
     return ""
 
 
-def available_connector_ids(settings: Any | None = None) -> set[str]:
+def available_connector_ids(
+    settings: Any | None = None, tenant_servers: list[Any] | None = None
+) -> set[str]:
     return {
         item["id"]
-        for item in mcp_connector_options(settings)
+        for item in mcp_connector_options(settings, tenant_servers)
         if item["configured"] and item["available"] and item["read_only"]
     }
 
@@ -254,10 +268,11 @@ def build_run_config(
     model_id: str,
     mcp_connectors: list[str] | tuple[str, ...],
     settings: Any | None = None,
+    tenant_servers: list[Any] | None = None,
 ) -> AssistantRunConfig:
     settings = settings or get_settings()
     mode = permission_mode if permission_mode in PERMISSION_MODE_IDS else DEFAULT_PERMISSION_MODE
-    allowed_connectors = available_connector_ids(settings)
+    allowed_connectors = available_connector_ids(settings, tenant_servers)
     enabled = tuple(
         connector for connector in mcp_connectors if connector in allowed_connectors
     )
@@ -272,16 +287,21 @@ def build_run_config(
 
 
 def validate_preferences_payload(
-    *, permission_mode: str, model_id: str, mcp_connectors: list[str]
+    *,
+    permission_mode: str,
+    model_id: str,
+    mcp_connectors: list[str],
+    tenant_servers: list[Any] | None = None,
+    settings: Any | None = None,
 ) -> list[str]:
     """返回错误列表；空列表表示通过。仅校验服务端可见的枚举/目录。"""
     errors: list[str] = []
-    settings = get_settings()
+    settings = settings or get_settings()
     if permission_mode not in PERMISSION_MODE_IDS:
         errors.append("未知的权限档位")
     if model_id not in available_model_ids(settings):
         errors.append("所选模型当前不可用")
-    allowed = available_connector_ids(settings)
+    allowed = available_connector_ids(settings, tenant_servers)
     if len(set(mcp_connectors)) != len(mcp_connectors):
         errors.append("MCP 连接器不能重复")
     if any(connector not in allowed for connector in mcp_connectors):
@@ -325,7 +345,9 @@ async def save_preferences(
     return row
 
 
-def options_payload(settings: Any | None = None) -> dict[str, Any]:
+def options_payload(
+    settings: Any | None = None, tenant_servers: list[Any] | None = None
+) -> dict[str, Any]:
     """GET /assistant/options 的响应：服务端目录 + 默认值 + 已实现能力。"""
     from idca.domains.assistant.hooks import describe_hooks
     from idca.domains.assistant.subagents import describe_subagents
@@ -334,7 +356,7 @@ def options_payload(settings: Any | None = None) -> dict[str, Any]:
     return {
         "permission_modes": [dict(item) for item in PERMISSION_MODES],
         "models": model_catalog(settings),
-        "mcp_connectors": mcp_connector_options(settings),
+        "mcp_connectors": mcp_connector_options(settings, tenant_servers),
         "defaults": {
             "permission_mode": DEFAULT_PERMISSION_MODE,
             "model_id": DEFAULT_MODEL_ID,

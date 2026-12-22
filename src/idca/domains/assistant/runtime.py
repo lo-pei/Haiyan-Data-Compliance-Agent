@@ -506,7 +506,9 @@ def _model_tool_definitions(specs: dict[str, Any] | None = None) -> list[dict[st
 
 
 async def _discover_mcp_tools(
-    context: RunContext, settings: Any
+    context: RunContext,
+    settings: Any,
+    tenant_servers: list[Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """按服务端配置 + 用户启用的连接器，发现 MCP 工具并包装成注册表条目。"""
     if not context.mcp_connectors or not getattr(settings, "assistant_mcp_enabled", False):
@@ -517,7 +519,10 @@ async def _discover_mcp_tools(
         load_mcp_servers,
     )
 
-    servers = load_mcp_servers(settings)
+    merged = {server.connector: server for server in load_mcp_servers(settings)}
+    for server in tenant_servers or []:
+        merged[server.connector] = server
+    servers = list(merged.values())
     enabled = set(context.mcp_connectors)
     selected = [
         server
@@ -583,8 +588,22 @@ async def stream_model_assistant_run(
 
     registry: dict[str, Any] = dict(TOOL_SPECS)
     mcp_status: list[dict[str, Any]] = []
+    tenant_mcp_servers: list[Any] = []
+    if context.mcp_connectors and getattr(settings, "assistant_mcp_enabled", False):
+        from idca.domains.assistant.mcp_registry import load_tenant_mcp_servers
+
+        try:
+            async with get_session_factory()() as db:
+                await set_tenant_context(db, principal.tenant_id)
+                tenant_mcp_servers = await load_tenant_mcp_servers(
+                    db, principal.tenant_id, settings
+                )
+        except Exception:
+            logger.warning("assistant tenant mcp load failed", exc_info=True)
     try:
-        mcp_specs, mcp_status = await _discover_mcp_tools(context, settings)
+        mcp_specs, mcp_status = await _discover_mcp_tools(
+            context, settings, tenant_mcp_servers
+        )
         registry.update(mcp_specs)
     except asyncio.CancelledError:
         raise

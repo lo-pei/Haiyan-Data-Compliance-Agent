@@ -59,6 +59,8 @@ class McpServerConfig:
     timeout_seconds: float = 15.0
     allow_private_networks: bool = False
     headers: tuple[tuple[str, str], ...] = ()
+    # 允许调用的原始 MCP 工具名；空表示允许全部通过只读过滤的工具
+    allowed_tools: tuple[str, ...] = ()
 
 
 def load_mcp_servers(settings: Any | None = None) -> list[McpServerConfig]:
@@ -104,6 +106,14 @@ def load_mcp_servers(settings: Any | None = None) -> list[McpServerConfig]:
             timeout = 15.0
         timeout = max(1.0, min(timeout, 60.0))
         connector = str(item.get("connector") or server_id).strip().lower() or server_id
+        allowed_raw = item.get("allowed_tools") or []
+        allowed_tools: tuple[str, ...] = ()
+        if isinstance(allowed_raw, list):
+            allowed_tools = tuple(
+                str(name).strip()[:128]
+                for name in allowed_raw
+                if isinstance(name, str) and name.strip()
+            )[:100]
         server = McpServerConfig(
             id=server_id,
             name=str(item.get("name") or connector)[:120],
@@ -116,6 +126,7 @@ def load_mcp_servers(settings: Any | None = None) -> list[McpServerConfig]:
             timeout_seconds=timeout,
             allow_private_networks=allow_private,
             headers=tuple(headers),
+            allowed_tools=allowed_tools,
         )
         servers.append(server)
         seen.add(server_id)
@@ -356,9 +367,12 @@ async def discover_server(
         logger.warning("assistant mcp discovery failed: %s (%s)", server.id, exc)
         return McpDiscovery(server=server, error="连接或工具发现失败")
     tools: list[McpDiscoveredTool] = []
+    allowed_names = set(server.allowed_tools)
     for raw in raw_tools:
         name = str(raw.get("name") or "").strip()
         if not name or not _annotations_read_only(raw):
+            continue
+        if allowed_names and name not in allowed_names:
             continue
         schema = raw.get("inputSchema")
         tools.append(
@@ -461,7 +475,10 @@ def build_mcp_tool_specs(
         if discovery.error or not discovery.tools:
             continue
         server = discovery.server
+        allowed_names = set(server.allowed_tools)
         for tool in discovery.tools:
+            if allowed_names and tool.name not in allowed_names:
+                continue
             if len(specs) >= limit:
                 break
             name = _safe_tool_name(server.id, tool.name)

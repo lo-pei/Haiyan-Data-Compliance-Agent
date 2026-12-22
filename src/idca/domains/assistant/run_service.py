@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.assistant.contracts import AssistantRunRequest
+from idca.domains.assistant.mcp_registry import load_tenant_mcp_servers
 from idca.domains.assistant.preferences import (
     DEFAULT_MODEL_ID,
     DEFAULT_PERMISSION_MODE,
@@ -98,10 +99,12 @@ async def prepare_run(
     )
     model_id = (prefs.model_id if prefs is not None else DEFAULT_MODEL_ID) or DEFAULT_MODEL_ID
     requested_connectors = list(prefs.mcp_connectors or []) if prefs is not None else []
+    tenant_mcp_servers = await load_tenant_mcp_servers(session, principal.tenant_id)
     config = build_run_config(
         permission_mode=permission_mode,
         model_id=model_id,
         mcp_connectors=requested_connectors,
+        tenant_servers=tenant_mcp_servers,
     )
 
     session_row = await get_or_create_session(

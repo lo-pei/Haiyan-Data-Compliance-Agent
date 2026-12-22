@@ -87,3 +87,36 @@ class AssistantSessionCompressRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     keep_last: int = Field(default=6, ge=2, le=20)
+
+
+class AssistantMcpServerCreate(BaseModel):
+    """POST /assistant/mcp-servers：租户管理员登记 MCP 服务器（token 加密存储）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connector: str = Field(min_length=2, max_length=24)
+    name: str = Field(min_length=1, max_length=120)
+    url: str = Field(min_length=8, max_length=500)
+    token: str = Field(default="", max_length=4096)
+    permission: str = Field(default="law:read", max_length=50)
+    read_only: bool = True
+    enabled: bool = True
+    allowed_tools: list[str] = Field(default_factory=list, max_length=100)
+    allow_private_networks: bool = False
+    timeout_seconds: float = Field(default=15.0, ge=1, le=60)
+
+
+class AssistantMcpServerUpdate(BaseModel):
+    """PATCH /assistant/mcp-servers/{id}：只改传入字段；token 传空串表示清除。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    url: str | None = Field(default=None, min_length=8, max_length=500)
+    token: str | None = Field(default=None, max_length=4096)
+    permission: str | None = Field(default=None, max_length=50)
+    read_only: bool | None = None
+    enabled: bool | None = None
+    allowed_tools: list[str] | None = Field(default=None, max_length=100)
+    allow_private_networks: bool | None = None
+    timeout_seconds: float | None = Field(default=None, ge=1, le=60)

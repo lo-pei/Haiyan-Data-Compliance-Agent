@@ -327,6 +327,9 @@ class Settings(BaseSettings):
     assistant_mcp_enabled: bool = False
     assistant_mcp_servers: list[dict] = []
     assistant_mcp_max_tools: int = Field(default=30, ge=1, le=100)
+    # 租户级 MCP 服务器 token 的加密密钥（留空回落 JWT secret + 固定前缀派生；
+    # 生产建议单独设置，轮换会使旧 token 不可解）
+    assistant_mcp_secret_key: str = ""
     # 子 agent（独立上下文、受限工具集、只回摘要）：模型规划器下可用
     assistant_subagent_enabled: bool = True
 

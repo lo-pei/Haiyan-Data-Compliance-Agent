@@ -1642,3 +1642,39 @@ class AssistantUsageDaily(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class AssistantMcpServer(Base):
+    """租户级 MCP 服务器配置（CR-377）。
+
+    由有 settings:write 的租户管理员配置；token 加密存储（`token_encrypted`），
+    接口不返回明文；`allowed_tools` 为空列表表示允许该服务器全部只读工具。
+    环境变量 `IDCA_ASSISTANT_MCP_SERVERS` 仍作为全局兜底配置保留。
+    """
+
+    __tablename__ = "assistant_mcp_servers"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "connector", name="uq_assistant_mcp_servers_tenant_connector"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    connector: Mapped[str] = mapped_column(String(24))
+    name: Mapped[str] = mapped_column(String(120), default="")
+    url: Mapped[str] = mapped_column(String(500))
+    token_encrypted: Mapped[str] = mapped_column(Text, default="")
+    permission: Mapped[str] = mapped_column(String(50), default="law:read")
+    read_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    allowed_tools: Mapped[list] = mapped_column(JSON, default=list)
+    allow_private_networks: Mapped[bool] = mapped_column(Boolean, default=False)
+    timeout_seconds: Mapped[float] = mapped_column(Float, default=15.0)
+    created_by: Mapped[str] = mapped_column(String(36), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
