@@ -100,6 +100,52 @@ const DEFAULT_MODEL_OPTIONS: AssistantModelOption[] = [
   },
 ];
 
+// 用户指定的七家厂商模型目录（CR-371）：只展示模型名、不带 logo。
+// 其中未在服务端配置的条目仍列出（available=false，明确标注“未配置”），
+// 不会伪装可用；可选性仍以 GET /assistant/options 的真实目录为准。
+const VENDOR_MODEL_CATALOG: { id: string; name: string; family: string }[] = [
+  { id: "deepseek-v4.1", name: "DeepSeek-V4.1", family: "DeepSeek" },
+  { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", family: "DeepSeek" },
+  { id: "deepseek-r2", name: "DeepSeek-R2", family: "DeepSeek" },
+  { id: "doubao-seed-2.0", name: "Doubao-Seed-2.0", family: "Doubao" },
+  { id: "doubao-seed-2.0-mini", name: "Doubao-Seed-2.0-mini", family: "Doubao" },
+  { id: "glm-5.4", name: "GLM-5.4", family: "GLM" },
+  { id: "glm-5.3", name: "GLM-5.3", family: "GLM" },
+  { id: "glm-5.4-air", name: "GLM-5.4-Air", family: "GLM" },
+  { id: "hy4", name: "Hy4", family: "Hy" },
+  { id: "hy4-flash", name: "Hy4 flash", family: "Hy" },
+  { id: "kimi-k2.5", name: "Kimi K2.5", family: "Kimi" },
+  { id: "kimi-k2.5-thinking", name: "Kimi K2.5-Thinking", family: "Kimi" },
+  { id: "minimax-m4", name: "MiniMax-M4", family: "MiniMax" },
+  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", family: "MiniMax" },
+  { id: "minimax-m4-pro", name: "MiniMax-M4-Pro", family: "MiniMax" },
+  { id: "qwen3.5-max", name: "Qwen3.5-Max", family: "Qwen" },
+  { id: "qwen3.5-plus", name: "Qwen3.5-Plus", family: "Qwen" },
+  { id: "qwen3.5-flash", name: "Qwen3.5-Flash", family: "Qwen" },
+  { id: "qwen3.5-coder", name: "Qwen3.5-Coder", family: "Qwen" },
+];
+
+function withVendorModelCatalog(server: AssistantModelOption[]): AssistantModelOption[] {
+  const catalogById = new Map(VENDOR_MODEL_CATALOG.map((item) => [item.id, item]));
+  const merged = server.map((item) => {
+    const catalogItem = catalogById.get(item.id);
+    return catalogItem ? { ...item, name: catalogItem.name } : item;
+  });
+  const known = new Set(merged.map((item) => item.id));
+  for (const item of VENDOR_MODEL_CATALOG) {
+    if (known.has(item.id)) continue;
+    merged.push({
+      id: item.id,
+      name: item.name,
+      provider: item.family,
+      available: false,
+      description: "",
+      reason: "未配置 · 需管理员在服务端启用对应模型",
+    });
+  }
+  return merged;
+}
+
 // 底部权限（CR-369）：四档以服务端 /assistant/options 为准；下面是加载前的兜底展示。
 type ApprovalOption = {
   id: "view" | "workspace" | "full" | "auto_review";
@@ -660,7 +706,7 @@ export default function ChatPage() {
             exp: item.experimental,
           })),
         );
-        setModelOptions(options.models);
+        setModelOptions(withVendorModelCatalog(options.models));
         setPermissionMode(prefs.permission_mode);
         // 管理员可能在之后关闭模型：失效的已存选择回落到服务端默认 auto，
         // 否则下一次保存偏好会被服务端 422 拒绝。

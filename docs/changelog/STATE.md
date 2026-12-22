@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-22 · 对应版本 `v0.293.0` · 对应 CR [CR-20261222-369](2026/CR-20261222-369-assistant-session-mcp-hooks-subagents.md)
+> 最后更新：2026-12-22 · 对应版本 `v0.293.1` · 对应 CR [CR-20261222-371](2026/CR-20261222-371-vendor-model-catalog.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.293.0` |
+| 当前版本 | `v0.293.1` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.248.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -327,6 +327,8 @@
 | UI 反馈批次（Skill / 上下文 / 侧栏 / 余额 / 账号设置 / 字号 / 模型） | Skill 菜单删 desc、宽 48、单行 py-1（高 249→143）；上下文浮层始终左缘对齐 trigger 向右上，超出时只左移最小距离（1440/1280/1024 实测在视口内）；侧栏收起按钮移到标题行最左，收起态改 `fixed left-1 top-3` 不占流，formY 723 不变、main 无滚动、formX 464→340；QuotaRing→金色莫比乌斯环 `QuotaBalance`（左「小时额度」中 `optimize_remaining` 右「周额度/总用量」）；AccountSettings 改 3 个页签（基本资料/登录与安全/助手偏好）+ 弹窗固定头/可滚内容，`/account` 同页签布局；字体 token xs14/sm16/xl24/2xl28、body16，316 处 ≤13px 硬编码归并；MODELS 31→19 仅 DeepSeek/Doubao/GLM/Hy/Kimi/MiniMax/Qwen，移除 ModelMark 与 logo，非法旧 id 回落默认（CR-370） |
 
 | 对话助手 v2：服务端运行配置 / 会话持久化 / 真实 MCP / hooks / 子 agent | 迁移 0077 新增 `assistant_preferences`（每用户：permission_mode 默认 view / model_id 默认 auto / mcp_connectors）、`assistant_sessions`、`assistant_runs`（user_text / reply / trace / usage / status / permission_profile）、`assistant_run_events`（run + seq 唯一）；`GET/PUT /assistant/preferences`、`GET /assistant/options`（权限四档枚举、真实模型目录 auto/local/IDCA_LLM_*、8 个 MCP 预设的 configured/available/reason）；`GET /assistant/sessions` / 详情（恢复 Message: reply/trace/error）/ fork（forked_from_id）/ DELETE、`GET /assistant/runs/{id}` + `/events`、`POST /assistant/runs/{id}/cancel`；`POST /assistant/runs` 支持只发 `text`（服务端历史 30 条/16000 字）并兼容 `messages`，流前落 running、流末落事件/trace/reply，init/result 带 permission_profile 与 mcp_servers；`domains/assistant/preferences.py` 为唯一配置源、运行快照写 `permission_profile`；`hooks.py`（UserPromptSubmit/PreToolUse/PostToolUse/Stop/SubagentStop；builtin.mode_gate/tool_budget/result_limit）；`mcp.py` 自研 Streamable HTTP 客户端（initialize/initialized/tools-list/tools-call、Mcp-Session-Id、SSE/JSON、HTTPS+公网 SSRF 校验、只读服务器/readOnlyHint、`mcp__<server>__<tool>` 前缀、权限码/超时/响应上限），服务器只由 `IDCA_ASSISTANT_MCP_SERVERS` 配置；`subagents.py` 内置 `law_researcher`（仅 search_law_articles、独立上下文、摘要回主模型）与 `delegate_law_research` 工具；前端 options/preferences 取代权限/模型/MCP 的 localStorage，模型列表服务端化并删除自定义模型/API Key 弹窗，会话经服务端恢复、DocLibrary 读服务端会话、新增停止生成按钮；`IDCA_ASSISTANT_SESSION_RETENTION_DAYS` + `scripts/purge_assistant_sessions.py --days/--dry-run`（按租户审计 assistant_sessions_purged）；新增 `tests/test_assistant_v2.py` 14 项（CR-369） |
+
+| 模型选择补回七家目录 | 新增 `VENDOR_MODEL_CATALOG`（19 项：DeepSeek 3 / Doubao 2 / GLM 3 / Hy 2 / Kimi 2 / MiniMax 3 / Qwen 4）与 `withVendorModelCatalog()`：在 `GET /assistant/options` 真实选项（auto / local / 已配置模型）基础上补充未配置目录项并标记 `available=false`（disabled、原因「未配置 · 需管理员在服务端启用对应模型」）；服务端已配置同 id 项沿用真实可用性并换友好显示名（deepseek-v4.1-flash → DeepSeek-V4.1-Flash）；无 logo；不改后端/测试（CR-371） |
 
 ## 3. 接口清单
 

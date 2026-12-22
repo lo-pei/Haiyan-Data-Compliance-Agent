@@ -514,6 +514,8 @@ docs/changelog/
 | [CR-20261222-370](2026/CR-20261222-370-ui-feedback-batch.md) | 2026-12-22 | v0.292.0 → v0.292.1 | fix | UI 反馈批次：Skill 只留名称（高 249→143）；上下文浮层始终向右上并夹紧视口；侧边栏收起按钮移到左上、收起态固定定位不占流（formY 723 不变）；余额换金色莫比乌斯环（小时额度 / 剩余数字 / 周额度·总用量）与蓝色上下文环区分；账号设置改 3 个页签 + 固定头/滚动内容；字号 token 13/15→14/16、316 处小字号归并；模型目录 31→19 仅 7 家并去 ModelMark | apps/web、docs | A | 生效 |
 | [CR-20261222-369](2026/CR-20261222-369-assistant-session-mcp-hooks-subagents.md) | 2026-12-22 | v0.292.1 → v0.293.0 | feat | 对话助手 v2：迁移 0077 新增 `assistant_preferences/sessions/runs/run_events`；权限四档/模型选择/MCP 开关改服务端 `preferences + options` 并校验；会话列表/恢复/fork/删除/run 事件/取消接口；真实 MCP Streamable HTTP 客户端（initialize/tools-list/tools-call、只读/HTTPS+SSRF/权限码/超时闸门）；hooks 注册表（UserPromptSubmit/PreToolUse/PostToolUse/Stop/SubagentStop，内置 mode_gate/tool_budget/result_limit）；`law_researcher` 子 agent 与 `delegate_law_research`；前端改服务端会话、模型/权限/MCP 去 localStorage、停止生成按钮；`IDCA_ASSISTANT_SESSION_RETENTION_DAYS` + 清理脚本 + 14 项测试 | src、alembic、scripts、apps/web、tests、docs | A | 生效 |
 
+| [CR-20261222-371](2026/CR-20261222-371-vendor-model-catalog.md) | 2026-12-22 | v0.293.0 → v0.293.1 | fix | 模型选择：`VENDOR_MODEL_CATALOG` 补回七家 19 个模型目录（DeepSeek/Doubao/GLM/Hy/Kimi/MiniMax/Qwen，仅名称、无 logo）；合并服务端真实 options（auto/local/已配置可用项）与目录未配置项（available=false、disabled、原因明示），不恢复假可选；`setModelOptions(withVendorModelCatalog(options.models))` | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```
