@@ -216,7 +216,7 @@ export default function TopBar({
             onClick={onToggleSidebar}
             aria-label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
             title={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-[#e9e8e5] hover:text-ink"
+            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
           >
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
               <rect x="2" y="2.5" width="12" height="11" rx="2" />
@@ -232,8 +232,8 @@ export default function TopBar({
                 aria-haspopup="menu"
                 aria-expanded={open === id}
                 onClick={() => setOpen(open === id ? null : id)}
-                className={`rounded-[6px] px-2.5 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-[#e9e8e5] hover:text-ink ${
-                  open === id ? "bg-[#e9e8e5] text-ink" : ""
+                className={`rounded-[6px] px-2.5 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink ${
+                  open === id ? "bg-side-active text-ink" : ""
                 }`}
               >
                 {menus[id].label}
@@ -292,7 +292,7 @@ export default function TopBar({
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
                 aria-label="关闭键盘快捷键"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-[#eceae6] hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-side-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />
@@ -329,7 +329,7 @@ export default function TopBar({
                 type="button"
                 onClick={() => setAboutOpen(false)}
                 aria-label="关闭关于 IDCA"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-[#eceae6] hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-side-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />

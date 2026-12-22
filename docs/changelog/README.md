@@ -538,6 +538,8 @@ docs/changelog/
 | [CR-20261222-386](2026/CR-20261222-386-typography-scrollbars-context-nav.md) | 2026-12-22 | v0.302.1 → v0.302.2 | feat/fix | 透明轨道+细圆角滚动条（去白底）；字号整体上调 WorkBuddy 尺度（xs15/sm17/base17/2xl32、侧栏16、hero38、输入17）；插件页 MCP/技能统一滑动开关；上下文弹层 340px 重排不再挤；右侧悬停对话位置导航（当前项高亮+点击平滑跳转）；侧栏收起/展开 300ms 宽度+位移+淡入淡出 | apps/web、docs | A | 生效 |
 | [CR-20261222-387](2026/CR-20261222-387-assistant-knowledge-base-tools.md) | 2026-12-22 | v0.302.2 → v0.303.0 | feat | 对话助手接入云端个人知识库只读工具：`search_knowledge_base`（query 1–200，可选 kb_id，limit 1–5；按当前 tenant+user 聚合全部云端知识库，复用 CR-383 `search_kb_notes` 的 bigram/IDF 检索，返回 kb/note id/标题/目录/标签/snippet/score，明确本地文件夹知识库不在服务端）与 `read_knowledge_note`（kb_id+note_id，`get_note_detail`，正文最多 4000 字并标截断）；均 `document:read`、`read_only`；跨账号/未知 ID 统一 not_found；加入 TOOL_SPECS（模型 loop 自动发现，本地规划器不变）、runtime system prompt 增补说明；新增 4 项测试（工具注册、自有库检索/读取、账号隔离/权限、空结果） | src、tests、docs | A | 生效 |
 
+| [CR-20261222-388](2026/CR-20261222-388-dark-topbar-hover-contrast.md) | 2026-12-22 | v0.303.0 → v0.303.1 | fix | 深色主题顶栏 hover 闪白/文字不可见：TopBar 改用 `hover:bg-side-active`/`bg-side-active`/`hover:bg-side-hover` 主题 token；globals 补齐 hover 硬编码浅灰的深色兜底（eceae6/e9e8e5/e2e0db/f3f2ef/f5f5f4/white → #2d353e）；实测深浅色 hover 文字均可见、菜单项可读 | apps/web、docs | A | 生效 |
+
 ## 7. Agent 冷启动流程
 
 ```

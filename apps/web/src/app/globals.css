@@ -336,6 +336,15 @@ html[data-theme="dark"] .bg-\[\#f5f5f4\],
 html[data-theme="dark"] .bg-white {
   background-color: #242b33;
 }
+/* CR-387：hover 态硬编码浅灰在深色下同样要转深，否则会出现“闪白 + 文字同色不可见”。 */
+html[data-theme="dark"] .hover\:bg-\[\#eceae6\]:hover,
+html[data-theme="dark"] .hover\:bg-\[\#e9e8e5\]:hover,
+html[data-theme="dark"] .hover\:bg-\[\#e2e0db\]:hover,
+html[data-theme="dark"] .hover\:bg-\[\#f3f2ef\]:hover,
+html[data-theme="dark"] .hover\:bg-\[\#f5f5f4\]:hover,
+html[data-theme="dark"] .hover\:bg-white:hover {
+  background-color: #2d353e;
+}
 html[data-theme="dark"] .border-line {
   border-color: var(--line);
 }
