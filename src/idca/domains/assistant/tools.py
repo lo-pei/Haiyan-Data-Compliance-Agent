@@ -9,9 +9,10 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +39,13 @@ class ToolContext:
     user_email: str
     permissions: frozenset[str] = field(default_factory=frozenset)
     is_superuser: bool = False
+    # 服务端运行配置快照（CR-369）：权限档位 / 运行 id / hook 状态 / 模型客户端
+    permission_profile: str = "view"
+    run_id: str = ""
+    hook_state: dict[str, Any] = field(default_factory=dict)
+    # 子 agent 派遣工具需要同一模型客户端；本地规划器为 None
+    model_client: Any = None
+    subagent_depth: int = 0
 
     def allows(self, permission: str | None) -> bool:
         if not permission or self.is_superuser:
@@ -66,6 +74,30 @@ class ToolSpec:
 
     def input_schema(self) -> dict[str, Any]:
         return self.args_model.model_json_schema()
+
+
+# 远程 MCP 工具没有静态 Pydantic 入参模型：用 JSON Schema（来自 tools/list）
+# 做基础校验，handler 只需要工具上下文与参数字典。
+RemoteToolHandler = Callable[
+    ["ToolContext", dict[str, Any]], Awaitable["ToolOutcome"]
+]
+
+
+@dataclass(frozen=True)
+class RemoteToolSpec:
+    name: str
+    title: str
+    description: str
+    input_schema_definition: dict[str, Any]
+    handler: RemoteToolHandler
+    permission: str
+    read_only: bool = True
+    timeout_seconds: float = 15.0
+    server_id: str = ""
+    original_name: str = ""
+
+    def input_schema(self) -> dict[str, Any]:
+        return self.input_schema_definition or {"type": "object", "properties": {}}
 
 
 class WorkspaceOverviewArgs(BaseModel):
@@ -255,17 +287,138 @@ TOOL_SPECS: dict[str, ToolSpec] = {
 }
 
 
+AnyToolSpec = ToolSpec | RemoteToolSpec
+
+
+def _remote_args_error(schema: dict[str, Any], raw_args: dict[str, Any]) -> str:
+    """对 MCP tools/list 的 JSON Schema 做保守的基础校验（不引入新依赖）。"""
+    if not isinstance(raw_args, dict):
+        return "工具参数必须是对象"
+    required = schema.get("required") or []
+    if isinstance(required, list) and any(key not in raw_args for key in required):
+        return "缺少必填参数"
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        if schema.get("additionalProperties") is False:
+            if any(key not in properties for key in raw_args):
+                return "包含未声明的参数"
+        for key, value in raw_args.items():
+            rule = properties.get(key)
+            if not isinstance(rule, dict):
+                continue
+            expected = rule.get("type")
+            if expected == "string" and not isinstance(value, str):
+                return "参数类型不符合 schema"
+            if expected == "integer" and (
+                not isinstance(value, int) or isinstance(value, bool)
+            ):
+                return "参数类型不符合 schema"
+            if expected == "number" and (
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+            ):
+                return "参数类型不符合 schema"
+            if expected == "boolean" and not isinstance(value, bool):
+                return "参数类型不符合 schema"
+            if expected == "array" and not isinstance(value, list):
+                return "参数类型不符合 schema"
+            if expected == "object" and not isinstance(value, dict):
+                return "参数类型不符合 schema"
+    return ""
+
+
+def openai_tool_definitions(
+    specs: Mapping[str, AnyToolSpec] | None = None,
+) -> list[dict[str, Any]]:
+    """把注册表转成 OpenAI Chat Completions tools 形状。"""
+    registry = specs if specs is not None else TOOL_SPECS
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": spec.name,
+                "description": spec.description,
+                "parameters": spec.input_schema(),
+            },
+        }
+        for spec in registry.values()
+    ]
+
+
 async def execute_tool(
-    session: AsyncSession, ctx: ToolContext, name: str, raw_args: dict[str, Any] | None = None
+    session: AsyncSession,
+    ctx: ToolContext,
+    name: str,
+    raw_args: dict[str, Any] | None = None,
+    *,
+    specs: Mapping[str, AnyToolSpec] | None = None,
 ) -> ToolOutcome:
-    """调用闸门：未知工具 / 参数非法 / 缺权限 / 超时 / 异常都转成 is_error 结果。"""
-    spec = TOOL_SPECS.get(name)
+    """统一调用闸门。
+
+    顺序：未知工具 → 参数校验 → PreToolUse hooks → 权限码 → 执行（超时）→
+    PostToolUse hooks。未知工具 / 参数非法 / 缺权限 / 超时 / 异常都转成
+    is_error 结果回填给 planner，不把异常抛给 SSE 连接。
+    """
+    from idca.domains.assistant.hooks import HookContext, dispatch_hooks
+
+    registry = specs if specs is not None else TOOL_SPECS
+    spec = registry.get(name)
     if spec is None:
         return ToolOutcome(ok=False, code="unknown_tool", summary="工具不在允许清单中")
-    try:
-        args = spec.args_model.model_validate(raw_args or {})
-    except ValidationError:
-        return ToolOutcome(ok=False, code="invalid_arguments", summary="工具参数校验失败")
+
+    args: BaseModel | dict[str, Any]
+    if isinstance(spec, RemoteToolSpec):
+        if not isinstance(raw_args, dict):
+            return ToolOutcome(
+                ok=False, code="invalid_arguments", summary="工具参数校验失败"
+            )
+        error = _remote_args_error(spec.input_schema(), raw_args)
+        if error:
+            return ToolOutcome(ok=False, code="invalid_arguments", summary=error)
+        args = dict(raw_args)
+    else:
+        try:
+            args = spec.args_model.model_validate(raw_args or {})
+        except ValidationError:
+            return ToolOutcome(
+                ok=False, code="invalid_arguments", summary="工具参数校验失败"
+            )
+
+    tool_input = args if isinstance(args, dict) else args.model_dump()
+    pre = await dispatch_hooks(
+        "PreToolUse",
+        HookContext(
+            event="PreToolUse",
+            tenant_id=ctx.tenant_id,
+            user_id=ctx.user_id,
+            run_id=ctx.run_id,
+            tool_name=name,
+            tool_input=dict(tool_input),
+            read_only=spec.read_only,
+            permission_profile=ctx.permission_profile,
+            state=ctx.hook_state,
+        ),
+    )
+    if pre.input_override is not None:
+        if isinstance(spec, RemoteToolSpec):
+            error = _remote_args_error(spec.input_schema(), pre.input_override)
+            if error:
+                return ToolOutcome(
+                    ok=False, code="invalid_arguments", summary=error
+                )
+            args = dict(pre.input_override)
+        else:
+            try:
+                args = spec.args_model.model_validate(pre.input_override)
+            except ValidationError:
+                return ToolOutcome(
+                    ok=False, code="invalid_arguments", summary="工具参数校验失败"
+                )
+    if pre.decision == "deny":
+        return ToolOutcome(
+            ok=False,
+            code=pre.code or "hook_denied",
+            summary=pre.reason or "工具调用被安全策略拒绝",
+        )
     if not ctx.allows(spec.permission):
         return ToolOutcome(
             ok=False,
@@ -273,12 +426,45 @@ async def execute_tool(
             summary=f"当前账号无权调用此工具（缺少 {spec.permission}）",
         )
     try:
-        return await asyncio.wait_for(
-            spec.handler(session, ctx, args), timeout=spec.timeout_seconds
-        )
+        if isinstance(spec, RemoteToolSpec):
+            outcome = await asyncio.wait_for(
+                spec.handler(ctx, dict(args)), timeout=spec.timeout_seconds
+            )
+        else:
+            outcome = await asyncio.wait_for(
+                spec.handler(session, ctx, args), timeout=spec.timeout_seconds
+            )
     except TimeoutError:
         logger.warning("assistant tool timed out: %s", name)
         return ToolOutcome(ok=False, code="timeout", summary="工具执行超时")
     except Exception:
         logger.exception("assistant tool failed: %s", name)
         return ToolOutcome(ok=False, code="execution_failed", summary="工具执行失败")
+
+    post = await dispatch_hooks(
+        "PostToolUse",
+        HookContext(
+            event="PostToolUse",
+            tenant_id=ctx.tenant_id,
+            user_id=ctx.user_id,
+            run_id=ctx.run_id,
+            tool_name=name,
+            tool_input=dict(tool_input),
+            read_only=spec.read_only,
+            permission_profile=ctx.permission_profile,
+            tool_outcome=outcome,
+            state=ctx.hook_state,
+        ),
+    )
+    if post.decision == "deny":
+        return ToolOutcome(
+            ok=False,
+            code=post.code or "hook_denied",
+            summary=post.reason or "工具结果被安全策略拒绝",
+        )
+    if post.outcome_overrides:
+        try:
+            outcome = dataclasses.replace(outcome, **post.outcome_overrides)
+        except TypeError:
+            logger.warning("assistant post hook produced unknown overrides")
+    return outcome

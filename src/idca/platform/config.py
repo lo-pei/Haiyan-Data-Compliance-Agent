@@ -301,6 +301,22 @@ class Settings(BaseSettings):
     # 已启用时走模型 tool-calling loop，失败自动回落本地规划
     assistant_llm_enabled: bool = False
     assistant_max_turns: int = Field(default=4, ge=1, le=12)
+    # 单次运行的工具调用预算（PreToolUse hook 执行）；超限的工具请求被拒绝
+    assistant_max_tool_calls: int = Field(default=8, ge=1, le=50)
+    # 进入模型上下文 / 前端展示前的单次工具结果摘要上限（PostToolUse hook 截断）
+    assistant_tool_result_max_chars: int = Field(default=4000, ge=200, le=20000)
+    # 服务端会话留存（天）；脚本按此默认清理，0 表示长期保留
+    assistant_session_retention_days: int = Field(default=90, ge=0)
+    # 会话 / 事件列表与响应上限
+    assistant_session_list_limit: int = Field(default=50, ge=1, le=100)
+    assistant_run_event_limit: int = Field(default=200, ge=10, le=1000)
+    # 真实 MCP 连接：默认关闭；服务器清单只由部署方通过环境变量配置
+    # （JSON 数组，元素见 domains/assistant/mcp.py 的 McpServerConfig）
+    assistant_mcp_enabled: bool = False
+    assistant_mcp_servers: list[dict] = []
+    assistant_mcp_max_tools: int = Field(default=30, ge=1, le=100)
+    # 子 agent（独立上下文、受限工具集、只回摘要）：模型规划器下可用
+    assistant_subagent_enabled: bool = True
 
 
 @lru_cache

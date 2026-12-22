@@ -112,7 +112,7 @@ type ApprovalOption = {
 };
 const APPROVAL_OPTIONS: ApprovalOption[] = [
   { id: "view", label: "仅可查看", desc: "只能读取与分析内容，不做任何修改", icon: "view" },
-  { id: "workspace", label: "工作区内修改", desc: "仅可在当前项目工作区内修改文件", icon: "workspace" },
+  { id: "workspace", label: "工作区内修改", desc: "预留给当前项目工作区内的写工具（当前版本尚未提供）", icon: "workspace" },
   {
     id: "full",
     label: "完全权限",
@@ -123,7 +123,7 @@ const APPROVAL_OPTIONS: ApprovalOption[] = [
   {
     id: "auto_review",
     label: "自动审查",
-    desc: "每次操作前自动审查，低风险自动放行、高风险请求批准",
+    desc: "读工具自动放行；写工具需逐次人工批准（审批流尚未接入）",
     icon: "auto_review",
     exp: true,
   },
@@ -434,9 +434,6 @@ export default function ChatPage() {
 
   useEffect(() => () => cancelSafeLeave(), []);
 
-  const activeConnectorOptions =
-    assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
-
   async function persistPreferences(partial: {
     permission_mode?: string;
     model_id?: string;
@@ -639,6 +636,8 @@ export default function ChatPage() {
   const [preferenceError, setPreferenceError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const activeConnectorOptions =
+    assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
 
   useEffect(() => {
     let cancelled = false;
@@ -663,7 +662,15 @@ export default function ChatPage() {
         );
         setModelOptions(options.models);
         setPermissionMode(prefs.permission_mode);
-        setModelId(prefs.model_id);
+        // 管理员可能在之后关闭模型：失效的已存选择回落到服务端默认 auto，
+        // 否则下一次保存偏好会被服务端 422 拒绝。
+        setModelId(
+          options.models.some(
+            (item) => item.id === prefs.model_id && item.available,
+          )
+            ? prefs.model_id
+            : "auto",
+        );
         const next: Record<string, boolean> = {};
         for (const connector of options.mcp_connectors) {
           next[connector.id] = prefs.mcp_connectors.includes(connector.id);
@@ -716,10 +723,12 @@ export default function ChatPage() {
     if (!text || abortRef.current) return;
     const userMessage: Message = { id: seq.current++, role: "user", text };
     const assistantId = seq.current++;
-    const history = agentHistory([...messages, userMessage]);
     const newSessionId =
       sessionId ?? `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    if (!sessionId) setSessionId(newSessionId);
+    if (!sessionId) {
+      setSessionId(newSessionId);
+      window.history.replaceState(null, "", `/?session=${encodeURIComponent(newSessionId)}`);
+    }
     const placeholder: Message = {
       id: assistantId,
       role: "assistant",
@@ -743,12 +752,36 @@ export default function ChatPage() {
     };
 
     try {
-      await streamAssistantRun(history, {
+      // 服务端以持久化会话历史 + 本条 text 组装上下文（CR-369），不再上送整段历史
+      await streamAssistantRun(text, {
         sessionId: newSessionId,
         project: projectName,
         signal: controller.signal,
         onEvent: (event: AssistantStreamEvent) => {
-          if (event.type === "assistant") {
+          if (event.type === "system") {
+            if (event.session_id && event.session_id !== newSessionId) {
+              setSessionId(event.session_id);
+              window.history.replaceState(
+                null,
+                "",
+                `/?session=${encodeURIComponent(event.session_id)}`,
+              );
+            }
+            for (const server of event.mcp_servers ?? []) {
+              if (server.connected) continue;
+              updateAssistant((message) => ({
+                ...message,
+                trace: [
+                  ...(message.trace ?? []),
+                  {
+                    id: `mcp-${assistantId}-${stepSeq++}`,
+                    kind: "thinking",
+                    text: `MCP 连接器 ${server.connector || server.id} 未连接：${server.error || "连接失败"}`,
+                  },
+                ],
+              }));
+            }
+          } else if (event.type === "assistant") {
             for (const rawBlock of event.message?.content ?? []) {
               const block = rawBlock as AssistantStreamBlock;
               if (block.type === "thinking" && block.thinking) {
@@ -838,7 +871,14 @@ export default function ChatPage() {
           : message,
       );
     } catch (error) {
-      if ((error as { name?: string })?.name === "AbortError") return;
+      if ((error as { name?: string })?.name === "AbortError") {
+        updateAssistant((message) => ({
+          ...message,
+          streaming: false,
+          error: "已停止生成",
+        }));
+        return;
+      }
       updateAssistant((message) => ({
         ...message,
         streaming: false,
@@ -852,22 +892,19 @@ export default function ChatPage() {
   // Codex 式输入框（CR-341）：白卡在上（输入区 + 底栏 + / 模型选择 / 麦克风 / ↑），灰条在下（选择项目 / 默认权限）
   function composer(extraClass: string) {
     const currentModel =
-      modelId === "custom" && customModel
-        ? { id: "custom", name: customModel.name || "自定义模型", rate: "自定义" }
-        : MODELS.find((item) => item.id === modelId) ??
-          MODELS.find((item) => item.id === DEFAULT_MODEL_ID) ??
-          MODELS[0];
-    const inputCls =
-      "mt-1 h-9 w-full border border-line rounded-control bg-paper px-3 text-xs text-ink outline-none focus:border-ink";
+      modelOptions.find((item) => item.id === modelId) ?? modelOptions[0];
     const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
     const optimizeLoading = optimizeStatus === "loading";
     const hasInput = input.trim().length > 0;
     const showExpandToggle = composerExpanded || inputOverflow;
     const currentApproval =
-      APPROVAL_OPTIONS.find((option) => option.id === approval) ?? APPROVAL_OPTIONS[1];
+      permissionModes.find((option) => option.id === permissionMode) ?? permissionModes[0];
     // 上下文使用估算（CR-359）：窗口按 1M tokens；对话消息按字符数 ×0.7 近似
-    const enabledConnectors = MCP_CONNECTORS.filter(
-      (item) => connectors[item.id] !== false,
+    const enabledConnectors = activeConnectorOptions.filter(
+      (item) => item.available && connectors[item.id] === true,
+    ).length;
+    const availableConnectorCount = activeConnectorOptions.filter(
+      (item) => item.available,
     ).length;
     const messageChars = messages.reduce(
       (sum, message) =>
@@ -1074,10 +1111,14 @@ export default function ChatPage() {
                         >
                           <div className="w-64 rounded-card border border-line bg-surface p-1.5 shadow-card">
                             <div className="max-h-64 overflow-y-auto">
-                              {MCP_CONNECTORS.map((item) => {
-                                const on = connectors[item.id] !== false;
+                              {activeConnectorOptions.map((item) => {
+                                const on = item.available && connectors[item.id] === true;
                                 return (
-                                  <div key={item.id} className="flex items-center gap-2 rounded-control px-2 py-1.5">
+                                  <div
+                                    key={item.id}
+                                    title={item.reason || undefined}
+                                    className="flex items-center gap-2 rounded-control px-2 py-1.5"
+                                  >
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img
                                       src={item.logo}
@@ -1086,13 +1127,17 @@ export default function ChatPage() {
                                       className="h-5 w-5 shrink-0 rounded-[5px] object-contain"
                                     />
                                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{item.name}</span>
+                                    {!item.available ? (
+                                      <span className="shrink-0 text-xs text-ink-muted">未配置</span>
+                                    ) : null}
                                     <button
                                       type="button"
                                       role="switch"
                                       aria-checked={on}
                                       aria-label={`${item.name} 连接器`}
+                                      disabled={!item.available}
                                       onClick={() => toggleConnector(item.id)}
-                                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 ${on ? "bg-[#12a37b]" : "bg-[#d6d3cd]"}`}
+                                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-[#12a37b]" : "bg-[#d6d3cd]"}`}
                                     >
                                       <span
                                         className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${on ? "left-3.5" : "left-0.5"}`}
@@ -1105,7 +1150,13 @@ export default function ChatPage() {
                             <div className="my-1 border-t border-line" />
                             <button
                               type="button"
-                              onClick={() => setConnectorNote("连接器管理即将开放，敬请期待")}
+                              onClick={() =>
+                                setConnectorNote(
+                                  availableConnectorCount > 0
+                                    ? "连接器由服务端 IDCA_ASSISTANT_MCP_SERVERS 配置；开关状态保存在服务端运行配置。"
+                                    : "服务端尚未配置 MCP 连接器（由管理员通过 IDCA_ASSISTANT_MCP_SERVERS 配置）。",
+                                )
+                              }
                               className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
                             >
                               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
@@ -1115,6 +1166,11 @@ export default function ChatPage() {
                             </button>
                             {connectorNote ? (
                               <p className="px-2 pb-1 pt-0.5 text-xs text-ink-muted">{connectorNote}</p>
+                            ) : null}
+                            {preferenceError ? (
+                              <p role="alert" className="px-2 pb-1 pt-0.5 text-xs text-danger">
+                                {preferenceError}
+                              </p>
                             ) : null}
                           </div>
                         </div>
@@ -1173,22 +1229,29 @@ export default function ChatPage() {
                       className="absolute bottom-full right-0 z-30 mb-1.5 w-72 rounded-card border border-line bg-surface p-1.5 shadow-card"
                     >
                       <div className="max-h-72 overflow-y-auto">
-                        {MODELS.map((item) => (
+                        {modelOptions.map((item) => (
                           <button
                             key={item.id}
                             type="button"
                             role="option"
                             aria-selected={item.id === modelId}
+                            aria-disabled={!item.available}
+                            disabled={!item.available}
+                            title={item.reason || item.description}
                             onClick={() => {
-                              chooseModel(item.id);
+                              void chooseModel(item.id);
                               setModelOpen(false);
                             }}
-                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
+                            className={`flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] disabled:cursor-not-allowed disabled:opacity-50 ${
                               item.id === modelId ? "bg-[#f1f0ed]" : ""
                             }`}
                           >
-                            <span className="flex-1 whitespace-nowrap text-ink">{item.name}</span>
-                            <span className="font-mono text-xs text-ink-muted">{item.rate}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-ink">{item.name}</span>
+                              <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+                                {item.available ? item.description : item.reason}
+                              </span>
+                            </span>
                             {item.id === modelId ? (
                               <span className="text-xs text-ink">✓</span>
                             ) : (
@@ -1196,50 +1259,16 @@ export default function ChatPage() {
                             )}
                           </button>
                         ))}
-                        {customModel ? (
-                          <button
-                            type="button"
-                            role="option"
-                            aria-selected={modelId === "custom"}
-                            onClick={() => {
-                              chooseModel("custom");
-                              setModelOpen(false);
-                            }}
-                            className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
-                              modelId === "custom" ? "bg-[#f1f0ed]" : ""
-                            }`}
-                          >
-                            <span className="flex-1 truncate text-ink">
-                              {customModel.name || "自定义模型"}
-                            </span>
-                            <span className="font-mono text-xs text-ink-muted">自定义</span>
-                            {modelId === "custom" ? (
-                              <span className="text-xs text-ink">✓</span>
-                            ) : (
-                              <span className="w-[11px]" />
-                            )}
-                          </button>
-                        ) : null}
                       </div>
-                      <div className="my-1 border-t border-line" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomDraft({
-                            name: customModel?.name || "",
-                            baseUrl: customModel?.baseUrl || "",
-                            apiKey: customModel?.apiKey || "",
-                          });
-                          setEditingModel(true);
-                          setModelOpen(false);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
-                      >
-                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
-                          <path d="M11.3 2.5l2.2 2.2-7.6 7.6H3.7v-2.2z" />
-                        </svg>
-                        配置自定义模型
-                      </button>
+                      <p className="px-2 pb-1 pt-1 text-xs leading-relaxed text-ink-muted">
+                        可选模型由服务端配置；自定义模型需由管理员在服务端配置
+                        IDCA_LLM_*，不再在浏览器保存 API Key。
+                      </p>
+                      {preferenceError ? (
+                        <p role="alert" className="px-2 pb-1 text-xs text-danger">
+                          {preferenceError}
+                        </p>
+                      ) : null}
                     </div>
                   </>
                 ) : null}
@@ -1281,20 +1310,34 @@ export default function ChatPage() {
                 </svg>
                 <TooltipHint label="听写" shortcut="Ctrl+Shift+D" />
               </button>
-              {/* 发送（CR-355/359/366）：空输入淡蓝，有内容转深蓝；清空后回落淡蓝 */}
-              <button
-                type="submit"
-                disabled={!hasInput || streaming}
-                aria-label="发送"
-                className={`group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150 ${
-                  hasInput ? "bg-[#4176e6] hover:bg-[#3567d2]" : "bg-[#9cc2ee]"
-                }`}
-              >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />
-                </svg>
-                <TooltipHint label="发送" shortcut="Enter" />
-              </button>
+              {/* 发送 / 停止（CR-355/359/366/369）：流式中点击方形按钮断开 SSE，服务端把运行收尾为 cancelled */}
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  aria-label="停止生成"
+                  className="group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-ink text-paper transition-colors duration-150 hover:bg-ink/90"
+                >
+                  <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+                    <rect x="5" y="5" width="6" height="6" rx="1" fill="currentColor" />
+                  </svg>
+                  <TooltipHint label="停止生成" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!hasInput}
+                  aria-label="发送"
+                  className={`group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150 ${
+                    hasInput ? "bg-[#4176e6] hover:bg-[#3567d2]" : "bg-[#9cc2ee]"
+                  }`}
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                    <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />
+                  </svg>
+                  <TooltipHint label="发送" shortcut="Enter" />
+                </button>
+              )}
             </div>
           </div>
         </form>
@@ -1347,24 +1390,30 @@ export default function ChatPage() {
                 <div
                   role="listbox"
                   aria-label="权限"
-                  className="absolute bottom-full left-0 z-30 mb-2 w-52 rounded-card border border-line bg-surface p-1.5 shadow-card"
+                  className="absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-1.5 shadow-card"
                 >
-                  {APPROVAL_OPTIONS.map((option) => {
-                    const selected = option.id === approval;
+                  {permissionModes.map((option) => {
+                    const selected = option.id === permissionMode;
                     return (
                       <button
                         key={option.id}
                         type="button"
                         role="option"
                         aria-selected={selected}
-                        onClick={() => chooseApproval(option)}
-                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-sm text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        title={option.effect || option.desc}
+                        onClick={() => void chooseApproval(option)}
+                        className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-sm text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
                       >
                         <ApprovalIcon
                           name={option.icon}
-                          className={`h-4 w-4 shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
                         />
-                        <span className="flex-1">{option.label}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block">{option.label}</span>
+                          <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+                            {option.desc}
+                          </span>
+                        </span>
                         {option.exp ? (
                           <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-xs leading-none text-ink-muted">
                             EXP
@@ -1380,10 +1429,24 @@ export default function ChatPage() {
                       </button>
                     );
                   })}
+                  {preferenceError ? (
+                    <p role="alert" className="px-2 pb-1 pt-0.5 text-xs text-danger">
+                      {preferenceError}
+                    </p>
+                  ) : null}
                 </div>
               </>
             ) : null}
           </div>
+          {preferenceError ? (
+            <span
+              role="alert"
+              title={preferenceError}
+              className="min-w-0 truncate text-xs text-danger"
+            >
+              {preferenceError}
+            </span>
+          ) : null}
           {/* 上下文使用情况（CR-359）：灰条最右侧的小环 + 百分比，点击看明细 */}
           <div ref={contextAnchorRef} className="relative ml-auto">
             <button
@@ -1479,76 +1542,7 @@ export default function ChatPage() {
           </div>
         </div>
 
-        {editingModel ? (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
-            onClick={() => setEditingModel(false)}
-          >
-            <div
-              className="w-full max-w-sm rounded-card border border-line bg-surface p-5 shadow-card"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <h2 className="font-serif text-base text-ink">配置自定义模型</h2>
-              <p className="mt-1 text-xs text-ink-muted">
-                使用自己的 API：配置只保存在本机浏览器，不会上传服务器。
-              </p>
-              <div className="mt-3 space-y-2.5">
-                <label className="block text-xs text-ink-muted">
-                  模型名称
-                  <input
-                    value={customDraft.name}
-                    onChange={(event) =>
-                      setCustomDraft({ ...customDraft, name: event.target.value })
-                    }
-                    placeholder="例如 my-deepseek"
-                    className={inputCls}
-                  />
-                </label>
-                <label className="block text-xs text-ink-muted">
-                  API Base URL
-                  <input
-                    value={customDraft.baseUrl}
-                    onChange={(event) =>
-                      setCustomDraft({ ...customDraft, baseUrl: event.target.value })
-                    }
-                    placeholder="https://…/v1"
-                    className={inputCls}
-                  />
-                </label>
-                <label className="block text-xs text-ink-muted">
-                  API Key
-                  <input
-                    type="password"
-                    value={customDraft.apiKey}
-                    onChange={(event) =>
-                      setCustomDraft({ ...customDraft, apiKey: event.target.value })
-                    }
-                    placeholder="sk-…"
-                    className={inputCls}
-                  />
-                </label>
-              </div>
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingModel(false)}
-                  className="h-9 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={saveCustomModel}
-                  className="h-9 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90"
-                >
-                  保存
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* 完全权限确认弹窗（CR-359）：解释该模式，需用户再次确认 */}
+        {/* 完全权限确认弹窗（CR-359；CR-369 起改为说明服务端实际能力边界） */}
         {fullConfirmOpen ? (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
@@ -1561,13 +1555,13 @@ export default function ChatPage() {
               className="w-full max-w-sm rounded-card border border-line bg-surface p-5 shadow-card"
               onClick={(event) => event.stopPropagation()}
             >
-              <h2 className="font-serif text-base text-ink">启用「完全权限」？</h2>
+              <h2 className="font-serif text-base text-ink">启用「完全权限」档位？</h2>
               <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                完全权限模式下，IDCA 助手可不受限制地访问互联网以及你设备上的任何文件，可能修改或删除重要文件、向外部发送数据，期间不会逐项向你请求批准。
+                当前版本尚未提供文件、shell 或联网写工具。选择「完全权限」不会解锁任何额外能力：已注册工具仍全部是只读的，并继续通过服务端权限码校验。
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-muted">
-                <li>仅在你完全信任当前任务与工作环境时启用。</li>
-                <li>可随时在底部权限菜单改回「工作区内修改」或「仅可查看」。</li>
+                <li>这个档位会保存为你的服务端运行配置，后续接入写工具时才会生效。</li>
+                <li>可随时在底部权限菜单改回「仅可查看」或「工作区内修改」。</li>
               </ul>
               <div className="mt-4 flex justify-end gap-2">
                 <button

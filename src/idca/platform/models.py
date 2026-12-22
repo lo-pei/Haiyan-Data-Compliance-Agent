@@ -1489,3 +1489,116 @@ class PromptOptimizeUsage(Base):
     user_id: Mapped[str] = mapped_column(String(36), index=True)
     day: Mapped[str] = mapped_column(String(10))
     count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AssistantPreferences(Base):
+    """对话助手运行配置（每用户一行，CR-369）。
+
+    权限档位 / 模型 / MCP 连接器开关都保存在服务端，运行时会重新校验并
+    按此快照执行；前端不再用 localStorage 决定助手能力。默认最保守：
+    `view`（只读）、`auto`（服务端默认）、不启用任何 MCP 连接器。
+    """
+
+    __tablename__ = "assistant_preferences"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    # view / workspace / full / auto_review（服务端枚举，见 assistant.preferences）
+    permission_mode: Mapped[str] = mapped_column(String(20), default="view")
+    # auto / local / 服务端配置的模型 id（运行时按目录再次校验）
+    model_id: Mapped[str] = mapped_column(String(120), default="auto")
+    # 已启用的 MCP 连接器 id 列表（仅允许已由服务端配置的服务器）
+    mcp_connectors: Mapped[list[str]] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AssistantSession(Base):
+    """对话助手的服务端会话（CR-369）：租户 + 用户隔离，可恢复 / 分叉。"""
+
+    __tablename__ = "assistant_sessions"
+    __table_args__ = (
+        Index(
+            "ix_assistant_sessions_owner_updated",
+            "tenant_id",
+            "user_id",
+            "updated_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    project: Mapped[str] = mapped_column(String(120), default="")
+    # 从哪个会话分叉而来（只记录源 id，不建立硬外键，源会话可独立删除）
+    forked_from_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AssistantRun(Base):
+    """一次助手运行（CR-369）：保存输入、最终回复、过程与用量元数据。
+
+    用户正文与会话回复属于会话数据本身（用于恢复），按会话留存策略清理；
+    审计流水仍只记元数据。`status` 为 running / completed / failed / cancelled。
+    """
+
+    __tablename__ = "assistant_runs"
+    __table_args__ = (
+        Index("ix_assistant_runs_session_created", "session_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(64), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    engine: Mapped[str] = mapped_column(String(20), default="")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    # 运行时快照：view / workspace / full / auto_review
+    permission_profile: Mapped[str] = mapped_column(String(20), default="view")
+    intent: Mapped[str] = mapped_column(String(50), default="")
+    num_turns: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    user_text: Mapped[str] = mapped_column(Text, default="")
+    reply: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # 与前端 Message.trace 同形：[{id, kind, text/name/title/input, status, summary}]
+    trace: Mapped[list] = mapped_column(JSON, default=list)
+    error_message: Mapped[str] = mapped_column(String(255), default="")
+    usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class AssistantRunEvent(Base):
+    """运行期间对外发送的 SSE 事件（CR-369），用于断线/审计回放与证据留存。
+
+    与 `assistant_runs.trace/reply` 有冗余：trace/reply 是恢复会话的紧凑视图，
+    事件表保留原始事件流。事件按 run 清理，单次运行事件数有上限（运行时截断）。
+    """
+
+    __tablename__ = "assistant_run_events"
+    __table_args__ = (
+        UniqueConstraint("run_id", "seq", name="uq_assistant_run_events_run_seq"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(40), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    type: Mapped[str] = mapped_column(String(30), default="")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
