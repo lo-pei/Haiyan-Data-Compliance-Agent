@@ -36,8 +36,8 @@ const SECTIONS: Section[] = [
   {
     id: "appearance",
     label: "外观",
-    description: "主题模式与强调色",
-    keywords: "主题 深色 浅色 跟随系统 配色 外观",
+    description: "主题模式",
+    keywords: "主题 深色 浅色 跟随系统 外观",
   },
   {
     id: "assistant",
@@ -62,7 +62,7 @@ const SECTIONS: Section[] = [
 function toPayload(prefs: UiPreferences): UiPreferencesUpdate {
   return {
     theme_mode: prefs.theme_mode,
-    theme_accent: prefs.theme_accent,
+    theme_accent: "default",
     font_size: prefs.font_size,
     link_open_mode: prefs.link_open_mode,
     tool_content_guard: prefs.tool_content_guard,
@@ -256,14 +256,14 @@ export default function PreferencesPage() {
                 value={prefs.font_size}
                 onChange={(value) => void save({ font_size: value })}
               />
-              <span className="text-xs text-ink-muted" style={{ fontSize: "var(--chat-font-size, 16px)" }}>
+              <span className="text-xs text-ink-muted" style={{ fontSize: "var(--chat-font-size, 13px)" }}>
                 示例：个人信息保护合规审查。
               </span>
             </div>
           </Row>
           <Row
             title="链接打开方式"
-            description="作用于对话内的助手操作入口（如「打开法规检索」）。"
+            description="作用于对话内的助手操作入口与回答中的链接。"
           >
             <OptionButtons
               options={options.link_open_modes.map((item) => ({
@@ -313,39 +313,6 @@ export default function PreferencesPage() {
                       />
                     </span>
                     <span className="mt-1.5 block text-xs text-ink">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="rounded-card border border-line bg-surface p-4">
-            <div className="text-sm text-ink">强调色</div>
-            <div className="mt-0.5 text-xs text-ink-muted">改变主按钮 / 选中态 / 链接的强调色，不改布局。</div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {options.theme_accents.map((item) => {
-                const selected = item.id === prefs.theme_accent;
-                const colors: Record<string, string> = {
-                  default: "#1b3555",
-                  warm: "#8f6212",
-                  forest: "#2f6b3f",
-                  violet: "#6d4aa6",
-                };
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => void save({ theme_accent: item.id as UiPreferencesUpdate["theme_accent"] })}
-                    className={`flex items-center gap-2 rounded-control border px-3 py-2 text-xs transition-colors duration-150 ${
-                      selected ? "border-ink" : "border-line hover:border-ink/60"
-                    }`}
-                  >
-                    <span
-                      className="h-4 w-4 rounded-full"
-                      style={{ backgroundColor: colors[item.id] ?? "#1b3555" }}
-                      aria-hidden="true"
-                    />
-                    {item.label}
                   </button>
                 );
               })}
@@ -439,10 +406,7 @@ export default function PreferencesPage() {
       <div className="mx-auto w-full max-w-[1100px]">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-serif text-2xl text-ink">设置</h1>
-            <p className="mt-1 text-xs text-ink-muted">
-              个人偏好与服务端运行配置。修改即时保存到服务端；主题 / 字号同时缓存到本机以便首屏应用。
-            </p>
+            <h1 className="font-serif text-2xl text-ink">个性化</h1>
           </div>
           <Link href="/" className="text-xs text-ink-muted hover:text-ink">
             ← 返回对话

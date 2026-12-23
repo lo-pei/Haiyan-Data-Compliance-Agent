@@ -23,6 +23,8 @@ from idca.domains.assistant.contracts import (
     MAX_TOTAL_CHARS,
     AssistantMessageIn,
 )
+from idca.domains.assistant.conversation_titles import looks_generic_conversation_title
+from idca.domains.assistant.project_folders import is_legacy_answer_artifact
 from idca.platform.errors import NotFoundError
 from idca.platform.models import (
     AssistantRun,
@@ -125,6 +127,67 @@ async def get_or_create_session(
 def derive_title(text: str) -> str:
     first_line = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
     return first_line[:40] or "未命名对话"
+
+
+async def update_generated_session_title(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    tenant_id: str,
+    user_id: str,
+    title: str,
+    fallback_title: str,
+    allow_refresh: bool = False,
+) -> bool:
+    """用模型概括的标题替换自动推导/模板标题；已有具体标题时通常保留。"""
+    clean = (title or "").strip()
+    if not clean or clean == fallback_title:
+        return False
+    row = await session.scalar(
+        select(AssistantSession).where(
+            AssistantSession.id == session_id,
+            AssistantSession.tenant_id == tenant_id,
+            AssistantSession.user_id == user_id,
+        )
+    )
+    if row is None:
+        return False
+    current = (row.title or "").strip()
+    if (
+        current
+        and current != fallback_title
+        and not allow_refresh
+        and not looks_generic_conversation_title(current)
+    ):
+        return False
+    row.title = clean[:120]
+    row.updated_at = _now()
+    await session.commit()
+    return True
+
+
+async def attach_run_artifacts(
+    session: AsyncSession,
+    *,
+    run_id: str,
+    tenant_id: str,
+    artifacts: list[dict[str, Any]],
+) -> None:
+    """把本次产出文件元数据补写进 run.reply，刷新会话后仍可展示。"""
+    if not artifacts:
+        return
+    row = await session.scalar(
+        select(AssistantRun).where(
+            AssistantRun.id == run_id,
+            AssistantRun.tenant_id == tenant_id,
+        )
+    )
+    if row is None:
+        return
+    reply = dict(row.reply) if isinstance(row.reply, dict) else {}
+    reply["artifacts"] = artifacts
+    row.reply = reply
+    await session.commit()
 
 
 async def create_run(
@@ -414,8 +477,8 @@ async def list_sessions(
             "project": row.project,
             "forked_from_id": row.forked_from_id,
             "message_count": counts.get(row.id, 0),
-            "created_at": row.created_at,
-            "updated_at": row.updated_at,
+            "created_at": _as_utc(row.created_at),
+            "updated_at": _as_utc(row.updated_at),
         }
         for row in rows
     ]
@@ -449,9 +512,30 @@ def run_to_messages(run: AssistantRun, index: int) -> list[dict[str, Any]]:
         "trace": run.trace or [],
     }
     if reply is not None:
-        assistant["reply"] = reply
+        artifacts = reply.get("artifacts")
+        if isinstance(artifacts, list):
+            visible = [
+                item
+                for item in artifacts
+                if isinstance(item, dict) and not is_legacy_answer_artifact(item)
+            ]
+            if visible:
+                assistant["artifacts"] = visible
+                assistant["reply"] = {**reply, "artifacts": visible}
+            else:
+                assistant["reply"] = {
+                    key: value for key, value in reply.items() if key != "artifacts"
+                }
+        else:
+            assistant["reply"] = reply
     if isinstance(run.usage, dict):
         assistant["usage"] = run.usage
+    assistant["durationMs"] = int(run.duration_ms or 0)
+    created_at = run.completed_at or run.created_at
+    if isinstance(created_at, datetime):
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=UTC)
+        assistant["createdAt"] = created_at.isoformat()
     if run.status == "cancelled":
         assistant["error"] = "本次运行已取消。"
     elif run.error_message:
@@ -493,8 +577,8 @@ async def session_detail(
         "title": row.title or "未命名对话",
         "project": row.project,
         "forked_from_id": row.forked_from_id,
-        "created_at": row.created_at,
-        "updated_at": row.updated_at,
+        "created_at": _as_utc(row.created_at),
+        "updated_at": _as_utc(row.updated_at),
         "history_summary": row.history_summary or "",
         "messages": messages,
     }

@@ -19,6 +19,103 @@ from idca.platform.models import AssistantPreferences
 DEFAULT_PERMISSION_MODE = "view"
 DEFAULT_MODEL_ID = "auto"
 
+# 服务端模型目录中的展示名（同一服务商、不同模型 ID 复用 llm_base_url/api_key）
+SERVER_MODEL_LABELS: dict[str, str] = {
+    "deepseek-flash": "DeepSeek-V4.1-Flash",
+    "deepseek-chat": "DeepSeek-V4.1-Flash",
+    "deepseek-v4-pro": "DeepSeek-V4-Pro",
+    "glm-5.4": "GLM-5.4",
+    "glm-5.3": "GLM-5.3",
+    "glm-5.3-flash": "GLM-5.3-Flash",
+    "k3.1-pro": "K3.1 Pro",
+    "k3.2-flash": "K3.2 Flash",
+    "minimax-m4": "MiniMax-M4",
+    "qwen4-max": "Qwen4-Max",
+    "minimax-m4-highspeed": "MiniMax-M4-Highspeed",
+    "kimi-k3": "Kimi-K3",
+}
+SERVER_MODEL_DESCRIPTIONS: dict[str, str] = {
+    "deepseek-flash": "快速响应，适合日常任务与多步工具调用",
+    "deepseek-chat": "快速响应，适合日常任务与多步工具调用",
+    "deepseek-v4-pro": "复杂任务与专业工作兼备",
+    "glm-5.4": "测试别名 · 实际由 DeepSeek 路由",
+    "glm-5.3": "测试别名 · 实际由 DeepSeek 路由",
+    "glm-5.3-flash": "测试别名 · 实际由 DeepSeek 路由",
+    "k3.1-pro": "测试别名 · 实际由 DeepSeek 路由",
+    "k3.2-flash": "测试别名 · 实际由 DeepSeek 路由",
+    "minimax-m4": "测试别名 · 实际由 DeepSeek 路由",
+    "qwen4-max": "测试别名 · 实际由 DeepSeek 路由",
+    "minimax-m4-highspeed": "测试别名 · 实际由 DeepSeek 路由",
+    "kimi-k3": "测试别名 · 实际由 DeepSeek 路由",
+}
+# 仅测试阶段使用：让菜单中的厂商模型名可被选择，但实际请求统一走主 LLM。
+TEST_ALIAS_MODEL_IDS: tuple[str, ...] = (
+    "glm-5.4",
+    "glm-5.3",
+    "glm-5.3-flash",
+    "k3.1-pro",
+    "k3.2-flash",
+    "minimax-m4",
+    "qwen4-max",
+    "minimax-m4-highspeed",
+    "kimi-k3",
+)
+
+
+def server_model_ids(settings: Any | None = None) -> list[str]:
+    """服务端同一 LLM 端点下可选的模型 ID（主模型 + 逗号分隔的额外模型）。"""
+    settings = settings or get_settings()
+    raw = [str(getattr(settings, "llm_model", "") or "").strip()]
+    extra = str(getattr(settings, "llm_extra_models", "") or "")
+    raw.extend(part.strip() for part in extra.replace(";", ",").split(","))
+    result: list[str] = []
+    seen: set[str] = set()
+    for model_id in raw:
+        if model_id and model_id not in seen:
+            seen.add(model_id)
+            result.append(model_id)
+    return result
+
+
+def resolve_configured_llm_model_id(
+    selected: str, settings: Any | None = None
+) -> str:
+    """把可选模型 id 解析为真正要发给 LLM 端点的模型 id。
+
+    - 服务端配置的真实模型：原样返回；
+    - 测试别名：返回主模型（实际仍走配置的 DeepSeek 端点）；
+    - 未知 / 已关闭的别名：返回空字符串。
+    """
+    settings = settings or get_settings()
+    chosen = (selected or "").strip()
+    if not chosen or chosen in {"auto", "local"}:
+        return ""
+    models = server_model_ids(settings)
+    if chosen in models:
+        return chosen
+    if bool(getattr(settings, "llm_test_aliases", False)) and chosen in TEST_ALIAS_MODEL_IDS:
+        return models[0] if models else ""
+    return ""
+
+
+def selectable_model_ids(settings: Any | None = None) -> list[str]:
+    """偏好设置可接受的模型 id 列表（真实模型 + 测试别名）。"""
+    settings = settings or get_settings()
+    result = server_model_ids(settings)
+    if bool(getattr(settings, "llm_test_aliases", False)):
+        for model_id in TEST_ALIAS_MODEL_IDS:
+            if model_id not in result:
+                result.append(model_id)
+    return result
+
+
+def _llm_unavailable_reason(settings: Any) -> str:
+    if not settings.assistant_llm_enabled:
+        return "服务端未启用对话模型规划器（IDCA_ASSISTANT_LLM_ENABLED=false）"
+    if not settings.llm_enabled:
+        return "服务端未启用 LLM（IDCA_LLM_ENABLED=false）"
+    return "服务端未配置 LLM API Key"
+
 # 四档权限与 SDK permission mode 的语义对应（当前只注册了只读工具）：
 # - view         只读工具可用；任何写工具一律拒绝
 # - workspace    只读工具 +（未来）工作区内写工具；当前没有写工具，等效只读
@@ -35,7 +132,7 @@ PERMISSION_MODES: tuple[dict[str, Any], ...] = (
     {
         "id": "workspace",
         "label": "工作区内修改",
-        "description": "预留给当前项目工作区内的写工具（当前版本尚未提供）",
+        "description": "预留写入项目工作区的工具（暂未提供）",
         "effect": (
             "只读工具可用；当前版本没有工作区写工具，因此与「仅可查看」等效，"
             "待写工具接入后生效。"
@@ -45,7 +142,7 @@ PERMISSION_MODES: tuple[dict[str, Any], ...] = (
     {
         "id": "full",
         "label": "完全权限",
-        "description": "当前版本没有文件、shell 或联网写工具，不会解锁额外能力",
+        "description": "当前无写工具，不会解锁额外能力",
         "effect": (
             "当前版本没有任何文件、shell 或联网写工具，因此不会解锁额外能力；"
             "已注册工具仍受服务端权限码校验。"
@@ -56,7 +153,7 @@ PERMISSION_MODES: tuple[dict[str, Any], ...] = (
     {
         "id": "auto_review",
         "label": "自动审查",
-        "description": "读工具自动放行；写工具需逐次人工批准（审批流尚未接入）",
+        "description": "读工具自动放行；写工具需人工批准",
         "effect": "读工具自动放行；写工具需逐次审批，但审批流尚未提供，写工具会被拒绝。",
         "allows_write": False,
         "experimental": True,
@@ -75,6 +172,13 @@ MCP_CONNECTOR_PRESETS: tuple[dict[str, str], ...] = (
     {"id": "tencent-meeting", "name": "腾讯会议", "logo": "/mcp-logos/tencent-meeting.png"},
     {"id": "github", "name": "GitHub", "logo": "/mcp-logos/github.png"},
     {"id": "tdx", "name": "通达信", "logo": "/mcp-logos/tdx.png"},
+    {"id": "feishu", "name": "飞书", "logo": "/mcp-logos/feishu.svg"},
+    {"id": "obsidian", "name": "Obsidian", "logo": "/mcp-logos/obsidian.svg"},
+    {"id": "notion", "name": "Notion", "logo": "/mcp-logos/notion.svg"},
+    {"id": "wecom", "name": "企业微信", "logo": "/mcp-logos/wecom.svg"},
+    {"id": "dingtalk", "name": "钉钉", "logo": "/mcp-logos/dingtalk.svg"},
+    {"id": "yuque", "name": "语雀", "logo": "/mcp-logos/yuque.svg"},
+    {"id": "wps", "name": "WPS 云文档", "logo": "/mcp-logos/wps.svg"},
 )
 
 
@@ -121,24 +225,19 @@ def model_catalog(settings: Any | None = None) -> list[dict[str, Any]]:
             "reason": "",
         },
     ]
-    configured = str(settings.llm_model or "").strip()
-    if configured and configured not in {item["id"] for item in models}:
-        if ready:
-            reason = ""
-        elif not settings.assistant_llm_enabled:
-            reason = "服务端未启用对话模型规划器（IDCA_ASSISTANT_LLM_ENABLED=false）"
-        elif not settings.llm_enabled:
-            reason = "服务端未启用 LLM（IDCA_LLM_ENABLED=false）"
-        else:
-            reason = "服务端未配置 LLM API Key"
+    for model_id in selectable_model_ids(settings):
+        if model_id in {item["id"] for item in models}:
+            continue
         models.append(
             {
-                "id": configured,
-                "name": configured,
+                "id": model_id,
+                "name": SERVER_MODEL_LABELS.get(model_id, model_id),
                 "provider": "llm",
                 "available": ready,
-                "description": "服务端配置的 OpenAI 兼容模型（tool-calling loop）。",
-                "reason": reason,
+                "description": SERVER_MODEL_DESCRIPTIONS.get(
+                    model_id, "服务端配置的 OpenAI 兼容模型（tool-calling loop）。"
+                ),
+                "reason": "" if ready else _llm_unavailable_reason(settings),
             }
         )
     return models
@@ -246,7 +345,8 @@ def resolve_model_selection(
     """
     settings = settings or get_settings()
     ready = llm_ready(settings)
-    configured = str(settings.llm_model or "").strip()
+    models = server_model_ids(settings)
+    configured = models[0] if models else ""
     selected = (model_id or DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID
     if selected == "local":
         return "local", "idca-local-planner"
@@ -254,9 +354,9 @@ def resolve_model_selection(
         if ready and configured:
             return "llm", configured
         return "local", "idca-local-planner"
-    if selected == configured and ready:
-        return "llm", configured
-    # 未知或当前不可用的模型：回落自动
+    runtime_model = resolve_configured_llm_model_id(selected, settings)
+    if runtime_model and ready:
+        return "llm", runtime_model
     if ready and configured:
         return "llm", configured
     return "local", "idca-local-planner"
@@ -293,13 +393,14 @@ def validate_preferences_payload(
     mcp_connectors: list[str],
     tenant_servers: list[Any] | None = None,
     settings: Any | None = None,
+    extra_model_ids: set[str] | None = None,
 ) -> list[str]:
     """返回错误列表；空列表表示通过。仅校验服务端可见的枚举/目录。"""
     errors: list[str] = []
     settings = settings or get_settings()
     if permission_mode not in PERMISSION_MODE_IDS:
         errors.append("未知的权限档位")
-    if model_id not in available_model_ids(settings):
+    if model_id not in (available_model_ids(settings) | (extra_model_ids or set())):
         errors.append("所选模型当前不可用")
     allowed = available_connector_ids(settings, tenant_servers)
     if len(set(mcp_connectors)) != len(mcp_connectors):
@@ -363,7 +464,7 @@ def options_payload(
             "mcp_connectors": [],
         },
         "context_window_tokens": int(
-            getattr(settings, "assistant_context_window_tokens", 128_000)
+            getattr(settings, "assistant_context_window_tokens", 1_000_000)
         ),
         "features": {
             "mcp_enabled": bool(settings.assistant_mcp_enabled),

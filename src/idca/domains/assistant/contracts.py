@@ -10,9 +10,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-MAX_HISTORY_MESSAGES = 30
-MAX_MESSAGE_CHARS = 4000
-MAX_TOTAL_CHARS = 16000
+# 2026-12 DeepSeek-V4.1-Flash-1214 / V4-Pro 官方上下文最大 1M tokens；
+# 请求/历史不再沿用旧的 30 条 / 16000 字小预算（1M 中文字符≈1M tokens 量级）。
+MAX_HISTORY_MESSAGES = 1000
+MAX_MESSAGE_CHARS = 200_000
+MAX_TOTAL_CHARS = 1_000_000
 
 
 class AssistantMessageIn(BaseModel):

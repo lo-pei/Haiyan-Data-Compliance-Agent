@@ -2,6 +2,8 @@
 
 import React from "react";
 
+import { readCachedUiPreferences } from "@/lib/uiPreferences";
+
 // 知识库 Markdown 阅读视图（CR-20261222-383）：无第三方依赖、无 raw HTML。
 // 支持标题 / 段落 / 列表 / 任务列表 / 引用 / 代码块 / 表格 / 分隔线 / 常见行内语法，
 // 以及 Obsidian 风格 [[标题]]、[[标题|别名]]、[[标题#章节]] 双链；链接解析结果由父组件提供。
@@ -17,6 +19,8 @@ export type KnowledgeMarkdownProps = {
   /** 同一页面出现多个阅读区时用于避免 heading id 冲突（默认 heading）。 */
   idPrefix?: string;
   className?: string;
+  /** 链接打开方式；未传时读取本地缓存的个性化设置。 */
+  linkOpenMode?: "same" | "new_tab";
 };
 
 type RenderContext = {
@@ -24,6 +28,7 @@ type RenderContext = {
   isWikiLinkResolved?: (target: string) => boolean;
   headingBase: number;
   idPrefix: string;
+  linkOpenMode: "same" | "new_tab";
   /** 引用块内的标题不进入大纲（与 extractHeadings 的统计口径一致），避免后续锚点错位。 */
   inBlockquote?: boolean;
 };
@@ -206,8 +211,8 @@ function renderInline(text: string, keyPrefix: string, ctx: RenderContext): Reac
               <a
                 key={`${keyPrefix}-imglink${index}`}
                 href={url}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={ctx.linkOpenMode === "same" ? undefined : "_blank"}
+                rel={ctx.linkOpenMode === "same" ? undefined : "noopener noreferrer"}
                 className="text-accent underline decoration-accent/35 underline-offset-2"
               >
                 {alt || "图片"}
@@ -233,8 +238,16 @@ function renderInline(text: string, keyPrefix: string, ctx: RenderContext): Reac
               <a
                 key={`${keyPrefix}-link${index}`}
                 href={url}
-                target={url.startsWith("#") ? undefined : "_blank"}
-                rel={url.startsWith("#") ? undefined : "noopener noreferrer"}
+                target={
+                  url.startsWith("#") || ctx.linkOpenMode === "same"
+                    ? undefined
+                    : "_blank"
+                }
+                rel={
+                  url.startsWith("#") || ctx.linkOpenMode === "same"
+                    ? undefined
+                    : "noopener noreferrer"
+                }
                 className="text-accent underline decoration-accent/35 underline-offset-2 transition-colors hover:decoration-accent"
               >
                 {renderInline(label, `${keyPrefix}-lt${index}`, ctx)}
@@ -548,8 +561,11 @@ export default function KnowledgeMarkdown({
   headingBase = 2,
   idPrefix = "heading",
   className = "",
+  linkOpenMode,
 }: KnowledgeMarkdownProps) {
   const normalized = (content || "").replace(/\r\n?/g, "\n");
+  const resolvedLinkOpenMode =
+    linkOpenMode ?? readCachedUiPreferences()?.link_open_mode ?? "new_tab";
   if (!normalized.trim()) {
     return (
       <p className={`text-sm leading-7 text-ink-muted ${className}`}>
@@ -564,6 +580,7 @@ export default function KnowledgeMarkdown({
     isWikiLinkResolved,
     headingBase,
     idPrefix,
+    linkOpenMode: resolvedLinkOpenMode,
   };
   return (
     <div className={`knowledge-prose min-w-0 break-words ${className}`}>

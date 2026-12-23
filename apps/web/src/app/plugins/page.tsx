@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
@@ -24,7 +25,129 @@ import type {
   AssistantSkill,
 } from "@/lib/api";
 
-type PluginsTab = "plugins" | "skills";
+type PluginsTab = "connectors" | "skills" | "plugins";
+
+type BuiltinPlugin = {
+  key: string;
+  name: string;
+  description: string;
+  href: string;
+  category: string;
+};
+
+const BUILTIN_PLUGINS: BuiltinPlugin[] = [
+  {
+    key: "review",
+    name: "文档合规审查",
+    description: "上传隐私政策或数据协议，执行内置规则集，输出可举证的风险清单。",
+    href: "/workbench",
+    category: "合规审查",
+  },
+  {
+    key: "law",
+    name: "法规检索与问答",
+    description: "检索三部法律 210 条条文，支持多轮法规问答并留存会话。",
+    href: "/law",
+    category: "法规检索",
+  },
+  {
+    key: "product",
+    name: "产品 / 平台合规审查",
+    description: "抓取产品页面并审查隐私合规要点与风险。",
+    href: "/product-review",
+    category: "合规审查",
+  },
+  {
+    key: "cross-border",
+    name: "数据出境评估",
+    description: "按场景判定出境路径、义务清单与缺项。",
+    href: "/cross-border",
+    category: "合规评估",
+  },
+  {
+    key: "dpia",
+    name: "影响评估（DPIA）",
+    description: "按场景问卷评估风险等级并生成结论。",
+    href: "/dpia",
+    category: "合规评估",
+  },
+  {
+    key: "incidents",
+    name: "安全事件",
+    description: "登记、分级与处置数据安全事件。",
+    href: "/incidents",
+    category: "运营处置",
+  },
+  {
+    key: "remediation",
+    name: "整改任务",
+    description: "登记或推进整改任务、会签与提醒。",
+    href: "/remediation",
+    category: "运营处置",
+  },
+  {
+    key: "deliveries",
+    name: "通知投递",
+    description: "查看邮件与站内通知的投递记录。",
+    href: "/deliveries",
+    category: "运营处置",
+  },
+  {
+    key: "assets",
+    name: "数据资产",
+    description: "维护数据源、数据资产与字段分类分级。",
+    href: "/assets",
+    category: "数据治理",
+  },
+  {
+    key: "knowledge",
+    name: "知识库",
+    description: "本地 Markdown 知识库、双链与关系图谱。",
+    href: "/knowledge",
+    category: "知识与文档",
+  },
+  {
+    key: "library",
+    name: "文档夹",
+    description: "浏览历史对话与项目产出文档。",
+    href: "/library",
+    category: "知识与文档",
+  },
+  {
+    key: "audit",
+    name: "审计日志",
+    description: "查看登录、配置变更、审查与助手调用等审计事件。",
+    href: "/audit",
+    category: "安全审计",
+  },
+];
+
+const SKILL_CATEGORY_ORDER = [
+  "办公文件处理类",
+  "专业技术类",
+  "内容生成类",
+  "自定义技能",
+];
+
+const SKILL_CATEGORY_BY_ID: Record<string, string> = {
+  "builtin-doc-review": "办公文件处理类",
+  "builtin-dpia": "办公文件处理类",
+  "builtin-cross-border": "办公文件处理类",
+  "builtin-product-review": "办公文件处理类",
+  "builtin-law-qa": "专业技术类",
+  "builtin-skill-installer": "专业技术类",
+  "builtin-create-statusline": "专业技术类",
+  "builtin-match-settings": "专业技术类",
+  "builtin-openai-docs": "专业技术类",
+  "builtin-review-agent": "专业技术类",
+  "builtin-skill-creator": "专业技术类",
+  "builtin-imagegen": "内容生成类",
+};
+
+function skillCategoryOf(item: AssistantSkill): string {
+  if (!item.builtin) return "自定义技能";
+  return SKILL_CATEGORY_BY_ID[item.id] ?? "专业技术类";
+}
 
 const PLUGIN_DESCRIPTIONS: Record<string, string> = {
   pkulaw: "法律法规、案例与裁判文书智能检索",
@@ -35,6 +158,13 @@ const PLUGIN_DESCRIPTIONS: Record<string, string> = {
   "tencent-meeting": "腾讯会议会议记录与纪要读取",
   github: "代码仓库、Issue 与 Pull Request 检索",
   tdx: "行情与证券数据检索",
+  feishu: "飞书消息、文档、日程与多维表格数据检索",
+  obsidian: "本地 Obsidian 笔记库与知识图谱内容检索",
+  notion: "Notion 页面、数据库与知识库内容检索",
+  wecom: "企业微信消息、文档、日程与通讯录查询",
+  dingtalk: "钉钉消息、文档、日程与审批数据查询",
+  yuque: "语雀知识库与文档内容检索",
+  wps: "WPS 云文档与表格内容检索",
 };
 
 const PRESET_PERMISSIONS: Record<string, string> = {
@@ -46,6 +176,13 @@ const PRESET_PERMISSIONS: Record<string, string> = {
   "tencent-meeting": "workflow:read",
   github: "workflow:read",
   tdx: "asset:read",
+  feishu: "workflow:read",
+  obsidian: "document:read",
+  notion: "document:read",
+  wecom: "workflow:read",
+  dingtalk: "workflow:read",
+  yuque: "document:read",
+  wps: "document:read",
 };
 
 const READ_PERMISSIONS = [
@@ -126,6 +263,87 @@ function splitList(value: string): string[] {
     .filter(Boolean);
 }
 
+function stripYamlValue(value: string): string {
+  const text = value.trim();
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith("'") && text.endsWith("'"))
+  ) {
+    return text.slice(1, -1).trim();
+  }
+  return text;
+}
+
+function parseSkillMarkdown(raw: string, fileName: string): {
+  name: string;
+  description: string;
+  prompt: string;
+  triggers: string[];
+} {
+  const cleaned = raw.replace(/^\ufeff/, "");
+  let frontmatter = "";
+  let body = cleaned;
+  const match = cleaned.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (match) {
+    frontmatter = match[1];
+    body = cleaned.slice(match[0].length);
+  }
+  const lines = frontmatter.split(/\r?\n/);
+  let name = "";
+  let description = "";
+  const triggers: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const nameMatch = line.match(/^\s*name\s*:\s*(.*)$/i);
+    if (nameMatch) {
+      name = stripYamlValue(nameMatch[1]);
+      continue;
+    }
+    const descMatch = line.match(/^\s*description\s*:\s*(.*)$/i);
+    if (descMatch) {
+      const first = descMatch[1].trim();
+      if (!first || first === ">" || first === "|" || first === "|-" || first === ">-") {
+        const collected: string[] = [];
+        for (let next = index + 1; next < lines.length; next += 1) {
+          if (/^\s+\S/.test(lines[next])) collected.push(lines[next].trim());
+          else break;
+        }
+        description = collected.join(" ").trim();
+      } else {
+        description = stripYamlValue(first);
+      }
+      continue;
+    }
+    const triggerMatch = line.match(/^\s*triggers\s*:\s*(.*)$/i);
+    if (triggerMatch) {
+      const inline = triggerMatch[1].trim();
+      if (inline) {
+        const values = inline.startsWith("[") && inline.endsWith("]")
+          ? inline.slice(1, -1).split(",")
+          : inline.split(/[,，、]/);
+        triggers.push(...values.map((item) => stripYamlValue(item)).filter(Boolean));
+      } else {
+        for (let next = index + 1; next < lines.length; next += 1) {
+          const itemMatch = lines[next].match(/^\s*-\s+(.*)$/);
+          if (itemMatch) triggers.push(stripYamlValue(itemMatch[1]));
+          else if (lines[next].trim()) break;
+        }
+      }
+    }
+  }
+  const fallbackName = fileName.replace(/\.(md|markdown|txt)$/i, "").trim();
+  const fallbackDesc = body
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^#+\s*/, "").trim())
+    .find(Boolean) ?? "";
+  return {
+    name: name || fallbackName || "未命名技能",
+    description: (description || fallbackDesc).slice(0, 500),
+    prompt: body.trim(),
+    triggers: [...new Set(triggers)].slice(0, 24),
+  };
+}
+
 function readLocalSkills(): LocalSkill[] {
   try {
     const raw = window.localStorage.getItem(LOCAL_SKILL_KEY);
@@ -199,7 +417,7 @@ function SlidingSwitch({
 }
 
 export default function PluginsPage() {
-  const [tab, setTab] = useState<PluginsTab>("plugins");
+  const [tab, setTab] = useState<PluginsTab>("connectors");
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<AssistantOptions | null>(null);
   const [prefs, setPrefs] = useState<AssistantPreferences | null>(null);
@@ -212,6 +430,7 @@ export default function PluginsPage() {
   const [pageNotice, setPageNotice] = useState("");
   const [busyId, setBusyId] = useState("");
   const [skillBusyId, setSkillBusyId] = useState("");
+  const [bulkSkillBusy, setBulkSkillBusy] = useState(false);
   const [deletingMcpId, setDeletingMcpId] = useState("");
 
   const [mcpDialogOpen, setMcpDialogOpen] = useState(false);
@@ -223,6 +442,9 @@ export default function PluginsPage() {
   const [skillForm, setSkillForm] = useState<SkillFormState>({ ...EMPTY_SKILL_FORM });
   const [skillBusy, setSkillBusy] = useState(false);
   const [skillError, setSkillError] = useState("");
+  const [skillFileName, setSkillFileName] = useState("");
+  const [skillReading, setSkillReading] = useState(false);
+  const skillFileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function refreshData() {
     const [nextOptions, nextPrefs, nextSkills] = await Promise.all([
@@ -285,14 +507,41 @@ export default function PluginsPage() {
     () =>
       allSkills.filter((item) => {
         if (!keyword) return true;
-        return `${item.name} ${item.description} ${item.triggers.join(" ")}`
+        return `${item.name} ${item.key} ${item.description} ${item.triggers.join(" ")}`
           .toLowerCase()
           .includes(keyword);
       }),
     [allSkills, keyword],
   );
-  const enabledCount = prefs?.mcp_connectors.length ?? 0;
-  const enabledSkillCount = allSkills.filter((item) => item.enabled).length;
+  const groupedSkills = useMemo(() => {
+    const groups = new Map<string, AssistantSkill[]>();
+    for (const item of filteredSkills) {
+      const category = skillCategoryOf(item);
+      const bucket = groups.get(category);
+      if (bucket) bucket.push(item);
+      else groups.set(category, [item]);
+    }
+    const ordered = SKILL_CATEGORY_ORDER.filter((category) =>
+      groups.has(category),
+    ).map((category) => ({ category, items: groups.get(category) ?? [] }));
+    for (const [category, items] of groups) {
+      if (!SKILL_CATEGORY_ORDER.includes(category)) {
+        ordered.push({ category, items });
+      }
+    }
+    return ordered;
+  }, [filteredSkills]);
+  const filteredPlugins = useMemo(
+    () =>
+      BUILTIN_PLUGINS.filter((item) => {
+        if (!keyword) return true;
+        return `${item.name} ${item.description} ${item.category}`
+          .toLowerCase()
+          .includes(keyword);
+      }),
+    [keyword],
+  );
+  const allSkillsEnabled = allSkills.length > 0 && allSkills.every((item) => item.enabled);
   const mcpServersByConnector = useMemo(
     () => new Map(mcpServers.map((item) => [item.connector, item])),
     [mcpServers],
@@ -301,6 +550,7 @@ export default function PluginsPage() {
   function switchTab(next: PluginsTab) {
     setTab(next);
     setPageNotice("");
+    setQuery("");
     window.requestAnimationFrame(() => {
       document.querySelector("main")?.scrollTo({ top: 0 });
     });
@@ -316,12 +566,46 @@ export default function PluginsPage() {
     if (skillBusy) return;
     setSkillDialogOpen(false);
     setSkillError("");
+    setSkillFileName("");
+    setSkillReading(false);
+  }
+
+  async function setAllSkillsEnabled(enabled: boolean) {
+    if (bulkSkillBusy || skillBusyId || allSkills.length === 0) return;
+    setBulkSkillBusy(true);
+    setError("");
+    setPageNotice("");
+    let failed = 0;
+    try {
+      for (const item of allSkills) {
+        if (item.enabled === enabled || !(item.builtin || item.cloud)) continue;
+        try {
+          const saved = await updateAssistantSkill(item.id, { enabled });
+          setSkills((previous) =>
+            previous.map((skill) => (skill.id === item.id ? saved : skill)),
+          );
+        } catch {
+          failed += 1;
+        }
+      }
+      const nextLocal = localSkills.map((item) => ({ ...item, enabled }));
+      setLocalSkills(nextLocal);
+      writeLocalSkills(nextLocal);
+      if (failed > 0) {
+        setError(`部分技能更新失败（${failed} 个），请稍后重试`);
+      }
+    } finally {
+      setBulkSkillBusy(false);
+    }
   }
 
   function openAddDialog() {
+    if (tab === "plugins") return;
     if (tab === "skills") {
       setSkillError("");
       setSkillForm({ ...EMPTY_SKILL_FORM });
+      setSkillFileName("");
+      setSkillReading(false);
       setSkillDialogOpen(true);
       return;
     }
@@ -432,7 +716,7 @@ export default function PluginsPage() {
   }
 
   async function toggleSkill(item: AssistantSkill) {
-    if (skillBusyId) return;
+    if (skillBusyId || bulkSkillBusy) return;
     setSkillBusyId(item.id);
     setError("");
     try {
@@ -499,13 +783,59 @@ export default function PluginsPage() {
     }
   }
 
+  async function onSkillFilePicked(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setSkillError("");
+    if (!/\.(md|markdown|txt)$/i.test(file.name)) {
+      setSkillError("请上传 .md / .markdown / .txt 的技能文件（支持带 YAML frontmatter 的 SKILL.md）");
+      return;
+    }
+    if (file.size > 512 * 1024) {
+      setSkillError("技能文件不能超过 512KB");
+      return;
+    }
+    setSkillReading(true);
+    try {
+      const text = await file.text();
+      const parsed = parseSkillMarkdown(text, file.name);
+      if (!parsed.prompt.trim()) {
+        setSkillError("技能文件正文为空，请检查文件内容");
+        setSkillFileName("");
+        return;
+      }
+      setSkillForm({
+        name: parsed.name.slice(0, 120),
+        description: parsed.description.slice(0, 500),
+        prompt: parsed.prompt,
+        triggers: parsed.triggers.join("、"),
+        cloud: true,
+        enabled: true,
+      });
+      setSkillFileName(file.name);
+      if (parsed.prompt.length > 50000) {
+        setSkillError("技能正文超过 50000 字符上限，请精简后再上传");
+      }
+    } catch {
+      setSkillError("读取技能文件失败，请确认文件为 UTF-8 文本");
+      setSkillFileName("");
+    } finally {
+      setSkillReading(false);
+    }
+  }
+
   async function submitSkill(event: React.FormEvent) {
     event.preventDefault();
     setSkillError("");
     const name = skillForm.name.trim();
     const prompt = skillForm.prompt.trim();
     if (!name || !prompt) {
-      setSkillError("请填写技能名称与提示词");
+      setSkillError("请先上传技能文件并确认技能名称与提示词");
+      return;
+    }
+    if (prompt.length > 50000) {
+      setSkillError("技能正文超过 50000 字符上限，请精简后再上传");
       return;
     }
     setSkillBusy(true);
@@ -558,23 +888,43 @@ export default function PluginsPage() {
       <div className="mx-auto w-full max-w-[1080px] pb-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="font-serif text-2xl text-ink">插件</h1>
-            <p className="mt-1 text-xs text-ink-muted">
-              连接外部数据源（MCP 连接器）与技能。凭据只配置在服务端，不保存在浏览器。
-            </p>
+            <h1 className="font-serif text-2xl text-ink">拓展坞</h1>
           </div>
-          <div className="relative flex items-center gap-2">
-            <button
-              type="button"
-              onClick={openAddDialog}
-              aria-haspopup="dialog"
-              className="inline-flex h-10 items-center rounded-full bg-[#1f1f1f] px-4 text-xs text-white transition-opacity duration-150 hover:opacity-90"
-            >
-              {tab === "skills" ? "添加技能" : "添加 MCP"}
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="ml-1.5 h-3.5 w-3.5" aria-hidden="true">
-                <path d="M4 6l4 4 4-4" />
-              </svg>
-            </button>
+          {tab !== "plugins" ? (
+            <div className="relative flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openAddDialog}
+                aria-haspopup="dialog"
+                className="inline-flex h-10 items-center rounded-full bg-[#1f1f1f] px-4 text-xs text-white transition-opacity duration-150 hover:opacity-90"
+              >
+                {tab === "connectors" ? "添加 MCP" : "添加技能"}
+              </button>
+              <label className="relative flex h-10 w-full min-w-[180px] items-center sm:w-64">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.2" />
+                  <path d="M10.2 10.2L14 14" />
+                </svg>
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  aria-label={tab === "connectors" ? "搜索连接器" : "搜索技能"}
+                  placeholder={tab === "connectors" ? "搜索连接器" : "搜索技能"}
+                  className="h-10 w-full rounded-full border border-line bg-surface pl-9 pr-8 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label={tab === "connectors" ? "清空连接器搜索" : "清空技能搜索"}
+                    className="absolute right-3 text-sm text-ink-muted hover:text-ink"
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </label>
+            </div>
+          ) : (
             <label className="relative flex h-10 w-full min-w-[180px] items-center sm:w-64">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted" aria-hidden="true">
                 <circle cx="7" cy="7" r="4.2" />
@@ -583,13 +933,24 @@ export default function PluginsPage() {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                aria-label="搜索插件或技能"
-                placeholder={tab === "skills" ? "搜索技能" : "搜索插件"}
-                className="h-10 w-full rounded-full border border-line bg-surface pl-9 pr-3 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
+                aria-label="搜索插件"
+                placeholder="搜索插件"
+                className="h-10 w-full rounded-full border border-line bg-surface pl-9 pr-8 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
               />
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="清空插件搜索"
+                  className="absolute right-3 text-sm text-ink-muted hover:text-ink"
+                >
+                  ×
+                </button>
+              ) : null}
             </label>
-          </div>
+          )}
         </div>
+
 
         {pageNotice ? (
           <div className="mt-4 flex items-start justify-between gap-3 rounded-card border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-ink-muted">
@@ -606,11 +967,12 @@ export default function PluginsPage() {
         ) : null}
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="插件与技能" className="inline-flex rounded-full border border-line bg-[#f1f0ed] p-1">
+          <div role="tablist" aria-label="拓展坞内容" className="inline-flex rounded-full border border-line bg-[#f1f0ed] p-1">
             {(
               [
-                ["plugins", `插件 ${connectors.length}`],
+                ["connectors", `连接器 ${connectors.length}`],
                 ["skills", `技能 ${allSkills.length}`],
+                ["plugins", `插件 ${BUILTIN_PLUGINS.length}`],
               ] as [PluginsTab, string][]
             ).map(([id, label]) => {
               const active = tab === id;
@@ -630,15 +992,6 @@ export default function PluginsPage() {
               );
             })}
           </div>
-          {tab === "plugins" ? (
-            <span className="text-xs text-ink-muted">
-              已启用 {enabledCount} 个连接器
-            </span>
-          ) : (
-            <span className="text-xs text-ink-muted">
-              已启用 {enabledSkillCount} 个技能 · 启用后 AI 会根据任务自动选择
-            </span>
-          )}
         </div>
 
         {error ? (
@@ -647,12 +1000,12 @@ export default function PluginsPage() {
           </p>
         ) : null}
 
-        {tab === "plugins" ? (
+        {tab === "connectors" ? (
           loading ? (
-            <p className="mt-10 text-sm text-ink-muted">正在加载插件目录…</p>
+            <p className="mt-10 text-sm text-ink-muted">正在加载连接器…</p>
           ) : filteredConnectors.length === 0 ? (
             <p className="mt-10 rounded-card border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted">
-              {keyword ? "没有匹配的插件" : "暂无可用插件"}
+              {keyword ? "没有匹配的连接器" : "暂无可用连接器"}
             </p>
           ) : (
             <div className="mt-6">
@@ -660,7 +1013,7 @@ export default function PluginsPage() {
                 <h2 className="text-sm font-medium text-ink">连接器</h2>
                 <span className="text-xs text-ink-muted">MCP</span>
               </div>
-              <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 md:grid-cols-3">
                 {filteredConnectors.map((item) => {
                   const enabled = prefs?.mcp_connectors.includes(item.id) ?? false;
                   const available = item.available && item.configured;
@@ -672,7 +1025,7 @@ export default function PluginsPage() {
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card"
+                      className="flex items-center gap-2.5 rounded-card border border-line bg-surface px-3 py-3 shadow-card"
                     >
                       {item.logo ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -681,10 +1034,10 @@ export default function PluginsPage() {
                           alt=""
                           width={36}
                           height={36}
-                          className="h-9 w-9 shrink-0 rounded-[10px] object-contain"
+                          className="h-8 w-8 shrink-0 rounded-[9px] object-contain"
                         />
                       ) : (
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-accent-weak text-sm font-medium text-accent">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-weak text-sm font-medium text-accent">
                           {(item.name || item.id).slice(0, 1)}
                         </span>
                       )}
@@ -723,98 +1076,147 @@ export default function PluginsPage() {
               </div>
             </div>
           )
-        ) : (
+        ) : tab === "skills" ? (
           <div className="mt-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-medium text-ink">技能</h2>
-              <span className="text-xs text-ink-muted">支持内置与自定义技能，可在对话中自动匹配</span>
+              <button
+                type="button"
+                onClick={() => void setAllSkillsEnabled(!allSkillsEnabled)}
+                disabled={bulkSkillBusy || Boolean(skillBusyId) || allSkills.length === 0}
+                className="h-8 rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors hover:border-ink disabled:opacity-40"
+              >
+                {bulkSkillBusy ? "处理中…" : allSkillsEnabled ? "全部停用" : "全部启用"}
+              </button>
             </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
-              {filteredSkills.length === 0 ? (
-                <p className="col-span-full rounded-card border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted">
-                  {keyword ? "没有匹配的技能" : "还没有技能，点击「添加技能」创建"}
-                </p>
-              ) : (
-                filteredSkills.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`rounded-card border bg-surface px-4 py-3.5 shadow-card ${
-                      item.enabled ? "border-[#b9c7db]" : "border-line"
-                    }`}
+            {groupedSkills.length === 0 ? (
+              <p className="mt-3 rounded-card border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted">
+                {keyword ? "没有匹配的技能" : "还没有技能，点击「添加技能」上传技能文件"}
+              </p>
+            ) : (
+              <div className="mt-4 space-y-5">
+                {groupedSkills.map((group) => (
+                  <section key={group.category}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-medium text-ink">{group.category}</h3>
+                      <span className="text-xs text-ink-muted">{group.items.length} 项</span>
+                    </div>
+                    <div className="mt-2 grid gap-3 md:grid-cols-2">
+                      {group.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`rounded-card border bg-surface px-4 py-3.5 shadow-card ${
+                            item.enabled ? "border-[#b9c7db]" : "border-line"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="text-sm text-ink">{item.name}</div>
+                                <span className="rounded-full bg-[#eef2f8] px-2 py-0.5 text-xs text-[#1b3555]">
+                                  {item.builtin ? "内置" : item.cloud ? "云端" : "仅本机"}
+                                </span>
+                                {item.enabled ? (
+                                  <span className="text-xs text-[#1b3555]">AI 可自动选择</span>
+                                ) : null}
+                              </div>
+                              <div className="mt-1 text-xs leading-relaxed text-ink-muted">
+                                {item.description || "（无描述）"}
+                              </div>
+                              {item.triggers.length > 0 ? (
+                                <div className="mt-1 truncate text-xs text-ink-muted">
+                                  触发词：{item.triggers.join("、")}
+                                </div>
+                              ) : null}
+                              {!item.builtin ? (
+                                <div className="mt-1 line-clamp-1 text-xs text-ink-muted">
+                                  提示词：{item.prompt}
+                                </div>
+                              ) : null}
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1.5">
+                              <SlidingSwitch
+                                checked={item.enabled}
+                                onChange={() => void toggleSkill(item)}
+                                disabled={skillBusyId === item.id || bulkSkillBusy}
+                                label={`${item.enabled ? "停用" : "启用"}技能 ${item.name}`}
+                              />
+                              {!item.builtin ? (
+                                <div className="flex items-center gap-2 text-xs">
+                                  {!item.cloud ? (
+                                    <button
+                                      type="button"
+                                      disabled={skillBusyId === item.id}
+                                      onClick={() => void uploadLocalSkill(item)}
+                                      className="text-[#1b3555] hover:underline disabled:opacity-40"
+                                    >
+                                      上传云端
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    disabled={skillBusyId === item.id}
+                                    onClick={() => void removeSkill(item)}
+                                    className="text-ink-muted transition-colors duration-150 hover:text-danger disabled:opacity-40"
+                                  >
+                                    删除
+                                  </button>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium text-ink">插件</h2>
+              <span className="text-xs text-ink-muted">
+                {filteredPlugins.length} 个内置插件
+              </span>
+            </div>
+            {filteredPlugins.length === 0 ? (
+              <p className="mt-3 rounded-card border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted">
+                没有匹配的插件
+              </p>
+            ) : (
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                {filteredPlugins.map((item) => (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    className="group rounded-card border border-line bg-surface px-4 py-3.5 shadow-card transition-colors duration-150 hover:border-ink/30"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <div className="text-sm text-ink">{item.name}</div>
                           <span className="rounded-full bg-[#eef2f8] px-2 py-0.5 text-xs text-[#1b3555]">
-                            {item.builtin ? "内置" : item.cloud ? "云端" : "仅本机"}
+                            内置插件
                           </span>
-                          {item.enabled ? (
-                            <span className="text-xs text-[#1b3555]">AI 可自动选择</span>
-                          ) : null}
                         </div>
                         <div className="mt-1 text-xs leading-relaxed text-ink-muted">
-                          {item.description || "（无描述）"}
+                          {item.description}
                         </div>
-                        {item.triggers.length > 0 ? (
-                          <div className="mt-1 truncate text-xs text-ink-muted">
-                            触发词：{item.triggers.join("、")}
-                          </div>
-                        ) : null}
-                        {!item.builtin ? (
-                          <div className="mt-1 line-clamp-1 text-xs text-ink-muted">
-                            提示词：{item.prompt}
-                          </div>
-                        ) : null}
+                        <div className="mt-2 text-xs text-ink-muted">{item.category}</div>
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        <SlidingSwitch
-                          checked={item.enabled}
-                          onChange={() => void toggleSkill(item)}
-                          disabled={skillBusyId === item.id}
-                          label={`${item.enabled ? "停用" : "启用"}技能 ${item.name}`}
-                        />
-                        {!item.builtin ? (
-                          <div className="flex items-center gap-2 text-xs">
-                            {!item.cloud ? (
-                              <button
-                                type="button"
-                                disabled={skillBusyId === item.id}
-                                onClick={() => void uploadLocalSkill(item)}
-                                className="text-[#1b3555] hover:underline disabled:opacity-40"
-                              >
-                                上传云端
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              disabled={skillBusyId === item.id}
-                              onClick={() => void removeSkill(item)}
-                              className="text-ink-muted transition-colors duration-150 hover:text-danger disabled:opacity-40"
-                            >
-                              删除
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
+                      <span className="shrink-0 text-xs text-ink-muted transition-colors group-hover:text-ink">
+                        打开 →
+                      </span>
                     </div>
-                  </div>
-                ))
-              )}
-            </div>
-            <p className="mt-4 text-xs leading-relaxed text-ink-muted">
-              启用后的技能会在每次对话时按任务与触发词自动匹配；没有匹配到技能时按普通助手回答。内置技能默认停用，可随时启停；自定义技能可以选择上传云端（跨设备、参与自动匹配）或只保存在本机浏览器。
-            </p>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        <p className="mt-8 text-xs leading-relaxed text-ink-muted">
-          MCP 连接器仅支持服务端声明的服务器；未配置的连接器不会在网络中自动发现。插件能力与
-          <a href="/settings" className="mx-1 text-ink underline underline-offset-4">
-            平台设置
-          </a>
-          和账号中的助手偏好配合使用。
-        </p>
       </div>
 
       {mcpDialogOpen ? (
@@ -822,12 +1224,12 @@ export default function PluginsPage() {
           role="dialog"
           aria-modal="true"
           aria-label="添加 MCP 服务器"
-          className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/30 p-4 py-8"
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/30 p-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeMcpDialog();
           }}
         >
-          <div className="w-full max-w-2xl rounded-card border border-line bg-surface p-5 shadow-card">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-card">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-serif text-lg text-ink">添加 MCP 服务器</h2>
@@ -1015,17 +1417,17 @@ export default function PluginsPage() {
           role="dialog"
           aria-modal="true"
           aria-label="添加技能"
-          className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/30 p-4 py-8"
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/30 p-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeSkillDialog();
           }}
         >
-          <div className="w-full max-w-xl rounded-card border border-line bg-surface p-5 shadow-card">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-card">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-serif text-lg text-ink">添加技能</h2>
                 <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-                  自定义技能描述一类任务的提示词与触发词；启用后，AI 会按任务自动匹配。
+                  上传一个技能文件，系统会读取其中的名称、描述、触发词与正文。支持带 YAML frontmatter 的 SKILL.md / Markdown 文本。
                 </p>
               </div>
               <button
@@ -1039,99 +1441,137 @@ export default function PluginsPage() {
                 </svg>
               </button>
             </div>
-            <form onSubmit={submitSkill} className="mt-4 space-y-3">
-              <div>
-                <label htmlFor="skill-name" className="text-xs text-ink-muted">技能名称 *</label>
-                <input
-                  id="skill-name"
-                  value={skillForm.name}
-                  onChange={(event) => setSkillForm((value) => ({ ...value, name: event.target.value }))}
-                  placeholder="例如 跨境合同审查"
-                  className={FIELD}
-                  required
-                />
-              </div>
-              <div>
-                <label htmlFor="skill-description" className="text-xs text-ink-muted">一句话描述</label>
-                <input
-                  id="skill-description"
-                  value={skillForm.description}
-                  onChange={(event) => setSkillForm((value) => ({ ...value, description: event.target.value }))}
-                  placeholder="说明这个技能帮你做什么"
-                  className={FIELD}
-                />
-              </div>
-              <div>
-                <label htmlFor="skill-prompt" className="text-xs text-ink-muted">提示词 / 工作方式 *</label>
-                <textarea
-                  id="skill-prompt"
-                  value={skillForm.prompt}
-                  onChange={(event) => setSkillForm((value) => ({ ...value, prompt: event.target.value }))}
-                  rows={4}
-                  placeholder="AI 匹配到该技能后应遵循的指令，例如：请按以下清单检查数据出境路径…"
-                  className={TEXTAREA}
-                  required
-                />
-              </div>
-              <div>
-                <label htmlFor="skill-triggers" className="text-xs text-ink-muted">触发词（可选，逗号/换行分隔）</label>
-                <input
-                  id="skill-triggers"
-                  value={skillForm.triggers}
-                  onChange={(event) => setSkillForm((value) => ({ ...value, triggers: event.target.value }))}
-                  placeholder="例如：出境、标准合同、跨境"
-                  className={FIELD}
-                />
-                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-                  用于 AI 按任务自动匹配；不填则只能手动在对话技能菜单中使用，不会自动选中。
-                </p>
-              </div>
-              <div className="space-y-2 rounded-card border border-line bg-paper px-3 py-2.5 text-xs leading-relaxed text-ink-muted">
-                <label className="flex items-start gap-2">
+            <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-control border border-dashed border-line bg-paper px-4 py-6 text-center transition-colors hover:border-ink/50">
+              <input
+                ref={skillFileInputRef}
+                type="file"
+                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                onChange={(event) => void onSkillFilePicked(event)}
+                className="sr-only"
+              />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-7 w-7 text-ink-muted" aria-hidden="true">
+                <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 16.5v2a1.5 1.5 0 001.5 1.5h13a1.5 1.5 0 001.5-1.5v-2" />
+              </svg>
+              <span className="mt-2 text-sm text-ink">
+                {skillReading
+                  ? "正在读取技能文件…"
+                  : skillFileName
+                    ? `已读取：${skillFileName}（点击可更换文件）`
+                    : "点击上传技能文件"}
+              </span>
+              <span className="mt-1 text-xs leading-relaxed text-ink-muted">
+                SKILL.md / .markdown / .txt，不超过 512KB；可包含 name、description、triggers 的 YAML frontmatter
+              </span>
+            </label>
+            {skillError ? (
+              <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">{skillError}</p>
+            ) : null}
+            {skillFileName ? (
+              <form onSubmit={submitSkill} className="mt-4 space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="skill-name" className="text-xs text-ink-muted">技能名称 *</label>
+                    <input
+                      id="skill-name"
+                      value={skillForm.name}
+                      onChange={(event) => setSkillForm((value) => ({ ...value, name: event.target.value }))}
+                      placeholder="例如 跨境合同审查"
+                      className={FIELD}
+                      maxLength={120}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="skill-triggers" className="text-xs text-ink-muted">触发词（可选，逗号/换行分隔）</label>
+                    <input
+                      id="skill-triggers"
+                      value={skillForm.triggers}
+                      onChange={(event) => setSkillForm((value) => ({ ...value, triggers: event.target.value }))}
+                      placeholder="例如：出境、标准合同、跨境"
+                      className={FIELD}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="skill-description" className="text-xs text-ink-muted">一句话描述</label>
                   <input
-                    type="checkbox"
-                    checked={skillForm.cloud}
-                    onChange={(event) => setSkillForm((value) => ({ ...value, cloud: event.target.checked }))}
-                    className="mt-0.5"
+                    id="skill-description"
+                    value={skillForm.description}
+                    onChange={(event) => setSkillForm((value) => ({ ...value, description: event.target.value }))}
+                    placeholder="说明这个技能帮你做什么"
+                    className={FIELD}
+                    maxLength={500}
                   />
-                  上传云端（保存到服务端，其他设备登录后也可使用，可参与 AI 自动匹配）
-                </label>
-                <label className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={skillForm.enabled}
-                    onChange={(event) => setSkillForm((value) => ({ ...value, enabled: event.target.checked }))}
-                    className="mt-0.5"
+                </div>
+                <div>
+                  <label htmlFor="skill-prompt" className="text-xs text-ink-muted">技能正文（读取自上传文件，可继续编辑）</label>
+                  <textarea
+                    id="skill-prompt"
+                    value={skillForm.prompt}
+                    onChange={(event) => setSkillForm((value) => ({ ...value, prompt: event.target.value }))}
+                    rows={9}
+                    placeholder="上传文件后此处显示技能正文"
+                    className={TEXTAREA}
+                    required
                   />
-                  保存后立即启用，让 AI 在任务匹配时自动选择
-                </label>
-                {!skillForm.cloud ? (
-                  <p className="border-l-2 border-line pl-2 text-ink-muted">
-                    不上传云端：仅保存在当前浏览器 localStorage，不会参与服务端 AI 自动匹配；之后可随时在技能卡片上点击「上传云端」。
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    {skillForm.prompt.length} / 50000 字符 · 正文将作为匹配到技能后的工作方式指令
                   </p>
-                ) : null}
-              </div>
-              {skillError ? (
-                <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">{skillError}</p>
-              ) : null}
-              <div className="flex justify-end gap-2 pt-1">
+                </div>
+                <div className="space-y-2 rounded-card border border-line bg-paper px-3 py-2.5 text-xs leading-relaxed text-ink-muted">
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={skillForm.cloud}
+                      onChange={(event) => setSkillForm((value) => ({ ...value, cloud: event.target.checked }))}
+                      className="mt-0.5"
+                    />
+                    上传云端（保存到服务端，其他设备登录后也可使用，可参与 AI 自动匹配）
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={skillForm.enabled}
+                      onChange={(event) => setSkillForm((value) => ({ ...value, enabled: event.target.checked }))}
+                      className="mt-0.5"
+                    />
+                    保存后立即启用，让 AI 在任务匹配时自动选择
+                  </label>
+                  {!skillForm.cloud ? (
+                    <p className="border-l-2 border-line pl-2 text-ink-muted">
+                      不上传云端：仅保存在当前浏览器 localStorage，不会参与服务端 AI 自动匹配；之后可随时在技能卡片上点击「上传云端」。
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={closeSkillDialog}
+                    disabled={skillBusy}
+                    className="h-9 rounded-control border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={skillBusy || skillReading}
+                    className="h-9 rounded-control bg-ink px-4 text-xs text-paper hover:bg-ink/90 disabled:opacity-40"
+                  >
+                    {skillBusy ? "保存中…" : skillForm.cloud ? "保存并上传云端" : "仅保存到本机"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="mt-4 flex justify-end">
                 <button
                   type="button"
                   onClick={closeSkillDialog}
-                  disabled={skillBusy}
-                  className="h-9 rounded-control border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                  className="h-9 rounded-control border border-line px-3 text-xs text-ink hover:border-ink"
                 >
                   取消
                 </button>
-                <button
-                  type="submit"
-                  disabled={skillBusy}
-                  className="h-9 rounded-control bg-ink px-4 text-xs text-paper hover:bg-ink/90 disabled:opacity-40"
-                >
-                  {skillBusy ? "保存中…" : skillForm.cloud ? "保存并上传云端" : "仅保存到本机"}
-                </button>
               </div>
-            </form>
+            )}
           </div>
         </div>
       ) : null}

@@ -234,9 +234,6 @@ export default function DpiaPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">个人信息保护影响评估</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            按场景问卷作答，系统按选项分值给出风险等级与结论；结论需经合规人员复核后使用。
-          </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">
           {template ? `问卷版本 ${template.version}` : ""}

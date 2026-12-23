@@ -1,0 +1,58 @@
+[
+  {
+    "folder": "skill-installer",
+    "id": "builtin-skill-installer",
+    "key": "skill_installer",
+    "name": "技能安装器（skill-installer）",
+    "description": "从精选列表或 GitHub 仓库安装 Codex 技能，支持列出可安装技能与安装到技能目录。",
+    "triggers": ["skill-installer", "安装技能", "安装 skill", "安装skill", "技能安装", "install skill", "curated skills"]
+  },
+  {
+    "folder": "create-statusline",
+    "id": "builtin-create-statusline",
+    "key": "create_statusline",
+    "name": "状态栏生成器（create-statusline）",
+    "description": "为 Codex CLI 构建并启用自定义 MCP 状态栏，在终端页脚展示所需信息。",
+    "triggers": ["create-statusline", "statusline", "状态栏", "终端状态栏", "状态行", "页脚状态"]
+  },
+  {
+    "folder": "imagegen",
+    "id": "builtin-imagegen",
+    "key": "imagegen",
+    "name": "图像生成（imagegen）",
+    "description": "使用 AI 生成或编辑位图图像：照片、插画、纹理、精灵图、UI 样机、透明背景素材等。",
+    "triggers": ["imagegen", "生成图片", "图片生成", "图像生成", "画图", "编辑图片", "AI 图片", "AI图片", "位图生成"]
+  },
+  {
+    "folder": "match-settings-to-the-task",
+    "id": "builtin-match-settings",
+    "key": "match_settings",
+    "name": "任务设置匹配（match-settings-to-the-task）",
+    "description": "根据任务的深度、速度、成本与并行需要，检查并调整适用的 Codex 设置。",
+    "triggers": ["match-settings-to-the-task", "任务设置匹配", "匹配设置", "调整设置", "设置匹配", "match settings"]
+  },
+  {
+    "folder": "openai-docs",
+    "id": "builtin-openai-docs",
+    "key": "openai_docs",
+    "name": "OpenAI 文档与 Codex 知识（openai-docs）",
+    "description": "回答 Codex 与 ChatGPT Work 的产品行为、功能位置、配置排障及 OpenAI API 入门问题。",
+    "triggers": ["openai-docs", "openai 文档", "openai docs", "codex 文档", "codex文档", "chatgpt 文档", "openai api 入门"]
+  },
+  {
+    "folder": "review-agent",
+    "id": "builtin-review-agent",
+    "key": "review_agent",
+    "name": "审查 Agent（review-agent）",
+    "description": "只读、缺陷优先地审查指定代码变更（未提交改动、分支差异、提交或自定义范围），返回可执行的发现。",
+    "triggers": ["review-agent", "review agent", "代码审查", "审查代码", "code review", "代码评审"]
+  },
+  {
+    "folder": "skill-creator",
+    "id": "builtin-skill-creator",
+    "key": "skill_creator",
+    "name": "技能创建器（skill-creator）",
+    "description": "创建或更新 Codex 技能，编写范围恰当的指令与配套资源。",
+    "triggers": ["skill-creator", "skill creator", "创建技能", "创建 skill", "创建skill", "写技能", "编辑技能", "技能创建"]
+  }
+]

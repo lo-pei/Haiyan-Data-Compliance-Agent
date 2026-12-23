@@ -113,6 +113,10 @@ function baseUrl(): string {
   return `http://${window.location.hostname}:8000`;
 }
 
+export function assistantArtifactFileUrl(path: string): string {
+  return `${baseUrl()}/api/v1/assistant/artifacts/file?path=${encodeURIComponent(path)}`;
+}
+
 type Envelope<T> = {
   code: number;
   message: string;
@@ -321,10 +325,18 @@ export type AssistantToolResult = {
   data?: unknown;
 };
 
+export type AssistantArtifact = {
+  name: string;
+  title?: string;
+  path?: string;
+  content?: string;
+};
+
 export type AssistantStreamReply = {
   title: string;
   body: string;
   actions: { label: string; href: string }[];
+  artifacts?: AssistantArtifact[];
 };
 
 export type AssistantUsage = {
@@ -336,7 +348,8 @@ export type AssistantUsage = {
 };
 
 export type AssistantStreamEvent = {
-  type: "system" | "assistant" | "user" | "stream_event" | "result";
+  type: "system" | "assistant" | "user" | "stream_event" | "result" | "artifact";
+  artifacts?: AssistantArtifact[];
   subtype?: string;
   is_error?: boolean;
   run_id?: string;
@@ -470,6 +483,15 @@ export type AssistantModelOption = {
   available: boolean;
   description: string;
   reason: string;
+  badge?: string;
+};
+
+export type AssistantProjectFolder = {
+  name: string;
+  folder_name: string;
+  created_at: string;
+  kind?: string;
+  path?: string;
 };
 
 export type AssistantMcpConnectorOption = {
@@ -526,6 +548,9 @@ export type AssistantSessionMessage = {
   trace?: AssistantTraceStep[];
   error?: string;
   usage?: AssistantUsage | null;
+  durationMs?: number;
+  createdAt?: string | null;
+  artifacts?: AssistantArtifact[];
 };
 
 export type AssistantSessionSummary = {
@@ -708,10 +733,40 @@ export function listAssistantSessions(
   return request(`/api/v1/assistant/sessions?limit=${limit}&offset=${offset}`);
 }
 
+export function ensureAssistantProjectFolder(
+  name: string,
+  path?: string,
+): Promise<AssistantProjectFolder> {
+  return request<AssistantProjectFolder>("/api/v1/assistant/projects", {
+    method: "POST",
+    body: JSON.stringify(path ? { name, path } : { name }),
+  });
+}
+
+export function renameAssistantProjectFolder(
+  oldName: string,
+  newName: string,
+): Promise<AssistantProjectFolder> {
+  return request<AssistantProjectFolder>("/api/v1/assistant/projects", {
+    method: "PATCH",
+    body: JSON.stringify({ old_name: oldName, new_name: newName }),
+  });
+}
+
 export function getAssistantSession(id: string): Promise<AssistantSessionDetail> {
   return request<AssistantSessionDetail>(
     `/api/v1/assistant/sessions/${encodeURIComponent(id)}`,
   );
+}
+
+export function updateAssistantArtifactFile(
+  path: string,
+  content: string,
+): Promise<{ path: string; bytes: number; updated_session_artifact: boolean }> {
+  return request("/api/v1/assistant/artifacts/file", {
+    method: "PUT",
+    body: JSON.stringify({ path, content }),
+  });
 }
 
 export function forkAssistantSession(
@@ -774,6 +829,62 @@ export type AssistantUsageSummary = {
 
 export function getAssistantUsage(): Promise<AssistantUsageSummary> {
   return request<AssistantUsageSummary>("/api/v1/assistant/usage");
+}
+
+export type AssistantUsagePoint = {
+  day: string;
+  runs: number;
+  tool_calls: number;
+  compressions: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+};
+
+export function getAssistantUsageHistory(
+  days = 14,
+): Promise<AssistantUsagePoint[]> {
+  return request<AssistantUsagePoint[]>(
+    `/api/v1/assistant/usage-history?days=${days}`,
+  );
+}
+
+export type AssistantCustomModel = {
+  id: string;
+  model_id: string;
+  name: string;
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  enabled: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export function listAssistantCustomModels(): Promise<AssistantCustomModel[]> {
+  return request<AssistantCustomModel[]>("/api/v1/assistant/custom-models");
+}
+
+export function createAssistantCustomModel(payload: {
+  name: string;
+  base_url: string;
+  model: string;
+  api_key: string;
+}): Promise<AssistantCustomModel> {
+  return request<AssistantCustomModel>("/api/v1/assistant/custom-models", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAssistantCustomModel(modelId: string): Promise<{
+  deleted: boolean;
+  model_id: string;
+  reset_selection: boolean;
+}> {
+  return request(`/api/v1/assistant/custom-models/${encodeURIComponent(modelId)}`, {
+    method: "DELETE",
+  });
 }
 
 export type UiPreferencesUpdate = {

@@ -11,6 +11,9 @@ from httpx import ASGITransport, AsyncClient
 _TMP = Path(tempfile.mkdtemp(prefix="idca-test-"))
 os.environ["IDCA_DATABASE_URL"] = f"sqlite+aiosqlite:///{(_TMP / 'test.db').as_posix()}"
 os.environ["IDCA_STORAGE_ROOT"] = str(_TMP / "storage")
+os.environ["IDCA_PROJECTS_ROOT"] = str(_TMP / "projects")
+os.environ["IDCA_RECENT_ROOT"] = str(_TMP / "recent")
+os.environ["IDCA_ASSISTANT_AUTO_TITLE_ENABLED"] = "false"
 # 测试里把 worker 轮询压到 100ms，避免每个审查用例空等 1 秒
 os.environ["IDCA_REVIEW_JOB_POLL_SECONDS"] = "0.1"
 # ASGITransport 的直连地址固定为 127.0.0.1；把它设为受信代理，便于验证 X-Forwarded-For

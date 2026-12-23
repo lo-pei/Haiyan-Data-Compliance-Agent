@@ -40,7 +40,17 @@ async def test_skill_crud_builtin_toggle_and_custom_cloud(client, tokens):
     listed = await client.get(SKILLS, headers=reviewer)
     assert listed.status_code == 200, listed.text
     data = listed.json()["data"]
-    assert len(data) == len(BUILTIN_SKILLS) == 5
+    assert len(data) == len(BUILTIN_SKILLS) == 12
+    keys = {item["key"] for item in data}
+    assert {
+        "skill_installer",
+        "create_statusline",
+        "imagegen",
+        "match_settings",
+        "openai_docs",
+        "review_agent",
+        "skill_creator",
+    } <= keys
     assert all(item["builtin"] is True for item in data)
     assert all(item["enabled"] is False for item in data)
 

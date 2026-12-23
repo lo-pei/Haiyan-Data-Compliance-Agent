@@ -477,10 +477,6 @@ export default function AuditPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">审计日志</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            登录、上传、审查与复核等关键操作流水，只追加不修改，可按租户内事件、操作者、IP
-            与追踪 ID 检索。
-          </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">共 {total} 条流水</div>
       </div>

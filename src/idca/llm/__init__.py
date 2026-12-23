@@ -11,7 +11,7 @@ from idca.llm.prompt_optimizer import OptimizeResult, PromptOptimizerChannel
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
 
 
-def build_llm_client() -> LLMClient | None:
+def build_llm_client(model: str | None = None) -> LLMClient | None:
     """按配置构建客户端；未启用或缺密钥时返回 None，调用方据此降级。"""
     from idca.platform.config import get_settings
 
@@ -21,7 +21,7 @@ def build_llm_client() -> LLMClient | None:
     return OpenAICompatClient(
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key,
-        model=settings.llm_model,
+        model=(model or "").strip() or settings.llm_model,
         timeout=settings.llm_timeout_seconds,
     )
 

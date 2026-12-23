@@ -7,13 +7,17 @@ CR-369：运行配置（权限档位 / 模型 / MCP 开关）与 session / run /
 登录态与服务端存储推导。
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
+from pathlib import Path
 from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from idca.api.deps import (
@@ -25,6 +29,16 @@ from idca.api.deps import (
 )
 from idca.api.schemas import ApiResponse
 from idca.domains.assistant.compaction import compress_session
+from idca.domains.assistant.custom_models import (
+    assert_public_model_base_url,
+    create_custom_model,
+    custom_model_ids_for_user,
+    custom_model_option,
+    custom_model_public,
+    delete_custom_model,
+    list_custom_models,
+    validate_custom_model_fields,
+)
 from idca.domains.assistant.contracts import (
     AssistantMcpServerCreate,
     AssistantMcpServerUpdate,
@@ -50,6 +64,13 @@ from idca.domains.assistant.preferences import (
     options_payload,
     save_preferences,
     validate_preferences_payload,
+)
+from idca.domains.assistant.project_folders import (
+    ensure_local_project_folder,
+    ensure_project_folder,
+    is_allowed_artifact_path,
+    project_folder_public,
+    rename_project_folder,
 )
 from idca.domains.assistant.ratelimit import check_user_rate_limit
 from idca.domains.assistant.run_service import (
@@ -78,13 +99,14 @@ from idca.domains.assistant.skills import (
 from idca.domains.assistant.usage import (
     enforce_daily_token_quota,
     record_usage,
+    usage_history,
     usage_snapshot,
 )
 from idca.llm import build_llm_client
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
 from idca.platform.errors import InvalidPayloadError, NotFoundError
-from idca.platform.models import AssistantMcpServer
+from idca.platform.models import AssistantMcpServer, AssistantRun
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -98,6 +120,9 @@ class AssistantPreferencesRead(BaseModel):
     model_id: str
     mcp_connectors: list[str] = Field(default_factory=list)
     updated_at: datetime | None = None
+
+
+logger = logging.getLogger(__name__)
 
 
 class AssistantSessionSummary(BaseModel):
@@ -182,6 +207,35 @@ class AssistantUsageRead(BaseModel):
     rate_limit_per_minute: int = 0
 
 
+class AssistantUsagePointRead(BaseModel):
+    day: str
+    runs: int = 0
+    tool_calls: int = 0
+    compressions: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+class AssistantCustomModelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    base_url: str = Field(min_length=1, max_length=500)
+    model: str = Field(min_length=1, max_length=160)
+    api_key: str = Field(default="", max_length=500)
+
+
+class AssistantCustomModelRead(BaseModel):
+    id: str
+    model_id: str
+    name: str
+    base_url: str
+    model: str
+    has_key: bool = False
+    enabled: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
 class AssistantMcpServerRead(BaseModel):
     id: str
     connector: str
@@ -221,7 +275,7 @@ class AssistantSkillRead(BaseModel):
 class AssistantSkillCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=500)
-    prompt: str = Field(min_length=1, max_length=8000)
+    prompt: str = Field(min_length=1, max_length=50000)
     triggers: list[str] = Field(default_factory=list, max_length=24)
     enabled: bool = True
 
@@ -229,7 +283,7 @@ class AssistantSkillCreate(BaseModel):
 class AssistantSkillUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=500)
-    prompt: str | None = Field(default=None, min_length=1, max_length=8000)
+    prompt: str | None = Field(default=None, min_length=1, max_length=50000)
     triggers: list[str] | None = Field(default=None, max_length=24)
     enabled: bool | None = None
 
@@ -250,6 +304,24 @@ def _mcp_server_read(row: Any) -> AssistantMcpServerRead:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+class AssistantProjectFolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    path: str | None = Field(default=None, max_length=1000)
+
+
+class AssistantProjectFolderRename(BaseModel):
+    old_name: str = Field(min_length=1, max_length=80)
+    new_name: str = Field(min_length=1, max_length=80)
+
+
+class AssistantProjectFolderRead(BaseModel):
+    name: str
+    folder_name: str
+    created_at: str = ""
+    kind: str = "managed"
+    path: str = ""
 
 
 def _prefs_read(row: Any) -> AssistantPreferencesRead:
@@ -275,8 +347,188 @@ async def get_assistant_options(
     """服务端真实目录：权限档位、可选模型、已配置的 MCP 连接器与能力说明。"""
     settings = get_settings()
     tenant_servers = await load_tenant_mcp_servers(session, user.tenant_id, settings)
+    data = options_payload(settings, tenant_servers=tenant_servers)
+    custom_rows = await list_custom_models(
+        session, tenant_id=user.tenant_id, user_id=user.id
+    )
+    data["models"] = [
+        *data.get("models", []),
+        *(
+            custom_model_option(
+                row, runtime_ready=bool(getattr(settings, "assistant_llm_enabled", False))
+            )
+            for row in custom_rows
+            if row.enabled
+        ),
+    ]
     return ApiResponse(
-        data=options_payload(settings, tenant_servers=tenant_servers),
+        data=data,
+        trace_id=_trace(request),
+    )
+
+
+_ARTIFACT_EDITABLE_SUFFIXES = {
+    ".md",
+    ".markdown",
+    ".mdx",
+    ".txt",
+    ".html",
+    ".htm",
+    ".json",
+    ".csv",
+    ".yml",
+    ".yaml",
+    ".xml",
+    ".log",
+}
+
+
+class AssistantArtifactWriteRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1500)
+    content: str = Field(default="", max_length=600_000)
+
+
+@router.get("/artifacts/file")
+async def get_assistant_artifact_file(
+    request: Request,
+    user: CurrentUser,
+    path: str = Query(..., min_length=1, max_length=1500),
+) -> FileResponse:
+    """右侧产出预览读取本地产出文件（仅允许当前用户项目/最近目录内的文件）。"""
+    resolved = is_allowed_artifact_path(
+        get_settings(), user.tenant_id, user.id, path
+    )
+    if resolved is None:
+        raise NotFoundError("产出文件不存在")
+    return FileResponse(resolved)
+
+
+@router.put("/artifacts/file", response_model=ApiResponse[dict])
+async def update_assistant_artifact_file(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    payload: AssistantArtifactWriteRequest,
+) -> ApiResponse[dict]:
+    """编辑产出文档：仅允许当前用户的文本类产出，并同步更新会话里的产物快照。"""
+    resolved = is_allowed_artifact_path(
+        get_settings(), user.tenant_id, user.id, payload.path
+    )
+    if resolved is None:
+        raise NotFoundError("产出文件不存在")
+    if resolved.suffix.lower() not in _ARTIFACT_EDITABLE_SUFFIXES:
+        raise InvalidPayloadError("该文件类型不支持内嵌编辑，请使用本机应用打开")
+    data = payload.content
+    encoded = data.encode("utf-8")
+    if len(encoded) > 1_000_000:
+        raise InvalidPayloadError("文档内容不能超过 1 MB")
+    try:
+        resolved.write_text(data, encoding="utf-8")
+    except OSError as exc:
+        raise InvalidPayloadError(f"保存失败：{exc}") from exc
+
+    updated_session_artifact = False
+    try:
+        target = resolved.resolve()
+        rows = (
+            await session.scalars(
+                select(AssistantRun)
+                .where(
+                    AssistantRun.tenant_id == user.tenant_id,
+                    AssistantRun.user_id == user.id,
+                )
+                .order_by(AssistantRun.created_at.desc())
+                .limit(200)
+            )
+        ).all()
+        for row in rows:
+            reply = row.reply if isinstance(row.reply, dict) else None
+            artifacts = reply.get("artifacts") if reply else None
+            if not isinstance(artifacts, list):
+                continue
+            changed = False
+            next_artifacts: list[Any] = []
+            for item in artifacts:
+                if isinstance(item, dict) and item.get("path"):
+                    try:
+                        same = Path(str(item["path"])).resolve() == target
+                    except OSError:
+                        same = False
+                    if same:
+                        item = {**item, "content": data}
+                        changed = True
+                next_artifacts.append(item)
+            if changed:
+                row.reply = {**reply, "artifacts": next_artifacts}
+                await session.commit()
+                updated_session_artifact = True
+                break
+    except Exception:
+        logger.warning("artifact session snapshot update failed: %s", resolved, exc_info=True)
+
+    return ApiResponse(
+        data={
+            "path": str(resolved),
+            "bytes": len(encoded),
+            "updated_session_artifact": updated_session_artifact,
+        },
+        trace_id=_trace(request),
+    )
+
+
+@router.post("/projects", response_model=ApiResponse[AssistantProjectFolderRead])
+async def ensure_assistant_project_folder(
+    request: Request,
+    user: CurrentUser,
+    payload: AssistantProjectFolderCreate,
+) -> ApiResponse[AssistantProjectFolderRead]:
+    """为当前用户确保项目文件夹存在（幂等）。带 path 时登记用户选择的本地文件夹。"""
+    try:
+        if payload.path:
+            meta = await asyncio.to_thread(
+                ensure_local_project_folder,
+                get_settings(),
+                user.tenant_id,
+                user.id,
+                payload.name,
+                payload.path,
+            )
+        else:
+            meta = await asyncio.to_thread(
+                ensure_project_folder,
+                get_settings(),
+                user.tenant_id,
+                user.id,
+                payload.name,
+            )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(
+        data=AssistantProjectFolderRead(**project_folder_public(meta)),
+        trace_id=_trace(request),
+    )
+
+
+@router.patch("/projects", response_model=ApiResponse[AssistantProjectFolderRead])
+async def rename_assistant_project_folder(
+    request: Request,
+    user: CurrentUser,
+    payload: AssistantProjectFolderRename,
+) -> ApiResponse[AssistantProjectFolderRead]:
+    """项目改名时同步重命名本地文件夹；不改文件内容与创建时间前缀。"""
+    try:
+        meta = await asyncio.to_thread(
+            rename_project_folder,
+            get_settings(),
+            user.tenant_id,
+            user.id,
+            payload.old_name,
+            payload.new_name,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    return ApiResponse(
+        data=AssistantProjectFolderRead(**project_folder_public(meta)),
         trace_id=_trace(request),
     )
 
@@ -308,6 +560,139 @@ async def get_assistant_usage(
                 getattr(settings, "assistant_rate_limit_per_minute", 0) or 0
             ),
         ),
+        trace_id=_trace(request),
+    )
+
+
+@router.get(
+    "/usage-history",
+    response_model=ApiResponse[list[AssistantUsagePointRead]],
+)
+async def get_assistant_usage_history(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    days: int = Query(default=14, ge=1, le=90),
+) -> ApiResponse[list[AssistantUsagePointRead]]:
+    """最近 days 天（UTC，含今天）助手每日用量，用于用量面板柱状图。"""
+    history = await usage_history(
+        session, tenant_id=user.tenant_id, user_id=user.id, days=days
+    )
+    return ApiResponse(
+        data=[AssistantUsagePointRead(**item) for item in history],
+        trace_id=_trace(request),
+    )
+
+
+@router.get(
+    "/custom-models", response_model=ApiResponse[list[AssistantCustomModelRead]]
+)
+async def list_assistant_custom_models(
+    request: Request, user: CurrentUser, session: SessionDep
+) -> ApiResponse[list[AssistantCustomModelRead]]:
+    """当前用户自己的自定义模型连接（列表不回显 API Key）。"""
+    rows = await list_custom_models(
+        session, tenant_id=user.tenant_id, user_id=user.id
+    )
+    return ApiResponse(
+        data=[AssistantCustomModelRead(**custom_model_public(row)) for row in rows],
+        trace_id=_trace(request),
+    )
+
+
+@router.post(
+    "/custom-models", response_model=ApiResponse[AssistantCustomModelRead]
+)
+async def create_assistant_custom_model(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    payload: AssistantCustomModelCreate,
+) -> ApiResponse[AssistantCustomModelRead]:
+    """接入一个 OpenAI 兼容模型端点（HTTPS 公网），仅当前用户可用。"""
+    try:
+        name, base_url, model, api_key = validate_custom_model_fields(
+            name=payload.name,
+            base_url=payload.base_url,
+            model=payload.model,
+            api_key=payload.api_key,
+        )
+        await assert_public_model_base_url(base_url)
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    try:
+        row = await create_custom_model(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            name=name,
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+        )
+    except ValueError as exc:
+        raise InvalidPayloadError(str(exc)) from exc
+    except IntegrityError as exc:
+        await session.rollback()
+        raise InvalidPayloadError("已有同名的自定义模型连接") from exc
+    await record_audit(
+        session,
+        event="assistant_custom_model_created",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "connection_id": row.id,
+            "name": row.name,
+            "base_url": row.base_url,
+            "model": row.model,
+        },
+    )
+    return ApiResponse(
+        data=AssistantCustomModelRead(**custom_model_public(row)),
+        trace_id=_trace(request),
+    )
+
+
+@router.delete(
+    "/custom-models/{model_id}", response_model=ApiResponse[dict]
+)
+async def remove_assistant_custom_model(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    model_id: str,
+) -> ApiResponse[dict]:
+    """删除当前用户的模型连接；若它正被选中则回落到自动模型。"""
+    public_id = model_id if model_id.startswith("custom:") else f"custom:{model_id}"
+    deleted = await delete_custom_model(
+        session, tenant_id=user.tenant_id, user_id=user.id, model_id=model_id
+    )
+    if not deleted:
+        raise NotFoundError("自定义模型连接不存在")
+    prefs = await get_preferences(session, user.id)
+    reset_selection = prefs is not None and prefs.model_id == public_id
+    if reset_selection and prefs is not None:
+        await save_preferences(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            permission_mode=prefs.permission_mode,
+            model_id=DEFAULT_MODEL_ID,
+            mcp_connectors=list(prefs.mcp_connectors or []),
+        )
+    await record_audit(
+        session,
+        event="assistant_custom_model_deleted",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={"model_id": public_id, "reset_selection": reset_selection},
+    )
+    return ApiResponse(
+        data={"deleted": True, "model_id": public_id, "reset_selection": reset_selection},
         trace_id=_trace(request),
     )
 
@@ -633,12 +1018,16 @@ async def update_assistant_preferences(
     """保存服务端运行配置；模型与 MCP 连接器必须存在于服务端可用目录。"""
     settings = get_settings()
     tenant_servers = await load_tenant_mcp_servers(session, user.tenant_id, settings)
+    custom_ids = await custom_model_ids_for_user(
+        session, tenant_id=user.tenant_id, user_id=user.id
+    )
     errors = validate_preferences_payload(
         permission_mode=payload.permission_mode,
         model_id=payload.model_id,
         mcp_connectors=list(payload.mcp_connectors),
         tenant_servers=tenant_servers,
         settings=settings,
+        extra_model_ids=custom_ids,
     )
     if errors:
         raise InvalidPayloadError("；".join(errors))

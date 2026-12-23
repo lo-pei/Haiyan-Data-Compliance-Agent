@@ -14,14 +14,13 @@ import {
   listReviews,
 } from "@/lib/api";
 import {
+  DEFAULT_DOC_COLORS,
   docKindByFilename,
-  loadDocColors,
-  type DocColors,
   type DocKind,
 } from "@/lib/docLibrary";
 import type { DocumentItem, ReviewSummary } from "@/lib/types";
 
-// 文档库页面（CR-364）：树状展示历史对话与项目产出文档；文件类型按配色区分（可在个性化中修改）
+// 文档库页面（CR-364）：树状展示历史对话与项目产出文档；文件类型配色固定。
 
 type FileKind = DocKind | "chat";
 
@@ -107,7 +106,6 @@ function DocTypeIcon({ kind, color }: { kind: FileKind; color: string }) {
 }
 
 export default function DocLibrary() {
-  const [colors, setColors] = useState<DocColors>(() => loadDocColors());
   const [sessions, setSessions] = useState<{ id: string; title: string }[]>([]);
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -115,7 +113,6 @@ export default function DocLibrary() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    setColors(loadDocColors());
     // 未登录或会话缺失时不做请求（避免触发 401 跳登录）
     if (!getUser()) return;
     let cancelled = false;
@@ -148,18 +145,11 @@ export default function DocLibrary() {
     };
   }, []);
 
-  // 个性化改色后即时刷新配色
-  useEffect(() => {
-    const reload = () => setColors(loadDocColors());
-    window.addEventListener("idca:doc-colors-updated", reload);
-    return () => window.removeEventListener("idca:doc-colors-updated", reload);
-  }, []);
-
   const colorOf = (kind?: FileKind): string => {
-    if (kind === "word") return colors.word;
-    if (kind === "pdf") return colors.pdf;
-    if (kind === "sheet") return colors.sheet;
-    if (kind === "md") return colors.md;
+    if (kind === "word") return DEFAULT_DOC_COLORS.word;
+    if (kind === "pdf") return DEFAULT_DOC_COLORS.pdf;
+    if (kind === "sheet") return DEFAULT_DOC_COLORS.sheet;
+    if (kind === "md") return DEFAULT_DOC_COLORS.md;
     if (kind === "chat") return CHAT_COLOR;
     return OTHER_COLOR;
   };
@@ -385,10 +375,7 @@ export default function DocLibrary() {
     <div className="mx-auto w-full max-w-[860px]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl text-ink">文档库</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            历史对话与项目产出文档；点击文件可打开或下载，文件类型按颜色区分（可在「个性化」中修改配色）。
-          </p>
+        <h1 className="font-serif text-2xl text-ink">文档夹</h1>
         </div>
         <Link
           href="/knowledge"
@@ -418,7 +405,7 @@ export default function DocLibrary() {
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          aria-label="筛选文档库"
+          aria-label="筛选文档夹"
           placeholder="筛选文件…"
           className="h-9 w-full rounded-control border border-line bg-paper pl-8 pr-3 text-xs text-ink outline-none focus:border-ink"
         />

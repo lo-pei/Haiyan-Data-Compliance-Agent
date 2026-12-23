@@ -406,9 +406,6 @@ export default function WorkbenchPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">文档审查</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            上传隐私政策或数据协议，系统切分条款后执行内置规则集，输出可举证的风险清单。
-          </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">
           本页 {documents.length} 份文档{docQuery ? "（已筛选）" : ""} · {reviewTotal} 次审查

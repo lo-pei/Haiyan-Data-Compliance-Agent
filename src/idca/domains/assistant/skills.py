@@ -10,7 +10,10 @@
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -18,6 +21,53 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.platform.models import AssistantSkill
+
+
+_IMPORTED_SKILLS_DIR = Path(__file__).resolve().parent / "builtin_skills"
+
+
+def _skill_markdown_body(text: str) -> str:
+    """去掉 SKILL.md 的 YAML frontmatter，保留完整技能正文。"""
+    cleaned = text.lstrip("\ufeff")
+    if cleaned.startswith("---"):
+        parts = cleaned.split("---", 2)
+        if len(parts) == 3:
+            return parts[2].strip()
+    return cleaned.strip()
+
+
+@lru_cache(maxsize=1)
+def _load_imported_skills() -> tuple[dict[str, Any], ...]:
+    """读取随包存放的 Codex 技能包（CR-411）：统一放在 builtin_skills/ 目录。"""
+    manifest_path = _IMPORTED_SKILLS_DIR / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    skills: list[dict[str, Any]] = []
+    for item in manifest:
+        folder = str(item.get("folder") or "").strip()
+        if not folder or "/" in folder or "\\" in folder or folder.startswith("."):
+            continue
+        skill_file = _IMPORTED_SKILLS_DIR / folder / "SKILL.md"
+        try:
+            prompt = _skill_markdown_body(skill_file.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if not prompt:
+            continue
+        skills.append(
+            {
+                "id": str(item.get("id") or f"builtin-{folder}"),
+                "key": str(item.get("key") or folder.replace("-", "_")),
+                "name": str(item.get("name") or folder),
+                "description": str(item.get("description") or ""),
+                "prompt": prompt,
+                "triggers": list(item.get("triggers") or []),
+            }
+        )
+    return tuple(skills)
+
 
 BUILTIN_SKILLS: tuple[dict[str, Any], ...] = (
     {
@@ -74,6 +124,7 @@ BUILTIN_SKILLS: tuple[dict[str, Any], ...] = (
         "triggers": ["产品合规", "产品审查", "隐私合规", "网站", "网页", "小程序", "app"],
     },
 )
+BUILTIN_SKILLS = BUILTIN_SKILLS + _load_imported_skills()
 
 _BUILTIN_BY_ID = {item["id"]: item for item in BUILTIN_SKILLS}
 _BUILTIN_BY_KEY = {item["key"]: item for item in BUILTIN_SKILLS}

@@ -6,8 +6,12 @@ export type IdcaDesktopBridge = {
   minimize: () => void;
   toggleMaximize: () => Promise<boolean>;
   isMaximized: () => Promise<boolean>;
+  chooseFolder?: () => Promise<string | null>;
+  openPath?: (targetPath: string) => Promise<string>;
   close: () => void;
+  quit?: () => void;
   onMaximizedChange?: (callback: (value: boolean) => void) => () => void;
+  onQuitRequest?: (callback: () => void) => () => void;
 };
 
 declare global {
@@ -18,5 +22,16 @@ declare global {
 
 export function requestProgramClose(): void {
   if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(CLOSE_PROGRAM_EVENT));
+}
+
+/** 右上角关闭等入口：桌面端默认隐藏到托盘，不触发关机动画/退出。 */
+export function requestHideToTray(): void {
+  if (typeof window === "undefined") return;
+  const bridge = window.idcaDesktop;
+  if (bridge) {
+    bridge.close();
+    return;
+  }
   window.dispatchEvent(new Event(CLOSE_PROGRAM_EVENT));
 }

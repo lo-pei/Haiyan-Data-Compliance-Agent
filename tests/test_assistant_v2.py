@@ -24,6 +24,7 @@ from idca.domains.assistant.preferences import (
     mcp_connector_options,
     model_catalog,
     options_payload,
+    resolve_model_selection,
     validate_preferences_payload,
 )
 from idca.domains.assistant.sessions import purge_sessions
@@ -160,6 +161,12 @@ async def test_server_sessions_persist_resume_fork_and_events(client, tokens):
     headers = auth_header(tokens["reviewer"])
     sid = f"sess-{uuid4().hex[:10]}"
     try:
+        # 该用例验证会话持久化/分叉，固定本地规划器，避免外部 LLM 影响断言。
+        await client.put(
+            PREFS,
+            json={"permission_mode": "view", "model_id": "local", "mcp_connectors": []},
+            headers=headers,
+        )
         first = await client.post(
             RUNS, json={"text": "你好", "session_id": sid}, headers=headers
         )
@@ -237,6 +244,7 @@ async def test_server_sessions_persist_resume_fork_and_events(client, tokens):
             )
         ).status_code == 404
     finally:
+        await _reset_prefs(client, headers)
         await client.delete(f"/api/v1/assistant/sessions/{sid}", headers=headers)
 
 
@@ -266,7 +274,11 @@ async def test_permission_profile_is_snapshotted_into_run(client, tokens):
             assert run is not None and run.permission_profile == "full"
             assert run.status == "completed"
             assert run.reply and run.reply["body"]
-            assert run.trace
+            assert isinstance(run.trace, list)
+            assert not any(
+                "正在让模型规划第" in str(step.get("text") or "")
+                for step in run.trace
+            )
     finally:
         await _reset_prefs(client, headers)
         await client.delete(f"/api/v1/assistant/sessions/{sid}", headers=headers)
@@ -398,6 +410,35 @@ def test_model_catalog_only_lists_real_options():
     assert model_catalog(enabled)[2]["available"] is True
     assert validate_preferences_payload(
         permission_mode="root", model_id="my-model", mcp_connectors=["nope"]
+    )
+
+
+def test_model_catalog_test_aliases_route_to_primary_llm():
+    settings = SimpleNamespace(
+        assistant_llm_enabled=True,
+        llm_enabled=True,
+        llm_api_key="k",
+        llm_model="deepseek-flash",
+        llm_extra_models="deepseek-v4-pro",
+        llm_test_aliases=True,
+    )
+    catalog = {item["id"]: item for item in model_catalog(settings)}
+    for model_id in (
+        "glm-5.4",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "k3.1-pro",
+        "k3.2-flash",
+        "minimax-m4",
+        "qwen4-max",
+        "minimax-m4-highspeed",
+        "kimi-k3",
+    ):
+        assert catalog[model_id]["available"] is True
+    assert resolve_model_selection("glm-5.4", settings) == ("llm", "deepseek-flash")
+    assert resolve_model_selection("deepseek-v4-pro", settings) == (
+        "llm",
+        "deepseek-v4-pro",
     )
 
 

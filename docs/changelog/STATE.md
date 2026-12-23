@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-23 · 对应版本 `v0.309.2` · 对应 CR [CR-20261223-002](2026/CR-20261223-002-readme-concise.md)
+> 最后更新：2026-12-24 · 对应版本 `v0.340.0` · 对应 CR [CR-20261224-439](2026/CR-20261224-439-quickjump-focus-fix-read-edit-actions.md)
 
 ---
 
@@ -11,13 +11,13 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.309.2` |
-| 当前里程碑 | M1 内测（进行中；版本号已进入 0.309.2，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
+| 当前版本 | `v0.340.0` |
+| 当前里程碑 | M1 内测（进行中；版本号已进入 0.340.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
 | 前端 | Next.js 15.5 + React 19 + Tailwind v4（`apps/web`） |
 | 设计规范 | [docs/design/DESIGN.md](../design/DESIGN.md) |
-| 远端 | `https://github.com/lo-pei/idca.git`（公开） |
+| 远端 | `https://github.com/lo-pei/Haiyan-Data-Compliance-Agent.git`（公开；旧地址 `lo-pei/idca` 由 GitHub 重定向） |
 | 分支保护 | **未生效**：免费账号私有仓库不支持，待学生包 Pro |
 
 ## 2. 已完成
@@ -28,8 +28,8 @@
 | 设计规范 | 反 AI 味 10 条、色彩/字体/栅格 token、8 项验收清单 |
 | 品牌 Logo | [design/logo](../design/logo/README.md)：方向 A「校验通过 + 数据流线」matplotlib 生成脚本 + 300dpi PNG + SVG + 参考图（CR-344）；尚未接入前端品牌位 |
 | 变更日志机制 | [changelog](README.md) 三件套 + [校验器](../../scripts/check_changelog.py) + CI |
-| 根目录 README 重写 | [README.md](../../README.md) 重写为 12 节对外文档：7 个静态徽章、2 张 Mermaid 图（系统架构 / 核心审查链路）、界面截图占位、10 项状态表、关键配置 / 角色 / CI / 评测 / 限制表、贡献方式与许可证 / 第三方素材说明；事实核对到 v0.309.0（b5c17d1，2026-12-22）并随本次 PATCH 至 `v0.309.1`；明确无 `LICENSE`、第三方 Logo 与设计参考图授权待确认（CR-20261223-001） |
-| 根目录 README 精简 | [README.md](../../README.md) 按用户反馈压缩为 8 节 / 148 行（约 11.5 KB）：删除逐项 CI / 评测 / 角色 / 配置 / 第三方素材长表，改为短句 + 原始文档链接；保留核心特性状态表、2 张 Mermaid 图、截图占位、知识库未挂载警告、贡献与无许可声明；克隆与 Issues 链接同步到迁移后的规范地址 `lo-pei/Haiyan-Data-Compliance-Agent`；版本 PATCH 至 `v0.309.2`（CR-20261223-002） |
+| 根目录 README 重写 | [README.md](../../README.md) 于 CR-20261223-001 重写为 12 节对外文档：7 个静态徽章、2 张 Mermaid 图、界面截图占位、状态表、关键配置 / 角色 / CI / 评测 / 限制、贡献方式与许可证 / 第三方素材说明；明确无 `LICENSE`、第三方 Logo 与设计参考图授权待确认 |
+| 根目录 README 精简 | [README.md](../../README.md) 于 CR-20261223-002 按用户反馈压缩为 8 节 / 148 行：保留核心特性状态表、2 张 Mermaid 图、截图占位、知识库未挂载警告、贡献与无许可声明；克隆与 Issues 链接改为 `lo-pei/Haiyan-Data-Compliance-Agent`（后续 CR-403..439 又补充了 projects / recent 本地目录、Logo 资产链接与当前版本/规模统计） |
 | 文档闭环 | 上传 → 解析（txt/md/pdf/docx）→ 条款切分（带偏移）→ 入库 |
 | 认证与 RBAC | JWT + Argon2id + 20 权限码 + 6 角色预设，租户取自令牌 |
 | 会话管理 | 浏览器侧 access/refresh 走 httpOnly Cookie（SameSite=Lax），401 自动续期一次；Bearer 保留给脚本；刷新令牌轮换 + jti 吊销名单，登出即失效 |
@@ -392,6 +392,80 @@
 
 | 侧栏项目/最近/工作台折叠与删除 + 海晏品牌/图标 + 侧栏字号缩小 | `AppShell.tsx`：「最近」/「工作台」/「项目」都改为文字+下箭头的折叠按钮（recentOpen / workbenchOpen / projectOpen 存 sidebarMemory）；最近对话 hover 垃圾桶 → 确认弹窗 → `deleteAssistantSession(id)` 移除（当前 `?session=` 被删则回 `/`）；项目 hover 垃圾桶 → 确认弹窗 → 本机 `idca.projects.v1` 移除 + `idca.projectsHidden.v1` 隐藏（会话保留，重建同名解除），`hiddenProjects` 参与 projectNames / sidebarMemory；「合规工具」→「工作台」；SideRow 16→13px / icon 18→16 / py-7→5、区标题 15→13、行/空态/筛选输入 14→12、tooltip 15→11、账号 14→12+头像 24→20、菜单 w-48/text-xs→w-40/12px、brand 20→16；复制用户 `莫比乌斯logo-黑.svg` 到 `public/logo.svg`，桌面/移动/登录品牌改 logo+海晏（`.brand-logo` dark invert），layout title/manifest/TopBar about/Splash closed 改海晏；TopBar 删除窗口按钮左侧 `IDCA · 智能数据合规` 标题；生成 `apps/web/src/app/icon.png`、`public/favicon.ico`、`desktop/icon.ico`（512 白底圆角）；`desktop/main.cjs` title 海晏 + icon + package productName；`IDCA 软件版.cmd`→`海晏.cmd`、桌面快捷方式→`海晏.lnk` + icon；启动器 DWM 仅浏览器回退调用（Electron 无边框无需标题栏着色，避免 20s 空等），标题匹配 *海晏*/*IDCA*（CR-402） |
 
+| 账号菜单退出图标 + 全局字号回收 + 登录预填 + 开机动画开关（未登录不播）+ 登录页窗口按钮 | `AppShell.tsx` 退出登录改 icon+label（logout 线框 h-3/w-3、text-[12px]、gap-1.5 与账号设置对齐）；`globals.css` tokens 回收 xs12/sm13/base14/lg16/xl22/2xl26、body 14、`.chat-message-text` fallback 13、`data-font-size` 12/13/15/17/19；`uiPreferences.FONT_SIZE_PX` 同步（md=13 与侧栏一致），preferences 示例 fallback 13；`login/page.tsx` 默认预填 admin@idca.local / Admin#12345（NEXT_PUBLIC_IDCA_DEFAULT_* 可覆盖）、h1 32→26、app-drag-region 顶条 + `DesktopWindowControls`（仅 Electron 桥：min/max/close，close 走 requestProgramClose）；新增 `DesktopWindowControls.tsx`；`AppSplash.tsx` phase 加 checking，基于 localStorage `idca.splashAnimationEnabled` + 缓存 getUser + 非 /login 才 boot，否则直接 idle（不播 5s）；`AccountSettings.tsx`「更多设置」新增开机动画 `role=switch` 开关写 localStorage（默认开）；`AppSplash` 仍 5s/ reduced 240ms、close 动画不变（CR-403） |
+
+| Electron 初始窗口紧凑化（900×560，居中，桌面断点降至 880px） | `desktop/main.cjs` BrowserWindow：width 1320→900、height 900→560、minWidth 1024→860、minHeight 680→500、新增 `center: true`；不自动最大化，保留无边框 / icon / preload / 背景 #f7f6f4；`AppShell.tsx`（flex-row / mobile header / aside）、`TopBar.tsx`、`login/page.tsx` 的桌面断点 `lg:`（1024）改为 `min-[880px]:`，900px 窗口仍显示桌面侧栏与双栏登录；<880 回落移动布局；旧窗口需重启软件版（CR-404） |
+
+| 侧栏去线紧凑化 + 拖到左缘收起 + 子项去点/排序/右键置顶删除 | `AppShell.tsx` / `TopBar.tsx`：TopBar header 去 border-b 且 h-9→h-8、菜单按钮 px-2 py-0.5、顶栏按钮 h-7→h-6；aside 去 border-r/border-side-line；移动 header 去 border-b；SideRow py-[5px]→py-1；brand pb-2 pt-4→pb-1.5 pt-3、logo h-6→h-5；滚动区 mt-3→mt-2、分区 mt-4→mt-3；项目/最近行 py-1→py-[3px]；账号按钮/菜单项 py-1→py-0.5；DesktopWindowControls h-6、login header h-8；`SIDEBAR_COLLAPSE_THRESHOLD=36`：startSidebarResize rawWidth≤36 → finish + sidebarCollapsed true + memory + localStorage，保存原 sidebarWidth 供展开恢复；项目/最近移除 bullet 点；最近 created_at 升序（缺失末尾）/ 项目本机名册插入+会话最早 created_at / 工作台 MODULES 顺序；三列表 draggable + dataTransfer `application/x-idca-sidebar-item` → reorderItem/moveId 持久化 `idca.projectOrder/sessionOrder/workbenchOrder.v1`；`orderWithPins` + `idca.*Pins.v1`；右键 contextMenu 固定菜单（名称 + 置顶/取消置顶 + 删除，遮罩/Esc/滚动关闭）；工作台删除隐藏 `idca.workbenchHidden.v1` + 「恢复隐藏项」；删除时清 order/pins；orderWithPins 默认顺序 + pins 优先（CR-405） |
+
+| 侧栏细滚动条 + 导航口径（新对话 / 工作台 / 文档夹 / 插件新图标）+ 工作台合并新任务 + 账号「个性化」整合偏好设置 | `globals.css` 新增 `.sidebar-scroll`（width 4px、隐藏 scrollbar-button、thumb 1px 内缩；AppShell 滚动容器加类）；侧栏/移动/登录 `brand-logo` h-6/h-5→h-4；权限四档菜单 14/13→12/11px、图标 15→13、badge 10、选中 12、py-1；AppShell 顶栏：对话→新对话、新建任务→工作台（icon=workbench 四宫格、href /new、active new）、文档库→文档夹（移动菜单+SideRow+DocLibrary h1/aria+TopBar 文件菜单）、plugins path 改拼图；删除侧栏下部工作台折叠模块块 + 移动菜单项目模块列表；`app/new/page.tsx` 改 WorkbenchPage「工作台」，10 张模块卡（补 incidents/deliveries/assets/audit，ASSET_ROLES + asset 过滤）；TopBar 视图菜单删返回/前进；AccountMenu 账号设置下加「个性化」（palette icon）→ `accountInitialTab` 打开 AccountSettings 新 `personalize` tab；AccountSettings 加 initialTab prop、`getUiPreferences/updateUiPreferences` state + 保存，personalize tab 含主题/强调色/字号/链接/注入防护/PersonalizeSettings/开机动画；旧 moreSection 移除偏好入口/配色/开机动画仅留管理中心；TopBar Help 去偏好设置；/preferences h1 改个性化 | apps/web、docs | A | 生效 |
+
+| 账号菜单外部点击关闭 + 今日额度独立 ∞ 光柱 + 快捷键修正 + 关于邮箱 | `AppShell.tsx`：移除侧栏内 fixed 遮罩（transform 祖先导致只在侧栏生效），`accountMenuRef` + document pointerdown(capture) / Esc 关闭 accountOpen；footer 改 flex，账号按钮与独立 `QuotaBalance` 兄弟组件（不再嵌套）；QuotaBalance 重写为 24×24 lemniscate 单路径（轨道 opacity .18 + 亮段 `quota-flow-light` pathLength 100 dasharray 18 82），颜色：usedRatio<2/3 #3b82f6、≥2/3 #f59e0b、≥0.9 #ef4444，animationDuration=max(.55,2.8−usedRatio*2.2) 秒，reduced-motion `globals.css` 关动画，剩余数 10px、aria/tooltip 加状态；TopBar 补齐全局快捷键 Ctrl+N 新对话 / Ctrl+, 账号设置 / Ctrl+/ 快捷键弹窗 / Ctrl+= 或 + 放大 / Ctrl+- 缩小 / Ctrl+0 复位 / F11 全屏（保留 Ctrl+Shift+S），SHORTCUTS 列表与菜单显示修正（Ctrl+=、文件菜单 新建任务→工作台、编辑菜单 设置→账号设置）；关于弹窗底部加 `lopei20020126@gmail.com` mailto + 欢迎来信（CR-407） |
+
+| 今日额度 hover 提示缩小并右对齐（避免裁切） | `AppShell.tsx` QuotaBalance：移除共用 `TooltipHint`（居中 12px、超出侧栏右侧被 aside overflow-hidden 裁切）；改专属 `absolute right-0 bottom-full z-50 mb-1.5 h-5 px-2 text-[10px]` 黑底白字 span，完整保留「今日剩余优化额度 x/y · 状态」；移除 AppShell 的 TooltipHint import（CR-408） |
+
+| 额度光柱按余量长度 + 去数字 + 快捷操作新图标 + 项目/会话右键全套管理 | `AppShell.tsx` QuotaBalance：remainingRatio→lightLength（max 5, round(ratio*70)）/100 作为 strokeDasharray；保留 usedRatio 颜色/速度；删除剩余数字 span，hover 只「今日剩余优化额度 · 状态」，aria 仍含数字；`page.tsx` 快捷操作按钮闪电→星芒双 sparkle、菜单顶「快捷操作」小标题；新增本地状态：projectRenames/sessionTitles/sessionUnread/projectUnread/sessionArchived/projectArchived + 读取持久化、projectDisplay/sessionProjectKey/sessionDisplayTitle、notifySidebar toast、writeClipboard、sidebarItemLink、copy/share、toggleUnread/markSessionRead、toggleArchived（项目归档隐藏项目+其会话）、归档区折叠列表、startRename/finishRename+Rename 弹窗（80 字/同名校验）、contextPinned/Unread/Archived 状态、右键菜单：重命名/置顶/未读/分享/复制/Archive/永久删除（min-w-156、y-clamp 268px）；未读蓝点+加粗、点击链接已读；删除清理新增状态；确认按钮改「永久删除」（CR-409） |
+
+| ChatGPT 风格账号/个性化设置 + 定制隐私政策与使用条款 + 模型与用量（模型接入 / 用量可视化） | `AccountSettings.tsx`：页/弹窗共用左设置栏（设置标题 + 搜索设置 + 分组 账号/偏好与能力/法律与隐私 + 淡蓝描边激活态），右侧 h1 24/28px + TAB_DESCRIPTIONS + max-w 820；页面全幅白底；900px 窗口用 min-[880px] 断点保留侧栏；modal 尺寸 1040×760 max-h 92vh，去重复 header 仅保留关闭；tabs：基本资料→账号、新增 models「模型与用量」；profileSection 改 ChatGPT 行式（头像、详细信息+编辑切换、姓名/邮箱/手机/微信/角色 + pencil，编辑态原表单 + 保存后收起）；personalizeSection 改 divide-y 行；`ModelUsageSettings.tsx`：模型/用量子 tab、当前模型、可选模型、预设 DeepSeek/通义/Kimi/OpenAI/智谱 与自定义 OpenAI 兼容表单+列表+设为当前+删除、5 指标卡（订阅剩余 quota/今日已用/账号余额未开通/优化额度/API 调用）、Token 7 日 SVG 折线 + API 柱状图 + API Key 表；`LegalDocuments.tsx` 数据驱动四级编号（一/（一）/1./（1））+ **加粗** 定制隐私政策/使用条款，旧 privacySection/termsSection 删除；`AppShell.tsx` AccountMenu + 模型与用量，accountInitialTab 加 models；后端：AssistantCustomModel 表 + 迁移 0086（已 upgrade）、custom_models.py 校验/SSRF/加密 CRUD/options 附加/runtime 客户端，assistant 路由 GET/POST/DELETE custom-models + GET usage-history，usage_history 补零，preferences extra_model_ids，run_service/runtime custom_model 传递（仍受 assistant_llm_enabled 限制）；lib/api 新类型/函数（CR-410） |
+
+| 去侧栏垃圾桶图标 + 导入 7 个 Codex 技能 + 技能页搜索/关键词/一键全开/上传 SKILL.md | `AppShell.tsx` 移除项目/最近行 hover `<TrashIcon />` 删除按钮与 TrashIcon 定义（右键「永久删除」保留）；新增 `src/idca/domains/assistant/builtin_skills/` 存放原样复制的 skill-installer / create-statusline / imagegen / match-settings-to-the-task / openai-docs / review-agent / skill-creator（54 files + manifest.json）；`skills.py` 平台 loader 去 YAML frontmatter、按 manifest 读取 SKILL.md 正文追加到 BUILTIN_SKILLS（5→12）；test_assistant_skills 断言 12+keys；`plugins/page.tsx` 删除 4 段技能/MCP 说明；skills tab 移除顶部搜索/添加 MCP 按钮之外的操作，在 技能 标题下增加搜索（name/key/description/triggers）、关键词下拉、全部启用/停用、添加技能；`setAllSkillsEnabled` 串行更新 builtin/cloud + local localStorage；添加技能改文件上传（.md/.markdown/.txt ≤512KB，parseSkillMarkdown 解析 frontmatter name/description/triggers），预览编辑 name/description/triggers/正文（≤50000 字符），保留云端/本机/启用选项；后端技能 prompt max_length 8000→50000；MCP 凭据仍仅服务端加密不回显（CR-411） |
+
+| 上下文弹窗裁切修复 + 额度提示居中 + 黑洞→光点关闭动画 + 连接器三列/新增 7 个办公工具 | `page.tsx` 上下文弹窗 style left `contextPanelOffset/0.8`（修正 zoom 0.8 缩放 left 导致右侧溢出）；`AppShell` quota tooltip + `TooltipHint` 加 justify-center/text-center；`AppSplash` CLOSE_SHRINK_MS 380→1000 / FLASH 260→560，closing 渲染 `.app-closing-singularity`（halo/accretion/void），flash 渲染 `.app-closing-spark`；globals.css 新 program-page-condense（1000ms）+ program-blackhole-halo/accretion/void + program-spark-collapse（560ms），旧 app-closing-dot/flash 删除，reduced-motion 更新；`preferences.py` 新增 7 个 MCP presets（feishu/obsidian/notion/wecom/dingtalk/yuque/wps，总 15）+ public SVG 图标 + plugins descriptions/permissions；连接器网格 md:grid-cols-3 并紧凑化卡片；仍服务端配置后可用/凭据不回显（CR-412） |
+
+| 登录页/顶栏窗口按钮首屏消失修复（preload marker + CSS 显隐 + 去除 effect 门控） | `desktop/preload.cjs` 在 DOM 就绪时写 `data-idca-electron="true"`；`DesktopWindowControls.tsx` 去掉 isDesktopWindow state/return null，始终渲染 `.electron-window-controls`，effect 仍写 marker/isMaximized/订阅；`TopBar.tsx` 去掉 isDesktopWindow 条件，最小化/最大化包入 `.electron-window-controls`，关闭按钮保持；`globals.css` 默认 `display:none!important`、Electron marker 下 `display:flex!important`；SSR /login HTML 已含按钮（CR-413） |
+
+| 启用 DeepSeek Agent + 新对话重置 | 本地 `.env`（gitignored）设置 `IDCA_LLM_ENABLED=true`、`IDCA_ASSISTANT_LLM_ENABLED=true`、`IDCA_ASSISTANT_LLM_STREAM_ENABLED=true`、`IDCA_LLM_BASE_URL=https://api.deepseek.com/v1`、`IDCA_LLM_MODEL=deepseek-chat`、DeepSeek API Key（不写 CR/前端）；本机 DSH 环境 NO_PROXY 方括号 IPv6 用 `var/start_backend_local.py` 清洗；新增 `lib/chatLifecycle.ts` NEW_CHAT_EVENT/requestNewChat；AppShell SideRow `onClick` 支持、侧栏/移动「新对话」调用事件；TopBar `newChat` 改 requestNewChat + router.push（不再整页刷新）；page.tsx 监听事件 abort SSE + 清空 messages/sessionId/input/project/optimize/上下弹层等 + replaceState("/")；实测普通对话与 workspace_overview 工具调用成功、UI 发送成功、会话旧消息清空（CR-414） |
+
+| 修复 Next dev 1 Issue（水合）+ 模型选择器配置态/DeepSeek 双模型 + 侧栏项目子目录与 hover 预览 | Electron `main.cjs` 写 `idca_electron=1` cookie，`RootLayout` async `cookies()` 服务端渲染 `data-idca-electron`，`preload.cjs` 不再改 `<html>`（消除 hydration mismatch）；`.env` 主模型 `deepseek-flash` + `IDCA_LLM_EXTRA_MODELS=deepseek-v4-pro`，config 新字段、`server_model_ids`/标签/描述、`build_llm_client(model)`、runtime 支持额外模型；管理员 pref=deepseek-flash；`VENDOR_MODEL_CATALOG` 更新 11 个截图模型+badge/描述，选择器隐藏 auto/local（有命名模型时）、删除旧底部提示、底部「配置自定义模型」→`idca:open-model-settings` 打开账号设置模型与用量；侧栏删除「全部」过滤，activeProject 改展开项目并嵌套独立子会话，最近只列无归属项目会话；会话 hover 320ms 后 getAssistantSession 显示预览卡并缓存（CR-415） |
+
+| 开屏去掉渐黑改白场淡出 + 模型菜单名称极简/全部配置（背后 DeepSeek）+ 项目本地文件夹 | `splash-wave.html` 删除末段黑色渐隐；`.app-boot-splash` 4.2s 起 800ms 透明淡出；`IDCA_LLM_TEST_ALIASES=true`，`TEST_ALIAS_MODEL_IDS`/`selectable_model_ids`/`resolve_configured_llm_model_id`，catalog 11 个命名模型 available，runtime 别名走 deepseek-flash；模型菜单去描述/未配置/NEW；撤销项目子对话，项目平铺，本地项目文件夹 `projects/<时间戳>-<项目名>/` 内 README/assistant.log/conversation 记录，POST/PATCH `/assistant/projects` 创建/改名，`_persist_run` 写入项目日志，前端新建项目先建文件夹、已有项目后台 ensure、点击项目开始新对话、最近恢复全部会话（CR-416） |
+
+| 权限文案单行 + 模型菜单窄化/细滚动条 + 最近对话自动命名目录 + 本地文件夹项目 | 权限 description 精简为单行（effect 留 title）；模型弹层 240px，`.model-menu-scroll` 4px 滚动条；`IDCA_RECENT_ROOT`/`IDCA_ASSISTANT_AUTO_TITLE_ENABLED`，无项目首次 llm 运行生成概括标题并更新会话标题，`recent/<时间>-<标题>/` 存 README/conversation.md/assistant.log/MEMORY.md；本地项目通过 Electron `chooseFolder` IPC + POST `/assistant/projects` path 登记，`.idca-local-projects.json` 注册表，原位不移动不改名，项目对话/记忆直接写该文件夹，改名只改元数据；composer 项目菜单含本地文件夹与「新建项目（不选择文件夹）」；新增本地项目/最近对话/标题单测，conftest 隔离项目与最近目录（CR-417） |
+
+| 模型选择菜单固定显示 5 项后滚动 | 模型菜单列表滚动区 max-h-80→max-h-[145px]，选项固定行高 29px（5×29=145），第 6 项起滚动；11 项完整目录、240px 宽度、4px 滚动条与底部「配置自定义模型」保持不变；CDP 实测 clientHeight=145、option 行高 29、完整可见 5 项（CR-418） |
+
+| 项目行移除文件夹图标 + 完全权限确认两条说明不换行 | AppShell 项目列表行删除项目名前的文件夹 SVG（只留文字/未读点）；完全权限确认弹窗 `max-w-sm`→`max-w-lg`（512px），两条 `<li>` 加 `whitespace-nowrap`；CDP 实测项目行 svgCount=0、弹窗宽 512、两条说明各 1 行（height=16、Range rect 1 个、scrollWidth=clientWidth=455）；取消后权限保持仅可查看（CR-419） |
+
+| 模型菜单滚轮步长收敛为一行 | 模型列表 `wheel` 非 passive 监听：普通鼠标滚轮 deltaY=100 限制为最多一个选项高度（约 29px），触控板细小 delta 保持原值，到顶/底交还页面滚动；额外 `modelListRef`，关闭菜单移除监听；CDP 实测 WheelEvent(100) 后 defaultPrevented=true、scrollTop=28.83，11 项/145px 列表/4px 滚动条不变（CR-420） |
+
+| 侧栏导航浮层/选择项目精简 + Agent 回答无卡片、折叠过程、预估与用量耗时、产出文件查看 | 提问位置导航 hover 浮层 360→220px、白底、字号 15→12；选择项目按钮去 TooltipHint/下拉三角，首项说明「直接使用该文件夹，不移动位置」nowrap；助手消息去白卡片（max-w 620），trace 默认折叠为思考过程/调用工具/技能三 chip（点击展开、隐藏工具名/输入/技术 summary）；发送时显示预估 token/耗时，完成后显示复制/赞踩/分享、用量、实际耗时、时间；新增 answer-<run>.md 产出、result.artifacts 与 run.reply 持久化、恢复 durationMs/createdAt/artifacts；Agent 内预览 + Electron open-path IPC；49 backend passed + tsc + CDP（CR-421） |
+
+| Agent 海晏 + 1M 上下文 + 最近对话排序/点击恢复 | 系统提示与 fallback 标题改为海晏身份、前端消息头/分享标题为海晏；按 DeepSeek V4.1-Flash/V4-Pro 官方 1M 上下文：assistant_context_window_tokens 默认 1,000,000、options/前端 fallback 同步、<1% 百分比保留小数；历史/单条/总量上限扩至 1000 条 / 200000 字 / 1000000 字；最近列表原按 created_at 升序取前 5（新对话被挤掉）改为 updated_at||created_at 降序取前 5；最近/归档会话点击派发 SESSION_SELECTED_EVENT，ChatPage 监听后 GET session 恢复消息；CDP 实测 context_window_tokens=1000000、上下文环 0.2%、最新会话排在首位、连续点击两条最近会话均恢复历史（CR-422） |
+
+| 项目区显示项目内会话 + 最近仅纯聊天 + 相对时间/UTC 修复 | AppShell 按 projectSessionKey 将 orderedSessions 分组，项目节点下复用 renderSessionRow 展示项目会话；最近过滤掉归属当前有效项目的会话，只留纯聊天；项目名点击仍开启该项目新对话，项目子会话点击恢复历史并保留 project 上下文；会话行右侧显示相对时间（刚刚/N分钟/N小时/N天/N月/N年）；sessions.list_sessions/session_detail 的 created_at/updated_at 用 _as_utc 输出，避免 SQLite naive 时间在浏览器显示成 8 小时；CDP 实测项目「打断阿文」子会话列 clickable、最近不含项目会话、URL/消息/项目名正确（CR-423） |
+
+| 侧栏项目树/置顶/回答操作精简/右侧产出预览 | 删除项目筛选按钮与项目大目录折叠；每个项目增加展开/关闭按钮（persist idca.collapsedProjects.v1），点击项目名开新对话，子对话保留项目上下文；删除会话 hover 预览与预览请求；项目/会话行新增悬停 pin 按钮和已置顶图标（右键置顶保留）；删除回答有帮助/没有帮助按钮；用量去底色；点击产出打开右侧预览（宽屏分栏 340/420px、窄屏浮层；收起/展开、全局预览弹窗、关闭、默认应用打开），支持 Markdown/HTML/PDF/图片；后端新增归属校验的 is_allowed_artifact_path 与 GET /assistant/artifacts/file（外部路径 404）；CDP 实测项目折叠展开、置顶、无 hover 预览、右栏 420×645、全局预览、接口 200/越权 404；54 backend passed（CR-424） |
+
+| 设置分组/页内编辑/皮肤主题/法律文本/关机动画/托盘 | 设置左栏分组标题 15px/400；资料编辑原行内输入（不弹新窗）；账号菜单去个性化；删除文档配色自定义并固定（对话产出卡按类型着色）；个性化重组为皮肤（开机/使用中主题+主页缩略图/关机）+界面，开机与关机动画默认关闭；主题模式 3 个主页预览；法律标题全部 400、加粗收敛（隐私 5/条款 8）、条款空（1）/（2）并入正文；18 个页面标题说明移除；主页标题 30px；关机动画整页透视扭曲+暗场+白亮黑洞环；Electron 关闭窗口默认托盘隐藏（Tray 显示/退出、quit IPC、before-quit、window-all-closed 不退出），文件菜单退出才真退；tsc/node check/54 pytest + CDP/桌面实测（CR-425） |
+
+| 插件页三 Tab/技能分类与布局/模型滚动条 | 插件页签改为 连接器 15 / 技能 12 / 插件 12；原插件页签更名连接器，新增内置插件目录 12 项；移除已全部启用/停用技能提示与全部关键词下拉；技能添加/搜索移至顶部右侧与 MCP 对齐，添加技能按钮去倒三角，技能/MCP 弹窗居中；技能按办公文件处理类(4)/专业技术类(7)/内容生成类(1)/自定义技能分组；模型菜单隐藏原生滚动条，自绘 8px 轨道+26–38px 滑块并支持拖动/滚轮；CDP 实测三 Tab、分类、弹窗上下留白 129px、滚动条 8×137/滑块 38px 同步；54 backend passed（CR-426） |
+
+| 主题切换抖动/动画样图/去强调色/新对话悬停/拓展坞 | 主题切换移除「正在保存…」inline 占位，避免内容上下跳动；开机/关机行增加 `theme-previews/splash.jpg`、`shutdown.jpg` 抽帧样图（200×88，开启时高亮）；删除账号设置及旧 preferences 页强调色 UI，data-accent 固定 default、保存提交 default、隐私文本去强调色；新对话为空时侧栏「新对话」禁用 hover 加深；删除「已启用 N 个连接器」；侧栏/移动菜单/文件菜单/页面标题「插件」改「拓展坞」；连接器「添加 MCP」去倒三角，与技能添加统一；CDP 实测无保存文本、标题最大偏移 0.38px、样图加载、无强调色、拓展坞/按钮/悬停状态；54 backend passed（CR-427） |
+
+| 模型缝隙/目录对比度/逐字段编辑/Markdown/思考过程 | 模型行距 2px（max-h 153，5 行完整）；设置目录激活态去蓝（side-active/side-hover），分组标题 text-ink 15px/400；账号资料逐字段编辑（draft + 行内保存/取消，无全局编辑）；对话字号 clamp 视口比例（当前 xl=13px）；回答接入 KnowledgeMarkdown（strong/列表/表格/代码，不露 **/-）；隐藏海晏答复等泛化标题；删除思考过程 chip，流式展开显示思考过程、完成自动隐藏；模型 gap=2px、目录浅深对比、单字段输入、Markdown 渲染、流式/完成思考状态均 CDP 实测；54 backend passed（CR-428） |
+
+| 知识库页面简化（渐进披露） | 移除总知识库大卡片/顶部本机路径/导入按钮/长说明；顶栏=标题+数量+新建知识库+管理（本机目录/导入旧文件夹）；单知识库隐藏左栏，多库才显示；当前知识库紧凑标题+设置下拉（同步/恢复/重命名/删除/本机目录）；空库单一友好空态（隐藏笔记面板与重复按钮）；标签筛选/编辑器高级属性/阅读器大纲反链折叠；阅读器去路径与字数；术语「分知识库」→「知识库」、问知识库→问答、关系图谱→图谱；CDP 实测空态、单/双知识库左栏显隐、建笔记→读笔记→删笔记流程、属性折叠与 Markdown；knowledge_workspace 12 passed + tsc（CR-429） |
+
+| 字号收紧/预览去底板/MD-PDF-HTML-Office 阅读 | 对话字号映射整体下调（xl 在 1380 视口 13.11px、上限 13.5px，行高 1.65）；右侧侧栏 lg 透明无边框无阴影、内容透明并去路径行，窄屏保留浮层卡；Markdown 产物用 KnowledgeMarkdown 阅读（无 content 时回退读取文件）；HTML iframe、PDF Chromium 内置、图片/文本直视；Office 与未知本地文件显示本机阅读卡片并调用 openPath；文案统一「用本机阅读器打开」；CDP 1380×800 实测字号/透明侧栏/MD strong·li/HTML srcDoc/DOCX 卡片/PDF iframe；测试 DB 已恢复、临时文件已清理（CR-430） |
+
+| 产出语义/快捷跳转/预览全区域 | 普通回答不再自动生成「回答文档」；仅明确交付请求（报告/方案/隐私政策等）且非追问/非工具检索摘要时生成按用户请求命名的交付物；旧 answer-run_*.md/回答文档.md 会话读取时过滤；快捷跳转移除 group-focus-within（焦点不再钉住），鼠标离开轨道+列表即收起；右侧内嵌预览去掉标题栏/底栏与多余文字，整块区域作展示区并仅悬停/聚焦显示图标工具条；普通对话无产出、具体报告产物命名、预览无头尾/透明、焦点不钉住均 CDP 实测；assistant 回归 56 passed + tsc（CR-431） |
+
+| 莫比乌斯新 Logo 替换 | 用户提供的 `mobius_logo_vector.svg` 入库 `docs/design/logo/` 并生成 1024 透明母版；替换 `apps/web/public/logo.svg`（紧裁切 729×652，侧栏/登录/移动端约 17.87×16）、`apps/web/src/app/icon.svg`+`icon.png`（512 透明）、`favicon.ico`（16/32/48/64）、`desktop/icon.ico`（16/32/48/64/128/256）；docs 设计 README 与根 README 更新；CDP 实测 logo 加载 729×652、侧栏渲染正常、图标 200 与尺寸；tsc + changelog 校验（CR-432） |
+
+| 对话页 11 项体验/预览编辑/上下文/技能/标题 | 快捷跳转悬停放大去底色；去掉「海晏」发言标签与模型自称；用量 token 完整显示；个人资料逐字段失焦自动保存（无保存/取消按钮）；滚动条 8→5px、对话/预览自绘滚动条滚动淡入停止淡出；项目文件夹文本摘录+清单注入系统提示；技能提示要求按已启用技能如实回答；完整 transcript 智能标题、前两轮刷新、generic 标题替换；右键菜单去标题；预览栏细竖线/向右收起/编辑/刷新/浏览器打开，Markdown/HTML/文本可内嵌编辑并写回文件与会话；CDP 实测资料自动保存、技能清单回答、标题刷新、预览编辑持久化、滚动条淡入淡出；61 backend passed + tsc（CR-433） |
+
+| 快捷跳转单条提问/过程常显/回答规范 | 快捷跳转每条短横线仅 hover/focus 展示对应提问（移除全部列表浮层）；思考过程、调用工具（标题+状态）、技能改为常显过程块，无按钮/折叠；提示词规范：问候简短并询问需求；问能力聚焦核心合规功能、不罗列 Codex/技能安装器/图像生成等内置软件；问身份答「海晏，王勃森团队开发的数据合规 agent」并可扩写；问 skill 仍列已启用技能；CDP 实测 2 轨道=2 独立提示、旧聚合面板消失、过程块常显、法规回答含 2 次工具调用；真实模型问候/能力/身份回复符合规范；61 backend passed + tsc（CR-434） |
+
+| 页脚间距/快捷跳转避让/真实思考/黑白灰回答/估算上下文 | 「实际耗时」改「思考」；页脚图标间距 12px、与上文及输入框留白增大；消息列表右留白 64px，快捷跳转提示优先右侧空白区、不遮气泡；捕获模型 reasoning_content 作为真实思考，移除并过滤空壳「规划第 N 步」，无内容则省略；提示词 + 后端 strip_decorative_emoji + 前端兜底清理 emoji，Markdown 链接/引用/复选框中性化；上下文面板固定展示 2% 估算构成（对话消息/MCP/工具定义/系统提示词/技能/剩余空间），不再切换 usage 视图；63 backend passed + tsc + CDP 实测（CR-435） |
+
+| 时长单位/用户复制/侧栏自动弹出/设置审查/动画动态预览 | 思考时长 s/m/h、不足 1s 写 `<1s`；用户气泡悬停复制提问（保留拖选）；侧边栏收起后鼠标靠近最左侧 10px 热区自动以浮层弹出、移出 180ms 收起；手机号/资料输入改为浅色单边框、去 placeholder、宽 300+右距 12px；设置范围统一覆盖 focus-visible 双层轮廓；开机/关机预览替换为动态 iframe（splash-wave 循环 + 黑洞收缩循环）；侧边栏拖拽条 6→4px，原生 title 换深色胶囊提示且置于侧栏内；链接打开方式对回答 Markdown 链接生效；逐 Tab 审查无溢出；tsc + CDP 实测（CR-436） |
+
+| 可折叠思考行动时间线 | 提问后即展示；每行一个行动（技能/思考/调用工具），超长单行省略；折叠且思考中仅显示「正在思考中」；不折叠则持续追加并自动滚到最新；开始输出结果自动折叠为「思考过程 · N 步」，可随时点击展开/折叠；过滤运行命令/命令行/终端操作；无行动直接回答不显示空壳；Headless Chrome 真实流式验证（手动折叠/自动折叠/5 行动/单行省略）+ tsc + 63 backend passed（CR-437） |
+
+| 结果锚定/回答层级留白/输入框自动增高 | 结果输出后不再追底：思考阶段跟随最新行动，开始回答且内容足够时将折叠思考过程顶部锚定到视口顶部 12px，后续不再滚动；提示词 + CSS 强化层级（最多两级、小标题 + 列表、整段加粗小标题上间距 1.35em、列表项与表格更透气）；输入框字号 14→13、行高 28→20、单行起始、按内容自动增高 40→168px 后内部滚动；移除放大按钮与全屏编辑；Headless Chrome 实测 + tsc + 63 backend passed（CR-438） |
+
+| 快捷跳转重叠修复/读取编辑行动 | 快捷跳转提示移除 focus-within 常驻，鼠标点击后 blur，仅 hover 或键盘 focus-visible 显示，移出即消失；行动时间线按语义分类：读取（法规检索/知识库/工作区/子 agent）、编辑（交付物写入/未来写入工具）、调用工具（未知）、技能、思考；交付物结果追加「编辑 生成交付物：文件」行；提示词明确可生成报告交付物但不能改删原始文档；Headless Chrome 真实鼠标验证提示可见数 1→1→0→1、法规行显示读取、交付物行显示编辑；tsc + 63 backend passed（CR-439） |
+
 ## 3. 接口清单
 
 | 方法 | 路径 | 权限 |
@@ -620,7 +694,7 @@
 | B3 | 合规顾问未到位 | 影响规则校审与金标集标注质量 | 未启动（入职材料包与三项交付已备，见推进文档 §3） |
 | B5 | 仓库仅 `lo-pei` 单账号 | 严格档要求 1 人 approve，作者无法自审 | 待邀请协作者（步骤见推进文档 §4） |
 | B6 | 分支保护受账号计划限制 | main 可被直推覆盖 | 待学生包 Pro（配置步骤与过渡缓解见推进文档 §5） |
-| B7 | 许可证、第三方素材与贡献条款未声明 | 仓库无 `LICENSE`，公开可读但不构成使用许可；`apps/web/public/mcp-logos/` 第三方 Logo 与设计参考图授权未明；外部 PR、CLA / DCO、安全联系邮箱与漏洞披露流程缺失 | 待作者 / 法务确认（README「贡献方式」「许可证与第三方」已如实标注，CR-20261223-001） |
+| B7 | 许可证、第三方素材与贡献条款未声明 | 仓库无 `LICENSE`，公开可读但不构成使用许可；`apps/web/public/mcp-logos/` 第三方 Logo、内置 skills 与设计参考图授权未明；外部 PR、CLA / DCO、安全联系邮箱与漏洞披露流程缺失 | 待作者 / 法务确认（README「贡献与许可」已如实标注，CR-20261223-001） |
 
 ## 6. 本地开发
 
@@ -731,7 +805,7 @@ docker compose up -d --build
 
 - 数据出境评估前端页（CR-194）：问卷不自动填充历史、无模板/草稿保存；结果页已支持「基于此版本再评估」（回填标题与答案、显示 `vN` 与版本对比面板，CR-283）；列表已支持状态/路径筛选、分页、页大小（10/20/50）与 URL 还原（CR-240 / CR-248），页码跳转已支持（CR-270）；导出为整份报告、无单章导出。
 
-- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；已接入云端个人知识库只读工具 `search_knowledge_base` / `read_knowledge_note`（CR-387；仅当前账号云端库，本地文件夹知识库不在服务端；词法检索/无向量；真实模型工具选择未实测）；侧边栏已改为「项目 / 最近」（CR-393；项目名=本机名册+会话 project，无独立项目表/共享/重命名；最近=最近 5 条助手会话，原业务模块收进「工作台」折叠区；CR-402：项目/最近/工作台均有折叠按钮、最近对话可删（既有 DELETE）、项目删除仅隐藏归类、侧栏字号整体缩小、品牌改「logo+海晏」、web/桌面图标换新），侧栏宽度可拖拽右缘调整（CR-395；200–420、本机 localStorage、无横向滚动）；账号下拉菜单的功能统一收进「账号设置 → 更多设置」（CR-397：偏好设置 / 个性化内联 / 用户管理 / 平台设置 / 开放接口按角色）；启动动画已换为 V5 像素浪花 5s；「软件版」优先 `desktop/` Electron 原生窗口（CR-399：DWM 标题栏/边框白色系 #F7F6F4、深色文字；需本地安装 Electron），未装时回落 Edge/Chrome app 模式；仍依赖本地 Python venv + Node，不是离线安装包；未引入 Claude Agent SDK（取舍见审核 §6）。
+- 对话助手（CR-368 / CR-369）：v2 已把权限四档 / 模型选择 / MCP 开关改为服务端 `assistant_preferences`（默认 view/auto，无 MCP），但当前所有工具仍只读——`workspace`/`full`/`auto_review` 不会解锁写工具（`auto_review` 写入审批流未做），写工具接入前须先补审批与审计；provider usage 已回传并汇总进 `assistant_runs.usage/result.usage`（CR-372；本地规划器或端点不支持 usage 时仍为 null，前端回落估算），已补每用户每分钟限流（进程内 60s 滑动窗口，默认 60 次/分钟）与每日 token 配额 + `assistant_usage_daily` 账本 + `GET /assistant/usage`（CR-375；配额默认 0 不限制，仅按 total_tokens 计，无模型单价/成本金额，限流多副本不共享，配额仅运行前检查、非每轮预扣）；服务端上下文压缩已由 `POST /assistant/sessions/{id}/compress` 提供（CR-373：保留最近 keep_last 轮、较早轮次标 compacted 并写入 ≤2000 字摘要，模型摘要失败/未配置回落规则摘要，原 runs 仍留库；无按 token 预算自动触发、无撤销压缩接口、模型摘要 token 未入 run 账本）；已加会话级运行锁（DB 条件 UPDATE + 租约，同会话并发返回 409/1011）与启动回收过期运行（CR-372）；取消与运行登记仍只在进程内，多副本需路由到同一 worker，未接入持久 run 队列/重试，且流式取消只在下一个 SSE 分片/读超时到达时检查；hooks 已有 callable matcher 与 async 超时（`IDCA_ASSISTANT_HOOK_TIMEOUT_SECONDS` 默认 2s，超时/异常 fail-open 跳过，CR-376）；逐工具 `assistant_tool_called` 审计覆盖未知/被拒/成功调用（不含参数与正文），审计量随工具调用线性增长、尚无采样，移动端/前端审计页未专门展示新事件；会话留存默认 90 天由 `scripts/purge_assistant_sessions.py` 手动/cron 清理且不归档，4 张新表未加 PG RLS（服务层按 tenant_id+user_id 过滤），旧浏览器 localStorage 会话/偏好不自动迁移；MCP 已支持租户级 `assistant_mcp_servers` 注册表（CR-377：settings:read/write 管理 API、token AES-256-GCM 加密且不回显、`allowed_tools` allowlist、同 connector 租户覆盖环境变量；`IDCA_ASSISTANT_MCP_SERVERS` 仍作全局兜底；无管理前端 / OAuth / token 刷新 / 自定义 headers / 加密密钥轮换工具），只接 Streamable HTTP（无 legacy SSE / resources / prompts / sampling），只接只读服务器并过滤 `readOnlyHint=false`，工具入参只做轻量 JSON Schema 校验、每次 run 重新 tools/list 无缓存；MCP 私网访问需逐服务器显式 `allow_private_networks`；子 agent 有 `law_researcher`（仅 search_law_articles）与 `workspace_analyst`（仅 workspace_overview）（CR-382；独立 tool budget、SubagentStart/Stop 生命周期 hook；仍串行、无并行/独立模型/独立 token 预算），本地确定性规划器不使用子 agent；模型选择仅 auto/local/`IDCA_LLM_*` 单一配置，浏览器不再保存自定义模型 API Key；`IDCA_ASSISTANT_LLM_ENABLED` 仍默认关闭，模型路径真实网络调用未在本地真机验证；已有 27 条 Agent 轨迹评测集与本地规划器基线脚本（CR-380；单轮、关键词级评分、未接入 CI / 人工或 LLM judge，真实模型路径未实测）；个人设置中心 Phase 1 已上线（CR-384：`/preferences` 通用/外观/对话与安全/数据与安全只读/关于与帮助，服务端 `user_ui_preferences`、工具内容注入防护默认开启；深色主题与 4 强调色未做逐页截图验证，图片主题/AI 智能审批/桌面端能力未做，详见 [设置中心开发文档](../设置中心开发文档-20261222.md)）；已接入云端个人知识库只读工具 `search_knowledge_base` / `read_knowledge_note`（CR-387；仅当前账号云端库，本地文件夹知识库不在服务端；词法检索/无向量；真实模型工具选择未实测）；侧边栏已改为「项目 / 最近」（CR-393；项目名=本机名册+会话 project，无独立项目表/共享/重命名；最近=最近 5 条助手会话，原业务模块收进「工作台」折叠区；CR-402：项目/最近/工作台均有折叠按钮、最近对话可删（既有 DELETE）、项目删除仅隐藏归类、侧栏字号整体缩小、品牌改「logo+海晏」、web/桌面图标换新），侧栏宽度可拖拽右缘调整（CR-395；200–420、本机 localStorage、无横向滚动）；账号下拉菜单的功能统一收进「账号设置 → 更多设置」（CR-397：偏好设置 / 个性化内联 / 用户管理 / 平台设置 / 开放接口按角色）；启动动画已换为 V5 像素浪花 5s（CR-403：未登录 / 登录页 / 账号设置关闭后不播）；全局字号回收（阅读 13px 与侧栏一致）；登录页默认预填演示账号密码（生产须改/移除）；「软件版」优先 `desktop/` Electron 原生窗口（CR-399：DWM 标题栏/边框白色系 #F7F6F4、深色文字；需本地安装 Electron），未装时回落 Edge/Chrome app 模式；仍依赖本地 Python venv + Node，不是离线安装包；未引入 Claude Agent SDK（取舍见审核 §6）。
 
 - 个人知识库（CR-383）：云端为账号级个人库，不支持共享 / 协同 / 评论；4 张新表未加 PG RLS（沿用 assistant 新表做法，服务层 `tenant_id + user_id` 双限定 + 越权 404 测试）；云端历史版本每篇最多 50 条、无归档 / 留存清理脚本；搜索与只读问答不写审计；RAG 为中文 bigram+IDF 零依赖检索，无向量 / 混合检索 / 重排 / 覆盖率或最低分门槛（仅零命中拒答），模型复用全局 `IDCA_LLM_*`（默认关闭 → 云端返回摘录），未在真实模型上做知识库 RAG 质量评测；本地模式无历史版本、每次调用整库重扫（≤1000 篇）、忽略 `expected_version` 且不检测外部编辑器并发修改、`created_at` 取文件 mtime；本地改写其他笔记双链若个别写入失败仅 warn 跳过；`[[note#^block]]`、`![[嵌入]]`、附件二进制、`.canvas`、插件与 Dataview 均不支持；本地相对图片不内嵌；云本地模式创建后不可就地切换（可导出 / 导入）；本地模式仅桌面版 Chrome / Edge（File System Access API + 安全上下文）；无头 E2E 用真实 OPFS 目录句柄替代系统选择器；真实系统目录选择器已于 CR-394 在 Windows 桌面 Chrome 158 人工点选验收（选择 / 授权 / 扫描读取真实目录，含子目录与 tags；真实目录新建 / 改写未在该次手动验收中操作，写盘由 OPFS E2E 覆盖）；本地检索分块跨节重叠与云端逐节切块不完全对应（各自引用自洽）。**CR-394 RAG 评测补充**：10 篇 / 16 题合成评测集下，摘录式 15/16、本地 LLM 协议桩 15/16（15 题 `engine=llm`、引用完整性 16/16、事实覆盖 100%）；`unanswer-002` 因仅「登记」弱词面命中 DPA 笔记而误答，是「无最低相关度 / 覆盖率门槛」的可复现证据；真实外部模型因缺 `IDCA_LLM_API_KEY` 未评测，本地桩仅验证协议链路不代表模型质量；评测集小、合成且与问题同源，未接入 CI。
 
@@ -758,7 +832,7 @@ docker compose up -d --build
 
 11. 知识库本地优先（CR-400）：已完成总知识库 / 分知识库 / 本地 `.md` 安装根存储 / 每分库同步云端开关 / 旧云端库迁移 / 旧本地文件夹一次性导入；前端 129 项 E2E 与后端 12 项测试通过。下一步：确认 Docker / 软件版（Electron 壳）`IDCA_KNOWLEDGE_ROOT` 持久卷与安装根；`.trash` 清理；稳定同步映射与云端修订保留；本地历史 / 冲突检测 / 监听 / 缓存；本地摘录问答纳入评测；真实目录写入人工验收；真实 `IDCA_LLM_API_KEY` 模型评测与阈值（见 CR-394）；共享 / 协同、块级双链与附件按需求排期。设计 / 契约见 [知识库本地优先重构](知识库本地优先重构-20261222.md)，实现 / 验证见 [CR-400](2026/CR-20261222-400-local-first-knowledge-hub.md)。
 
-12. 对外文档与许可合规（CR-20261223-001 / CR-20261223-002）：根目录 README 完成对外化重写、事实核对与二次精简（8 节 / 148 行），补充贡献方式、许可证与第三方素材披露，克隆 / Issues 链接切到新仓库规范地址；当前仍待作者 / 法务确认：是否附 `LICENSE`、外部 PR 与 CLA / DCO 条款、安全披露邮箱；第三方 Logo 与参考图授权、依赖许可证清单 / SBOM 也待补齐。后续功能迭代需同步维护 README 的版本、规模统计、状态表与已知限制，发布许可证前保持「暂未附开源许可」表述一致。
+12. 对外文档与许可合规（CR-20261223-001 / CR-20261223-002）：根目录 README 完成对外化重写、事实核对与二次精简（8 节 / 148 行），补充贡献方式、许可证与第三方素材披露，克隆 / Issues 链接切到新仓库规范地址；后续 CR-403..439 已同步更新版本号、本地 projects / recent 目录说明、Logo 资产链接与规模统计。当前仍待作者 / 法务确认：是否附 `LICENSE`、外部 PR 与 CLA / DCO 条款、安全披露邮箱；第三方 Logo / 内置 skills / 参考图授权、依赖许可证清单 / SBOM 也待补齐。
 
 ## 9. 关键文件索引
 
@@ -878,6 +952,7 @@ docker compose up -d --build
 | [apps/web/public/logo.svg](../../apps/web/public/logo.svg) | 用户提供的莫比乌斯 logo（侧栏 / 登录品牌；CR-402） |
 | [apps/web/src/app/icon.png](../../apps/web/src/app/icon.png) | 海晏应用 favicon PNG（白底圆角 logo；CR-402） |
 | [desktop/icon.ico](../../desktop/icon.ico) | 海晏 Windows 应用图标（16–256px；CR-402） |
+| [apps/web/src/components/DesktopWindowControls.tsx](../../apps/web/src/components/DesktopWindowControls.tsx) | 登录页 / 无 TopBar 页面的 Electron 最小化 / 最大化 / 关闭按钮（CR-403） |
 | [src/idca/knowledge/dpia/questions.yaml](../../src/idca/knowledge/dpia/questions.yaml) | DPIA 5 场景 11 题问卷与阈值 |
 | [src/idca/knowledge/laws](../../src/idca/knowledge/laws) | 内置三部法规全文语料（个保法 74 / 数安法 55 / 网安法 81 条；文件名即法规代码，含要点、原文、施行日期与官方链接） |
 | [scripts/import_law_articles.py](../../scripts/import_law_articles.py) | 法规语料导入脚本：默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计） |

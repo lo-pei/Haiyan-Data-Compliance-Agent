@@ -603,9 +603,6 @@ export default function RemediationPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">整改闭环</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            风险转为整改任务：责任人、期限、复验与关闭全程留痕；已复验或关闭的任务不再计入逾期。
-          </p>
         </div>
         {stats ? (
           <div className="flex flex-wrap items-center gap-4 font-mono text-xs text-ink-muted">

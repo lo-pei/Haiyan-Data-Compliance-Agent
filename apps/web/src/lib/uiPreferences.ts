@@ -1,15 +1,16 @@
-// 个人设置中心偏好（CR-384）：主题 / 强调色 / 对话字号 / 链接打开方式。
+// 个人设置中心偏好（CR-384）：主题 / 对话字号 / 链接打开方式；强调色功能已移除、固定默认。
 // 服务端 `/me/ui-preferences` 为准；localStorage 只做首屏缓存（避免主题闪烁）。
 import type { UiPreferencesUpdate } from "@/lib/api";
 
 export const UI_PREFS_CACHE_KEY = "idca.uiPrefs";
 
+// 对话字号随窗口宽度按比例缩放：小窗口收紧，大窗口逐步放大。
 export const FONT_SIZE_PX: Record<UiPreferencesUpdate["font_size"], string> = {
-  sm: "13px",
-  md: "16px",
-  lg: "18px",
-  xl: "20px",
-  xxl: "22px",
+  sm: "clamp(11px, 0.82vw, 12px)",
+  md: "clamp(12px, 0.88vw, 12.5px)",
+  lg: "clamp(12px, 0.92vw, 13px)",
+  xl: "clamp(12.5px, 0.95vw, 13.5px)",
+  xxl: "clamp(13px, 1vw, 14.5px)",
 };
 
 export function resolveTheme(mode: UiPreferencesUpdate["theme_mode"]): "light" | "dark" {
@@ -29,9 +30,12 @@ export function applyUiPreferences(
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.theme = resolveTheme(prefs.theme_mode);
-  root.dataset.accent = prefs.theme_accent;
+  root.dataset.accent = "default";
   root.dataset.fontSize = prefs.font_size;
-  root.style.setProperty("--chat-font-size", FONT_SIZE_PX[prefs.font_size] ?? "16px");
+  root.style.setProperty(
+    "--chat-font-size",
+    FONT_SIZE_PX[prefs.font_size] ?? "clamp(12px, 0.9vw, 13px)",
+  );
   try {
     window.localStorage.setItem(UI_PREFS_CACHE_KEY, JSON.stringify(prefs));
   } catch {

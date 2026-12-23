@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #05070a; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+</style>
+</head>
+<body>
+  <iframe id="splash" src="splash-wave.html" title=""></iframe>
+  <script>
+    // 个性化预览循环演示完整 5s 开机动画。
+    setInterval(function () {
+      var frame = document.getElementById("splash");
+      frame.src = "splash-wave.html?t=" + Date.now();
+    }, 5300);
+  </script>
+</body>
+</html>

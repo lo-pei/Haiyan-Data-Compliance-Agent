@@ -20,6 +20,7 @@ from idca.domains.law.service import (
     normalize_corpus,
 )
 from idca.llm import LLMError
+from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory
 from idca.platform.models import AuditLog, Document, LawArticle, Review
 
@@ -31,6 +32,15 @@ def _fast_runtime(monkeypatch):
     # 本地规划器的展示停顿只为浏览器可见性，测试里归零以保持用例快速。
     monkeypatch.setattr(assistant_runtime, "_PHASE_PAUSE_SECONDS", 0.0)
     monkeypatch.setattr(assistant_runtime, "_CHUNK_PAUSE_SECONDS", 0.0)
+    # 默认用例断言本地规划器契约；不依赖开发机 .env 是否配置了真实模型。
+    base_settings = get_settings()
+    monkeypatch.setattr(
+        assistant_runtime,
+        "get_settings",
+        lambda: base_settings.model_copy(
+            update={"assistant_llm_enabled": False, "llm_enabled": False}
+        ),
+    )
 
 
 def _events(response) -> list[dict]:
@@ -327,7 +337,7 @@ async def test_assistant_model_planner_runs_tool_loop(client, tokens, monkeypatc
     assert result["type"] == "result"
     assert result["engine"] == "llm"
     assert result["model"] == "fake-agent-model"
-    assert result["reply"]["title"] == "合规助手答复"
+    assert result["reply"]["title"] == "海晏答复"
     assert result["reply"]["body"] == "根据工具返回的结果，当前工作区可以继续推进审查。"
     assert len(fake.calls) == 2
     first_tools = fake.calls[0]["tools"]
@@ -339,6 +349,57 @@ async def test_assistant_model_planner_runs_tool_loop(client, tokens, monkeypatc
     fed_back = json.loads(second_messages[-1]["content"])
     assert fed_back["ok"] is True
     assert "文档" in fed_back["summary"]
+
+
+class _FakeReasoningClient(_FakeAgentClient):
+    supports_streaming = True
+
+    async def stream_chat(self, messages, *, tools=None, cancel_event=None):
+        self.calls.append({"messages": list(messages), "tools": tools})
+        yield {
+            "type": "reasoning",
+            "text": "⚠️ 先理解用户是在打招呼，不需要调用工具。",
+        }
+        yield {"type": "text", "text": "你好，请问有什么可以帮你？"}
+        yield {
+            "type": "done",
+            "message": {"role": "assistant", "content": "你好，请问有什么可以帮你？"},
+            "usage": None,
+            "finish_reason": "stop",
+        }
+
+
+async def test_assistant_captures_real_reasoning_not_generic_steps(
+    client, tokens, monkeypatch
+):
+    fake = _FakeReasoningClient([])
+    monkeypatch.setattr(
+        assistant_runtime,
+        "get_settings",
+        lambda: SimpleNamespace(
+            assistant_llm_enabled=True,
+            assistant_llm_stream_enabled=True,
+            assistant_max_turns=3,
+        ),
+    )
+    monkeypatch.setattr(assistant_runtime, "build_llm_client", lambda: fake)
+    response = await client.post(
+        ASSISTANT_RUNS,
+        json={"messages": [{"role": "user", "text": "你好"}]},
+        headers=auth_header(tokens["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    events = _events(response)
+    thoughts = [
+        block["thinking"]
+        for block in _blocks(events, "assistant")
+        if block["type"] == "thinking"
+    ]
+    assert any("先理解用户是在打招呼" in text for text in thoughts)
+    assert not any("⚠️" in text for text in thoughts)
+    assert not any("正在让模型规划第" in text for text in thoughts)
+    result = events[-1]
+    assert result["reply"]["body"] == "你好，请问有什么可以帮你？"
 
 
 async def test_assistant_model_planner_falls_back_to_local(client, tokens, monkeypatch):
@@ -366,3 +427,43 @@ async def test_assistant_model_planner_falls_back_to_local(client, tokens, monke
     assert result["engine"] == "local"
     assert result["reply"]["title"] == "还没识别到具体流程"
     assert result["subtype"] == "success"
+
+def test_skill_and_project_context_prompts_are_wired():
+    from idca.domains.assistant.runtime import (
+        RunContext,
+        _MODEL_SYSTEM_PROMPT,
+        _project_context_suffix,
+        _skill_prompt_suffix,
+    )
+
+    context = RunContext(
+        skills=(
+            {"name": "文档审查", "description": "逐条审查隐私政策"},
+            {"name": "技能创建器", "description": "创建自定义技能"},
+        ),
+        project_context="【当前项目文件夹】\n- 说明.md\n这是用户资料。",
+    )
+    assert "由王勃森团队开发的数据合规 agent" in _MODEL_SYSTEM_PROMPT
+    assert "简单问候" in _MODEL_SYSTEM_PROMPT
+    assert "系统内置软件" in _MODEL_SYSTEM_PROMPT
+    assert "严禁使用任何 emoji" in _MODEL_SYSTEM_PROMPT
+    assert "最多两级" in _MODEL_SYSTEM_PROMPT
+    assert "生成合规报告、分析、清单等交付物文件" in _MODEL_SYSTEM_PROMPT
+    assert "不能修改或删除工作区里的原始文档" in _MODEL_SYSTEM_PROMPT
+    skill_suffix = _skill_prompt_suffix(context)
+    assert "必须基于本清单如实、具体地回答" in skill_suffix
+    assert "分组小标题 + 无序列表" in skill_suffix
+    assert "文档审查" in skill_suffix
+    assert "技能创建器" in skill_suffix
+    project_suffix = _project_context_suffix(context)
+    assert "【当前项目文件夹】" in project_suffix
+    assert "说明.md" in project_suffix
+
+def test_strip_decorative_emoji_keeps_plain_symbols():
+    from idca.domains.assistant.text_style import strip_decorative_emoji
+
+    assert strip_decorative_emoji("⚠️ 注意：请核对条款。") == "注意：请核对条款。"
+    assert strip_decorative_emoji("✅ 已完成\n🔹 要点一") == "已完成\n要点一"
+    plain = "正常文本 → 数字 123、标点（）与 --- 分隔线。"
+    assert strip_decorative_emoji(plain) == plain
+

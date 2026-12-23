@@ -9,6 +9,7 @@ import type { User } from "@/lib/types";
 
 const WORKFLOW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor", "submitter"];
 const LAW_ROLES = ["platform_admin", "tenant_admin", "reviewer", "auditor"];
+const ASSET_ROLES = ["platform_admin", "tenant_admin", "steward", "auditor"];
 
 type TaskOption = {
   key: string;
@@ -16,7 +17,7 @@ type TaskOption = {
   desc: string;
   href: string;
   cta: string;
-  group: "workflow" | "law" | "all";
+  group: "workflow" | "law" | "asset" | "all";
 };
 
 const OPTIONS: TaskOption[] = [
@@ -27,6 +28,14 @@ const OPTIONS: TaskOption[] = [
     href: "/workbench",
     cta: "去上传文档",
     group: "all",
+  },
+  {
+    key: "law",
+    title: "法规检索与问答",
+    desc: "检索三部法律 210 条条文；可基于语料发起多轮法规问答并留存会话。",
+    href: "/law",
+    cta: "去检索法规",
+    group: "law",
   },
   {
     key: "product",
@@ -53,6 +62,14 @@ const OPTIONS: TaskOption[] = [
     group: "workflow",
   },
   {
+    key: "incidents",
+    title: "安全事件",
+    desc: "登记、分级与处置数据安全事件，跟踪响应过程与报告节点。",
+    href: "/incidents",
+    cta: "登记安全事件",
+    group: "workflow",
+  },
+  {
     key: "remediation",
     title: "整改任务",
     desc: "登记或推进整改任务：五状态流转、会签、转派、附件与逾期提醒。",
@@ -61,16 +78,32 @@ const OPTIONS: TaskOption[] = [
     group: "workflow",
   },
   {
-    key: "law",
-    title: "法规检索与问答",
-    desc: "检索三部法律 210 条条文；可基于语料发起多轮法规问答并留存会话。",
-    href: "/law",
-    cta: "去检索法规",
-    group: "law",
+    key: "deliveries",
+    title: "通知投递",
+    desc: "查看合规提醒、整改通知的邮件与站内投递记录，支持批量重投。",
+    href: "/deliveries",
+    cta: "查看通知投递",
+    group: "workflow",
+  },
+  {
+    key: "assets",
+    title: "数据资产",
+    desc: "维护数据源、数据资产与字段分类分级，查看敏感样例脱敏覆盖率。",
+    href: "/assets",
+    cta: "管理数据资产",
+    group: "asset",
+  },
+  {
+    key: "audit",
+    title: "审计日志",
+    desc: "查看登录、配置变更、审查与助手调用等审计事件，支持筛选与导出。",
+    href: "/audit",
+    cta: "查看审计日志",
+    group: "all",
   },
 ];
 
-export default function NewTaskPage() {
+export default function WorkbenchPage() {
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
@@ -83,19 +116,19 @@ export default function NewTaskPage() {
     roles.some((role) => WORKFLOW_ROLES.includes(role));
   const canAskLaw =
     Boolean(user?.is_superuser) || roles.some((role) => LAW_ROLES.includes(role));
+  const canReadAssets =
+    Boolean(user?.is_superuser) || roles.some((role) => ASSET_ROLES.includes(role));
 
   const options = OPTIONS.filter((item) => {
     if (item.group === "workflow") return canUseWorkflow;
     if (item.group === "law") return canAskLaw;
+    if (item.group === "asset") return canReadAssets;
     return true;
   });
 
   return (
     <AppShell active="new">
-      <h1 className="font-serif text-2xl text-ink">新建任务</h1>
-      <p className="mt-1 text-xs text-ink-muted">
-        选择要发起的合规任务类型；所有任务的结果都绑定证据、可复核、可导出报告。
-      </p>
+      <h1 className="font-serif text-2xl text-ink">工作台</h1>
 
       <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {options.map((item) => (

@@ -1504,9 +1504,6 @@ export default function LawPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">法规检索与问答</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            条文来自内置语料，问答只依据检索到的条文作答并校验引用；引用不可核验时会明确拒答。
-          </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">
           {laws.reduce((sum, item) => sum + item.article_count, 0)} 条入库存文

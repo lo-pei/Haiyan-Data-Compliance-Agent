@@ -246,9 +246,6 @@ export default function UsersPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">用户管理</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            管理本租户的账号：新建用户、分配角色、启停账号与重置密码。操作会写入审计日志。
-          </p>
         </div>
         {!forbidden ? (
           <div className="font-mono text-xs text-ink-muted">共 {total} 个用户</div>

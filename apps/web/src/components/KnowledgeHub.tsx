@@ -69,11 +69,11 @@ import {
 
 // 知识库本地优先工作区（CR-20261222-400）
 // - 每个账号一个「总知识库」：安装根 <knowledge>/<租户>/<用户>/（由后端提供绝对路径）；
-// - 总知识库下是若干「分知识库」（子文件夹），笔记就是真实 .md 文件，默认仅保存在本机；
-// - 每个分知识库一个「同步云端」开关（默认关）：开启后本地为唯一写源，自动镜像到当前账号云端副本；
+// - 总知识库下是若干「知识库」（子文件夹），笔记就是真实 .md 文件，默认仅保存在本机；
+// - 每个知识库一个「同步云端」开关（默认关）：开启后本地为唯一写源，自动镜像到当前账号云端副本；
 //   关闭会二次确认并删除云端副本（本地文件保留）；「立即同步」手动对账；「从云端恢复」显式覆盖同名本地文件；
 // - 旧浏览器本地文件夹登记改为「导入旧本地文件夹」一次性导入（成功后移除旧登记、不删本地文件）；
-// - 旧云端知识库由后端在首次进入时迁移为「已同步云端」的分知识库（同 id、同名称）。
+// - 旧云端知识库由后端在首次进入时迁移为「已同步云端」的知识库（同 id、同名称）。
 // 旧 KnowledgeWorkspace.tsx 保留但不再由 /knowledge 渲染；本组件只使用新的 workspace API。
 
 type WorkspaceView = "notes" | "ask" | "graph";
@@ -850,9 +850,9 @@ function AskPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-serif text-xl leading-snug text-ink">问知识库</h2>
+          <h2 className="font-serif text-xl leading-snug text-ink">问答</h2>
           <p className="mt-1 max-w-2xl text-xs leading-6 text-ink-muted">
-            在「{base.name}」中做本机检索，并从命中的笔记里摘录原文；结论会附上可回到原文的引用，没有找到依据时不猜测。
+            在当前知识库中查找相关原文并回答，不调用模型。
           </p>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-control border border-line bg-paper px-2.5 py-1 text-xs text-ink-muted">
@@ -861,23 +861,18 @@ function AskPanel({
         </span>
       </div>
 
-      <div className="mt-3 rounded-control border border-line bg-paper px-3 py-2.5 text-xs leading-6 text-ink-muted">
-        <span className="font-medium text-ink">本地知识库仅在本机检索，不调用云端模型。</span>
-        回答由当前分知识库中与问题最相关的原文摘录组成，不是模型生成的结论；内容不会上传到模型服务，问答审计只记录元数据。
-      </div>
-
       {notesLoading ? (
         <div className="mt-4 flex items-center gap-2 rounded-control border border-line bg-paper px-4 py-5 text-xs text-ink-muted" aria-live="polite">
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-          正在加载当前分知识库的笔记…
+          正在加载当前知识库的笔记…
         </div>
       ) : notesError ? (
         <div role="alert" className="mt-4 rounded-control border border-danger/25 bg-danger/5 px-3 py-2.5 text-xs leading-6 text-danger">
-          当前分知识库的笔记加载失败，暂时无法检索：{notesError}
+          当前知识库的笔记加载失败，暂时无法检索：{notesError}
         </div>
       ) : emptyBank ? (
         <div className="mt-4 rounded-control border border-dashed border-line px-4 py-6 text-center">
-          <p className="text-sm text-ink">这个分知识库还没有可检索的笔记。</p>
+          <p className="text-sm text-ink">这个知识库还没有可检索的笔记。</p>
           <p className="mt-1 text-xs text-ink-muted">先添加几篇笔记，再让知识库基于你自己的内容做本机检索与原文摘录。</p>
           <button
             type="button"
@@ -1132,7 +1127,7 @@ function LegacyImportModal({
     };
   }, [userId, listVersion]);
 
-  // 选中旧登记后，自动填入默认的新分知识库名称「旧本地-<原名>」；用户手动改过则不再覆盖。
+  // 选中旧登记后，自动填入默认的新知识库名称「旧本地-<原名>」；用户手动改过则不再覆盖。
   useEffect(() => {
     if (targetDirty || progress) return;
     const old = oldBases.find((item) => item.id === selectedId);
@@ -1203,11 +1198,11 @@ function LegacyImportModal({
     const proposedName = targetName.replace(/\s+/g, " ").trim();
     if (!resumed) {
       if (!proposedName) {
-        setError("请填写新分知识库的名称。");
+        setError("请填写新知识库的名称。");
         return;
       }
       if (proposedName.length > MAX_BASE_NAME_CHARS) {
-        setError(`分知识库名称不能超过 ${MAX_BASE_NAME_CHARS} 字。`);
+        setError(`知识库名称不能超过 ${MAX_BASE_NAME_CHARS} 字。`);
         return;
       }
     }
@@ -1255,7 +1250,7 @@ function LegacyImportModal({
         }
         items = collected;
         baseName = proposedName;
-        setProgressText("正在新建本地分知识库（默认不同步）…");
+        setProgressText("正在新建本地知识库（默认不同步）…");
         const description = `从旧本地文件夹「${oldBase.name}」一次性导入；默认仅保存在本机、不同步云端`.slice(0, 200);
         const created = await createWorkspaceBase({
           name: baseName,
@@ -1303,7 +1298,7 @@ function LegacyImportModal({
           });
           setProgressText("");
           setError(
-            `导入中断（已导入 ${createdCount} 篇）：${errorText(batchError)}\n旧本地登记「${oldBase.name}」已保留。可再次点击「继续导入」：会沿用已创建的分知识库「${baseName}」，已完成批次不会重复导入。`,
+            `导入中断（已导入 ${createdCount} 篇）：${errorText(batchError)}\n旧本地登记「${oldBase.name}」已保留。可再次点击「继续导入」：会沿用已创建的知识库「${baseName}」，已完成批次不会重复导入。`,
           );
           return;
         }
@@ -1364,7 +1359,7 @@ function LegacyImportModal({
   return (
     <ModalShell
       title="导入旧本地文件夹"
-      subtitle="把旧的浏览器本地文件夹登记一次性导入为总知识库下的本地分知识库；只移除旧登记，不删除任何本地文件。"
+      subtitle="把旧的浏览器本地文件夹登记一次性导入为本机知识库；只移除旧登记，不删除任何本地文件。"
       onClose={closeGuarded}
       wide
     >
@@ -1377,7 +1372,7 @@ function LegacyImportModal({
             <span className="font-mono">{result.total}</span> 篇）。
           </p>
           <p className="mt-1 text-xs leading-6 text-ink-muted">
-            新分知识库「<span className="font-medium text-ink">{result.baseName}</span>」已创建并选中，默认仅保存在本机、不同步云端；可在主界面按需开启「同步云端」。
+            新知识库「<span className="font-medium text-ink">{result.baseName}</span>」已创建并选中，默认仅保存在本机、不同步云端；可在主界面按需开启「同步云端」。
           </p>
           {result.removed ? (
             <p className="mt-1 text-xs leading-6 text-ink-muted">
@@ -1411,7 +1406,7 @@ function LegacyImportModal({
       ) : (
         <>
           <div className="rounded-control border border-line bg-paper px-3 py-2.5 text-xs leading-6 text-ink-muted">
-            旧的本地文件夹模式不再作为主模式。这里会把旧登记中的 Markdown 笔记读取出来，写入总知识库下的一个新分知识库（默认名为「旧本地-&lt;原名&gt;」，可编辑），
+            旧的本地文件夹模式不再作为主模式。这里会把旧登记中的 Markdown 笔记读取出来，写入本机知识库目录下的一个新知识库（默认名为「旧本地-&lt;原名&gt;」，可编辑），
             <span className="text-ink">默认仅本地、不同步云端</span>。导入成功后只移除旧登记，<span className="text-ink">原文件夹中的文件保留</span>；导入失败会保留旧登记并提示。
           </div>
 
@@ -1460,7 +1455,7 @@ function LegacyImportModal({
                   <div className="rounded-control border border-dashed border-line px-4 py-5 text-center">
                     <p className="text-sm text-ink">没有找到旧的本地文件夹登记。</p>
                     <p className="mt-1 text-xs leading-6 text-ink-muted">
-                      可以直接点「新建分知识库」在本机目录下创建；如果还有旧文件夹想导入，点击上方「选择其他旧文件夹…」登记后即可一次性导入（不删除原文件）。
+                      可以直接点「新建知识库」在本机目录下创建；如果还有旧文件夹想导入，点击上方「选择其他旧文件夹…」登记后即可一次性导入（不删除原文件）。
                     </p>
                   </div>
                 ) : (
@@ -1519,7 +1514,7 @@ function LegacyImportModal({
               {selectedOld ? (
                 <div className="mt-4 rounded-control border border-line bg-paper/50 px-3 py-3">
                   <label htmlFor="knowledge-legacy-target-name" className="text-xs font-medium text-ink">
-                    新分知识库名称 <span className="font-normal text-ink-muted">（1–60 字，可编辑；默认「旧本地-&lt;原名&gt;」）</span>
+                    新知识库名称 <span className="font-normal text-ink-muted">（1–60 字，可编辑；默认「旧本地-&lt;原名&gt;」）</span>
                   </label>
                   <input
                     id="knowledge-legacy-target-name"
@@ -1536,8 +1531,8 @@ function LegacyImportModal({
                   />
                   <p className="mt-1.5 text-[12px] leading-6 text-ink-muted">
                     {progress
-                      ? `分知识库「${progress.baseName}」已创建；继续导入剩余 ${Math.max(0, progress.total - progress.nextIndex)} 篇…`
-                      : `将读取「${selectedOld.name}」中的 ${selectedOld.note_count} 篇笔记，按每批最多 ${LEGACY_BATCH_SIZE} 篇写入新分知识库；同名笔记跳过、不覆盖。导入后默认仅保存在本机、不同步云端。`}
+                      ? `知识库「${progress.baseName}」已创建；继续导入剩余 ${Math.max(0, progress.total - progress.nextIndex)} 篇…`
+                      : `将读取「${selectedOld.name}」中的 ${selectedOld.note_count} 篇笔记，按每批最多 ${LEGACY_BATCH_SIZE} 篇写入新知识库；同名笔记跳过、不覆盖。导入后默认仅保存在本机、不同步云端。`}
                   </p>
                 </div>
               ) : null}
@@ -1672,7 +1667,7 @@ export default function KnowledgeHub() {
       .catch(() => undefined);
   }, []);
 
-  // 分知识库列表：首次请求时后端会确保账号目录 / 默认分知识库 / 旧云端库迁移 / 未登记目录登记。
+  // 知识库列表：首次请求时后端会确保账号目录 / 默认知识库 / 旧云端库迁移 / 未登记目录登记。
   useEffect(() => {
     let cancelled = false;
     setBasesLoading(true);
@@ -1701,7 +1696,7 @@ export default function KnowledgeHub() {
     };
   }, [basesVersion]);
 
-  // 切换分知识库：清空笔记选择、编辑、搜索、标签与同步提示（编辑中的未保存修改由 guardNavigation 提前确认）。
+  // 切换知识库：清空笔记选择、编辑、搜索、标签与同步提示（编辑中的未保存修改由 guardNavigation 提前确认）。
   useEffect(() => {
     setSelectedNoteId("");
     setNoteDetail(null);
@@ -1725,7 +1720,7 @@ export default function KnowledgeHub() {
     if (uid && selectedBaseId) writeStored(selectionKey(uid), selectedBaseId);
   }, [userId, selectedBaseId]);
 
-  // 选中分知识库后加载笔记列表；保留当前选择，否则恢复上次选择或第一篇。
+  // 选中知识库后加载笔记列表；保留当前选择，否则恢复上次选择或第一篇。
   useEffect(() => {
     if (!selectedBaseId) {
       setNotes([]);
@@ -1770,8 +1765,8 @@ export default function KnowledgeHub() {
 
   // 选中笔记后加载详情；编辑期间不覆盖编辑器状态，保存 / 取消后再取最新。
   useEffect(() => {
-    // 本地笔记 id 形如 local:<base_id>:<b64url>：切换分知识库的同一帧里 selectedNoteId 仍是旧库的 id，
-    // 不能拿它去新分知识库请求详情（否则会留下一次 404）；等重置 / 列表加载后选中的新 id 再取。
+    // 本地笔记 id 形如 local:<base_id>:<b64url>：切换知识库的同一帧里 selectedNoteId 仍是旧库的 id，
+    // 不能拿它去新知识库请求详情（否则会留下一次 404）；等重置 / 列表加载后选中的新 id 再取。
     const belongsToBase =
       !selectedNoteId.startsWith("local:") || selectedNoteId.startsWith(`local:${selectedBaseId}:`);
     if (!selectedBaseId || !selectedNoteId || editor || !belongsToBase) {
@@ -1801,7 +1796,7 @@ export default function KnowledgeHub() {
     };
   }, [selectedBaseId, selectedNoteId, detailVersion, editor]);
 
-  // 搜索：输入停顿 260ms 后请求后端；本地分知识库由服务端读取本机文件检索。
+  // 搜索：输入停顿 260ms 后请求后端；本地知识库由服务端读取本机文件检索。
   useEffect(() => {
     const keyword = query.trim();
     if (!keyword || !selectedBaseId) {
@@ -2215,7 +2210,7 @@ export default function KnowledgeHub() {
     const note = noteDetail;
     setConfirmState({
       title: "删除笔记",
-      message: `确定删除「${note.title}」吗？对应的本地 Markdown 文件会从分知识库目录中删除，无法恢复；若已开启同步，云端副本中的这篇笔记也会一并移除。`,
+      message: `确定删除「${note.title}」吗？对应的本地 Markdown 文件会从知识库目录中删除，无法恢复；若已开启同步，云端副本中的这篇笔记也会一并移除。`,
       confirmLabel: "删除笔记",
       tone: "danger",
       action: async () => {
@@ -2262,7 +2257,7 @@ export default function KnowledgeHub() {
     }
     setConfirmState({
       title: "新建链接笔记",
-      message: `当前分知识库中还没有「${target}」。要现在创建这篇笔记吗？\n创建并保存后，原笔记里的 [[${target}]] 会自动连接到这篇新笔记，并出现在它的反向链接中。`,
+      message: `当前知识库中还没有「${target}」。要现在创建这篇笔记吗？\n创建并保存后，原笔记里的 [[${target}]] 会自动连接到这篇新笔记，并出现在它的反向链接中。`,
       confirmLabel: "新建笔记",
       action: () => {
         openCreateEditor(target);
@@ -2274,7 +2269,7 @@ export default function KnowledgeHub() {
     return Boolean(findNoteByLink(notes, target));
   }
 
-  /* ------------------------------- 分知识库操作 ------------------------------ */
+  /* ------------------------------- 知识库操作 ------------------------------ */
 
   function openBaseModal(mode: "create" | "edit") {
     if (mode === "edit" && selectedBase) {
@@ -2299,11 +2294,11 @@ export default function KnowledgeHub() {
     if (!kbModal || kbModal.busy) return;
     const name = kbModal.name.replace(/\s+/g, " ").trim();
     if (!name) {
-      patchKbModal({ error: "请填写分知识库名称。" });
+      patchKbModal({ error: "请填写知识库名称。" });
       return;
     }
     if (name.length > MAX_BASE_NAME_CHARS) {
-      patchKbModal({ error: `分知识库名称不能超过 ${MAX_BASE_NAME_CHARS} 字。` });
+      patchKbModal({ error: `知识库名称不能超过 ${MAX_BASE_NAME_CHARS} 字。` });
       return;
     }
     const description = kbModal.description.trim();
@@ -2319,13 +2314,13 @@ export default function KnowledgeHub() {
         applyBase(created);
         setSelectedBaseId(created.id);
         bumpBases();
-        showToast(`已新建分知识库「${created.name}」，默认仅保存在本机`);
+        showToast(`已新建知识库「${created.name}」，默认仅保存在本机`);
       } else if (kbModal.baseId) {
         const updated = await updateWorkspaceBase(kbModal.baseId, { name, description });
         setKbModal(null);
         applyBase(updated);
         bumpBases();
-        showToast("分知识库名称 / 说明已更新");
+        showToast("知识库名称 / 说明已更新");
       }
     } catch (error) {
       patchKbModal({ busy: false, error: errorText(error) });
@@ -2336,13 +2331,13 @@ export default function KnowledgeHub() {
     if (!selectedBase) return;
     const base = selectedBase;
     setConfirmState({
-      title: "删除分知识库",
-      message: `确定删除分知识库「${base.name}」吗？\n本地目录会移入总知识库的 .trash 暂存（不会直接永久删除本地文件）；${
+      title: "删除知识库",
+      message: `确定删除知识库「${base.name}」吗？\n本地目录会移入本机知识库目录的 .trash 暂存（不会直接永久删除本地文件）；${
         base.sync_enabled
           ? "已开启同步，当前账号的云端副本也会一并删除。"
-          : "当前未开启同步，不会影响云端；若之后重新创建同名分知识库，不会恢复已移入 .trash 的内容。"
+          : "当前未开启同步，不会影响云端；若之后重新创建同名知识库，不会恢复已移入 .trash 的内容。"
       }`,
-      confirmLabel: "删除分知识库",
+      confirmLabel: "删除知识库",
       tone: "danger",
       action: async () => {
         await deleteWorkspaceBase(base.id);
@@ -2357,8 +2352,8 @@ export default function KnowledgeHub() {
         bumpBases();
         showToast(
           base.sync_enabled
-            ? "分知识库已删除：本地目录已移入 .trash，云端副本已删除"
-            : "分知识库已删除：本地目录已移入 .trash，本地文件未直接永久删除",
+            ? "知识库已删除：本地目录已移入 .trash，云端副本已删除"
+            : "知识库已删除：本地目录已移入 .trash，本地文件未直接永久删除",
         );
       },
     });
@@ -2398,7 +2393,7 @@ export default function KnowledgeHub() {
       }
     } catch (error) {
       setSyncNotice(errorText(error));
-      showToast("开启同步失败，分知识库仍为仅本地");
+      showToast("开启同步失败，知识库仍为仅本地");
     } finally {
       setSyncToggling(false);
     }
@@ -2660,63 +2655,64 @@ export default function KnowledgeHub() {
 
   return (
     <div className="@container mx-auto w-full max-w-[1400px]">
-      {/* ------------------------------- 页面头部 ------------------------------- */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-[320px]">
-          <nav aria-label="位置" className="flex items-center gap-1.5 text-xs text-ink-muted">
-            <Link href="/library" className="transition-colors hover:text-ink">
-              文档库
-            </Link>
-            <span aria-hidden="true">/</span>
-            <span>知识库</span>
-          </nav>
-          <h1 className="mt-1 font-serif text-2xl text-ink">知识库</h1>
-          <p className="mt-1 max-w-3xl text-xs leading-6 text-ink-muted">
-            默认保存在本机安装目录；可按分知识库同步到云端。每账号一个总知识库，下面是若干分知识库；笔记是真实的 Markdown 文件，支持 [[双向链接]]、标签、本机摘录问答与关系图谱。
+      {/* 页面头部 */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-serif text-2xl text-ink">知识库</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            {bases.length} 个知识库 · {totalNotes} 篇笔记
           </p>
-          <div className="mt-2 flex min-w-0 max-w-full items-center gap-1.5 text-xs text-ink-muted">
-            <span className="shrink-0 whitespace-nowrap">本机目录：</span>
-            {accountDir ? (
-              <>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => guardNavigation(() => openBaseModal("create"))}
+            className="inline-flex h-10 items-center gap-1.5 rounded-control border border-line bg-surface px-4 text-xs font-medium text-ink transition-colors duration-150 hover:border-ink"
+          >
+            <PlusMark />
+            新建知识库
+          </button>
+          <details className="relative">
+            <summary className="flex h-10 cursor-pointer list-none items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink [&::-webkit-details-marker]:hidden">
+              管理
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 text-ink-muted" aria-hidden="true">
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </summary>
+            <div className="absolute right-0 z-30 mt-1.5 w-[320px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card">
+              <div className="text-xs font-medium text-ink">本机目录</div>
+              <div className="mt-1.5 flex items-center gap-1.5">
                 <code
                   id="knowledge-account-dir"
-                  title={accountDir}
-                  className="block min-w-0 flex-1 truncate rounded-control border border-line bg-surface px-2 py-1 font-mono text-[12px] text-ink"
+                  title={accountDir || ""}
+                  className="block min-w-0 flex-1 truncate rounded-control border border-line bg-paper px-2 py-1 font-mono text-[12px] text-ink-muted"
                 >
-                  {accountDir}
+                  {accountDir || "—"}
                 </code>
                 <button
                   type="button"
                   onClick={() => void copyAccountDir()}
                   aria-label="复制本机目录"
                   title="复制本机目录"
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-control border border-line bg-surface px-2 text-[12px] text-ink-muted transition-colors duration-150 hover:border-ink hover:text-ink"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-ink-muted transition-colors duration-150 hover:border-ink hover:text-ink"
                 >
                   <CopyMark />
-                  复制
                 </button>
-              </>
-            ) : (
-              <span className="font-mono">—</span>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => guardNavigation(() => openBaseModal("create"))}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-control border border-ink bg-surface px-4 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
-          >
-            <PlusMark />
-            新建分知识库
-          </button>
-          <button
-            type="button"
-            onClick={() => guardNavigation(() => setLegacyOpen(true))}
-            className="inline-flex h-10 shrink-0 items-center rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
-          >
-            导入旧本地文件夹
-          </button>
+              </div>
+              <div className="my-2.5 border-t border-line" />
+              <button
+                type="button"
+                onClick={() => guardNavigation(() => setLegacyOpen(true))}
+                className="flex w-full items-center justify-between rounded-control px-2 py-2 text-left text-xs text-ink transition-colors hover:bg-paper"
+              >
+                <span>导入旧本地文件夹</span>
+                <span className="text-[11px] text-ink-muted">迁移</span>
+              </button>
+              <p className="mt-1 px-2 text-[11px] leading-5 text-ink-muted">
+                笔记以 Markdown 保存在本机目录；需要跨设备时可在知识库设置中开启同步云端。
+              </p>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -2725,7 +2721,7 @@ export default function KnowledgeHub() {
           role="alert"
           className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-danger/25 bg-danger/5 px-3 py-2 text-xs leading-6 text-danger"
         >
-          <span>分知识库列表刷新失败：{basesError}</span>
+          <span>知识库列表刷新失败：{basesError}</span>
           <button
             type="button"
             onClick={bumpBases}
@@ -2739,12 +2735,12 @@ export default function KnowledgeHub() {
       {basesLoading && bases.length === 0 ? (
         <div className="mt-5 flex items-center gap-2 rounded-card border border-line bg-surface px-4 py-8 text-xs text-ink-muted shadow-card">
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-          正在加载总知识库与分知识库…
+          正在加载知识库…
         </div>
       ) : bases.length === 0 ? (
         basesError ? (
           <section className="mt-5 rounded-card border border-danger/25 bg-danger/5 p-5 shadow-card">
-            <h2 className="text-sm font-medium text-danger">总知识库加载失败</h2>
+            <h2 className="text-sm font-medium text-danger">知识库加载失败</h2>
             <p className="mt-1 text-xs leading-6 text-danger">{basesError}</p>
             <button
               type="button"
@@ -2756,9 +2752,9 @@ export default function KnowledgeHub() {
           </section>
         ) : (
           <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">
-            <h2 className="font-serif text-xl text-ink">还没有分知识库</h2>
-            <p className="mt-1 max-w-2xl text-sm leading-7 text-ink-muted">
-              首次进入时通常会自动创建「{workspace?.default_base_name || "默认知识库"}」。如果这里为空，可以新建一个分知识库；笔记会以 Markdown 文件保存在本机目录下，默认不同步云端。
+            <h2 className="font-serif text-xl text-ink">还没有知识库</h2>
+            <p className="mt-1 text-sm leading-7 text-ink-muted">
+              新建一个知识库，开始记录你的合规笔记。
             </p>
             <button
               type="button"
@@ -2766,76 +2762,29 @@ export default function KnowledgeHub() {
               className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
             >
               <PlusMark />
-              新建分知识库
+              新建知识库
             </button>
           </section>
         )
       ) : (
-        <div className="mt-4 grid gap-4 @min-[880px]:grid-cols-[212px_minmax(0,1fr)]">
-          {/* ------------------------------ 左栏：总知识库 + 分知识库 ------------------------------ */}
+        <div className={`mt-4 grid gap-4 ${bases.length > 1 ? "@min-[880px]:grid-cols-[212px_minmax(0,1fr)]" : ""}`}>
+          {bases.length > 1 ? (
+          /* 左栏：知识库列表 */
           <aside
-            className="min-w-0 space-y-3 @min-[880px]:sticky @min-[880px]:top-4 @min-[880px]:max-h-[calc(100vh-110px)] @min-[880px]:self-start @min-[880px]:overflow-y-auto"
-            aria-label="总知识库与分知识库"
+            className="min-w-0 @min-[880px]:sticky @min-[880px]:top-4 @min-[880px]:max-h-[calc(100vh-110px)] @min-[880px]:self-start @min-[880px]:overflow-y-auto"
+            aria-label="知识库"
           >
             <section
-              className="rounded-card border border-line bg-surface p-3 shadow-card"
-              aria-label="总知识库"
+              className="rounded-card border border-line bg-surface p-2 shadow-card"
+              aria-label="知识库列表"
             >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-serif text-lg leading-snug text-ink">总知识库</h2>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-control border border-line bg-paper px-2 py-0.5 text-[12px] text-ink-muted">
-                  <LaptopMark className="h-3 w-3" />
-                  本机优先
-                </span>
-              </div>
-              <p className="mt-1 text-xs leading-6 text-ink-muted">
-                每个账号一个总知识库；分知识库是它下面的子文件夹，笔记直接保存在本机安装目录。
-              </p>
-              <dl
-                data-testid="hub-stats"
-                className="mt-2.5 grid grid-cols-3 gap-1 rounded-control border border-line bg-paper/60 px-1.5 py-2 text-center"
-              >
-                <div className="min-w-0">
-                  <dd data-testid="stat-bases" className="font-mono text-base font-medium text-ink">
-                    {bases.length}
-                  </dd>
-                  <dt className="mt-0.5 text-[12px] text-ink-muted">分知识库</dt>
-                </div>
-                <div className="min-w-0">
-                  <dd data-testid="stat-notes" className="font-mono text-base font-medium text-ink">
-                    {totalNotes}
-                  </dd>
-                  <dt className="mt-0.5 text-[12px] text-ink-muted">笔记</dt>
-                </div>
-                <div className="min-w-0">
-                  <dd data-testid="stat-synced" className="font-mono text-base font-medium text-ink">
-                    {syncedCount}
-                  </dd>
-                  <dt className="mt-0.5 text-[12px] text-ink-muted">已同步</dt>
-                </div>
-              </dl>
-              {syncedCount > 0 ? (
-                <p className="mt-2 text-[12px] leading-6 text-ink-muted">
-                  原有云端知识库已迁移为已同步的分知识库；已同步的分知识库以本地为源自动镜像到云端副本。
-                </p>
-              ) : (
-                <p className="mt-2 text-[12px] leading-6 text-ink-muted">
-                  所有分知识库当前都只保存在本机；可在右侧按需开启「同步云端」。
-                </p>
-              )}
-            </section>
-
-            <section
-              className="rounded-card border border-line bg-surface p-2.5 shadow-card"
-              aria-label="分知识库列表"
-            >
-              <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
-                <h2 className="text-xs font-medium text-ink-muted">分知识库</h2>
+              <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-1">
+                <h2 className="text-xs font-medium text-ink-muted">知识库</h2>
                 <span className="font-mono text-xs text-ink-muted">{bases.length}</span>
               </div>
               <div
                 role="list"
-                aria-label="分知识库"
+                aria-label="知识库"
                 className="flex gap-1.5 overflow-x-auto pb-1 @min-[880px]:flex-col @min-[880px]:overflow-visible @min-[880px]:pb-0"
               >
                 {bases.map((base) => {
@@ -2844,7 +2793,7 @@ export default function KnowledgeHub() {
                     <div
                       key={base.id}
                       role="listitem"
-                      className={`min-w-[196px] shrink-0 rounded-control border transition-colors duration-150 @min-[880px]:w-full @min-[880px]:min-w-0 ${
+                      className={`min-w-[168px] shrink-0 rounded-control border transition-colors duration-150 @min-[880px]:w-full @min-[880px]:min-w-0 ${
                         active
                           ? "border-ink bg-paper"
                           : "border-transparent hover:border-line hover:bg-paper/60"
@@ -2857,233 +2806,212 @@ export default function KnowledgeHub() {
                         data-testid="base-item"
                         data-base-id={base.id}
                         data-base-name={base.name}
-                        className="block w-full rounded-control px-2.5 py-2 text-left"
+                        className="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left"
                       >
-                        <div className="flex items-center gap-2">
-                          <span className={base.sync_enabled ? "text-accent" : "text-ink-muted"}>
-                            {base.sync_enabled ? <CloudMark /> : <LaptopMark />}
-                          </span>
-                          <span
-                            className="min-w-0 flex-1 truncate text-xs font-medium text-ink"
-                            title={base.name}
-                          >
-                            {base.name}
-                          </span>
-                          <span className="font-mono text-xs text-ink-muted" title={`${base.note_count} 篇笔记`}>
-                            {base.note_count}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1 pl-5">
-                          <span
-                            data-testid="base-badge"
-                            className={`inline-flex items-center gap-1 rounded-control border px-1.5 py-0.5 text-[12px] ${
-                              base.sync_enabled
-                                ? "border-accent/15 bg-accent-weak text-accent"
-                                : "border-line bg-surface text-ink-muted"
-                            }`}
-                          >
-                            {base.sync_enabled ? "已同步云端" : "本地"}
-                          </span>
-                          {base.sync_error ? (
-                            <span
-                              data-testid="base-sync-error"
-                              className="inline-flex items-center gap-1 rounded-control bg-danger/5 px-1.5 py-0.5 text-[12px] text-danger"
-                              title={base.sync_error}
-                            >
-                              同步失败
-                            </span>
-                          ) : null}
-                        </div>
+                        <span className={base.sync_enabled ? "text-accent" : "text-ink-muted"}>
+                          {base.sync_enabled ? <CloudMark /> : <LaptopMark />}
+                        </span>
+                        <span
+                          className="min-w-0 flex-1 truncate text-xs font-medium text-ink"
+                          title={base.name}
+                        >
+                          {base.name}
+                        </span>
+                        <span
+                          className="font-mono text-[11px] text-ink-muted"
+                          title={`${base.note_count} 篇笔记`}
+                        >
+                          {base.note_count}
+                        </span>
                       </button>
+                      {base.sync_error ? (
+                        <span
+                          data-testid="base-sync-error"
+                          className="mx-2.5 mb-2 inline-flex items-center gap-1 rounded-control bg-danger/5 px-1.5 py-0.5 text-[11px] text-danger"
+                          title={base.sync_error}
+                        >
+                          同步失败
+                        </span>
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
             </section>
           </aside>
+          ) : null}
 
           {/* ---------------------------------- 主区 ---------------------------------- */}
           <div className="min-w-0 space-y-3">
             {selectedBase ? (
               <>
-                <section
-                  className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
-                  aria-label="当前分知识库"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 basis-[260px]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2
-                          data-testid="selected-base-name"
-                          className="min-w-0 break-words font-serif text-xl leading-snug text-ink"
-                        >
-                          {selectedBase.name}
-                        </h2>
-                        <span
-                          className={`inline-flex shrink-0 items-center gap-1 rounded-control border px-1.5 py-0.5 text-[12px] ${
-                            selectedBase.sync_enabled
-                              ? "border-accent/15 bg-accent-weak text-accent"
-                              : "border-line bg-paper text-ink-muted"
-                          }`}
-                        >
-                          {selectedBase.sync_enabled ? <CloudMark className="h-3 w-3" /> : <LaptopMark className="h-3 w-3" />}
-                          {selectedBase.sync_enabled ? "已同步云端" : "本地"}
-                        </span>
-                      </div>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h2
+                      data-testid="selected-base-name"
+                      className="min-w-0 break-words font-serif text-xl leading-snug text-ink"
+                    >
+                      {selectedBase.name}
+                    </h2>
+                    {selectedBase.description ? (
                       <p className="mt-1 max-w-2xl break-words text-xs leading-6 text-ink-muted">
-                        {selectedBase.description || "还没有说明；可点击右侧「重命名」补充这个分知识库的用途。"}
+                        {selectedBase.description}
                       </p>
-                      <p
-                        className="mt-1 break-all font-mono text-[12px] leading-6 text-ink-muted"
-                        title={accountDir ? `${accountDir}${accountDir.includes("\\") ? "\\" : "/"}${selectedBase.dir_name}` : selectedBase.dir_name}
-                      >
-                        分知识库目录：{selectedBase.dir_name}/ · {selectedBase.note_count} 篇笔记 ·{" "}
-                        {selectedBase.char_count.toLocaleString("zh-CN")} 字
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => guardNavigation(() => openBaseModal("edit"))}
-                        className="inline-flex h-8 items-center rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-paper hover:text-ink"
-                      >
-                        重命名
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => guardNavigation(requestDeleteBase)}
-                        className="inline-flex h-8 items-center rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-paper hover:text-danger"
-                      >
-                        删除分知识库
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 rounded-control border border-line bg-paper/60 px-3 py-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <button
-                          id="knowledge-sync-toggle"
-                          type="button"
-                          role="switch"
-                          aria-checked={selectedBase.sync_enabled}
-                          aria-label="同步云端"
-                          disabled={syncToggling || syncBusy || pullBusy || Boolean(editor)}
-                          onClick={() => void toggleSync()}
-                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                            selectedBase.sync_enabled
-                              ? "border-accent bg-accent"
-                              : "border-line bg-[#d9dee5]"
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`inline-block h-3.5 w-3.5 rounded-full bg-surface shadow-sm transition-transform duration-150 ${
-                              selectedBase.sync_enabled ? "translate-x-[18px]" : "translate-x-[2px]"
-                            }`}
-                          />
-                        </button>
-                        <label htmlFor="knowledge-sync-toggle" className="cursor-pointer text-xs font-medium text-ink">
-                          同步云端
-                        </label>
-                        <span className="text-[12px] leading-6 text-ink-muted">
-                          {selectedBase.sync_enabled
-                            ? "已开启：本地为唯一写源，自动镜像到当前账号云端副本"
-                            : "默认关闭：仅保存在本机，不上传云端"}
-                        </span>
-                      </div>
-                      {selectedBase.sync_enabled ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void syncNow()}
-                            disabled={syncBusy || pullBusy || syncToggling || Boolean(editor)}
-                            className="inline-flex h-8 items-center rounded-control border border-ink bg-surface px-2.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            {syncBusy ? "同步中…" : "立即同步"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={requestPull}
-                            disabled={syncBusy || pullBusy || syncToggling || Boolean(editor)}
-                            className="inline-flex h-8 items-center rounded-control border border-line bg-surface px-2.5 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            {pullBusy ? "恢复中…" : "从云端恢复"}
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                    {selectedBase.sync_enabled ? (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-6 text-ink-muted">
-                        <span data-testid="sync-status">
-                          最近同步：
-                          {selectedBase.last_synced_at ? formatTime(selectedBase.last_synced_at) : "尚未完成首次同步"}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>关闭前会再次确认；关闭将删除云端副本，本地文件保留。</span>
-                        {editor ? <span className="text-warn">编辑中：保存或取消后可同步 / 恢复。</span> : null}
-                      </div>
-                    ) : (
-                      <p className="mt-1.5 text-[12px] leading-6 text-ink-muted">
-                        开启后无需确认：本地新建 / 编辑 / 删除 / 导入会自动镜像到当前账号云端副本。关闭前会确认，并删除云端副本（本地文件保留）。
-                      </p>
-                    )}
-                    {effectiveSyncError ? (
-                      <div
-                        role="alert"
-                        data-testid="sync-error"
-                        className="mt-2 flex flex-wrap items-start justify-between gap-2 rounded-control border border-danger/25 bg-danger/5 px-2.5 py-2 text-xs leading-6 text-danger"
-                      >
-                        <span className="min-w-0 break-words">{effectiveSyncError}</span>
-                        {selectedBase.sync_enabled ? (
-                          <button
-                            type="button"
-                            onClick={() => void syncNow()}
-                            disabled={syncBusy || pullBusy || Boolean(editor)}
-                            className="inline-flex h-7 shrink-0 items-center rounded-control border border-danger/30 px-2 text-[12px] text-danger transition-colors hover:bg-danger hover:text-paper disabled:opacity-40"
-                          >
-                            重试同步
-                          </button>
-                        ) : null}
-                      </div>
                     ) : null}
                   </div>
-                </section>
+                  <details className="relative shrink-0">
+                    <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-paper hover:text-ink [&::-webkit-details-marker]:hidden">
+                      设置
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                        <path d="M4 6l4 4 4-4" />
+                      </svg>
+                    </summary>
+                    <div className="absolute right-0 z-30 mt-1.5 w-[340px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <button
+                            id="knowledge-sync-toggle"
+                            type="button"
+                            role="switch"
+                            aria-checked={selectedBase.sync_enabled}
+                            aria-label="同步云端"
+                            disabled={syncToggling || syncBusy || pullBusy || Boolean(editor)}
+                            onClick={() => void toggleSync()}
+                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                              selectedBase.sync_enabled
+                                ? "border-accent bg-accent"
+                                : "border-line bg-[#d9dee5]"
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`inline-block h-3.5 w-3.5 rounded-full bg-surface shadow-sm transition-transform duration-150 ${
+                                selectedBase.sync_enabled ? "translate-x-[18px]" : "translate-x-[2px]"
+                              }`}
+                            />
+                          </button>
+                          <label htmlFor="knowledge-sync-toggle" className="cursor-pointer text-xs font-medium text-ink">
+                            同步云端
+                          </label>
+                        </div>
+                        {selectedBase.sync_enabled ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void syncNow()}
+                              disabled={syncBusy || pullBusy || syncToggling || Boolean(editor)}
+                              className="inline-flex h-8 items-center rounded-control border border-ink bg-surface px-2.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              {syncBusy ? "同步中…" : "立即同步"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={requestPull}
+                              disabled={syncBusy || pullBusy || syncToggling || Boolean(editor)}
+                              className="inline-flex h-8 items-center rounded-control border border-line bg-surface px-2.5 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              {pullBusy ? "恢复中…" : "从云端恢复"}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-5 text-ink-muted">
+                        {selectedBase.sync_enabled
+                          ? "本地为唯一写源，自动镜像到当前账号云端副本。"
+                          : "仅保存在本机，不上传云端。"}
+                      </p>
+                      {selectedBase.sync_enabled ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-5 text-ink-muted">
+                          <span data-testid="sync-status">
+                            最近同步：
+                            {selectedBase.last_synced_at ? formatTime(selectedBase.last_synced_at) : "尚未完成首次同步"}
+                          </span>
+                          {editor ? <span className="text-warn">编辑中：保存或取消后可同步 / 恢复。</span> : null}
+                        </div>
+                      ) : null}
+                      <div className="my-2.5 border-t border-line" />
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => guardNavigation(() => openBaseModal("edit"))}
+                          className="inline-flex h-8 items-center rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-paper hover:text-ink"
+                        >
+                          重命名
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => guardNavigation(requestDeleteBase)}
+                          className="inline-flex h-8 items-center rounded-control px-2 text-xs text-ink-muted transition-colors hover:bg-paper hover:text-danger"
+                        >
+                          删除知识库
+                        </button>
+                      </div>
+                      <div className="mt-1 border-t border-line pt-2 text-[11px] leading-5 text-ink-muted">
+                        <div className="flex items-center gap-1.5">
+                          <span className="shrink-0">本机目录：</span>
+                          <code
+                            className="min-w-0 flex-1 truncate font-mono text-[11px]"
+                            title={accountDir ? `${accountDir}${accountDir.includes("\\") ? "\\" : "/"}${selectedBase.dir_name}` : selectedBase.dir_name}
+                          >
+                            {selectedBase.dir_name}/
+                          </code>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </div>
+
+                {effectiveSyncError ? (
+                  <div
+                    role="alert"
+                    data-testid="sync-error"
+                    className="mt-2 flex flex-wrap items-start justify-between gap-2 rounded-control border border-danger/25 bg-danger/5 px-3 py-2 text-xs leading-6 text-danger"
+                  >
+                    <span className="min-w-0 break-words">{effectiveSyncError}</span>
+                    {selectedBase.sync_enabled ? (
+                      <button
+                        type="button"
+                        onClick={() => void syncNow()}
+                        disabled={syncBusy || pullBusy || Boolean(editor)}
+                        className="inline-flex h-7 shrink-0 items-center rounded-control border border-danger/30 px-2 text-[12px] text-danger transition-colors hover:bg-danger hover:text-paper disabled:opacity-40"
+                      >
+                        重试同步
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
                     className="inline-flex rounded-control border border-line bg-surface p-1"
                     role="tablist"
-                    aria-label="分知识库视图"
+                    aria-label="知识库视图"
                   >
                     {(
                       [
                         { key: "notes", label: "笔记" },
-                        { key: "ask", label: "问知识库" },
-                        { key: "graph", label: "关系图谱" },
+                        { key: "ask", label: "问答" },
+                        { key: "graph", label: "图谱" },
                       ] as { key: WorkspaceView; label: string }[]
-                    ).map((tab) => (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={view === tab.key}
-                        onClick={() => changeView(tab.key)}
-                        className={`inline-flex h-8 items-center rounded-control px-3 text-xs transition-colors duration-150 ${
-                          view === tab.key
-                            ? "bg-accent-weak font-medium text-accent"
-                            : "text-ink-muted hover:text-ink"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink-muted">
-                    <LaptopMark className="h-3 w-3 shrink-0" />
-                    <span className="truncate font-mono" title={selectedBase.dir_name}>
-                      {selectedBase.dir_name}/
-                    </span>
+                    ).map((tab) => {
+                      const active = view === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => changeView(tab.key)}
+                          className={`inline-flex h-8 items-center rounded-control px-3 text-xs transition-colors duration-150 ${
+                            active
+                              ? "bg-accent-weak font-medium text-accent"
+                              : "text-ink-muted hover:text-ink"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -3104,10 +3032,10 @@ export default function KnowledgeHub() {
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="font-serif text-xl leading-snug text-ink">关系图谱</h2>
+                        <h2 className="font-serif text-xl leading-snug text-ink">图谱</h2>
                         <p className="mt-1 max-w-2xl text-xs leading-6 text-ink-muted">
-                          每篇笔记是一个节点；在正文里写 <code className="font-mono">[[标题]]</code> 即建立一条有向链接。点击节点可打开笔记，选中后可看到它的直接邻居。仅展示当前分知识库的笔记与链接。
-                        </p>
+                        查看笔记之间的双向链接关系。
+                      </p>
                       </div>
                       <span className="rounded-control border border-line bg-paper px-2.5 py-1 font-mono text-xs text-ink-muted">
                         {graphData.nodes.length} 节点 · {graphData.edges.length} 链接
@@ -3122,7 +3050,7 @@ export default function KnowledgeHub() {
                       {notesLoading ? (
                         <div className="flex items-center gap-2 px-1 py-6 text-xs text-ink-muted">
                           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-                          正在加载关系图谱…
+                          正在加载图谱…
                         </div>
                       ) : (
                         <KnowledgeGraphView
@@ -3147,24 +3075,23 @@ export default function KnowledgeHub() {
                   </section>
                 ) : (
                   <div className="@container min-w-0">
-                    <div className="grid gap-3 @min-[620px]:grid-cols-[208px_minmax(0,1fr)] @min-[780px]:grid-cols-[232px_minmax(0,1fr)]">
+                    <div className={`grid gap-3 ${notes.length > 0 ? "@min-[620px]:grid-cols-[208px_minmax(0,1fr)] @min-[780px]:grid-cols-[232px_minmax(0,1fr)]" : ""}`}>
                       {/* ------------------------------ 笔记列表 ------------------------------ */}
+                      {notes.length > 0 ? (
                       <section
                         data-testid="notes-panel"
                         aria-label="笔记列表"
                         className="min-w-0 self-start rounded-card border border-line bg-surface p-2.5 shadow-card @min-[620px]:sticky @min-[620px]:top-4 @min-[620px]:max-h-[calc(100vh-110px)] @min-[620px]:overflow-y-auto"
                       >
                         <div className="px-1">
-                          <label htmlFor="knowledge-search" className="text-xs font-medium text-ink">
-                            搜索当前分知识库
-                          </label>
-                          <div className="relative mt-1.5">
+                          <div className="relative">
                             <SearchMark />
                             <input
                               id="knowledge-search"
                               value={query}
                               onChange={(event) => setQuery(event.target.value)}
-                              placeholder="搜索标题、正文或标签…"
+                              aria-label="搜索笔记"
+                              placeholder="搜索笔记…"
                               autoComplete="off"
                               className="h-9 w-full rounded-control border border-line bg-paper pl-8 pr-8 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
                             />
@@ -3202,19 +3129,13 @@ export default function KnowledgeHub() {
                         </div>
 
                         {allTags.length > 0 ? (
-                          <div className="mt-3 border-t border-line px-1 pt-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <h3 className="text-xs font-medium text-ink-muted">标签</h3>
-                              {activeTag ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveTag("")}
-                                  className="text-[12px] text-accent hover:underline"
-                                >
-                                  清除筛选
-                                </button>
-                              ) : null}
-                            </div>
+                          <details className="mt-3 border-t border-line px-1 pt-3">
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-ink-muted [&::-webkit-details-marker]:hidden">
+                              <span>按标签筛选</span>
+                              <span className="text-[12px] font-normal text-ink-muted">
+                                {activeTag ? `#${activeTag}` : `${allTags.length} 个标签`}
+                              </span>
+                            </summary>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {allTags.slice(0, 24).map((tag) => {
                                 const active = activeTag.toLowerCase() === tag.label.toLowerCase();
@@ -3240,10 +3161,19 @@ export default function KnowledgeHub() {
                                 );
                               })}
                             </div>
-                            {allTags.length > 24 ? (
-                              <p className="mt-1 text-[12px] text-ink-muted">仅显示前 24 个标签，可在搜索中按标签名查找。</p>
+                            {activeTag ? (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTag("")}
+                                className="mt-1.5 text-[12px] text-accent hover:underline"
+                              >
+                                清除标签筛选
+                              </button>
                             ) : null}
-                          </div>
+                            {allTags.length > 24 ? (
+                              <p className="mt-1 text-[12px] text-ink-muted">仅显示前 24 个标签。</p>
+                            ) : null}
+                          </details>
                         ) : null}
 
                         <div className="mt-3 border-t border-line px-1 pt-3">
@@ -3320,13 +3250,11 @@ export default function KnowledgeHub() {
                                 </button>
                               </div>
                             ) : filteredNotes.length === 0 ? (
-                              <div className="rounded-control border border-dashed border-line px-3 py-4 text-center">
-                                <p className="text-xs leading-6 text-ink-muted">
-                                  {activeTag
-                                    ? `标签 #${activeTag} 下暂时没有笔记。`
-                                    : "这个分知识库还没有笔记。"}
-                                </p>
-                                {activeTag ? (
+                              activeTag ? (
+                                <div className="rounded-control border border-dashed border-line px-3 py-4 text-center">
+                                  <p className="text-xs leading-6 text-ink-muted">
+                                    标签 #{activeTag} 下暂无笔记。
+                                  </p>
                                   <button
                                     type="button"
                                     onClick={() => setActiveTag("")}
@@ -3334,16 +3262,12 @@ export default function KnowledgeHub() {
                                   >
                                     清除标签筛选
                                   </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => openCreateEditor()}
-                                    className="mt-2 inline-flex h-8 items-center rounded-control border border-line px-2.5 text-xs text-ink hover:border-ink"
-                                  >
-                                    新建第一篇笔记
-                                  </button>
-                                )}
-                              </div>
+                                </div>
+                              ) : (
+                                <p className="rounded-control border border-dashed border-line px-3 py-4 text-center text-xs leading-6 text-ink-muted">
+                                  还没有笔记
+                                </p>
+                              )
                             ) : (
                               <div className="space-y-0.5">
                                 {folderTree.notes.length > 0 || folderTree.folders.length > 0 ? (
@@ -3356,6 +3280,7 @@ export default function KnowledgeHub() {
                           </div>
                         </div>
                       </section>
+                      ) : null}
 
                       {/* ------------------------------ 阅读 / 编辑区 ------------------------------ */}
                       <div className="@container min-w-0 space-y-3">
@@ -3369,11 +3294,7 @@ export default function KnowledgeHub() {
                                 <h2 className="font-serif text-xl leading-snug text-ink">
                                   {editor.mode === "create" ? "新建笔记" : "编辑笔记"}
                                 </h2>
-                                <p className="mt-0.5 max-w-2xl text-xs leading-6 text-ink-muted">
-                                  {editor.mode === "create"
-                                    ? "保存后写入本机目录的 .md 文件并立即出现在笔记列表；同一分知识库内标题不能重复。"
-                                    : "保存会直接写回本地 Markdown 文件；若修改标题或文件夹，文件会被重命名 / 移动，并自动改写其他笔记中的 [[旧标题]] 双链。重命名 / 移动后笔记 ID 会变化，保存后自动选中新 ID。"}
-                                </p>
+                                
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 {dirty ? (
@@ -3410,89 +3331,85 @@ export default function KnowledgeHub() {
                               </p>
                             ) : null}
 
-                            <div className="mt-4 grid gap-3 @min-[480px]:grid-cols-2">
-                              <div className="min-w-0">
-                                <label htmlFor="knowledge-note-title" className="text-xs font-medium text-ink">
-                                  标题 <span className="font-normal text-ink-muted">（必填，≤120 字）</span>
-                                </label>
-                                <input
-                                  id="knowledge-note-title"
-                                  value={editor.title}
-                                  onChange={(event) => updateEditor({ title: event.target.value })}
-                                  maxLength={120}
-                                  autoComplete="off"
-                                  placeholder="例如：个人信息保护影响评估要点"
-                                  className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <label htmlFor="knowledge-note-folder" className="text-xs font-medium text-ink">
-                                  文件夹 <span className="font-normal text-ink-muted">（可选，如：法规/个保法）</span>
-                                </label>
-                                <input
-                                  id="knowledge-note-folder"
-                                  value={editor.folder}
-                                  onChange={(event) => updateEditor({ folder: event.target.value })}
-                                  list="knowledge-folder-options"
-                                  autoComplete="off"
-                                  placeholder="根目录（可填：法规/个保法）"
-                                  className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
-                                />
-                                <datalist id="knowledge-folder-options">
-                                  {folderOptions.map((folder) => (
-                                    <option key={folder} value={folder} />
-                                  ))}
-                                </datalist>
-                              </div>
+                            <div className="mt-4">
+                              <label htmlFor="knowledge-note-title" className="text-xs font-medium text-ink">
+                                标题
+                              </label>
+                              <input
+                                id="knowledge-note-title"
+                                value={editor.title}
+                                onChange={(event) => updateEditor({ title: event.target.value })}
+                                maxLength={120}
+                                autoComplete="off"
+                                placeholder="例如：个人信息保护影响评估要点"
+                                className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
+                              />
                             </div>
-                            <div className="mt-3 grid gap-3 @min-[480px]:grid-cols-2">
-                              <div className="min-w-0">
-                                <label htmlFor="knowledge-note-tags" className="text-xs font-medium text-ink">
-                                  标签 <span className="font-normal text-ink-muted">（逗号分隔，≤20 个）</span>
-                                </label>
-                                <input
-                                  id="knowledge-note-tags"
-                                  value={editor.tags}
-                                  onChange={(event) => updateEditor({ tags: event.target.value })}
-                                  autoComplete="off"
-                                  placeholder="逗号分隔，如：个保法, 评估"
-                                  className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <label htmlFor="knowledge-note-aliases" className="text-xs font-medium text-ink">
-                                  别名 <span className="font-normal text-ink-muted">（逗号分隔；[[别名]] 也能链接到本文）</span>
-                                </label>
-                                <input
-                                  id="knowledge-note-aliases"
-                                  value={editor.aliases}
-                                  onChange={(event) => updateEditor({ aliases: event.target.value })}
-                                  autoComplete="off"
-                                  placeholder="如：PIA, 隐私影响评估"
-                                  className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
-                                />
-                              </div>
-                            </div>
-
                             <details className="mt-3 rounded-control border border-line bg-paper/40 px-3 py-2">
                               <summary className="cursor-pointer text-xs font-medium text-ink">
-                                其他 frontmatter 属性（可选）
-                                {editor.extraFrontmatter.trim() ? (
-                                  <span className="ml-1 font-normal text-ink-muted">· 已有属性</span>
-                                ) : null}
+                                更多属性（文件夹、标签、别名）
                               </summary>
-                              <p className="mt-1 text-[12px] leading-6 text-ink-muted">
-                                写入 .md 文件顶部 YAML 的其他顶层字段（tags / aliases 以外的属性，如来源、优先级）；编辑已有笔记时会原样保留，可按需修改。
-                              </p>
-                              <textarea
-                                id="knowledge-note-extra"
-                                value={editor.extraFrontmatter}
-                                onChange={(event) => updateEditor({ extraFrontmatter: event.target.value })}
-                                rows={3}
-                                spellCheck={false}
-                                placeholder={"source: 内训\npriority: high"}
-                                className="mt-1.5 w-full resize-y rounded-control border border-line bg-surface px-3 py-2 font-mono text-xs leading-6 text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
-                              />
+                              <div className="mt-3 grid gap-3 @min-[480px]:grid-cols-2">
+                                <div className="min-w-0">
+                                  <label htmlFor="knowledge-note-folder" className="text-xs font-medium text-ink">
+                                    文件夹
+                                  </label>
+                                  <input
+                                    id="knowledge-note-folder"
+                                    value={editor.folder}
+                                    onChange={(event) => updateEditor({ folder: event.target.value })}
+                                    list="knowledge-folder-options"
+                                    autoComplete="off"
+                                    placeholder="可选，如：法规/个保法"
+                                    className="mt-1.5 h-10 w-full rounded-control border border-line bg-surface px-3 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
+                                  />
+                                  <datalist id="knowledge-folder-options">
+                                    {folderOptions.map((folder) => (
+                                      <option key={folder} value={folder} />
+                                    ))}
+                                  </datalist>
+                                </div>
+                                <div className="min-w-0">
+                                  <label htmlFor="knowledge-note-tags" className="text-xs font-medium text-ink">
+                                    标签
+                                  </label>
+                                  <input
+                                    id="knowledge-note-tags"
+                                    value={editor.tags}
+                                    onChange={(event) => updateEditor({ tags: event.target.value })}
+                                    autoComplete="off"
+                                    placeholder="逗号分隔，如：个保法, 评估"
+                                    className="mt-1.5 h-10 w-full rounded-control border border-line bg-surface px-3 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
+                                  />
+                                </div>
+                                <div className="min-w-0 @min-[480px]:col-span-2">
+                                  <label htmlFor="knowledge-note-aliases" className="text-xs font-medium text-ink">
+                                    别名
+                                  </label>
+                                  <input
+                                    id="knowledge-note-aliases"
+                                    value={editor.aliases}
+                                    onChange={(event) => updateEditor({ aliases: event.target.value })}
+                                    autoComplete="off"
+                                    placeholder="逗号分隔，如：PIA, 隐私影响评估"
+                                    className="mt-1.5 h-10 w-full rounded-control border border-line bg-surface px-3 text-xs text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
+                                  />
+                                </div>
+                              </div>
+                              <div className="mt-3">
+                                <label htmlFor="knowledge-note-extra" className="text-xs font-medium text-ink">
+                                  其他 frontmatter 属性（可选）
+                                </label>
+                                <textarea
+                                  id="knowledge-note-extra"
+                                  value={editor.extraFrontmatter}
+                                  onChange={(event) => updateEditor({ extraFrontmatter: event.target.value })}
+                                  rows={3}
+                                  spellCheck={false}
+                                  placeholder={"source: 内训\npriority: high"}
+                                  className="mt-1.5 w-full resize-y rounded-control border border-line bg-surface px-3 py-2 font-mono text-xs leading-6 text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
+                                />
+                              </div>
                             </details>
 
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
@@ -3560,7 +3477,7 @@ export default function KnowledgeHub() {
                         ) : (notesLoading && !noteDetail) || (noteLoading && !noteDetail) ? (
                           <section className="flex items-center gap-2 rounded-card border border-line bg-surface px-4 py-10 text-xs text-ink-muted shadow-card">
                             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
-                            正在读取当前分知识库的笔记…
+                            正在读取当前知识库的笔记…
                           </section>
                         ) : noteDetail ? (
                           <>
@@ -3574,12 +3491,10 @@ export default function KnowledgeHub() {
                                     <span>{noteFolderLabel(noteDetail.folder)}</span>
                                     <span aria-hidden="true">·</span>
                                     <span>更新于 {formatShortTime(noteDetail.updated_at)}</span>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="font-mono">{noteDetail.char_count.toLocaleString("zh-CN")} 字</span>
                                   </div>
                                   <h2
                                     data-testid="note-title"
-                                    className="mt-1 break-words font-serif text-2xl leading-snug text-ink"
+                                    className="mt-1 break-words font-serif text-xl leading-snug text-ink"
                                   >
                                     {noteDetail.title}
                                   </h2>
@@ -3649,22 +3564,18 @@ export default function KnowledgeHub() {
                                   />
                                 )}
                               </div>
-
-                              <p
-                                data-testid="note-local-path"
-                                className="mt-4 break-all border-t border-line pt-2.5 text-xs leading-6 text-ink-muted"
-                                title={accountDir ? `${accountDir}${accountDir.includes("\\") ? "\\" : "/"}${localPathLabel}` : localPathLabel}
-                              >
-                                本地文件：<span className="font-mono text-ink">{localPathLabel}</span> · 仅保存在本机安装目录；当前分知识库
-                                {selectedBase.sync_enabled ? "已开启同步，会自动镜像到云端副本。" : "未同步云端。"}
-                              </p>
                             </article>
 
-                            <div className="grid gap-3 @min-[540px]:grid-cols-2">
-                              <div
-                                data-testid="outline-card"
-                                className="rounded-card border border-line bg-surface p-3 shadow-card"
-                              >
+                            {outline.length > 0 || noteDetail.backlinks.length > 0 ? (
+                              <details className="rounded-card border border-line bg-surface px-3 py-2 shadow-card">
+                                <summary className="cursor-pointer list-none text-xs font-medium text-ink [&::-webkit-details-marker]:hidden">
+                                  大纲与反向链接
+                                </summary>
+                                <div className="mt-3 grid gap-3 @min-[540px]:grid-cols-2">
+                                  <div
+                                    data-testid="outline-card"
+                                    className="rounded-control border border-line bg-paper/40 p-3"
+                                  >
                                 <h3 className="text-xs font-medium text-ink-muted">大纲</h3>
                                 {outline.length === 0 ? (
                                   <p className="mt-1.5 text-xs leading-6 text-ink-muted">
@@ -3691,10 +3602,10 @@ export default function KnowledgeHub() {
                                   </div>
                                 )}
                               </div>
-                              <div
-                                data-testid="backlinks-card"
-                                className="rounded-card border border-line bg-surface p-3 shadow-card"
-                              >
+                                  <div
+                                    data-testid="backlinks-card"
+                                    className="rounded-control border border-line bg-paper/40 p-3"
+                                  >
                                 <div className="flex items-center justify-between gap-2">
                                   <h3 className="text-xs font-medium text-ink-muted">反向链接</h3>
                                   <span className="font-mono text-xs text-ink-muted">
@@ -3727,40 +3638,61 @@ export default function KnowledgeHub() {
                                     ))}
                                   </div>
                                 )}
-                              </div>
-                            </div>
+                                  </div>
+                                </div>
+                              </details>
+                            ) : null}
                           </>
                         ) : (
-                          <section className="rounded-card border border-line bg-surface p-5 text-center shadow-card sm:p-8">
-                            <h2 className="font-serif text-xl text-ink">
+                          <section className="mx-auto w-full max-w-3xl rounded-card border border-line bg-surface p-5 text-center shadow-card sm:p-8">
+                            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-paper text-ink-muted">
+                              <NoteMark />
+                            </div>
+                            <h2 className="mt-3 font-serif text-xl text-ink">
                               {notes.length === 0
                                 ? activeTag
                                   ? `标签 #${activeTag} 下还没有笔记`
-                                  : "这个分知识库还没有笔记"
-                                : "请选择一篇笔记"}
+                                  : "还没有笔记"
+                                : "选择一篇笔记"}
                             </h2>
-                            <p className="mx-auto mt-1 max-w-lg text-sm leading-7 text-ink-muted">
+                            <p className="mx-auto mt-1 max-w-md text-sm leading-7 text-ink-muted">
                               {notes.length === 0
-                                ? "可以新建一篇 Markdown 笔记，或导入已有的 .md 文件 / 文件夹；笔记会以真实文件保存在本机目录下的分知识库文件夹中，默认不上传云端。"
-                                : "从左侧选择一篇笔记开始阅读，或新建 / 导入新的笔记。"}
+                                ? activeTag
+                                  ? "清除标签筛选，或新建一篇笔记。"
+                                  : "新建一篇 Markdown 笔记，或导入已有文件。笔记保存在本机。"
+                                : "从左侧选择一篇笔记开始阅读，或新建笔记。"}
                             </p>
-                            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openCreateEditor()}
-                                className="inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
-                              >
-                                <PlusMark />
-                                新建第一篇笔记
-                              </button>
-                              <button
-                                type="button"
-                                onClick={openImportModal}
-                                className="inline-flex h-10 items-center rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
-                              >
-                                导入 Markdown
-                              </button>
-                            </div>
+                            {notes.length === 0 ? (
+                              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                                {activeTag ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTag("")}
+                                    className="inline-flex h-10 items-center rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                                  >
+                                    清除标签筛选
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openCreateEditor()}
+                                      className="inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+                                    >
+                                      <PlusMark />
+                                      新建笔记
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={openImportModal}
+                                      className="inline-flex h-10 items-center rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                                    >
+                                      导入 Markdown
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            ) : null}
                           </section>
                         )}
                       </div>
@@ -3770,21 +3702,21 @@ export default function KnowledgeHub() {
               </>
             ) : (
               <div className="rounded-card border border-line bg-surface p-5 text-sm leading-7 text-ink-muted shadow-card">
-                请从左侧选择一个分知识库，或点击「新建分知识库」开始。
+                请从左侧选择一个知识库，或点击「新建知识库」开始。
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* ------------------------------ 新建 / 重命名分知识库 ------------------------------ */}
+      {/* ------------------------------ 新建 / 重命名知识库 ------------------------------ */}
       {kbModal ? (
         <ModalShell
-          title={kbModal.mode === "create" ? "新建分知识库" : "重命名分知识库"}
+          title={kbModal.mode === "create" ? "新建知识库" : "重命名知识库"}
           subtitle={
             kbModal.mode === "create"
-              ? "在总知识库下新建一个分知识库（本机目录下的子文件夹）；默认仅本地、不同步云端，可稍后开启「同步云端」。"
-              : "修改名称与说明；名称变化会同步修改本机目录名与云端副本名（若已开启同步）。"
+              ? "给知识库起个名字，笔记会保存在本机。"
+              : "修改知识库名称与说明。"
           }
           onClose={() => (kbModal.busy ? undefined : setKbModal(null))}
         >
@@ -3795,7 +3727,7 @@ export default function KnowledgeHub() {
             }}
           >
             <label htmlFor="knowledge-kb-name" className="text-xs font-medium text-ink">
-              名称 <span className="font-normal text-ink-muted">（必填，1–60 字）</span>
+              名称
             </label>
             <input
               id="knowledge-kb-name"
@@ -3808,7 +3740,7 @@ export default function KnowledgeHub() {
               className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
             />
             <label htmlFor="knowledge-kb-description" className="mt-3 block text-xs font-medium text-ink">
-              说明 <span className="font-normal text-ink-muted">（可选，≤200 字）</span>
+              说明 <span className="font-normal text-ink-muted">（可选）</span>
             </label>
             <textarea
               id="knowledge-kb-description"
@@ -3816,12 +3748,9 @@ export default function KnowledgeHub() {
               onChange={(event) => patchKbModal({ description: event.target.value })}
               maxLength={200}
               rows={2}
-              placeholder="这个分知识库主要记录什么？"
+              placeholder="这个知识库主要记录什么？"
               className="mt-1.5 w-full resize-y rounded-control border border-line bg-paper px-3 py-2 text-xs leading-6 text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
             />
-            <p className="mt-3 rounded-control border border-line bg-paper px-3 py-2 text-[12px] leading-6 text-ink-muted">
-              不显示存储模式选择：所有分知识库默认保存在本机安装目录，笔记是真实 Markdown 文件；需要跨设备时再按分知识库开启「同步云端」（本地为源自动镜像）。
-            </p>
             {kbModal.error ? (
               <p
                 role="alert"
@@ -3844,7 +3773,7 @@ export default function KnowledgeHub() {
                 disabled={kbModal.busy}
                 className="inline-flex h-10 items-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent disabled:opacity-40"
               >
-                {kbModal.busy ? "处理中…" : kbModal.mode === "create" ? "创建分知识库" : "保存修改"}
+                {kbModal.busy ? "处理中…" : kbModal.mode === "create" ? "创建知识库" : "保存修改"}
               </button>
             </div>
           </form>
@@ -3859,7 +3788,7 @@ export default function KnowledgeHub() {
           onClose={() => (importBusy ? undefined : setImportOpen(false))}
         >
           <div className="rounded-control border border-line bg-paper px-3 py-2.5 text-xs leading-6 text-ink-muted">
-            文件会写入本机目录下「{selectedBase.dir_name}/」的对应位置；单次最多 100 篇、单文件不超过 1 MB。同名笔记默认跳过，不覆盖已有内容。内容不会上传云端（除非该分知识库已开启同步，届时会自动镜像到云端副本）。
+            文件会写入本机目录下「{selectedBase.dir_name}/」的对应位置；单次最多 100 篇、单文件不超过 1 MB。同名笔记默认跳过，不覆盖已有内容。内容不会上传云端（除非该知识库已开启同步，届时会自动镜像到云端副本）。
           </div>
           <label className="mt-3 flex items-center gap-2 text-xs text-ink">
             <input

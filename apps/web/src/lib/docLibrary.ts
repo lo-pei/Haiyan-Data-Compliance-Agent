@@ -1,4 +1,4 @@
-// 文档库与个性化（CR-364）：对话历史本地存储、文件类型归类、文件类型配色（可在个性化中修改）
+// 文档库（CR-364）：对话历史本地存储、文件类型归类、固定文件类型配色。
 
 export type DocKind = "word" | "pdf" | "sheet" | "md" | "chat" | "other";
 
@@ -17,34 +17,8 @@ export const DEFAULT_DOC_COLORS: DocColors = {
   md: "#7c3aed",
 };
 
-const DOC_COLORS_KEY = "idca.docColors";
 const CHAT_SESSIONS_KEY = "idca.chatSessions";
 const MAX_CHAT_SESSIONS = 20;
-
-export function loadDocColors(): DocColors {
-  try {
-    const raw = window.localStorage.getItem(DOC_COLORS_KEY);
-    if (!raw) return { ...DEFAULT_DOC_COLORS };
-    const parsed = JSON.parse(raw) as Partial<DocColors>;
-    return {
-      word: typeof parsed.word === "string" ? parsed.word : DEFAULT_DOC_COLORS.word,
-      pdf: typeof parsed.pdf === "string" ? parsed.pdf : DEFAULT_DOC_COLORS.pdf,
-      sheet: typeof parsed.sheet === "string" ? parsed.sheet : DEFAULT_DOC_COLORS.sheet,
-      md: typeof parsed.md === "string" ? parsed.md : DEFAULT_DOC_COLORS.md,
-    };
-  } catch {
-    return { ...DEFAULT_DOC_COLORS };
-  }
-}
-
-export function saveDocColors(colors: DocColors): void {
-  try {
-    window.localStorage.setItem(DOC_COLORS_KEY, JSON.stringify(colors));
-    window.dispatchEvent(new CustomEvent("idca:doc-colors-updated"));
-  } catch {
-    // 本机存储不可用时忽略
-  }
-}
 
 /** 按扩展名归类：doc/docx/wps→Word，pdf→PDF，xls/xlsx/csv/et→表格，md/markdown→Markdown */
 export function docKindByFilename(filename: string): DocKind {

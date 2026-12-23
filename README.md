@@ -2,7 +2,7 @@
 
 **规则先判，证据可查。** 面向企业法务、合规与数据治理团队的数据合规作业系统。
 
-![Version](https://img.shields.io/badge/version-0.309.2-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.340.0-blue?style=flat-square)
 ![Stage](https://img.shields.io/badge/stage-M1%20%E5%86%85%E6%B5%8B-yellow?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)
@@ -12,7 +12,7 @@
 
 [项目简介](#1-项目简介) · [核心特性](#2-核心特性) · [架构与流程](#3-架构与流程) · [快速开始](#4-快速开始) · [使用说明](#5-使用说明) · [目录结构](#6-目录结构) · [质量与限制](#7-质量与限制) · [贡献与许可](#8-贡献与许可)
 
-> **当前基线**：`v0.309.2` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条）· M1 内测 · 暂无开源许可证
+> **当前基线**：`v0.340.0` · 规则集 `2026.12.18` · 仅中国法（3 部法律 210 条）· M1 内测 · 暂无开源许可证
 
 ---
 
@@ -93,9 +93,9 @@ cd deploy/compose && cp .env.example .env
 docker compose up -d --build
 ```
 
-服务端口：Web `3000`、API `8000`、PostgreSQL `5432`；数据卷为 `pgdata` 与 `idca-storage`。注意：基础编排**未挂载** `/app/knowledge`，使用知识库需增加卷或把 `IDCA_KNOWLEDGE_ROOT` 指向持久卷。
+服务端口：Web `3000`、API `8000`、PostgreSQL `5432`；数据卷为 `pgdata` 与 `idca-storage`。注意：基础编排**未挂载** `/app/knowledge`、`/app/projects`、`/app/recent`，使用知识库 / 托管项目 / 最近对话需增加卷，或把 `IDCA_KNOWLEDGE_ROOT`、`IDCA_PROJECTS_ROOT`、`IDCA_RECENT_ROOT` 指向持久卷；备份时需同时覆盖数据库、存储目录与这些本地目录。
 
-**可选组件**：语义通道在 `.env` 设置 `IDCA_LLM_ENABLED=true`、`IDCA_LLM_BASE_URL`、非空 `IDCA_LLM_API_KEY`、`IDCA_LLM_MODEL`（默认超时 60s、文档截断 8000 字符）；Windows 桌面试用执行 `cd desktop && npm install` 后双击 `海晏.cmd`；本地 vLLM 见 [`deploy/vllm/README.md`](deploy/vllm/README.md)。
+**可选组件**：语义通道在 `.env` 设置 `IDCA_LLM_ENABLED=true`、`IDCA_LLM_BASE_URL`、非空 `IDCA_LLM_API_KEY`、`IDCA_LLM_MODEL`（默认超时 60s、文档截断 8000 字符）；Windows 桌面试用执行 `cd desktop && npm install` 后双击 `海晏.cmd`（无原生标题栏、网页 TopBar 即最顶部；Logo / 图标资产见 [`docs/design/logo/README.md`](docs/design/logo/README.md)）；本地 vLLM 见 [`deploy/vllm/README.md`](deploy/vllm/README.md)。
 
 ## 5. 使用说明
 
@@ -110,15 +110,15 @@ docker compose up -d --build
 ```text
 .
 ├── apps/web/        # Next.js 15.5 + React 19 控制台（22 个页面）
-├── src/idca/        # FastAPI 后端（146 个 Python 文件）
+├── src/idca/        # FastAPI 后端（161 个 Python 文件）
 │   ├── api/         # 路由层（25 个模块，243 个路由端点）
 │   ├── domains/     # 审查 · 法规 · 资产 · 流程 · 知识库 · 助手等业务域
 │   ├── knowledge/   # 3 部法律 210 条、DPIA 问卷、分级矩阵、解析 / 切分
 │   ├── rules/       # YAML DSL 与 33 条内置规则（9 个义务域）
 │   ├── llm/         # OpenAI 兼容客户端、语义 / 问答 / 独立复核
 │   └── platform/    # ORM（58 张表）、RBAC、审计、归档、通知、PDF
-├── alembic/         # 85 个迁移（0001–0085）
-├── tests/           # 116 个测试模块（pytest）
+├── alembic/         # 86 个迁移（0001–0086）
+├── tests/           # 118 个测试模块（pytest）
 ├── eval/            # 23 个评测集、45 份封存报告
 ├── scripts/         # 运维、清理、造数与校验脚本
 ├── deploy/          # Compose 三服务、API 镜像、vLLM 叠加编排

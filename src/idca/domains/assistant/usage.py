@@ -8,7 +8,7 @@ usage 累加 `prompt_tokens` / `completion_tokens` / `total_tokens`；上下文�
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select, update
@@ -67,6 +67,48 @@ async def usage_snapshot(
         "quota_tokens": max(0, quota),
         "remaining_tokens": -1 if quota <= 0 else max(0, quota - total),
     }
+
+
+async def usage_history(
+    session: AsyncSession,
+    *,
+    tenant_id: str,
+    user_id: str,
+    days: int = 14,
+) -> list[dict[str, Any]]:
+    """返回含今天的最近 days 天（UTC）用量序列；缺失日期补零，按日期升序。"""
+    total_days = max(1, min(int(days or 14), 90))
+    end_day = datetime.now(UTC).date()
+    start_day = end_day - timedelta(days=total_days - 1)
+    rows = (
+        await session.scalars(
+            select(AssistantUsageDaily)
+            .where(
+                AssistantUsageDaily.tenant_id == tenant_id,
+                AssistantUsageDaily.user_id == user_id,
+                AssistantUsageDaily.day >= start_day.isoformat(),
+                AssistantUsageDaily.day <= end_day.isoformat(),
+            )
+            .order_by(AssistantUsageDaily.day.asc())
+        )
+    ).all()
+    by_day = {row.day: row for row in rows}
+    history: list[dict[str, Any]] = []
+    for offset in range(total_days):
+        day = (start_day + timedelta(days=offset)).isoformat()
+        row = by_day.get(day)
+        history.append(
+            {
+                "day": day,
+                "runs": int(row.runs or 0) if row else 0,
+                "tool_calls": int(row.tool_calls or 0) if row else 0,
+                "compressions": int(row.compressions or 0) if row else 0,
+                "prompt_tokens": int(row.prompt_tokens or 0) if row else 0,
+                "completion_tokens": int(row.completion_tokens or 0) if row else 0,
+                "total_tokens": int(row.total_tokens or 0) if row else 0,
+            }
+        )
+    return history
 
 
 async def enforce_daily_token_quota(

@@ -309,7 +309,7 @@ async def test_session_run_lock_returns_409_and_expired_lock_can_be_taken(client
             assert row is not None and row.active_run_id is None
         # 新会话选项带来 context_window_tokens（前端上下文环用）
         options = await client.get("/api/v1/assistant/options", headers=headers)
-        assert options.json()["data"]["context_window_tokens"] >= 1000
+        assert options.json()["data"]["context_window_tokens"] == 1_000_000
     finally:
         await client.delete(f"/api/v1/assistant/sessions/{sid}", headers=headers)
 

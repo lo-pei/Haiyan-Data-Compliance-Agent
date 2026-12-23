@@ -345,9 +345,6 @@ export default function DeliveriesPage() {
           <div>
             <p className="font-mono text-xs tracking-[0.18em] text-ink-muted">DELIVERIES</p>
             <h1 className="mt-1 font-serif text-2xl text-ink">通知投递</h1>
-            <p className="mt-2 text-sm text-ink-muted">
-              Webhook 发送结果与失败重试记录；失败记录可手动重投。
-            </p>
           </div>
           <span className="font-mono text-xs text-ink-muted">
             共 {total} 条 · 第 {pageIndex + 1} / {pageCount} 页

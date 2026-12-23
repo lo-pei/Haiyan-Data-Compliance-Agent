@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #05070a;
+    overflow: hidden;
+    font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .stage {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 50%, #141a24 0%, #070a0f 58%, #030405 100%);
+  }
+  .page {
+    position: relative;
+    width: 76%;
+    height: 64%;
+    box-sizing: border-box;
+    padding: 8% 9%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8%;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #f8fafc 0%, #edf1f5 100%);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    transform-origin: 50% 50%;
+    backface-visibility: hidden;
+    animation: preview-page-warp 2.9s cubic-bezier(0.32, 0.02, 0.2, 1) infinite;
+  }
+  .bar {
+    display: block;
+    height: 5px;
+    border-radius: 3px;
+    background: #c7d0da;
+  }
+  .bar.w1 { width: 42%; background: #9aa8b8; }
+  .bar.w2 { width: 84%; }
+  .bar.w3 { width: 68%; }
+  .veil {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.28) 42%, rgba(0,0,0,0.88) 78%, #000 100%);
+    animation: preview-veil 2.9s linear infinite;
+  }
+  .ring {
+    position: absolute;
+    width: 27%;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 236, 204, 0.8);
+    box-shadow: 0 0 10px rgba(255, 222, 170, 0.55), inset 0 0 10px rgba(255, 222, 170, 0.35);
+    opacity: 0;
+    animation: preview-ring 2.9s ease infinite;
+  }
+  .spark {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #fff7e8;
+    box-shadow: 0 0 16px 5px rgba(255, 230, 190, 0.7);
+    opacity: 0;
+    animation: preview-spark 2.9s ease infinite;
+  }
+  @keyframes preview-page-warp {
+    0%, 9% {
+      transform: perspective(900px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) skewX(0deg) skewY(0deg) scale(1);
+      filter: brightness(1) saturate(1) blur(0px);
+      border-radius: 6px;
+      opacity: 1;
+    }
+    38% {
+      transform: perspective(780px) rotateX(12deg) rotateY(-10deg) rotateZ(3deg) skewX(-6deg) skewY(2deg) scale(0.84);
+      filter: brightness(0.7) saturate(0.7) blur(0.4px);
+      border-radius: 30px;
+      opacity: 0.96;
+    }
+    56% {
+      transform: perspective(620px) rotateX(28deg) rotateY(-22deg) rotateZ(9deg) skewX(-16deg) skewY(6deg) scale(0.46);
+      filter: brightness(0.28) saturate(0.35) blur(1.4px);
+      border-radius: 50%;
+      opacity: 0.75;
+    }
+    68%, 100% {
+      transform: perspective(480px) rotateX(42deg) rotateY(-34deg) rotateZ(15deg) skewX(-24deg) skewY(10deg) scale(0.015);
+      filter: brightness(0) saturate(0) blur(4px);
+      border-radius: 50%;
+      opacity: 0;
+    }
+  }
+  @keyframes preview-veil {
+    0%, 10% { opacity: 0; }
+    46% { opacity: 0.5; }
+    68% { opacity: 1; }
+    100% { opacity: 1; }
+  }
+  @keyframes preview-ring {
+    0%, 48% { opacity: 0; transform: scale(0.25); }
+    57% { opacity: 0.95; transform: scale(1); }
+    72% { opacity: 0; transform: scale(1.5); }
+    100% { opacity: 0; transform: scale(1.5); }
+  }
+  @keyframes preview-spark {
+    0%, 56% { opacity: 0; transform: scale(0.2); }
+    63% { opacity: 1; transform: scale(1); }
+    74% { opacity: 0; transform: scale(2.8); }
+    100% { opacity: 0; transform: scale(2.8); }
+  }
+</style>
+</head>
+<body>
+  <div class="stage" aria-hidden="true">
+    <div class="page">
+      <span class="bar w1"></span>
+      <span class="bar w2"></span>
+      <span class="bar w3"></span>
+    </div>
+    <div class="veil"></div>
+    <div class="ring"></div>
+    <div class="spark"></div>
+  </div>
+</body>
+</html>

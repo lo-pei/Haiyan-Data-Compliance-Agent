@@ -3,12 +3,20 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import DesktopWindowControls from "@/components/DesktopWindowControls";
 import { fetchMe, login } from "@/lib/api";
+import { requestHideToTray } from "@/lib/programLifecycle";
+
+// 本地演示默认账号（可用 NEXT_PUBLIC_IDCA_DEFAULT_* 覆盖；生产部署应替换/移除）。
+const DEFAULT_EMAIL =
+  process.env.NEXT_PUBLIC_IDCA_DEFAULT_EMAIL || "admin@idca.local";
+const DEFAULT_PASSWORD =
+  process.env.NEXT_PUBLIC_IDCA_DEFAULT_PASSWORD || "Admin#12345";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState(DEFAULT_EMAIL);
+  const [password, setPassword] = useState(DEFAULT_PASSWORD);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -45,15 +53,18 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <section className="rise hidden flex-col justify-between border-r border-line px-10 py-12 lg:flex xl:px-16">
+    <main className="grid min-h-screen min-[880px]:grid-cols-[1.05fr_1fr]">
+      <header className="app-drag-region fixed inset-x-0 top-0 z-50 flex h-8 items-center justify-end px-2 lg:px-3">
+        <DesktopWindowControls onClose={requestHideToTray} />
+      </header>
+      <section className="rise hidden flex-col justify-between border-r border-line px-10 py-12 min-[880px]:flex xl:px-16">
         <div className="flex items-center gap-2">
-          <img src="/logo.svg" alt="" className="brand-logo h-5 w-auto shrink-0" />
+          <img src="/logo.svg" alt="" className="brand-logo h-4 w-auto shrink-0" />
           <span className="text-xs tracking-[0.18em] text-ink-muted">海晏</span>
         </div>
 
         <div className="max-w-[430px]">
-          <h1 className="font-serif text-[32px] leading-[1.3] text-ink">
+          <h1 className="font-serif text-[26px] leading-[1.3] text-ink">
             把合规结论，
             <br />
             做成可举证的证据链
@@ -88,11 +99,11 @@ export default function LoginPage() {
 
       <section className="flex items-center justify-center px-6 py-16">
         <div className="w-full max-w-[360px]">
-          <div className="lg:hidden">
+        <div className="min-[880px]:hidden">
             <h1 className="font-serif text-2xl">智能数据合规工作台</h1>
           </div>
 
-          <h2 className="font-serif text-xl text-ink lg:mt-0">登录</h2>
+            <h2 className="font-serif text-xl text-ink min-[880px]:mt-0">登录</h2>
           <p className="mt-2 text-xs text-ink-muted">
             使用组织分配的账号。首次部署可用初始化管理员登录。
           </p>

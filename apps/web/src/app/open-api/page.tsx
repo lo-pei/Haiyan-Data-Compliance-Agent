@@ -523,10 +523,6 @@ export default function OpenApiPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">开放接口</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            面向集成方的只读 API：签发与吊销 Key、配置按 Key
-            限流，并核对每次调用的状态码与耗时。所有响应携带 X-API-Version 版本头。
-          </p>
         </div>
         <div className="font-mono text-xs text-ink-muted">共 {total} 条请求流水</div>
       </div>

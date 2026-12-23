@@ -7,6 +7,19 @@ $LogDir = Join-Path $Root "var"
 if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 $LogFile = Join-Path $LogDir "desktop-launch.log"
 
+# Some development/harness shells export NO_PROXY with bracketed IPv6 entries
+# like "[::1]"; httpx rejects those when constructing its client. Normalize the
+# list before starting the API so model calls work in those environments too.
+foreach ($proxyName in @("NO_PROXY", "no_proxy")) {
+  $proxyValue = [Environment]::GetEnvironmentVariable($proxyName)
+  if ($proxyValue) {
+    $cleanedProxy = (($proxyValue -split ",") |
+      ForEach-Object { $_.Trim().Trim("[", "]") } |
+      Where-Object { $_ }) -join ","
+    [Environment]::SetEnvironmentVariable($proxyName, $cleanedProxy)
+  }
+}
+
 function Write-Log([string]$Message) {
   $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
   Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8

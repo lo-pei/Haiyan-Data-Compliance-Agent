@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import KnowledgeMarkdown from "@/components/knowledge/KnowledgeMarkdown";
 import { TooltipHint } from "@/components/TooltipHint";
+import { DEFAULT_DOC_COLORS, docKindByFilename } from "@/lib/docLibrary";
 import {
   ApiError,
+  assistantArtifactFileUrl,
   compressAssistantSession,
+  ensureAssistantProjectFolder,
   getAssistantOptions,
   getAssistantPreferences,
   getAssistantSession,
@@ -15,8 +19,10 @@ import {
   listAssistantSkills,
   optimizePrompt,
   streamAssistantRun,
+  updateAssistantArtifactFile,
   updateAssistantPreferences,
   updateAssistantSkill,
+  type AssistantArtifact,
   type AssistantMcpConnectorOption,
   type AssistantModelOption,
   type AssistantOptions,
@@ -27,6 +33,14 @@ import {
   type AssistantUsage,
   type UiPreferences,
 } from "@/lib/api";
+import {
+  NEW_CHAT_EVENT,
+  SELECT_PROJECT_EVENT,
+  SESSION_SELECTED_EVENT,
+  notifyProjectRegistered,
+  requestNewProject,
+} from "@/lib/chatLifecycle";
+import { requestOpenModelSettings } from "@/lib/settingsLifecycle";
 import type { PromptOptimizeContext } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
@@ -51,6 +65,10 @@ type Message = {
   streaming?: boolean;
   error?: string;
   usage?: AssistantUsage | null;
+  durationMs?: number;
+  createdAt?: string | null;
+  estimate?: { tokens: number; seconds: number };
+  artifacts?: AssistantArtifact[];
 };
 
 function explainToolInput(input?: Record<string, unknown>): string {
@@ -151,47 +169,69 @@ const DEFAULT_MODEL_OPTIONS: AssistantModelOption[] = [
 // 用户指定的七家厂商模型目录（CR-371）：只展示模型名、不带 logo。
 // 其中未在服务端配置的条目仍列出（available=false，明确标注“未配置”），
 // 不会伪装可用；可选性仍以 GET /assistant/options 的真实目录为准。
-const VENDOR_MODEL_CATALOG: { id: string; name: string; family: string }[] = [
-  { id: "deepseek-v4.1", name: "DeepSeek-V4.1", family: "DeepSeek" },
-  { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", family: "DeepSeek" },
-  { id: "deepseek-r2", name: "DeepSeek-R2", family: "DeepSeek" },
-  { id: "doubao-seed-2.0", name: "Doubao-Seed-2.0", family: "Doubao" },
-  { id: "doubao-seed-2.0-mini", name: "Doubao-Seed-2.0-mini", family: "Doubao" },
-  { id: "glm-5.4", name: "GLM-5.4", family: "GLM" },
-  { id: "glm-5.3", name: "GLM-5.3", family: "GLM" },
-  { id: "glm-5.4-air", name: "GLM-5.4-Air", family: "GLM" },
-  { id: "hy4", name: "Hy4", family: "Hy" },
-  { id: "hy4-flash", name: "Hy4 flash", family: "Hy" },
-  { id: "kimi-k2.5", name: "Kimi K2.5", family: "Kimi" },
-  { id: "kimi-k2.5-thinking", name: "Kimi K2.5-Thinking", family: "Kimi" },
-  { id: "minimax-m4", name: "MiniMax-M4", family: "MiniMax" },
-  { id: "minimax-m4-fast", name: "MiniMax-M4-Highspeed", family: "MiniMax" },
-  { id: "minimax-m4-pro", name: "MiniMax-M4-Pro", family: "MiniMax" },
-  { id: "qwen3.5-max", name: "Qwen3.5-Max", family: "Qwen" },
-  { id: "qwen3.5-plus", name: "Qwen3.5-Plus", family: "Qwen" },
-  { id: "qwen3.5-flash", name: "Qwen3.5-Flash", family: "Qwen" },
-  { id: "qwen3.5-coder", name: "Qwen3.5-Coder", family: "Qwen" },
+const VENDOR_MODEL_CATALOG: {
+  id: string;
+  name: string;
+  family: string;
+  description: string;
+  badge?: string;
+}[] = [
+  {
+    id: "deepseek-flash",
+    name: "DeepSeek-V4.1-Flash",
+    family: "DeepSeek",
+    description: "快速响应，适合日常任务与多步工具调用",
+    badge: "1214",
+  },
+  {
+    id: "deepseek-v4-pro",
+    name: "DeepSeek-V4-Pro",
+    family: "DeepSeek",
+    description: "复杂任务与专业工作兼备",
+  },
+  { id: "glm-5.4", name: "GLM-5.4", family: "GLM", description: "新一代旗舰，复杂推理与长上下文兼顾" },
+  { id: "glm-5.3", name: "GLM-5.3", family: "GLM", description: "通用任务与知识问答" },
+  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", family: "GLM", description: "快速响应，适合日常任务" },
+  { id: "k3.1-pro", name: "K3.1 Pro", family: "K3", description: "复杂任务与专业工作兼备" },
+  { id: "k3.2-flash", name: "K3.2 Flash", family: "K3", description: "处理日常任务，轻松够用" },
+  { id: "minimax-m4", name: "MiniMax-M4", family: "MiniMax", description: "通用多模态与长上下文" },
+  { id: "qwen4-max", name: "Qwen4-Max", family: "Qwen", description: "复杂推理与长上下文旗舰" },
+  { id: "minimax-m4-highspeed", name: "MiniMax-M4-Highspeed", family: "MiniMax", description: "高速响应版本" },
+  { id: "kimi-k3", name: "Kimi-K3", family: "Kimi", description: "长文本阅读与推理" },
 ];
 
 function withVendorModelCatalog(server: AssistantModelOption[]): AssistantModelOption[] {
-  const catalogById = new Map(VENDOR_MODEL_CATALOG.map((item) => [item.id, item]));
-  const merged = server.map((item) => {
-    const catalogItem = catalogById.get(item.id);
-    return catalogItem ? { ...item, name: catalogItem.name } : item;
-  });
-  const known = new Set(merged.map((item) => item.id));
-  for (const item of VENDOR_MODEL_CATALOG) {
-    if (known.has(item.id)) continue;
-    merged.push({
-      id: item.id,
-      name: item.name,
-      provider: item.family,
+  const serverById = new Map(server.map((item) => [item.id, item]));
+  const ordered = VENDOR_MODEL_CATALOG.map((catalogItem) => {
+    const serverItem = serverById.get(catalogItem.id);
+    if (serverItem) {
+      return {
+        ...serverItem,
+        name: catalogItem.name,
+        provider: catalogItem.family,
+        description: serverItem.description || catalogItem.description,
+        badge: catalogItem.badge,
+      };
+    }
+    return {
+      id: catalogItem.id,
+      name: catalogItem.name,
+      provider: catalogItem.family,
       available: false,
-      description: "",
-      reason: "未配置 · 需管理员在服务端启用对应模型",
-    });
-  }
-  return merged;
+      description: catalogItem.description,
+      reason: "未配置 · 可在「配置自定义模型」中接入",
+      badge: catalogItem.badge,
+    };
+  });
+  const catalogIds = new Set(VENDOR_MODEL_CATALOG.map((item) => item.id));
+  const extras = server.filter(
+    (item) =>
+      !catalogIds.has(item.id) && item.id !== "auto" && item.id !== "local",
+  );
+  const autoLocal = server.filter(
+    (item) => item.id === "auto" || item.id === "local",
+  );
+  return [...ordered, ...extras, ...autoLocal];
 }
 
 // 底部权限（CR-369）：四档以服务端 /assistant/options 为准；下面是加载前的兜底展示。
@@ -206,18 +246,18 @@ type ApprovalOption = {
 };
 const APPROVAL_OPTIONS: ApprovalOption[] = [
   { id: "view", label: "仅可查看", desc: "只能读取与分析内容，不做任何修改", icon: "view" },
-  { id: "workspace", label: "工作区内修改", desc: "预留给当前项目工作区内的写工具（当前版本尚未提供）", icon: "workspace" },
+  { id: "workspace", label: "工作区内修改", desc: "预留写入项目工作区的工具（暂未提供）", icon: "workspace" },
   {
     id: "full",
     label: "完全权限",
-    desc: "当前版本没有文件、shell 或联网写工具，选择后不会解锁额外能力",
+    desc: "当前无写工具，不会解锁额外能力",
     icon: "full",
     warn: true,
   },
   {
     id: "auto_review",
     label: "自动审查",
-    desc: "读工具自动放行；写工具需逐次人工批准（审批流尚未接入）",
+    desc: "读工具自动放行；写工具需人工批准",
     icon: "auto_review",
     exp: true,
   },
@@ -308,6 +348,764 @@ function ApprovalIcon({ name, className }: { name: ApprovalOption["icon"]; class
   );
 }
 
+const DECORATIVE_EMOJI_RE =
+  /(?:[\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{231A}-\u{23FF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}]+[ \t]?)/gu;
+
+function stripDecorativeEmoji(text: string): string {
+  return (text || "")
+    .replace(DECORATIVE_EMOJI_RE, "")
+    .replace(/[\u200b\u200c\u200e\u200f\u2060\ufeff]/g, "");
+}
+
+function formatRunTokens(value: number | undefined): string {
+  const tokens = Math.max(0, Number(value || 0));
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}K`;
+  return `${Math.round(tokens)}`;
+}
+
+function formatRunDuration(ms: number | undefined): string {
+  if (!ms || ms <= 0) return "";
+  if (ms < 1000) return "<1s";
+  const seconds = ms / 1000;
+  if (seconds < 60) {
+    return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}s`;
+  }
+  const minutes = seconds / 60;
+  if (minutes < 60) {
+    return `${minutes < 10 ? minutes.toFixed(1) : Math.round(minutes)}m`;
+  }
+  const hours = minutes / 60;
+  return `${hours < 10 ? hours.toFixed(1) : Math.round(hours)}h`;
+}
+
+function formatRunTime(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function estimateRunMetrics(
+  text: string,
+  previousMessages: Message[],
+): { tokens: number; seconds: number } {
+  const historyChars = previousMessages.reduce((sum, message) => {
+    const content =
+      message.role === "user" ? message.text : message.reply?.body ?? message.text;
+    return sum + (content || "").length;
+  }, 0);
+  const chars = text.length + Math.min(historyChars, 1_000_000) + 900;
+  const tokens = Math.max(500, Math.ceil(chars * 0.78));
+  const seconds = Math.max(3, Math.min(90, Math.round(2 + tokens / 160)));
+  return { tokens, seconds };
+}
+
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+type ProcessAction = {
+  id: string;
+  label: "思考" | "读取" | "编辑" | "调用工具" | "技能";
+  text: string;
+  running?: boolean;
+  error?: boolean;
+};
+
+function normalizeActionText(text: string): string {
+  return stripDecorativeEmoji(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isCommandLikeStep(step: TraceStep): boolean {
+  if (step.kind === "tool") {
+    const name = (step.name || "").toLowerCase();
+    const title = step.title || "";
+    if (
+      /^(run[_-]?command|run[_-]?shell|run[_-]?terminal|command|shell|bash|exec|terminal|powershell|cmd)$/i.test(
+        name,
+      )
+    ) {
+      return true;
+    }
+    return /运行命令|命令行|终端命令|执行命令|终端操作/.test(title);
+  }
+  return /^(运行命令|命令行|终端命令|执行命令|终端操作)/.test(
+    (step.text || "").trim(),
+  );
+}
+
+function classifyToolLabel(step: TraceStep): "读取" | "编辑" | "调用工具" {
+  const name = (step.name || "").toLowerCase();
+  const title = step.title || "";
+  if (
+    /(^|[_-])(write|edit|update|create|delete|rename|save|append|modify|replace|insert|artifact|generate)/.test(
+      name,
+    ) ||
+    /编辑|写入|修改|保存|创建|删除|更新|重命名|追加|替换|生成|产出|导出/.test(title)
+  ) {
+    return "编辑";
+  }
+  if (
+    /(^|[_-])(read|search|get|list|query|load|inspect|overview|find|fetch|view|delegate|researcher|research|analyst|analysis)/.test(
+      name,
+    ) ||
+    /读取|检索|查看|查询|搜索|概览|浏览|分析|知识库|法规|派遣/.test(title)
+  ) {
+    return "读取";
+  }
+  return "调用工具";
+}
+
+function extractSkillName(text: string): string {
+  const match = /「(.+?)」/.exec(text);
+  if (match) return match[1];
+  return text
+    .replace(/^已根据任务自动选择技能[：: ]?/, "")
+    .replace(/[。.]$/, "")
+    .trim();
+}
+
+function AssistantProcess({
+  steps,
+  streaming = false,
+  answerStarted = false,
+}: {
+  steps: TraceStep[];
+  streaming?: boolean;
+  /** 最终回答已开始输出；用于在思考结束时自动折叠过程。 */
+  answerStarted?: boolean;
+}) {
+  const actions: ProcessAction[] = [];
+  for (const step of steps) {
+    if (isCommandLikeStep(step)) continue;
+    if (step.kind === "tool") {
+      actions.push({
+        id: step.id,
+        label: classifyToolLabel(step),
+        text: normalizeActionText(step.title || "执行操作"),
+        running: step.status === "running",
+        error: step.status === "error",
+      });
+      continue;
+    }
+    const raw = step.text || "";
+    // 旧版本只记录了“正在让模型规划第 N 步…”这样的占位内容，没有具体思考；
+    // 这类占位不再展示，避免思考过程为空壳。
+    if (/^正在让模型规划第\s*\d+\s*步…?$/.test(raw.trim())) continue;
+    if (raw.startsWith("已根据任务自动选择技能")) {
+      const skillName = normalizeActionText(extractSkillName(raw));
+      actions.push({
+        id: step.id,
+        label: "技能",
+        text: skillName || "已选择技能",
+      });
+      continue;
+    }
+    const text = normalizeActionText(raw);
+    if (text) {
+      actions.push({ id: step.id, label: "思考", text });
+    }
+  }
+
+  const thinkingActive = streaming && !answerStarted;
+  const [collapsed, setCollapsed] = useState(!streaming || answerStarted);
+  const previousStreamingRef = useRef(streaming);
+  const previousAnswerStartedRef = useRef(answerStarted);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    // 思考结束（开始输出结果，或流结束）时自动折叠；用户之后仍可手动展开。
+    if (
+      (!previousAnswerStartedRef.current && answerStarted) ||
+      (previousStreamingRef.current &&
+        !streaming &&
+        !previousAnswerStartedRef.current &&
+        !answerStarted)
+    ) {
+      setCollapsed(true);
+    }
+    previousStreamingRef.current = streaming;
+    previousAnswerStartedRef.current = answerStarted;
+  }, [streaming, answerStarted]);
+
+  useEffect(() => {
+    if (streaming && !collapsed && listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [actions.length, streaming, collapsed]);
+
+  const waiting = thinkingActive && actions.length === 0;
+  if (actions.length === 0 && !waiting) return null;
+
+  const headerLabel = thinkingActive
+    ? collapsed || actions.length === 0
+      ? "正在思考中"
+      : "思考过程"
+    : `思考过程 · ${actions.length} 步`;
+
+  return (
+    <div
+      data-process-collapsed={collapsed ? "true" : "false"}
+      className="mt-2 rounded-control border border-line bg-paper/40 px-3 py-1.5"
+    >
+      <button
+        type="button"
+        onClick={() => setCollapsed((value) => !value)}
+        aria-expanded={!collapsed}
+        className="flex w-full items-center gap-1.5 text-left text-[11px] text-ink-muted transition-colors duration-150 hover:text-ink"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+            collapsed ? "" : "rotate-90"
+          }`}
+          aria-hidden="true"
+        >
+          <path d="M5.5 3.5L10 8l-4.5 4.5" />
+        </svg>
+        {thinkingActive ? (
+          <span
+            className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-ink"
+            aria-hidden="true"
+          />
+        ) : null}
+        <span className="truncate">{headerLabel}</span>
+      </button>
+      {!collapsed && actions.length > 0 ? (
+        <div
+          ref={listRef}
+          className="mt-1.5 max-h-64 space-y-1 overflow-y-auto border-t border-line/70 pt-1.5"
+        >
+          {actions.map((action, index) => {
+            const isLast = index === actions.length - 1;
+            const dotClass = action.error
+              ? "bg-danger"
+              : action.running ||
+                  (isLast && thinkingActive && action.label === "思考")
+                ? "animate-pulse bg-ink"
+                : "bg-[#a8a29e]";
+            return (
+              <div
+                key={action.id}
+                className="flex h-5 min-w-0 items-center gap-2 text-xs"
+              >
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
+                  aria-hidden="true"
+                />
+                <span className="shrink-0 text-[11px] text-ink-muted">
+                  {action.label}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-ink-muted">
+                  {action.text}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const HIDDEN_REPLY_TITLES = new Set([
+  "海晏答复",
+  "合规助手答复",
+  "海晏",
+  "IDCA 合规助手",
+]);
+
+function visibleReplyTitle(title?: string | null): string {
+  const clean = (title || "").trim();
+  if (!clean || HIDDEN_REPLY_TITLES.has(clean)) return "";
+  return clean;
+}
+
+function artifactAccentColor(artifact: AssistantArtifact): string {
+  const kind = docKindByFilename(artifact.path || artifact.name || "");
+  if (kind === "word") return DEFAULT_DOC_COLORS.word;
+  if (kind === "pdf") return DEFAULT_DOC_COLORS.pdf;
+  if (kind === "sheet") return DEFAULT_DOC_COLORS.sheet;
+  if (kind === "md") return DEFAULT_DOC_COLORS.md;
+  return "#8f8f8f";
+}
+
+type ArtifactPreviewKind =
+  | "markdown"
+  | "html"
+  | "pdf"
+  | "image"
+  | "office"
+  | "text"
+  | "other";
+
+function artifactExtension(artifact: AssistantArtifact): string {
+  const source = (artifact.name || artifact.path || "").trim();
+  const file = source.split(/[\\/]/).pop() || "";
+  const match = /\.([a-z0-9]+)$/i.exec(file);
+  return match ? match[1].toLowerCase() : "";
+}
+
+function artifactPreviewKind(artifact: AssistantArtifact): ArtifactPreviewKind {
+  const ext = artifactExtension(artifact);
+  if (["md", "markdown", "mdx"].includes(ext)) return "markdown";
+  if (["html", "htm"].includes(ext)) return "html";
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp"].includes(ext)) return "image";
+  if (["doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "odt", "ods", "odp"].includes(ext)) {
+    return "office";
+  }
+  if (["txt", "csv", "json", "log", "xml", "yaml", "yml"].includes(ext)) return "text";
+  return "other";
+}
+
+function MarkdownArtifactView({ artifact }: { artifact: AssistantArtifact }) {
+  const [content, setContent] = useState(artifact.content || "");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (artifact.content) {
+      setContent(artifact.content);
+      setError("");
+      return;
+    }
+    if (!artifact.path) {
+      setContent("");
+      return;
+    }
+    let cancelled = false;
+    fetch(assistantArtifactFileUrl(artifact.path), { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("load failed");
+        return response.text();
+      })
+      .then((text) => {
+        if (!cancelled) {
+          setContent(text);
+          setError("");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setError("无法读取该 Markdown 文件。");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifact.content, artifact.path]);
+
+  if (error) {
+    return (
+      <p role="alert" className="text-xs leading-6 text-danger">
+        {error}
+      </p>
+    );
+  }
+  if (!content.trim()) {
+    return <p className="text-xs text-ink-muted">正在读取 Markdown 文件…</p>;
+  }
+  return (
+    <div className="assistant-markdown min-w-0 break-words px-4 pb-5 pt-12 text-ink">
+      <KnowledgeMarkdown
+        content={stripDecorativeEmoji(content)}
+        headingBase={2}
+        idPrefix="artifact-preview"
+      />
+    </div>
+  );
+}
+
+function LocalReaderArtifact({
+  artifact,
+  onOpenDefault,
+}: {
+  artifact: AssistantArtifact;
+  onOpenDefault?: (artifact: AssistantArtifact) => void | Promise<void>;
+}) {
+  const ext = artifactExtension(artifact).toUpperCase();
+  const label = ext ? `${ext} 文档` : "本地文件";
+  return (
+    <div className="flex min-h-[280px] flex-col items-center justify-center px-4 pb-8 pt-14 text-center">
+      <div className="flex h-12 w-12 items-center justify-center rounded-card border border-line bg-surface text-ink-muted">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5M9 13h6M9 17h4" />
+        </svg>
+      </div>
+      <div className="mt-3 text-sm font-medium text-ink">{label}</div>
+      <p className="mt-1 max-w-[260px] text-xs leading-6 text-ink-muted">
+        此类文件由本机默认阅读器打开，不在页面内嵌预览。
+      </p>
+      {artifact.path && onOpenDefault ? (
+        <button
+          type="button"
+          onClick={() => void onOpenDefault(artifact)}
+          className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3.5 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+            <path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" />
+          </svg>
+          用本机阅读器打开
+        </button>
+      ) : (
+        <p className="mt-3 text-xs text-ink-muted">未找到本地文件路径。</p>
+      )}
+      {artifact.path ? (
+        <div className="mt-2 max-w-full truncate text-[10px] text-ink-muted" title={artifact.path}>
+          {artifact.path}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ArtifactPreviewBody({
+  artifact,
+  onOpenDefault,
+}: {
+  artifact: AssistantArtifact;
+  onOpenDefault?: (artifact: AssistantArtifact) => void | Promise<void>;
+}) {
+  const kind = artifactPreviewKind(artifact);
+  const fileUrl = artifact.path ? assistantArtifactFileUrl(artifact.path) : "";
+
+  if (kind === "markdown") {
+    return <MarkdownArtifactView artifact={artifact} />;
+  }
+  if (kind === "html") {
+    if (artifact.content) {
+      return (
+        <iframe
+          title={artifact.title || artifact.name || "HTML 预览"}
+          srcDoc={artifact.content}
+          sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+          className="h-full min-h-[420px] w-full border-0 bg-white"
+        />
+      );
+    }
+    if (fileUrl) {
+      return (
+        <iframe
+          title={artifact.title || artifact.name || "HTML 预览"}
+          src={fileUrl}
+          sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+          className="h-full min-h-[420px] w-full border-0 bg-white"
+        />
+      );
+    }
+    return <p className="text-xs text-ink-muted">该 HTML 产出没有可预览的内容。</p>;
+  }
+  if (kind === "pdf") {
+    if (fileUrl) {
+      return (
+        <iframe
+          title={artifact.title || artifact.name || "PDF 预览"}
+          src={fileUrl}
+          className="h-full min-h-[480px] w-full border-0 bg-white"
+        />
+      );
+    }
+    return <p className="text-xs text-ink-muted">该 PDF 产出没有本地文件路径。</p>;
+  }
+  if (kind === "image") {
+    if (fileUrl) {
+      return (
+        <div className="flex min-h-[240px] items-center justify-center p-2 pt-12">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={fileUrl}
+            alt={artifact.title || artifact.name || "图片预览"}
+            className="max-h-[65vh] max-w-full object-contain"
+          />
+        </div>
+      );
+    }
+    return <p className="text-xs text-ink-muted">该图片产出没有本地文件路径。</p>;
+  }
+  if (kind === "office") {
+    return <LocalReaderArtifact artifact={artifact} onOpenDefault={onOpenDefault} />;
+  }
+  if (artifact.content) {
+    return (
+      <pre className="chat-message-text whitespace-pre-wrap break-words px-4 pb-4 pt-12 font-sans leading-relaxed text-ink">
+        {stripDecorativeEmoji(artifact.content)}
+      </pre>
+    );
+  }
+  if (kind === "text" || kind === "other") {
+    return <LocalReaderArtifact artifact={artifact} onOpenDefault={onOpenDefault} />;
+  }
+  return (
+    <p className="text-sm text-ink-muted">
+      该产出暂时不支持内嵌预览，请使用「用本机阅读器打开」。
+    </p>
+  );
+}
+
+function UserMessageBubble({ message }: { message: Message }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  async function handleCopy() {
+    const ok = await writeClipboard(message.text);
+    setCopied(ok);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1800);
+  }
+
+  return (
+    <div
+      data-message-id={message.id}
+      data-message-role="user"
+      className="flex justify-end"
+    >
+      <div className="group relative max-w-[560px]">
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          aria-label={copied ? "已复制提问" : "复制提问"}
+          title={copied ? "已复制" : "复制提问"}
+          className="absolute -left-8 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted opacity-0 transition-[opacity,color] duration-150 hover:bg-[#f1f0ed] hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          {copied ? (
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <path d="M3.2 8.4l3.1 3.1 6.5-7" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="7" height="8" rx="1.2" />
+              <path d="M3.5 10.5v-5A1.5 1.5 0 0 1 5 4h4.5" />
+            </svg>
+          )}
+        </button>
+        <div className="chat-message-text max-w-[560px] select-text whitespace-pre-wrap break-words rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
+          {message.text}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessageFooter({
+  message,
+  onPreviewArtifact,
+}: {
+  message: Message;
+  onPreviewArtifact: (artifact: AssistantArtifact) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState("");
+  const content = message.reply?.body ?? message.text ?? "";
+  const plainContent = stripDecorativeEmoji(content);
+  const totalTokens = Number(
+    message.usage?.total_tokens ??
+      Number(message.usage?.prompt_tokens ?? 0) +
+        Number(message.usage?.completion_tokens ?? 0),
+  );
+  const duration = formatRunDuration(message.durationMs);
+  const time = formatRunTime(message.createdAt);
+  const artifacts = message.artifacts ?? [];
+  const flashNotice = (text: string) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice(""), 1800);
+  };
+
+  async function handleCopy() {
+    const ok = await writeClipboard(plainContent);
+    if (!ok) {
+      flashNotice("复制失败");
+      return;
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  }
+
+  async function handleShare() {
+    const url = window.location.href;
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({
+          title: message.reply?.title || "海晏",
+          text: plainContent.slice(0, 400),
+          url,
+        });
+        flashNotice("已分享");
+        return;
+      }
+      const ok = await writeClipboard(url);
+      flashNotice(ok ? "链接已复制" : "分享失败");
+    } catch (error) {
+      if ((error as { name?: string })?.name !== "AbortError") {
+        flashNotice("分享失败");
+      }
+    }
+  }
+
+  async function openWithDefault(artifact: AssistantArtifact) {
+    if (!artifact.path) {
+      flashNotice("该产出没有本地文件路径");
+      return;
+    }
+    const bridge = window.idcaDesktop;
+    if (!bridge?.openPath) {
+      flashNotice("当前环境不支持用本机阅读器打开");
+      return;
+    }
+    try {
+      const result = await bridge.openPath(artifact.path);
+      flashNotice(result || "已用本机阅读器打开");
+    } catch {
+      flashNotice("打开文件失败");
+    }
+  }
+
+  return (
+    <>
+      {artifacts.length > 0 ? (
+        <div className="mt-3">
+          <div className="text-[11px] text-ink-muted">本次产出</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {artifacts.map((artifact, index) => {
+              const accent = artifactAccentColor(artifact);
+              return (
+                <div
+                  key={artifact.path || artifact.name || index}
+                  className="flex max-w-full items-center overflow-hidden rounded-control border border-line bg-white"
+                  style={{ borderColor: `${accent}55` }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onPreviewArtifact(artifact)}
+                    title="在右侧预览"
+                    className="flex min-w-0 items-center gap-1.5 px-2 py-1.5 text-xs text-ink transition-colors duration-150 hover:bg-[#f7f6f4]"
+                  >
+                    <span
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px]"
+                      style={{ backgroundColor: accent }}
+                      aria-hidden="true"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="#ffffff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-2.5 w-2.5" aria-hidden="true">
+                        <path d="M4 2.5h5l3 3v8H4z" />
+                        <path d="M9 2.5v3h3" />
+                      </svg>
+                    </span>
+                    <span className="max-w-[200px] truncate">
+                      {artifact.title || artifact.name}
+                    </span>
+                  </button>
+                  {artifact.path ? (
+                    <button
+                      type="button"
+                      onClick={() => void openWithDefault(artifact)}
+                      title="用本机阅读器打开"
+                      aria-label="用本机阅读器打开"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center text-ink-muted transition-colors duration-150 hover:bg-[#f7f6f4] hover:text-ink"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                        <path d="M6 3h7v7M13 3L5 11" />
+                      </svg>
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      <div className="mb-2 mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-ink-muted">
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          aria-label={copied ? "已复制" : "复制回答"}
+          title={copied ? "已复制" : "复制回答"}
+          className="flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+        >
+          {copied ? (
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <path d="M3.2 8.4l3.1 3.1 6.5-7" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="7" height="8" rx="1.2" />
+              <path d="M3.5 10.5v-5A1.5 1.5 0 0 1 5 4h4.5" />
+            </svg>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleShare()}
+          aria-label="分享"
+          title="分享"
+          className="flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+            <circle cx="12" cy="3.5" r="1.5" />
+            <circle cx="4" cy="8" r="1.5" />
+            <circle cx="12" cy="12.5" r="1.5" />
+            <path d="M5.2 7.2l5.5-2.8M5.2 8.8l5.5 2.8" />
+          </svg>
+        </button>
+        {totalTokens > 0 ? (
+          <span
+            title={`输入 ${formatRunTokens(Number(message.usage?.prompt_tokens ?? 0))} token · 输出 ${formatRunTokens(Number(message.usage?.completion_tokens ?? 0))} token`}
+            className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none text-ink-muted"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <ellipse cx="8" cy="4" rx="4.5" ry="2" />
+              <path d="M3.5 4v4c0 1.1 2 2 4.5 2s4.5-.9 4.5-2V4M3.5 8v4c0 1.1 2 2 4.5 2s4.5-.9 4.5-2V8" />
+            </svg>
+            用量 {formatRunTokens(totalTokens)} token
+          </span>
+        ) : null}
+        {duration ? (
+          <span className="text-[11px] text-ink-muted">思考 {duration}</span>
+        ) : null}
+        {time ? <span className="text-[11px] text-ink-muted">{time}</span> : null}
+        {notice ? (
+          <span role="status" className="text-[11px] text-ink-muted">
+            {notice}
+          </span>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -324,30 +1122,83 @@ export default function ChatPage() {
     const params = new URLSearchParams(window.location.search);
     const project = params.get("project");
     if (project) setProjectName(project.slice(0, 120));
-    const sid = params.get("session");
-    if (!sid) return;
     let cancelled = false;
-    void (async () => {
+
+    const restoreSession = async (sid: string) => {
       try {
         const detail = await getAssistantSession(sid);
         if (cancelled) return;
         const restored = detail.messages as unknown as Message[];
+        seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
+        liveRunIdRef.current = null;
+        anchoredRunIdRef.current = null;
         setSessionId(detail.id);
         setMessages(restored);
-        if (detail.project) setProjectName(detail.project);
-        seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
+        setProjectName(detail.project || "");
+        setArtifactPreview(null);
+        setArtifactPanelCollapsed(false);
+        setArtifactGlobalPreview(false);
+        setModelOpen(false);
+        setApprovalOpen(false);
+        setProjectMenuOpen(false);
+        setOptimizeToggle(null);
+        setOptimizeError("");
       } catch {
-        // 会话不存在 / 已删除 / 无权访问：保持空白新建态
+        // 会话不存在 / 已删除 / 无权访问：保持当前状态
       }
-    })();
+    };
+
+    const sid = params.get("session");
+    if (sid) void restoreSession(sid);
+    const onSessionSelected = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id !== "string" || !id.trim()) return;
+      abortRef.current?.abort();
+      void restoreSession(id.trim());
+    };
+    window.addEventListener(SESSION_SELECTED_EVENT, onSessionSelected);
     return () => {
       cancelled = true;
+      window.removeEventListener(SESSION_SELECTED_EVENT, onSessionSelected);
     };
   }, []);
   useEffect(() => () => abortRef.current?.abort(), []);
   // Codex 式「选择项目文件夹」：只记录所选文件夹名作为项目上下文，不上传文件
   const [projectName, setProjectName] = useState("");
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [projectError, setProjectError] = useState("");
+  const [artifactPreview, setArtifactPreview] = useState<AssistantArtifact | null>(
+    null,
+  );
+  const [artifactPanelCollapsed, setArtifactPanelCollapsed] = useState(false);
+  const [artifactGlobalPreview, setArtifactGlobalPreview] = useState(false);
+  const [artifactReloadNonce, setArtifactReloadNonce] = useState(0);
+  const [artifactEditing, setArtifactEditing] = useState(false);
+  const [artifactEditText, setArtifactEditText] = useState("");
+  const [artifactEditBusy, setArtifactEditBusy] = useState(false);
+  const [artifactEditError, setArtifactEditError] = useState("");
   const dirInputRef = useRef<HTMLInputElement | null>(null);
+
+  function openArtifactPreview(artifact: AssistantArtifact) {
+    setArtifactPreview(artifact);
+    setArtifactPanelCollapsed(false);
+    setArtifactGlobalPreview(false);
+    setArtifactReloadNonce(0);
+    setArtifactEditing(false);
+    setArtifactEditText("");
+    setArtifactEditError("");
+    setArtifactEditBusy(false);
+  }
+
+  function closeArtifactPreview() {
+    setArtifactPreview(null);
+    setArtifactPanelCollapsed(false);
+    setArtifactGlobalPreview(false);
+    setArtifactEditing(false);
+    setArtifactEditText("");
+    setArtifactEditError("");
+    setArtifactEditBusy(false);
+  }
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   function onFilesPicked(event: React.ChangeEvent<HTMLInputElement>) {
@@ -375,12 +1226,30 @@ export default function ChatPage() {
   const [contextPanelOffset, setContextPanelOffset] = useState(0);
   const contextAnchorRef = useRef<HTMLDivElement | null>(null);
   const [fullConfirmOpen, setFullConfirmOpen] = useState(false);
-  const [composerExpanded, setComposerExpanded] = useState(false);
-  const [inputOverflow, setInputOverflow] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const liveRunIdRef = useRef<number | null>(null);
+  const anchoredRunIdRef = useRef<number | null>(null);
   const messagesListRef = useRef<HTMLDivElement | null>(null);
   const [activeMessageId, setActiveMessageId] = useState<number | null>(null);
-  const composerExpandedPrev = useRef(false);
+  const [quickJumpTip, setQuickJumpTip] = useState<{
+    side: "left" | "right";
+    maxWidth: number;
+  }>({ side: "left", maxWidth: 320 });
+  const [chatScrollUi, setChatScrollUi] = useState({
+    scrollable: false,
+    top: 0,
+    height: 0,
+  });
+  const [chatScrollVisible, setChatScrollVisible] = useState(false);
+  const chatScrollHideTimerRef = useRef<number | null>(null);
+  const previewScrollRef = useRef<HTMLDivElement | null>(null);
+  const [previewScrollUi, setPreviewScrollUi] = useState({
+    scrollable: false,
+    top: 0,
+    height: 0,
+  });
+  const [previewScrollVisible, setPreviewScrollVisible] = useState(false);
+  const previewScrollHideTimerRef = useRef<number | null>(null);
   // 级联菜单安全三角（CR-361）：飞层面板引用与延迟关闭状态
   const skillFlyRef = useRef<HTMLDivElement | null>(null);
   const mcpFlyRef = useRef<HTMLDivElement | null>(null);
@@ -400,28 +1269,79 @@ export default function ChatPage() {
     }
   }, [input, optimizeToggle]);
 
-  // 长文本才显示右上角放大按钮；全屏编辑时输入区随视口伸展
-  useEffect(() => {
+  // 输入框随字数自动增高；无放大按钮。超过上限后输入框内部滚动。
+  const resizeComposer = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
-    setInputOverflow(el.scrollHeight > el.clientHeight + 2);
-  }, [input, composerExpanded]);
+    const maxHeight = 168;
+    el.style.height = "auto";
+    const nextHeight = Math.min(maxHeight, Math.max(40, el.scrollHeight));
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, []);
 
   useEffect(() => {
-    if (composerExpandedPrev.current === composerExpanded) return;
-    composerExpandedPrev.current = composerExpanded;
-    const timer = window.setTimeout(() => {
-      const el = textareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [composerExpanded]);
+    resizeComposer();
+  }, [input, resizeComposer]);
 
+  useEffect(() => {
+    const el = textareaRef.current;
+    const form = el?.closest("form");
+    let lastWidth = form?.clientWidth ?? 0;
+    const observer =
+      typeof ResizeObserver !== "undefined" && form
+        ? new ResizeObserver(() => {
+            if (!form) return;
+            if (Math.abs(form.clientWidth - lastWidth) < 2) return;
+            lastWidth = form.clientWidth;
+            resizeComposer();
+          })
+        : null;
+    if (observer && form) observer.observe(form);
+    window.addEventListener("resize", resizeComposer);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", resizeComposer);
+    };
+  }, [resizeComposer]);
+
+  // 产出结果后的滚动：思考阶段跟随最新行动；开始输出结果时停在折叠的思考过程 / 回答开头，
+  // 不再继续追到底部。
   useEffect(() => {
     const el = messagesListRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el || messages.length === 0) return;
+    const last = messages[messages.length - 1];
+    const liveAssistant =
+      last.role === "assistant" && liveRunIdRef.current === last.id;
+    if (!liveAssistant) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const hasRunningTool = (last.trace ?? []).some(
+      (step) => step.kind === "tool" && step.status === "running",
+    );
+    const answerStarted =
+      Boolean((last.text ?? "").trim()) && !hasRunningTool;
+    if (last.streaming && !answerStarted) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (anchoredRunIdRef.current === last.id) return;
+    const target = el.querySelector<HTMLElement>(
+      `[data-message-id="${last.id}"]`,
+    );
+    if (!target) return;
+    const top =
+      target.getBoundingClientRect().top -
+      el.getBoundingClientRect().top +
+      el.scrollTop -
+      12;
+    // 内容还不够长时先保持原位；等回答增长到足以把折叠后的思考过程顶到视口上方，
+    // 再对齐到该位置，避免过早锚定在中间或追到底部。
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (top > maxScroll + 2) return;
+    anchoredRunIdRef.current = last.id;
+    el.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   }, [messages]);
 
   // CR-386：右侧对话导航——随消息区滚动更新当前所在提问，并支持点击快速跳转。
@@ -470,6 +1390,120 @@ export default function ChatPage() {
     };
   }, [messages.length]);
 
+  // 对话页滚动条：默认隐藏，滚动时淡入，停止滚动后淡出。
+  useEffect(() => {
+    const el = messagesListRef.current;
+    if (!el) return;
+    let frame = 0;
+    const compute = () => {
+      const scrollable = el.scrollHeight > el.clientHeight + 2;
+      const trackHeight = Math.max(1, el.clientHeight - 16);
+      const height = scrollable
+        ? Math.max(24, Math.min(trackHeight, (el.clientHeight / el.scrollHeight) * trackHeight))
+        : 0;
+      const maxTop = Math.max(1, trackHeight - height);
+      const ratio =
+        scrollable && el.scrollHeight > el.clientHeight
+          ? el.scrollTop / (el.scrollHeight - el.clientHeight)
+          : 0;
+      setChatScrollUi({
+        scrollable,
+        top: Math.round(Math.min(maxTop, Math.max(0, ratio * maxTop))),
+        height: Math.round(height),
+      });
+    };
+    const onScroll = () => {
+      setChatScrollVisible(true);
+      if (chatScrollHideTimerRef.current !== null) {
+        window.clearTimeout(chatScrollHideTimerRef.current);
+      }
+      chatScrollHideTimerRef.current = window.setTimeout(() => {
+        setChatScrollVisible(false);
+        chatScrollHideTimerRef.current = null;
+      }, 700);
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        compute();
+      });
+    };
+    setChatScrollVisible(false);
+    compute();
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(compute) : null;
+    observer?.observe(el);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer?.disconnect();
+      el.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+      if (chatScrollHideTimerRef.current !== null) {
+        window.clearTimeout(chatScrollHideTimerRef.current);
+        chatScrollHideTimerRef.current = null;
+      }
+    };
+  }, [messages.length]);
+
+  // 预览栏滚动条：同样默认隐藏，滚动时淡入、停止滚动后淡出。
+  useEffect(() => {
+    const el = previewScrollRef.current;
+    if (!el || artifactEditing) {
+      setPreviewScrollVisible(false);
+      return;
+    }
+    let frame = 0;
+    const compute = () => {
+      const scrollable = el.scrollHeight > el.clientHeight + 2;
+      const trackHeight = Math.max(1, el.clientHeight - 16);
+      const height = scrollable
+        ? Math.max(24, Math.min(trackHeight, (el.clientHeight / el.scrollHeight) * trackHeight))
+        : 0;
+      const maxTop = Math.max(1, trackHeight - height);
+      const ratio =
+        scrollable && el.scrollHeight > el.clientHeight
+          ? el.scrollTop / (el.scrollHeight - el.clientHeight)
+          : 0;
+      setPreviewScrollUi({
+        scrollable,
+        top: Math.round(Math.min(maxTop, Math.max(0, ratio * maxTop))),
+        height: Math.round(height),
+      });
+    };
+    const onScroll = () => {
+      setPreviewScrollVisible(true);
+      if (previewScrollHideTimerRef.current !== null) {
+        window.clearTimeout(previewScrollHideTimerRef.current);
+      }
+      previewScrollHideTimerRef.current = window.setTimeout(() => {
+        setPreviewScrollVisible(false);
+        previewScrollHideTimerRef.current = null;
+      }, 700);
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        compute();
+      });
+    };
+    setPreviewScrollVisible(false);
+    compute();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(compute) : null;
+    resizeObserver?.observe(el);
+    if (resizeObserver && el.firstElementChild) {
+      resizeObserver.observe(el.firstElementChild);
+    }
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      resizeObserver?.disconnect();
+      el.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+      if (previewScrollHideTimerRef.current !== null) {
+        window.clearTimeout(previewScrollHideTimerRef.current);
+        previewScrollHideTimerRef.current = null;
+      }
+    };
+  }, [artifactPreview?.path, artifactPreview?.name, artifactEditing, artifactReloadNonce, artifactPreview?.content]);
+
   function jumpToMessage(messageId: number) {
     const el = messagesListRef.current;
     const target = el?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
@@ -478,6 +1512,20 @@ export default function ChatPage() {
       target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
     el.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     setActiveMessageId(messageId);
+  }
+
+  function placeQuickJumpTip(target: HTMLElement) {
+    const rect = target.getBoundingClientRect();
+    const rightSpace = window.innerWidth - rect.right - 16;
+    if (rightSpace >= 190) {
+      // 优先放在快捷跳转右侧的空白区，避免浮层盖住对话内容。
+      setQuickJumpTip({
+        side: "right",
+        maxWidth: Math.min(320, Math.max(190, rightSpace)),
+      });
+    } else {
+      setQuickJumpTip({ side: "left", maxWidth: 320 });
+    }
   }
 
   // 受限上下文：只取当前会话的 messages 摘录与所选项目名（不送历史审查记录/其它数据）
@@ -685,6 +1733,8 @@ export default function ChatPage() {
     try {
       const result = await compressAssistantSession(sessionId, 6);
       const restored = result.session.messages as unknown as Message[];
+      liveRunIdRef.current = null;
+      anchoredRunIdRef.current = null;
       setMessages(restored);
       seq.current = Math.max(1, ...restored.map((message) => message.id || 0)) + 1;
       setOptimizeError(
@@ -760,7 +1810,6 @@ export default function ChatPage() {
         setConnectorNote("");
         setContextOpen(false);
         setFullConfirmOpen(false);
-        setComposerExpanded(false);
         return;
       }
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
@@ -773,7 +1822,48 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  async function registerProjectFolder(name: string, folderPath?: string) {
+    try {
+      const folder = await ensureAssistantProjectFolder(name, folderPath);
+      setProjectName(name);
+      setProjectError(
+        folderPath
+          ? ""
+          : "浏览器环境无法读取本地文件夹路径，已使用程序托管目录",
+      );
+      notifyProjectRegistered({
+        name,
+        folderPath: folder.path || folderPath,
+      });
+      return true;
+    } catch (error) {
+      setProjectError(
+        error instanceof ApiError ? error.message : "无法登记项目文件夹",
+      );
+      setProjectMenuOpen(true);
+      return false;
+    }
+  }
+
   async function pickFolder() {
+    setProjectError("");
+    const bridge = window.idcaDesktop;
+    if (bridge?.chooseFolder) {
+      let folderPath: string | null = null;
+      try {
+        folderPath = await bridge.chooseFolder();
+      } catch {
+        setProjectError("打开文件夹选择器失败");
+        setProjectMenuOpen(true);
+        return;
+      }
+      if (!folderPath) return;
+      const folderName =
+        folderPath.split(/[\\/]/).filter(Boolean).pop() || "本地项目";
+      await registerProjectFolder(folderName, folderPath);
+      return;
+    }
+    // 浏览器回退：无法取得绝对路径，只能登记名称并放在程序托管目录。
     const picker = (
       window as unknown as {
         showDirectoryPicker?: (options?: { mode?: string }) => Promise<{ name: string }>;
@@ -782,7 +1872,7 @@ export default function ChatPage() {
     if (picker) {
       try {
         const handle = await picker.call(window, { mode: "read" });
-        setProjectName(handle.name);
+        await registerProjectFolder(handle.name);
       } catch {
         // 用户取消选择
       }
@@ -799,7 +1889,7 @@ export default function ChatPage() {
   function onDirPicked(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     const name = file?.webkitRelativePath?.split("/")[0] || "";
-    if (name) setProjectName(name);
+    if (name) void registerProjectFolder(name);
     event.target.value = "";
   }
 
@@ -813,12 +1903,110 @@ export default function ChatPage() {
   const [preferenceError, setPreferenceError] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
+  const [modelScroll, setModelScroll] = useState({
+    top: 0,
+    client: 1,
+    height: 1,
+  });
+  const modelListRef = useRef<HTMLDivElement | null>(null);
   const [uiPrefs, setUiPrefs] = useState<UiPreferences | null>(null);
   const [assistantSkills, setAssistantSkills] = useState<AssistantSkill[]>([]);
   const [localSkillRows, setLocalSkillRows] = useState<AssistantSkill[]>([]);
   const [skillBusyId, setSkillBusyId] = useState("");
   const activeConnectorOptions =
     assistantOptions?.mcp_connectors ?? DEFAULT_MCP_OPTIONS;
+
+  // 侧栏「新对话」/ TopBar 新建对话（Ctrl+N）：在已打开的对话页就地清空，
+  // 避免 Next 同路由导航复用组件状态导致旧消息残留在新会话里。
+  useEffect(() => {
+    const onNewChat = () => {
+      abortRef.current?.abort();
+      liveRunIdRef.current = null;
+      anchoredRunIdRef.current = null;
+      setMessages([]);
+      setSessionId(null);
+      seq.current = 1;
+      setInput("");
+      setProjectName("");
+      setProjectMenuOpen(false);
+      setProjectError("");
+      setOptimizeToggle(null);
+      setOptimizeStatus("idle");
+      setOptimizeError("");
+      setQuickOpen(false);
+      setFlyout(null);
+      setConnectorNote("");
+      setContextOpen(false);
+      setFullConfirmOpen(false);
+      setActiveMessageId(null);
+      setApprovalOpen(false);
+      setModelOpen(false);
+      setArtifactPreview(null);
+      setArtifactPanelCollapsed(false);
+      setArtifactGlobalPreview(false);
+      setPreferenceError("");
+      if (window.location.search) {
+        window.history.replaceState(null, "", "/");
+      }
+    };
+    const onSelectProject = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail.trim()) {
+        setProjectName(detail.trim().slice(0, 120));
+      }
+    };
+    window.addEventListener(NEW_CHAT_EVENT, onNewChat);
+    window.addEventListener(SELECT_PROJECT_EVENT, onSelectProject);
+    return () => {
+      window.removeEventListener(NEW_CHAT_EVENT, onNewChat);
+      window.removeEventListener(SELECT_PROJECT_EVENT, onSelectProject);
+    };
+  }, []);
+
+  // 模型菜单：滚轮单次最多滚动一个选项高度（29px），避免一次跳过 3-4 项。
+  // 触控板的细小 delta 按原值滚动；到达顶部/底部时交还页面滚动。
+  useEffect(() => {
+    if (!modelOpen) return;
+    const list = modelListRef.current;
+    if (!list) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      let delta = event.deltaY;
+      if (event.deltaMode === 1) delta *= 16;
+      else if (event.deltaMode === 2) delta *= list.clientHeight;
+      const atTop = list.scrollTop <= 0;
+      const atBottom =
+        list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+      if ((delta < 0 && atTop) || (delta > 0 && atBottom)) return;
+      event.preventDefault();
+      const row = list.querySelector<HTMLElement>('[role="option"]');
+      const step = row?.getBoundingClientRect().height || 29;
+      list.scrollTop += Math.sign(delta) * Math.min(Math.abs(delta), step);
+    };
+    list.addEventListener("wheel", onWheel, { passive: false });
+    return () => list.removeEventListener("wheel", onWheel);
+  }, [modelOpen]);
+
+  // 模型菜单自定义滚动条：记录滚动位置/可视高度，渲染更粗更短的滑块。
+  useEffect(() => {
+    if (!modelOpen) return;
+    const list = modelListRef.current;
+    if (!list) return;
+    const sync = () =>
+      setModelScroll({
+        top: list.scrollTop,
+        client: list.clientHeight,
+        height: list.scrollHeight,
+      });
+    sync();
+    list.addEventListener("scroll", sync, { passive: true });
+    const observer = new ResizeObserver(sync);
+    observer.observe(list);
+    return () => {
+      list.removeEventListener("scroll", sync);
+      observer.disconnect();
+    };
+  }, [modelOpen, modelOptions.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -942,11 +2130,14 @@ export default function ChatPage() {
       text: "",
       trace: [],
       streaming: true,
+      createdAt: new Date().toISOString(),
+      estimate: estimateRunMetrics(text, messages),
     };
+    liveRunIdRef.current = assistantId;
+    anchoredRunIdRef.current = null;
     setMessages([...messages, userMessage, placeholder]);
     setInput("");
     setOptimizeError("");
-    setComposerExpanded(false);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -1057,19 +2248,49 @@ export default function ChatPage() {
                 streaming: false,
                 error: errorMessage,
                 usage: event.usage ?? message.usage,
+                durationMs: event.duration_ms ?? message.durationMs,
+                createdAt: new Date().toISOString(),
+                artifacts: event.artifacts ?? message.artifacts,
               }));
             } else if (event.reply) {
               const reply = event.reply;
+              updateAssistant((message) => {
+                const finalArtifacts =
+                  event.artifacts ?? reply.artifacts ?? message.artifacts ?? [];
+                const existingIds = new Set(
+                  (message.trace ?? []).map((step) => step.id),
+                );
+                // 交付物写入动作也进入行动时间线（归类为「编辑」），便于回看做了什么。
+                const artifactSteps: TraceStep[] = finalArtifacts
+                  .map((artifact, index) => ({
+                    id: `artifact-write-${assistantId}-${index}`,
+                    kind: "tool" as const,
+                    name: "write_artifact",
+                    title: `生成交付物：${artifact.name || artifact.path || "文件"}`,
+                    status: "done" as const,
+                  }))
+                  .filter((step) => !existingIds.has(step.id));
+                return {
+                  ...message,
+                  streaming: false,
+                  text: "",
+                  reply,
+                  error: undefined,
+                  usage: event.usage ?? message.usage,
+                  durationMs: event.duration_ms ?? message.durationMs,
+                  createdAt: new Date().toISOString(),
+                  artifacts: finalArtifacts,
+                  trace: [...(message.trace ?? []), ...artifactSteps],
+                };
+              });
+            } else {
               updateAssistant((message) => ({
                 ...message,
                 streaming: false,
-                text: "",
-                reply,
-                error: undefined,
-                usage: event.usage ?? message.usage,
+                durationMs: event.duration_ms ?? message.durationMs,
+                createdAt: new Date().toISOString(),
+                artifacts: event.artifacts ?? message.artifacts,
               }));
-            } else {
-              updateAssistant((message) => ({ ...message, streaming: false }));
             }
           }
         },
@@ -1103,14 +2324,123 @@ export default function ChatPage() {
     }
   }
 
+  async function openArtifactWithDefault(artifact: AssistantArtifact) {
+    if (!artifact.path) return;
+    const bridge = window.idcaDesktop;
+    if (!bridge?.openPath) {
+      window.alert("当前环境不支持用本机阅读器打开本地文件");
+      return;
+    }
+    const result = await bridge.openPath(artifact.path);
+    if (result) window.alert(result);
+  }
+
+  async function startArtifactEditing() {
+    if (!artifactPreview?.path) return;
+    const kind = artifactPreviewKind(artifactPreview);
+    if (!["markdown", "html", "text"].includes(kind)) return;
+    setArtifactEditError("");
+    try {
+      let content = artifactPreview.content;
+      if (typeof content !== "string") {
+        const response = await fetch(
+          assistantArtifactFileUrl(artifactPreview.path),
+          { credentials: "include" },
+        );
+        if (!response.ok) throw new Error("read failed");
+        content = await response.text();
+      }
+      setArtifactEditText(content);
+      setArtifactEditing(true);
+    } catch {
+      setArtifactEditError("读取文档失败，请稍后重试。");
+    }
+  }
+
+  function cancelArtifactEditing() {
+    if (artifactEditBusy) return;
+    setArtifactEditing(false);
+    setArtifactEditText("");
+    setArtifactEditError("");
+  }
+
+  async function saveArtifactEditing() {
+    if (!artifactPreview?.path || artifactEditBusy) return;
+    const path = artifactPreview.path;
+    const content = artifactEditText;
+    setArtifactEditBusy(true);
+    setArtifactEditError("");
+    try {
+      await updateAssistantArtifactFile(path, content);
+      setArtifactPreview((previous) =>
+        previous && previous.path === path ? { ...previous, content } : previous,
+      );
+      setMessages((previous) =>
+        previous.map((message) => {
+          if (!message.artifacts?.some((item) => item.path === path)) return message;
+          return {
+            ...message,
+            artifacts: message.artifacts.map((item) =>
+              item.path === path ? { ...item, content } : item,
+            ),
+          };
+        }),
+      );
+      setArtifactEditing(false);
+    } catch (error) {
+      setArtifactEditError(
+        error instanceof ApiError ? error.message : "保存文档失败，请稍后重试。",
+      );
+    } finally {
+      setArtifactEditBusy(false);
+    }
+  }
+
   // Codex 式输入框（CR-341）：白卡在上（输入区 + 底栏 + / 模型选择 / 麦克风 / ↑），灰条在下（选择项目 / 默认权限）
-  function composer(extraClass: string) {
+  function composer() {
     const currentModel =
       modelOptions.find((item) => item.id === modelId) ?? modelOptions[0];
+    const namedModelOptions = modelOptions.filter(
+      (item) => item.id !== "auto" && item.id !== "local",
+    );
+    const showFallbackModels =
+      modelId === "auto" ||
+      modelId === "local" ||
+      !namedModelOptions.some((item) => item.available);
+    const pickerModelOptions = showFallbackModels ? modelOptions : namedModelOptions;
+    const selectedPickerModelId = pickerModelOptions.some(
+      (item) => item.id === modelId,
+    )
+      ? modelId
+      : pickerModelOptions.find((item) => item.available)?.id ?? modelId;
+    const modelScrollable = modelScroll.height > modelScroll.client + 1;
+    const modelTrackHeight = Math.max(1, modelScroll.client - 8);
+    const modelThumbHeight = Math.max(
+      26,
+      Math.min(
+        38,
+        Math.round(
+          (modelScroll.client / Math.max(1, modelScroll.height)) * modelTrackHeight,
+        ),
+      ),
+    );
+    const modelThumbTop = modelScrollable
+      ? Math.round(
+          (modelScroll.top /
+            Math.max(1, modelScroll.height - modelScroll.client)) *
+            Math.max(0, modelTrackHeight - modelThumbHeight),
+        )
+      : 0;
+    const modelScrollPercent = modelScrollable
+      ? Math.round(
+          (modelScroll.top /
+            Math.max(1, modelScroll.height - modelScroll.client)) *
+            100,
+        )
+      : 0;
     const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
     const optimizeLoading = optimizeStatus === "loading";
     const hasInput = input.trim().length > 0;
-    const showExpandToggle = composerExpanded || inputOverflow;
     const currentApproval =
       permissionModes.find((option) => option.id === permissionMode) ?? permissionModes[0];
     // 上下文用量（CR-371）：优先用服务端 usage（最近一次模型调用）；本地规划器
@@ -1135,36 +2465,26 @@ export default function ChatPage() {
       { key: "system", label: "系统提示词", color: "#6b7280", tokens: 1900 },
       { key: "skills", label: "技能", color: "#8b5cf6", tokens: 3600 },
     ];
-    const lastUsage = [...messages]
-      .reverse()
-      .find(
-        (message) =>
-          message.role === "assistant" &&
-          Boolean(message.usage) &&
-          (typeof message.usage?.total_tokens === "number" ||
-            typeof message.usage?.prompt_tokens === "number"),
-      )?.usage;
-    const promptTokens = Number(lastUsage?.prompt_tokens ?? 0) || 0;
-    const completionTokens = Number(lastUsage?.completion_tokens ?? 0) || 0;
-    const measuredTokens =
-      Number(lastUsage?.total_tokens ?? 0) || promptTokens + completionTokens;
     const contextWindow =
       assistantOptions?.context_window_tokens && assistantOptions.context_window_tokens > 0
         ? assistantOptions.context_window_tokens
-        : 128_000;
-    const contextRows = lastUsage
-      ? [
-          { key: "prompt", label: "最近一次输入（usage）", color: "#3b82f6", tokens: promptTokens },
-          { key: "completion", label: "最近一次输出（usage）", color: "#10b981", tokens: completionTokens },
-        ]
-      : estimatedRows;
-    const contextUsed = lastUsage
-      ? measuredTokens
-      : estimatedRows.reduce((sum, row) => sum + row.tokens, 0);
+        : 1_000_000;
+    // 始终使用「对话消息 / MCP 工具 / 工具定义 / 系统提示词 / 技能」的估算构成，
+    // 不再切换为“最近一次输入/输出 usage”视图。
+    const contextRows = estimatedRows;
+    const contextUsed = estimatedRows.reduce((sum, row) => sum + row.tokens, 0);
     const contextPct = Math.min(
       100,
-      Math.round((contextUsed / Math.max(1, contextWindow)) * 100),
+      (contextUsed / Math.max(1, contextWindow)) * 100,
     );
+    const contextPctLabel =
+      contextPct <= 0
+        ? "0"
+        : contextPct < 0.1
+          ? "<0.1"
+          : contextPct < 1
+            ? contextPct.toFixed(1)
+            : `${Math.round(contextPct)}`;
     const fmtTokens = (value: number) =>
       value >= 1_000_000
         ? `${(value / 1_000_000).toFixed(1)}M`
@@ -1172,35 +2492,14 @@ export default function ChatPage() {
           ? `${(value / 1000).toFixed(1)}K`
           : `${value}`;
     return (
-      <div className={`${extraClass} w-full`}>
+      <div className="w-full">
         <form
           onSubmit={(event) => {
             event.preventDefault();
             void send(input);
           }}
-          className={`relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20 ${
-            composerExpanded ? "flex min-h-0 flex-1 flex-col" : ""
-          }`}
+          className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
         >
-          {showExpandToggle ? (
-            <button
-              type="button"
-              onClick={() => setComposerExpanded((value) => !value)}
-              aria-label={composerExpanded ? "收起对话框" : "放大对话框"}
-              className="group absolute right-3 top-3 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
-            >
-              {composerExpanded ? (
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <path d="M6.2 9.8L2.8 13.2M2.8 13.2V9.8M2.8 13.2h3.4M9.8 6.2l3.4-3.4M13.2 2.8v3.4M13.2 2.8h-3.4" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <path d="M6.5 2.5h-4v4M9.5 13.5h4v-4M2.5 6.5l4-4M13.5 9.5l-4 4" />
-                </svg>
-              )}
-              <TooltipHint label={composerExpanded ? "收起" : "放大"} />
-            </button>
-          ) : null}
           <textarea
             ref={textareaRef}
             value={input}
@@ -1214,12 +2513,10 @@ export default function ChatPage() {
                 void send(input);
               }
             }}
-            rows={2}
+            rows={1}
             placeholder="在此输入内容…"
             style={{ outline: "none" }}
-            className={`block w-full resize-none bg-transparent px-4 pb-2 pt-3 text-base leading-7 text-ink outline-none placeholder:text-ink-muted ${
-              composerExpanded ? "min-h-0 flex-1" : "max-h-56"
-            } ${showExpandToggle ? "pr-12" : ""}`}
+            className="block w-full resize-none overflow-y-hidden bg-transparent px-4 pb-2 pt-2.5 text-sm leading-5 text-ink outline-none placeholder:text-ink-muted"
           />
           {optimizeError ? (
             <p role="alert" className="px-4 pb-1 text-xs leading-5 text-danger">
@@ -1256,7 +2553,8 @@ export default function ChatPage() {
                 className={`${TOOL_BTN} ${quickOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE}`}
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <path d="M9 1.8L3.6 9H7.2L7 14.2 12.4 7H8.8z" />
+                  <path d="M8 1.8l1.4 3.3 3.3 1.3-3.3 1.4L8 11.2 6.6 7.8 3.3 6.4l3.3-1.3z" />
+                  <path d="M12.5 9.5l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z" />
                 </svg>
                 {quickOpen ? null : <TooltipHint label="快捷操作" />}
               </button>
@@ -1277,6 +2575,9 @@ export default function ChatPage() {
                     aria-label="快捷操作"
                     className="absolute bottom-full left-0 z-30 mb-1.5 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card"
                   >
+                    <div className="px-2 pb-1 pt-0.5 text-[10px] text-ink-muted">
+                      快捷操作
+                    </div>
                     <div
                       className="relative"
                       onMouseEnter={() => {
@@ -1491,46 +2792,125 @@ export default function ChatPage() {
                     />
                     <div
                       role="listbox"
-                      className="absolute bottom-full right-0 z-30 mb-1.5 w-72 rounded-card border border-line bg-surface p-1.5 shadow-card"
+                      aria-label="选择模型"
+                      className="absolute bottom-full right-0 z-30 mb-1.5 w-60 max-w-[calc(100vw-1rem)] rounded-card border border-line bg-surface p-1.5 shadow-card"
                     >
-                      <div className="max-h-72 overflow-y-auto">
-                        {modelOptions.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="option"
-                            aria-selected={item.id === modelId}
-                            aria-disabled={!item.available}
-                            disabled={!item.available}
-                            title={item.reason || item.description}
-                            onClick={() => {
-                              void chooseModel(item.id);
-                              setModelOpen(false);
-                            }}
-                            className={`flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] disabled:cursor-not-allowed disabled:opacity-50 ${
-                              item.id === modelId ? "bg-[#f1f0ed]" : ""
-                            }`}
-                          >
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-ink">{item.name}</span>
-                              <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
-                                {item.available ? item.description : item.reason}
+                      <div className="relative">
+                        <div
+                          ref={modelListRef}
+                          className="model-menu-scroll max-h-[153px] space-y-[2px] overflow-y-auto pr-2.5"
+                        >
+                        {pickerModelOptions.map((item) => {
+                          const selected = item.id === selectedPickerModelId;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="option"
+                              aria-selected={selected}
+                              aria-disabled={!item.available}
+                              title={item.name}
+                              onClick={() => {
+                                if (!item.available) {
+                                  setModelOpen(false);
+                                  requestOpenModelSettings();
+                                  return;
+                                }
+                                void chooseModel(item.id);
+                                setModelOpen(false);
+                              }}
+                              className={`flex h-[29px] w-full items-center gap-2 rounded-control px-2.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
+                                selected ? "bg-[#f1f0ed]" : ""
+                              }`}
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-1.5">
+                                  <span className="truncate text-[13px] text-ink">
+                                    {item.name}
+                                  </span>
+                                  {item.badge ? (
+                                    <span className="rounded-full bg-[#eef5ff] px-1.5 py-0.5 text-[9px] font-medium leading-none text-[#2f6fed]">
+                                      {item.badge}
+                                    </span>
+                                  ) : null}
+                                </span>
                               </span>
-                            </span>
-                            {item.id === modelId ? (
-                              <span className="text-xs text-ink">✓</span>
-                            ) : (
-                              <span className="w-[11px]" />
-                            )}
-                          </button>
-                        ))}
+                              {selected ? (
+                                <span className="text-xs text-ink">✓</span>
+                              ) : (
+                                <span className="w-3 shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                        </div>
+                        {modelScrollable ? (
+                          <div
+                            role="scrollbar"
+                            aria-orientation="vertical"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={modelScrollPercent}
+                            onPointerDown={(event) => {
+                              const list = modelListRef.current;
+                              if (!list) return;
+                              event.preventDefault();
+                              const track = event.currentTarget;
+                              const rect = track.getBoundingClientRect();
+                              const moveTo = (clientY: number) => {
+                                const ratio = Math.min(
+                                  1,
+                                  Math.max(
+                                    0,
+                                    (clientY - rect.top - modelThumbHeight / 2) /
+                                      Math.max(1, rect.height - modelThumbHeight),
+                                  ),
+                                );
+                                list.scrollTop =
+                                  ratio *
+                                  Math.max(0, list.scrollHeight - list.clientHeight);
+                              };
+                              track.setPointerCapture(event.pointerId);
+                              moveTo(event.clientY);
+                              const onMove = (moveEvent: PointerEvent) =>
+                                moveTo(moveEvent.clientY);
+                              const onUp = () => {
+                                track.removeEventListener("pointermove", onMove);
+                                track.removeEventListener("pointerup", onUp);
+                              };
+                              track.addEventListener("pointermove", onMove);
+                              track.addEventListener("pointerup", onUp);
+                            }}
+                            className="absolute bottom-1 right-0 top-1 w-2 cursor-pointer touch-none select-none rounded-full bg-[#f1f0ed]"
+                          >
+                            <div
+                              className="absolute left-0 top-0 w-2 rounded-full bg-[#a9a59e] transition-colors duration-150 hover:bg-[#7f7b74]"
+                              style={{
+                                height: `${modelThumbHeight}px`,
+                                transform: `translateY(${modelThumbTop}px)`,
+                              }}
+                            />
+                          </div>
+                        ) : null}
                       </div>
-                      <p className="px-2 pb-1 pt-1 text-xs leading-relaxed text-ink-muted">
-                        可选模型由服务端配置；自定义模型需由管理员在服务端配置
-                        IDCA_LLM_*，不再在浏览器保存 API Key。
-                      </p>
+                      <div className="mt-1 border-t border-line pt-1">
+                        <button
+                          type="button"
+                          aria-label="配置自定义模型"
+                          onClick={() => {
+                            setModelOpen(false);
+                            requestOpenModelSettings();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                        >
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                            <path d="M10.8 2.8l2.4 2.4-7.2 7.2H3.6V10z" />
+                          </svg>
+                          配置自定义模型
+                        </button>
+                      </div>
                       {preferenceError ? (
-                        <p role="alert" className="px-2 pb-1 text-xs text-danger">
+                        <p role="alert" className="px-2 pb-1 pt-1 text-xs text-danger">
                           {preferenceError}
                         </p>
                       ) : null}
@@ -1609,20 +2989,86 @@ export default function ChatPage() {
 
         {/* 灰条在白卡下方（被白卡下沿叠压）：选择项目 / 默认权限。不设 z-index/层叠上下文，弹层才能盖过白卡 */}
         <div className="relative -mt-2.5 mx-auto flex w-[94%] items-center gap-4 rounded-b-[16px] bg-[#f3f2ef] px-4 pb-2.5 pt-4">
-          <button
-            type="button"
-            onClick={() => void pickFolder()}
-            className="group relative flex max-w-[55%] select-none items-center gap-1.5 text-xs text-ink-muted transition-colors duration-150 hover:text-ink"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-              <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
-            </svg>
-            <span className="truncate">{projectName || "选择项目"}</span>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" />
-            </svg>
-            <TooltipHint label="选择本地文件夹作为项目" />
-          </button>
+          <div className="relative max-w-[55%]">
+            <button
+              type="button"
+              onClick={() => {
+                setProjectMenuOpen((value) => !value);
+                setApprovalOpen(false);
+                setModelOpen(false);
+                setQuickOpen(false);
+                setContextOpen(false);
+              }}
+              aria-haspopup="menu"
+              aria-expanded={projectMenuOpen}
+              className={`group relative flex max-w-full select-none items-center gap-1.5 text-xs transition-colors duration-150 ${
+                projectMenuOpen ? "text-ink" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
+              </svg>
+              <span className="truncate">{projectName || "选择项目"}</span>
+            </button>
+            {projectMenuOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setProjectMenuOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="menu"
+                  aria-label="选择项目"
+                  className="absolute bottom-full left-0 z-30 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-1.5 shadow-card"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProjectMenuOpen(false);
+                      void pickFolder();
+                    }}
+                    className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                      <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
+                    </svg>
+                    <span className="min-w-0 flex-1">
+                      <span className="block">选择本地文件夹作为项目…</span>
+                      <span className="mt-0.5 block whitespace-nowrap text-[11px] leading-[1.5] text-ink-muted">
+                        直接使用该文件夹，不移动位置
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProjectMenuOpen(false);
+                      requestNewProject();
+                    }}
+                    className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                      <path d="M8 3v10M3 8h10" />
+                    </svg>
+                    <span className="min-w-0 flex-1">
+                      <span className="block">新建项目（不选择文件夹）</span>
+                      <span className="mt-0.5 block whitespace-nowrap text-[11px] leading-[1.5] text-ink-muted">
+                        保存在 Agent 程序的项目目录
+                      </span>
+                    </span>
+                  </button>
+                  {projectError ? (
+                    <p role="alert" className="px-2 pb-1 pt-1 text-[11px] leading-relaxed text-danger">
+                      {projectError}
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+          </div>
           {/* 底部权限（CR-359）：四档菜单；选择后底栏文字同步为所选名称；完全权限需二次确认 */}
           <div className="relative">
             <button
@@ -1667,29 +3113,29 @@ export default function ChatPage() {
                         aria-selected={selected}
                         title={option.effect || option.desc}
                         onClick={() => void chooseApproval(option)}
-                        className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[14px] leading-5 text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        className="flex w-full items-start gap-2 rounded-control px-2 py-1 text-left text-[12px] leading-[1.45] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
                       >
                         <ApprovalIcon
                           name={option.icon}
-                          className={`mt-0.5 h-[15px] w-[15px] shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
+                          className={`mt-0.5 h-[13px] w-[13px] shrink-0 ${option.warn ? "text-[#b45309]" : "text-ink"}`}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block">{option.label}</span>
-                          <span className="mt-0.5 block text-[13px] leading-[1.55] text-ink-muted">
+                          <span className="mt-0.5 block text-[11px] leading-[1.5] text-ink-muted">
                             {option.desc}
                           </span>
                         </span>
                         {option.exp ? (
-                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-[11px] leading-none text-ink-muted">
+                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-[10px] leading-none text-ink-muted">
                             EXP
                           </span>
                         ) : null}
                         {selected ? (
-                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0 text-ink" aria-hidden="true">
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 shrink-0 text-ink" aria-hidden="true">
                             <path d="M3.2 8.4l3.1 3.1 6.5-7" />
                           </svg>
                         ) : (
-                          <span className="w-3.5" />
+                          <span className="w-3" />
                         )}
                       </button>
                     );
@@ -1735,7 +3181,7 @@ export default function ChatPage() {
                 setModelOpen(false);
                 setQuickOpen(false);
               }}
-              aria-label={`上下文使用情况（已用 ${contextPct}%）`}
+              aria-label={`上下文使用情况（已用 ${contextPctLabel}%）`}
               aria-expanded={contextOpen}
               className={`flex select-none items-center gap-1.5 text-xs transition-colors duration-150 hover:text-ink ${
                 contextOpen ? "text-ink" : "text-ink-muted"
@@ -1754,7 +3200,7 @@ export default function ChatPage() {
                   strokeDasharray={`${(2 * Math.PI * 5.5 * contextPct) / 100} ${2 * Math.PI * 5.5}`}
                 />
               </svg>
-              <span className="font-mono">{contextPct}%</span>
+              <span className="font-mono">{contextPctLabel}%</span>
             </button>
             {contextOpen ? (
               <>
@@ -1766,27 +3212,24 @@ export default function ChatPage() {
                 <div
                   role="dialog"
                   aria-label="上下文使用情况"
-                  style={{ left: contextPanelOffset, zoom: 0.8 }}
+                  style={{ left: contextPanelOffset / 0.8, zoom: 0.8 }}
                   className="absolute bottom-full z-30 mb-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-4 shadow-card"
                 >
                   <div className="flex items-baseline justify-between gap-4">
                     <span className="text-sm text-ink">上下文已用</span>
                     <span className="font-mono text-[28px] font-medium leading-none tracking-tight text-ink">
-                      {contextPct}%
+                      {contextPctLabel}%
                     </span>
                   </div>
                   <div className="mt-2.5 flex items-baseline justify-between gap-4">
                     <span className="text-xs text-ink-muted">已用 / 上下文窗口</span>
                     <span className="font-mono text-sm text-ink">
-                      {lastUsage ? "" : "~"}
-                      {fmtTokens(contextUsed)}
+                      ~{fmtTokens(contextUsed)}
                       <span className="text-ink-muted"> / {fmtTokens(contextWindow)}</span>
                     </span>
                   </div>
                   <p className="mt-1.5 text-xs text-ink-muted">
-                    {lastUsage
-                      ? "来自最近一次模型调用的服务端 usage"
-                      : "估算值（未获得服务端 usage）"}
+                    估算值（未获得服务端 usage）
                   </p>
                   <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-[#eceae6]">
                     {contextRows.map((row) => (
@@ -1808,8 +3251,7 @@ export default function ChatPage() {
                         />
                         <span className="flex-1 leading-relaxed">{row.label}</span>
                         <span className="shrink-0 font-mono text-xs text-ink-muted">
-                          {lastUsage ? "" : "~"}
-                          {fmtTokens(row.tokens)}
+                          ~{fmtTokens(row.tokens)}
                         </span>
                       </div>
                     ))}
@@ -1817,8 +3259,7 @@ export default function ChatPage() {
                       <span className="h-2.5 w-2.5 shrink-0 rounded-[4px] bg-[#eceae6]" />
                       <span className="flex-1">剩余空间</span>
                       <span className="shrink-0 font-mono text-xs">
-                        {lastUsage ? "" : "~"}
-                        {fmtTokens(Math.max(0, contextWindow - contextUsed))}
+                        ~{fmtTokens(Math.max(0, contextWindow - contextUsed))}
                       </span>
                     </div>
                   </div>
@@ -1838,7 +3279,7 @@ export default function ChatPage() {
               role="dialog"
               aria-modal="true"
               aria-label="启用完全权限"
-              className="w-full max-w-sm rounded-card border border-line bg-surface p-5 shadow-card"
+              className="w-full max-w-lg rounded-card border border-line bg-surface p-5 shadow-card"
               onClick={(event) => event.stopPropagation()}
             >
               <h2 className="font-serif text-base text-ink">启用「完全权限」档位？</h2>
@@ -1846,8 +3287,8 @@ export default function ChatPage() {
                 当前版本尚未提供文件、shell 或联网写工具。选择「完全权限」不会解锁任何额外能力：已注册工具仍全部是只读的，并继续通过服务端权限码校验。
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-muted">
-                <li>这个档位会保存为你的服务端运行配置，后续接入写工具时才会生效。</li>
-                <li>可随时在底部权限菜单改回「仅可查看」或「工作区内修改」。</li>
+                <li className="whitespace-nowrap">这个档位会保存为你的服务端运行配置，后续接入写工具时才会生效。</li>
+                <li className="whitespace-nowrap">可随时在底部权限菜单改回「仅可查看」或「工作区内修改」。</li>
               </ul>
               <div className="mt-4 flex justify-end gap-2">
                 <button
@@ -1869,22 +3310,73 @@ export default function ChatPage() {
           </div>
         ) : null}
 
+        {artifactGlobalPreview && artifactPreview ? (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/35 p-4"
+            onClick={closeArtifactPreview}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="全局预览产出文件"
+              className="flex h-[92dvh] w-full max-w-6xl flex-col overflow-hidden rounded-card border border-line bg-white shadow-card"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                      style={{ backgroundColor: artifactAccentColor(artifactPreview) }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{artifactPreview.title || artifactPreview.name}</span>
+                  </div>
+                  {artifactPreview.path ? (
+                    <div className="mt-0.5 break-all text-[11px] text-ink-muted">
+                      {artifactPreview.path}
+                    </div>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {artifactPreview.path ? (
+                    <button
+                      type="button"
+                      onClick={() => void openArtifactWithDefault(artifactPreview)}
+                      className="h-8 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                    >
+                      用本机阅读器打开
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setArtifactGlobalPreview(false)}
+                    title="返回右侧预览"
+                    className="h-8 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                  >
+                    收起全局预览
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeArtifactPreview}
+                    aria-label="关闭产出预览"
+                    className="flex h-8 w-8 items-center justify-center rounded-control text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
+                      <path d="M4 4l8 8M12 4l-8 8" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto bg-[#fbfbfa] p-5">
+                <ArtifactPreviewBody artifact={artifactPreview} onOpenDefault={openArtifactWithDefault} />
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <input ref={dirInputRef} type="file" className="hidden" onChange={onDirPicked} />
         <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onFilesPicked} />
-      </div>
-    );
-  }
-
-  if (composerExpanded) {
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-paper px-4 py-4 sm:px-8 sm:py-6">
-        <div className="mx-auto flex min-h-0 w-full max-w-[1100px] flex-1 flex-col">
-          <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
-            <span className="text-sm text-ink">全屏编辑</span>
-            <span className="text-xs text-ink-muted">Esc 收起</span>
-          </div>
-          {composer("flex min-h-0 flex-1 flex-col")}
-        </div>
       </div>
     );
   }
@@ -1917,118 +3409,87 @@ export default function ChatPage() {
     (message) => message.role === "user" && message.text.trim().length > 0,
   );
 
+  const previewOpen = Boolean(artifactPreview && !artifactPanelCollapsed);
+  const previewArtifactKind = artifactPreview
+    ? artifactPreviewKind(artifactPreview)
+    : "";
+  const canEditPreview = Boolean(
+    artifactPreview?.path &&
+      ["markdown", "html", "text"].includes(previewArtifactKind),
+  );
+  const canReloadPreview = Boolean(
+    previewArtifactKind && ["html", "pdf", "image"].includes(previewArtifactKind),
+  );
+  const previewOpenLabel =
+    previewArtifactKind === "html" ? "在浏览器中打开" : "用本机应用打开";
+
   return (
-    <AppShell active="chat">
-      <div className="mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full max-w-[760px] flex-col lg:h-[calc(100dvh-92px)]">
+    <AppShell active="chat" isNewChat={!started}>
+      <div className={`mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full ${previewOpen ? "max-w-none lg:gap-4" : "max-w-[760px]"} lg:h-[calc(100dvh-92px)]`}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!started ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-4 pt-2">
-            <h1 className="select-none text-center text-[38px] font-medium leading-tight tracking-[-0.01em] text-ink">
+            <h1 className="select-none text-center text-[30px] font-medium leading-tight tracking-[-0.01em] text-ink">
               今天我们要创造什么？
             </h1>
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1">
-            <div ref={messagesListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto py-1 pr-8">
+            <div ref={messagesListRef} className="chat-scroll-hidden min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pl-0 pr-16 pt-1">
             {messages.map((message) =>
               message.role === "user" ? (
-                <div
-                  key={message.id}
-                  data-message-id={message.id}
-                  data-message-role="user"
-                  className="flex justify-end"
-                >
-                  <div className="chat-message-text max-w-[560px] rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
-                    {message.text}
-                  </div>
-                </div>
+                <UserMessageBubble key={message.id} message={message} />
               ) : (
                 <div
                   key={message.id}
-                  className="max-w-[620px] rounded-card border border-line bg-surface px-4 py-3 shadow-card"
+                  data-message-id={message.id}
+                  data-message-role="assistant"
+                  className="max-w-[620px]"
                   aria-live="polite"
                 >
-                  <div className="flex items-center gap-2 select-none text-xs text-ink-muted">
-                    <span>IDCA 合规助手</span>
-                    {message.streaming ? (
+                  {message.streaming ? (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
                       <span className="inline-flex items-center gap-1 text-[#3567d2]">
                         <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                         正在执行
                       </span>
-                    ) : null}
-                  </div>
-                  {message.trace && message.trace.length > 0 ? (
-                    <div className="mt-3 rounded-control border border-line bg-[#faf9f7] px-3 py-2">
-                      <div className="select-none text-xs text-ink-muted">执行过程</div>
-                      <ol className="mt-2 space-y-2">
-                        {message.trace.map((step) =>
-                          step.kind === "thinking" ? (
-                            <li
-                              key={step.id}
-                              className="flex gap-2 text-xs leading-relaxed text-ink-muted"
-                            >
-                              <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#a8a29e]" />
-                              <span className="min-w-0">{step.text}</span>
-                            </li>
-                          ) : (
-                            <li key={step.id} className="flex gap-2">
-                              <svg
-                                viewBox="0 0 16 16"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted"
-                                aria-hidden="true"
-                              >
-                                <path d="M6.2 4.2L2.6 8l3.6 3.8M9.8 4.2L13.4 8l-3.6 3.8" />
-                              </svg>
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink">
-                                  <span>{step.title || step.name}</span>
-                                  <span className="font-mono text-ink-muted">{step.name}</span>
-                                  <span
-                                    className={
-                                      step.status === "error"
-                                        ? "text-danger"
-                                        : step.status === "running"
-                                          ? "text-[#3567d2]"
-                                          : "text-ink-muted"
-                                    }
-                                  >
-                                    {step.status === "running"
-                                      ? "调用中…"
-                                      : step.status === "error"
-                                        ? "失败"
-                                        : "完成"}
-                                  </span>
-                                </div>
-                                {step.input ? (
-                                  <div className="mt-0.5 break-all font-mono text-xs text-ink-muted">
-                                    {step.input}
-                                  </div>
-                                ) : null}
-                                {step.summary ? (
-                                  <div className="mt-0.5 break-words text-xs leading-relaxed text-ink-muted">
-                                    {step.summary}
-                                  </div>
-                                ) : null}
-                              </div>
-                            </li>
-                          ),
-                        )}
-                      </ol>
+                      {message.estimate ? (
+                        <span className="text-[11px] text-ink-muted">
+                          预计约 {formatRunTokens(message.estimate.tokens)} tokens · 约 {formatRunDuration((message.estimate.seconds || 0) * 1000) || "<1s"}
+                        </span>
+                      ) : null}
                     </div>
                   ) : null}
-                  {message.reply?.title ? (
+                  {message.streaming ||
+                  (message.trace && message.trace.length > 0) ? (
+                    <AssistantProcess
+                      steps={message.trace ?? []}
+                      streaming={message.streaming}
+                      answerStarted={
+                        Boolean((message.text ?? "").trim()) &&
+                        !(message.trace ?? []).some(
+                          (step) =>
+                            step.kind === "tool" && step.status === "running",
+                        )
+                      }
+                    />
+                  ) : null}
+                  {visibleReplyTitle(message.reply?.title) ? (
                     <div className="mt-3 font-serif text-base text-ink">
-                      {message.reply.title}
+                      {visibleReplyTitle(message.reply?.title)}
                     </div>
                   ) : null}
                   {(message.reply?.body ?? message.text) ? (
-                    <p className="chat-message-text mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-ink-muted">
-                      {message.reply?.body ?? message.text}
-                    </p>
+                    <div className="assistant-markdown mt-1 break-words text-ink">
+                      <KnowledgeMarkdown
+                        content={stripDecorativeEmoji(
+                          message.reply?.body ?? message.text ?? "",
+                        )}
+                        headingBase={2}
+                        idPrefix={`assistant-${message.id}`}
+                        linkOpenMode={uiPrefs?.link_open_mode ?? "new_tab"}
+                      />
+                    </div>
                   ) : message.streaming ? (
                     <p className="mt-2 text-xs text-ink-muted">正在等待助手响应…</p>
                   ) : null}
@@ -2056,12 +3517,34 @@ export default function ChatPage() {
                       ))}
                     </div>
                   ) : null}
+                  {!message.streaming && !message.error && (message.reply || message.text) ? (
+                    <AssistantMessageFooter
+                      message={message}
+                      onPreviewArtifact={openArtifactPreview}
+                    />
+                  ) : null}
                 </div>
               ),
             )}
             </div>
+            {chatScrollUi.scrollable ? (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute bottom-2 right-1 top-2 z-10 w-[5px] transition-opacity duration-300 ${
+                  chatScrollVisible ? "opacity-100" : "opacity-0"
+                }`}
+              >
+                <div
+                  className="absolute left-0 w-[5px] rounded-full bg-[#c7c2ba]/80"
+                  style={{
+                    height: `${chatScrollUi.height}px`,
+                    transform: `translateY(${chatScrollUi.top}px)`,
+                  }}
+                />
+              </div>
+            ) : null}
             {userMessages.length > 0 ? (
-              <div className="group absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 md:block">
+              <div className="absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 md:block">
                 <div
                   role="navigation"
                   aria-label="对话位置导航"
@@ -2070,65 +3553,266 @@ export default function ChatPage() {
                   {userMessages.map((message, index) => {
                     const active = activeMessageId === message.id;
                     const label = `跳转到第 ${index + 1} 条提问`;
+                    const question = message.text.trim();
                     return (
-                      <button
-                        key={message.id}
-                        type="button"
-                        onClick={() => jumpToMessage(message.id)}
-                        aria-label={label}
-                        aria-current={active ? "true" : undefined}
-                        title={label}
-                        className="flex h-3.5 w-7 items-center justify-end rounded-full px-1"
-                      >
-                        <span
-                          className={`block h-[2px] rounded-full transition-all duration-200 ${
-                            active
-                              ? "w-5 bg-ink"
-                              : "w-2.5 bg-[#d5d1ca] group-hover:bg-[#b6b1a9]"
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="invisible absolute right-full top-1/2 w-[360px] max-w-[calc(100vw-2rem)] -translate-y-1/2 rounded-card border border-line bg-surface p-2 opacity-0 shadow-card transition-[opacity,visibility] duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-                  <div className="max-h-[340px] overflow-y-auto">
-                    {userMessages.map((message, index) => {
-                      const active = activeMessageId === message.id;
-                      const snippet = message.text.replace(/\s+/g, " ").trim();
-                      return (
+                      <div key={message.id} className="group/jump relative flex justify-end">
                         <button
-                          key={message.id}
                           type="button"
-                          onClick={() => jumpToMessage(message.id)}
-                          aria-label={`跳转到第 ${index + 1} 条提问：${snippet.slice(0, 50)}`}
+                          onClick={(event) => {
+                            jumpToMessage(message.id);
+                            // 鼠标点击后主动失焦：离开悬停后不再保留提示，避免与下一条提示重叠。
+                            if (event.detail > 0) event.currentTarget.blur();
+                          }}
+                          onMouseEnter={(event) => {
+                            placeQuickJumpTip(event.currentTarget);
+                          }}
+                          onFocus={(event) => {
+                            placeQuickJumpTip(event.currentTarget);
+                          }}
+                          aria-label={label}
                           aria-current={active ? "true" : undefined}
-                          className={`flex w-full items-center gap-3 rounded-control px-3 py-2 text-right transition-colors duration-150 ${
-                            active ? "bg-[#f1f0ed]" : "hover:bg-[#f5f5f4]"
-                          }`}
+                          title={label}
+                          data-quick-jump-rail="true"
+                          className="flex h-3.5 w-7 items-center justify-end rounded-full px-1"
                         >
                           <span
-                            className={`min-w-0 flex-1 truncate text-[15px] ${
-                              active ? "font-semibold text-ink" : "text-ink-muted"
-                            }`}
-                          >
-                            {snippet}
-                          </span>
-                          <span
-                            className={`h-[2px] shrink-0 rounded-full transition-all duration-150 ${
-                              active ? "w-5 bg-ink" : "w-2.5 bg-[#d5d1ca]"
+                            className={`block h-[2px] rounded-full transition-all duration-200 ${
+                              active
+                                ? "w-5 bg-ink"
+                                : "w-2.5 bg-[#d5d1ca] group-hover/jump:bg-[#b6b1a9]"
                             }`}
                           />
                         </button>
-                      );
-                    })}
-                  </div>
+                        <div
+                          role="tooltip"
+                          data-quick-jump-tooltip="true"
+                          data-tip-side={quickJumpTip.side}
+                          style={{ maxWidth: quickJumpTip.maxWidth }}
+                          className={`pointer-events-none invisible absolute top-1/2 z-30 max-h-[180px] w-max -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-white px-3 py-2 text-left text-xs leading-6 text-ink opacity-0 shadow-card transition-opacity duration-150 group-hover/jump:visible group-hover/jump:pointer-events-auto group-hover/jump:opacity-100 ${
+                            quickJumpTip.side === "right"
+                              ? "left-full ml-2"
+                              : "right-full mr-2"
+                          }`}
+                        >
+                          <span className="block whitespace-pre-wrap break-words">
+                            {question}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
           </div>
         )}
-        <div className="shrink-0 pb-1">{composer("")}</div>
+          <div className="shrink-0 pb-1">{composer()}</div>
+        </div>
+        {artifactPreview ? (
+          artifactPanelCollapsed ? (
+            <div className="fixed right-3 top-1/3 z-40 flex -translate-y-1/2 flex-col gap-1 rounded-full border border-line bg-white p-1 shadow-card">
+              <button
+                type="button"
+                onClick={() => setArtifactPanelCollapsed(false)}
+                aria-label="展开预览"
+                title="展开预览"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M6 3H3v10h3M9 5l3 3-3 3M12 8H6" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => setArtifactGlobalPreview(true)}
+                aria-label="全局预览"
+                title="全局预览"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M6 3H3v3M10 3h3v3M6 13H3v-3M10 13h3v-3" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={closeArtifactPreview}
+                aria-label="关闭预览"
+                title="关闭预览"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
+            </div>
+          ) : (
+            <aside
+              aria-label="产出预览"
+              className="group fixed bottom-4 right-4 top-20 z-40 flex w-[min(420px,calc(100vw-2rem))] min-h-0 flex-col overflow-hidden rounded-card border border-line bg-white shadow-card lg:relative lg:inset-auto lg:z-auto lg:w-[340px] lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:border-line lg:bg-transparent lg:shadow-none xl:w-[420px]"
+            >
+              <div className="absolute right-2 top-2 z-30 flex items-center gap-0.5 rounded-full border border-line bg-surface/95 p-0.5 shadow-sm backdrop-blur">
+                {artifactEditing ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void saveArtifactEditing()}
+                      disabled={artifactEditBusy}
+                      aria-label="保存文档"
+                      title="保存（Ctrl+S）"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink disabled:opacity-40"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                        <path d="M3.2 8.4l3.1 3.1 6.5-7" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelArtifactEditing}
+                      disabled={artifactEditBusy}
+                      aria-label="取消编辑"
+                      title="取消编辑"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink disabled:opacity-40"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                      </svg>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {canEditPreview ? (
+                      <button
+                        type="button"
+                        onClick={() => void startArtifactEditing()}
+                        aria-label="编辑文档"
+                        title="编辑文档"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                          <path d="M10.8 2.8l2.4 2.4-7.2 7.2H3.6V10z" />
+                        </svg>
+                      </button>
+                    ) : null}
+                    {canReloadPreview ? (
+                      <button
+                        type="button"
+                        onClick={() => setArtifactReloadNonce((value) => value + 1)}
+                        aria-label="刷新预览"
+                        title="刷新预览"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                          <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.8v3.4h-3.4" />
+                        </svg>
+                      </button>
+                    ) : null}
+                    {artifactPreview.path ? (
+                      <button
+                        type="button"
+                        onClick={() => void openArtifactWithDefault(artifactPreview)}
+                        aria-label={previewOpenLabel}
+                        title={previewOpenLabel}
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                          <path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" />
+                        </svg>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setArtifactGlobalPreview(true)}
+                      aria-label="全局预览"
+                      title="全局预览"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                        <path d="M6 3H3v3M10 3h3v3M6 13H3v-3M10 13h3v-3" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeArtifactPreview}
+                      aria-label="关闭预览"
+                      title="关闭预览"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArtifactPanelCollapsed(true)}
+                      aria-label="收起预览"
+                      title="收起预览"
+                      className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-full border-l border-line text-ink-muted transition-colors duration-150 hover:bg-paper hover:text-ink"
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                        <path d="M5 3l5 5-5 5" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+              </div>
+              {artifactEditing ? (
+                <div className="flex min-h-0 flex-1 flex-col">
+                  {artifactEditError ? (
+                    <p
+                      role="alert"
+                      className="mx-4 mt-12 rounded-control border border-danger/25 bg-danger/5 px-3 py-2 text-xs leading-6 text-danger"
+                    >
+                      {artifactEditError}
+                    </p>
+                  ) : null}
+                  <textarea
+                    autoFocus
+                    value={artifactEditText}
+                    onChange={(event) => setArtifactEditText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                        event.preventDefault();
+                        void saveArtifactEditing();
+                      }
+                    }}
+                    spellCheck={false}
+                    aria-label="编辑文档内容"
+                    className="min-h-0 w-full flex-1 resize-none bg-transparent px-4 pb-4 pt-12 font-mono text-[13px] leading-6 text-ink outline-none"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div
+                    ref={previewScrollRef}
+                    className="chat-scroll-hidden min-h-0 flex-1 overflow-auto bg-transparent"
+                  >
+                    <ArtifactPreviewBody
+                      key={`${artifactPreview.path || artifactPreview.name || "artifact"}-${artifactReloadNonce}`}
+                      artifact={artifactPreview}
+                      onOpenDefault={openArtifactWithDefault}
+                    />
+                  </div>
+                  {previewScrollUi.scrollable ? (
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute bottom-2 right-1 top-2 z-10 w-[5px] transition-opacity duration-300 ${
+                        previewScrollVisible ? "opacity-100" : "opacity-0"
+                      }`}
+                    >
+                      <div
+                        className="absolute left-0 w-[5px] rounded-full bg-[#c7c2ba]/80"
+                        style={{
+                          height: `${previewScrollUi.height}px`,
+                          transform: `translateY(${previewScrollUi.top}px)`,
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </aside>
+          )
+        ) : null}
       </div>
     </AppShell>
   );

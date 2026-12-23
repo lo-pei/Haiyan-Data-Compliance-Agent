@@ -1344,9 +1344,6 @@ export default function ReportSettingsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">平台设置</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            报告抬头、附件上限、自动会签人与分级矩阵按租户生效；报告配置保存后立即对导出生效，矩阵切换后新导入或同步的字段按新口径识别。
-          </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">
           {saved?.updated_at

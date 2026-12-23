@@ -27,13 +27,13 @@
   --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
 
-  /* 字号参考 WorkBuddy（CR-386）：辅助 15、正文 17、标题 26/32（原 14/16/24/28） */
-  --text-xs: 15px;
-  --text-sm: 17px;
-  --text-base: 17px;
-  --text-lg: 19px;
-  --text-xl: 26px;
-  --text-2xl: 32px;
+  /* 字号回收（CR-403）：阅读正文 13px 与侧栏基准一致，整体回到紧凑尺度。 */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 22px;
+  --text-2xl: 26px;
 }
 
 /* WorkBuddy 配色（CR-330）：冷浅灰蓝底 + 藏蓝主色 + 金色点缀；语义色与主色分离 */
@@ -68,7 +68,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 17px;
+  font-size: 14px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
 }
@@ -81,8 +81,8 @@ html {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -90,7 +90,7 @@ html {
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   border-radius: 999px;
   background-color: rgba(123, 130, 138, 0.42);
   background-clip: padding-box;
@@ -106,6 +106,15 @@ html {
 
 /* CR-401：Electron 无边框窗口可拖动区域（仅网页顶栏空白处/品牌文字），
    所有按钮、链接、菜单恢复可点击；普通浏览器忽略 -webkit-app-region。 */
+/* Electron 无边框窗口的自定义窗口按钮：首屏通过 preload 写入的标记立即显示，
+   普通浏览器中始终隐藏；不再等待 React 水合 / isDesktopWindow 状态。 */
+.electron-window-controls {
+  display: none !important;
+}
+html[data-idca-electron="true"] .electron-window-controls {
+  display: flex !important;
+}
+
 .app-drag-region {
   -webkit-app-region: drag;
 }
@@ -129,6 +138,24 @@ a:focus-visible,
 [role="button"]:focus-visible,
 [role="option"]:focus-visible {
   outline: none;
+}
+
+/* 快捷跳转提示：仅悬停或键盘 focus-visible 时出现；鼠标点击后的焦点不会让提示常驻，
+   避免已点击提示与下一条悬停提示重叠。 */
+[data-quick-jump-rail]:focus-visible + [data-quick-jump-tooltip] {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* 设置内表单：只保留浅色单边框，避免全局 focus-visible 轮廓与输入框边框叠成双层。 */
+[data-account-settings]
+  :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus-visible {
+  outline: none;
+}
+
+[data-account-settings]
+  :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus {
+  border-color: #b8b3ab;
 }
 
 /* 交互组件的文字默认不可选中（CR-335）：避免双击按钮/侧栏文字弹出翻译、搜索浮层；正文与引文保持可选中 */
@@ -182,6 +209,13 @@ a:focus-visible,
   z-index: 100;
   overflow: hidden;
   background: #05070a;
+  /* 动画 5s：约 3.9s 冲白后保持白色，4.2s 起淡出直接露出主页面。 */
+  animation: app-boot-splash-out 800ms ease 4200ms forwards;
+}
+@keyframes app-boot-splash-out {
+  to {
+    opacity: 0;
+  }
 }
 .app-boot-splash iframe {
   display: block;
@@ -200,94 +234,308 @@ a:focus-visible,
 
 html[data-program-closing="true"] {
   overflow: hidden;
+  background: #000;
+}
+
+html[data-program-closing="true"] body {
+  background: #000;
 }
 
 html[data-program-closing="true"] #idca-page-root {
-  transform-origin: center center;
+  transform-origin: 50% 50%;
   overflow: hidden;
   pointer-events: none;
-  animation: program-page-condense 380ms cubic-bezier(0.55, 0, 0.85, 0.36) forwards;
+  will-change: transform, filter, opacity, border-radius;
+  backface-visibility: hidden;
+  animation: program-page-warp 1100ms cubic-bezier(0.32, 0.02, 0.2, 1) forwards;
 }
 
-@keyframes program-page-condense {
+/* 整页不是缩小成一块白板，而是被黑洞引力拉扯：透视、旋转、斜切、压缩并暗下去。 */
+@keyframes program-page-warp {
   0% {
-    transform: scale(1);
+    transform: perspective(1400px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) skewX(0deg) skewY(0deg) scale(1);
+    filter: brightness(1) saturate(1) blur(0px);
     border-radius: 0;
-    filter: brightness(1);
+    opacity: 1;
+    background-color: var(--paper);
   }
-  55% {
-    border-radius: 36px;
+  25% {
+    transform: perspective(1200px) rotateX(7deg) rotateY(-6deg) rotateZ(1.5deg) skewX(-4deg) skewY(1deg) scale(0.95);
+    filter: brightness(0.86) saturate(0.85) blur(0.3px);
+    border-radius: 28px;
+    opacity: 1;
+    background-color: var(--paper);
+  }
+  52% {
+    transform: perspective(980px) rotateX(17deg) rotateY(-15deg) rotateZ(5deg) skewX(-11deg) skewY(4deg) scale(0.76);
+    filter: brightness(0.6) saturate(0.6) blur(1.1px);
+    border-radius: 84px;
+    opacity: 0.95;
+    background-color: #1d222a;
+  }
+  76% {
+    transform: perspective(760px) rotateX(31deg) rotateY(-26deg) rotateZ(11deg) skewX(-19deg) skewY(8deg) scale(0.42);
+    filter: brightness(0.3) saturate(0.35) blur(2px);
+    border-radius: 50%;
+    opacity: 0.7;
+    background-color: #070a0f;
   }
   100% {
-    transform: scale(0.012);
+    transform: perspective(620px) rotateX(46deg) rotateY(-38deg) rotateZ(18deg) skewX(-26deg) skewY(12deg) scale(0.03);
+    filter: brightness(0) saturate(0) blur(4px);
     border-radius: 50%;
-    filter: brightness(0);
+    opacity: 0;
+    background-color: #000;
   }
 }
 
-.app-closing-dot {
+/* 暗场帷幕：压掉页面白色底，只留下被拉扯的页面与中心黑洞。 */
+.app-closing-veil {
   position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 109;
-  width: 68px;
-  height: 68px;
-  margin: -34px 0 0 -34px;
-  border-radius: 50%;
-  background: #050505;
+  inset: 0;
+  z-index: 108;
   pointer-events: none;
-  opacity: 0;
-  animation: program-dot-in 380ms cubic-bezier(0.55, 0, 0.85, 0.36) forwards;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 0, 0, 0.04) 0%,
+    rgba(0, 0, 0, 0.24) 26%,
+    rgba(0, 0, 0, 0.72) 58%,
+    rgba(0, 0, 0, 0.96) 86%,
+    #000 100%
+  );
+  animation: program-veil-in 1100ms ease forwards;
 }
 
-@keyframes program-dot-in {
-  0%,
-  65% {
+@keyframes program-veil-in {
+  0% {
     opacity: 0;
-    transform: scale(0.35);
+  }
+  22% {
+    opacity: 0.35;
+  }
+  58% {
+    opacity: 0.86;
   }
   100% {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
-.app-closing-flash {
+.app-closing-singularity {
   position: fixed;
   inset: 0;
-  z-index: 110;
-  pointer-events: none;
+  z-index: 109;
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
 }
 
-.app-closing-flash::before {
-  content: "";
-  width: 96px;
-  height: 96px;
+.app-closing-halo {
+  position: absolute;
+  width: 620px;
+  height: 620px;
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    #ffffff 0%,
-    rgba(255, 255, 255, 0.95) 35%,
-    rgba(255, 255, 255, 0) 72%
+    rgba(255, 255, 255, 0) 0 17%,
+    rgba(255, 255, 255, 0.98) 21%,
+    rgba(191, 219, 254, 0.72) 26%,
+    rgba(96, 165, 250, 0.34) 36%,
+    rgba(37, 99, 235, 0.12) 50%,
+    rgba(0, 0, 0, 0) 68%
   );
-  animation: program-flash 260ms ease-out forwards;
+  filter: blur(1.5px);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: program-blackhole-halo 1100ms cubic-bezier(0.22, 0.7, 0.2, 1) forwards;
 }
 
-@keyframes program-flash {
+@keyframes program-blackhole-halo {
   0% {
-    transform: scale(0.4);
     opacity: 0;
+    transform: scale(0.08);
   }
-  40% {
+  28% {
+    opacity: 0.8;
+    transform: scale(0.5);
+  }
+  58% {
     opacity: 1;
-    transform: scale(1.15);
+    transform: scale(1.08);
+  }
+  82% {
+    opacity: 0.6;
+    transform: scale(0.34);
   }
   100% {
     opacity: 0;
-    transform: scale(2.4);
+    transform: scale(0.04);
+  }
+}
+
+.app-closing-accretion {
+  position: absolute;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 24deg,
+    rgba(255, 255, 255, 0.95) 62deg,
+    rgba(147, 197, 253, 0.45) 110deg,
+    transparent 150deg,
+    rgba(255, 255, 255, 0.75) 238deg,
+    transparent 292deg
+  );
+  -webkit-mask: radial-gradient(circle, transparent 56%, #000 59%);
+  mask: radial-gradient(circle, transparent 56%, #000 59%);
+  opacity: 0;
+  animation: program-blackhole-accretion 1100ms cubic-bezier(0.22, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes program-blackhole-accretion {
+  0% {
+    opacity: 0;
+    transform: scale(0.12) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(0.64) rotate(80deg);
+  }
+  64% {
+    opacity: 1;
+    transform: scale(1.18) rotate(220deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.02) rotate(380deg);
+  }
+}
+
+/* 高亮白色吸积环：黑洞最亮的一圈白光。 */
+.app-closing-ring {
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 0 16px 4px rgba(255, 255, 255, 0.95),
+    0 0 44px 12px rgba(147, 197, 253, 0.6),
+    inset 0 0 18px 5px rgba(255, 255, 255, 0.65);
+  opacity: 0;
+  animation: program-blackhole-ring 1100ms cubic-bezier(0.22, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes program-blackhole-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.18) rotate(-20deg);
+  }
+  22% {
+    opacity: 0.9;
+    transform: scale(0.62) rotate(0deg);
+  }
+  56% {
+    opacity: 1;
+    transform: scale(1.2) rotate(40deg);
+  }
+  82% {
+    opacity: 0.85;
+    transform: scale(0.6) rotate(70deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.02) rotate(90deg);
+  }
+}
+
+.app-closing-void {
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    #000 0 54%,
+    #010308 68%,
+    rgba(1, 3, 8, 0.94) 74%,
+    rgba(1, 3, 8, 0) 82%
+  );
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.95),
+    0 0 28px 10px rgba(255, 255, 255, 0.82),
+    0 0 70px 22px rgba(147, 197, 253, 0.45),
+    0 0 160px 50px rgba(37, 99, 235, 0.28),
+    inset 0 0 18px 6px #000;
+  opacity: 0;
+  animation: program-blackhole-void 1100ms cubic-bezier(0.22, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes program-blackhole-void {
+  0% {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(0.46);
+  }
+  52% {
+    opacity: 1;
+    transform: scale(1.34);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.02);
+  }
+}
+
+/* 黑洞收缩后的奇点：柔和光点迅速收细消散。 */
+.app-closing-spark {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 111;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 0 10px 3px rgba(255, 255, 255, 0.96),
+    0 0 30px 12px rgba(120, 170, 255, 0.55),
+    0 0 70px 20px rgba(59, 130, 246, 0.25);
+  pointer-events: none;
+  animation: program-spark-collapse 560ms cubic-bezier(0.16, 0.84, 0.3, 1) forwards;
+}
+
+@keyframes program-spark-collapse {
+  0% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  14% {
+    opacity: 1;
+    transform: scale(1.65);
+  }
+  36% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  68% {
+    opacity: 0.95;
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0);
   }
 }
 
@@ -330,8 +578,8 @@ html[data-program-closing="true"] #idca-page-root {
   html[data-program-closing="true"] #idca-page-root {
     animation: none;
   }
-  .app-closing-dot,
-  .app-closing-flash {
+  .app-closing-singularity,
+  .app-closing-spark {
     display: none;
   }
 }
@@ -410,22 +658,117 @@ html[data-theme="dark"][data-accent="violet"] {
 }
 
 html[data-font-size="sm"] {
-  --chat-font-size: 13px;
+  --chat-font-size: 12px;
 }
 html[data-font-size="md"] {
-  --chat-font-size: 16px;
+  --chat-font-size: 13px;
 }
 html[data-font-size="lg"] {
-  --chat-font-size: 18px;
+  --chat-font-size: 15px;
 }
 html[data-font-size="xl"] {
-  --chat-font-size: 20px;
+  --chat-font-size: 17px;
 }
 html[data-font-size="xxl"] {
-  --chat-font-size: 22px;
+  --chat-font-size: 19px;
 }
 .chat-message-text {
-  font-size: var(--chat-font-size, 16px);
+  font-size: var(--chat-font-size, 13px);
+}
+
+/* 对话回答 Markdown：继承可随窗口缩放的对话字号，收敛段落/列表间距。 */
+.assistant-markdown p,
+.assistant-markdown li,
+.assistant-markdown td,
+.assistant-markdown th {
+  font-size: var(--chat-font-size, 13px);
+  line-height: 1.65;
+}
+
+.assistant-markdown p {
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+/* 整段加粗的小标题（如「法规检索与问答」）：与上文拉开距离，作为大结论分界。 */
+.assistant-markdown .knowledge-prose > p:has(> strong:only-child) {
+  margin-top: 1.35em;
+  margin-bottom: 0.35em;
+  font-size: calc(var(--chat-font-size, 13px) * 1.05);
+  line-height: 1.5;
+}
+
+.assistant-markdown > :first-child,
+.assistant-markdown > div > :first-child {
+  margin-top: 0;
+}
+
+.assistant-markdown > :last-child,
+.assistant-markdown > div > :last-child {
+  margin-bottom: 0;
+}
+
+.assistant-markdown ul,
+.assistant-markdown ol {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+
+.assistant-markdown li {
+  line-height: 1.7;
+}
+
+.assistant-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.assistant-markdown strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.assistant-markdown h2,
+.assistant-markdown h3,
+.assistant-markdown h4 {
+  font-family: var(--font-sans);
+  font-size: calc(var(--chat-font-size, 13px) * 1.12);
+  font-weight: 600;
+  line-height: 1.45;
+  margin-top: 1.35em;
+  margin-bottom: 0.5em;
+}
+
+.assistant-markdown code {
+  font-size: 0.92em;
+}
+
+.assistant-markdown table {
+  font-size: calc(var(--chat-font-size, 13px) * 0.92);
+}
+
+.assistant-markdown th,
+.assistant-markdown td {
+  padding-top: 0.7em;
+  padding-bottom: 0.7em;
+}
+
+/* 回答符号一律黑白灰：链接、引用、任务框不使用彩色强调。 */
+.assistant-markdown a {
+  color: var(--ink);
+  text-decoration-color: rgba(123, 130, 138, 0.55);
+}
+
+.assistant-markdown a:hover {
+  text-decoration-color: var(--ink);
+}
+
+.assistant-markdown blockquote {
+  border-left-color: var(--line);
+  background-color: var(--paper);
+}
+
+.assistant-markdown input[type="checkbox"] {
+  accent-color: #6b7280;
 }
 
 /* 海晏品牌 logo（CR-402）：黑色 SVG 在浅色侧栏原色显示，深色主题反相为白色。 */
@@ -435,4 +778,69 @@ html[data-font-size="xxl"] {
 }
 html[data-theme="dark"] .brand-logo {
   filter: invert(1);
+}
+
+/* 侧栏滚动滑块变细（CR-406）：仅侧栏，不影响主内容区 / 其他浮层。 */
+.sidebar-scroll {
+  scrollbar-width: thin;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+.sidebar-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  border-width: 1px;
+  border-radius: 999px;
+  background-color: rgba(123, 130, 138, 0.42);
+  background-clip: padding-box;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(99, 108, 118, 0.6);
+}
+
+/* 模型选择弹层：窄化滚动条，避免遮挡右侧的选中标记（CR-417）。
+   html 上全局设置了 scrollbar-width: thin，会压过 WebKit 自定义宽度；
+   这里显式恢复 auto，让下面的 4px 规则在 Electron/Chromium 生效。 */
+.model-menu-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.model-menu-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 对话页与预览栏：隐藏原生纵向滚动条，使用随滚动淡入淡出的自绘滚动条。 */
+.chat-scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.chat-scroll-hidden::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 今日额度：∞ 管道内跑动的光柱（CR-407），速度由组件内 animationDuration 控制。 */
+@keyframes quota-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+.quota-flow-light {
+  animation: quota-flow 2.6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quota-flow-light {
+    animation: none;
+  }
 }

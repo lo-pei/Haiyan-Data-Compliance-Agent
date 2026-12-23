@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { requestNewChat } from "@/lib/chatLifecycle";
 
 type MenuId = "file" | "edit" | "view" | "help";
 
@@ -22,11 +23,18 @@ type Props = {
   onOpenAccount: () => void;
   onLogout: () => void;
   onCloseProgram: () => void;
+  onHideToTray: () => void;
 };
 
 const SHORTCUTS = [
   ["新建对话", "Ctrl+N"],
+  ["账号设置", "Ctrl+,"],
   ["显示 / 隐藏侧边栏", "Ctrl+Shift+S"],
+  ["显示键盘快捷键", "Ctrl+/"],
+  ["放大", "Ctrl+="],
+  ["缩小", "Ctrl+-"],
+  ["实际大小", "Ctrl+0"],
+  ["切换全屏", "F11"],
   ["发送", "Enter"],
   ["换行", "Shift+Enter"],
   ["听写", "Ctrl+Shift+D"],
@@ -44,20 +52,20 @@ export default function TopBar({
   onOpenAccount,
   onLogout,
   onCloseProgram,
+  onHideToTray,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState<MenuId | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const barRef = useRef<HTMLElement | null>(null);
-  const [isDesktopWindow, setIsDesktopWindow] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
 
   // CR-401：Electron 无边框窗口才显示最小化/最大化按钮（preload 注入 idcaDesktop）。
   useEffect(() => {
     const bridge = window.idcaDesktop;
     if (!bridge) return;
-    setIsDesktopWindow(true);
+    document.documentElement.dataset.idcaElectron = "true";
     let cancelled = false;
     void bridge
       .isMaximized()
@@ -94,14 +102,53 @@ export default function TopBar({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "s") {
+      if (event.altKey || event.metaKey) return;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey && event.shiftKey && key === "s") {
         event.preventDefault();
         onToggleSidebar();
+        return;
+      }
+      if (event.ctrlKey && !event.shiftKey && key === "n") {
+        event.preventDefault();
+        newChat();
+        return;
+      }
+      if (event.ctrlKey && !event.shiftKey && key === ",") {
+        event.preventDefault();
+        close();
+        onOpenAccount();
+        return;
+      }
+      if (event.ctrlKey && !event.shiftKey && key === "/") {
+        event.preventDefault();
+        close();
+        setShortcutsOpen(true);
+        return;
+      }
+      if (event.ctrlKey && (key === "=" || key === "+")) {
+        event.preventDefault();
+        zoom(0.1);
+        return;
+      }
+      if (event.ctrlKey && key === "-") {
+        event.preventDefault();
+        zoom(-0.1);
+        return;
+      }
+      if (event.ctrlKey && key === "0") {
+        event.preventDefault();
+        zoom(null);
+        return;
+      }
+      if (event.key === "F11") {
+        event.preventDefault();
+        toggleFullscreen();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onToggleSidebar]);
+  }, [onOpenAccount, onToggleSidebar]);
 
   function close() {
     setOpen(null);
@@ -114,7 +161,10 @@ export default function TopBar({
 
   function newChat() {
     close();
-    window.location.assign("/");
+    requestNewChat();
+    if (window.location.pathname !== "/" || window.location.search) {
+      router.push("/");
+    }
   }
 
   function editCommand(command: string) {
@@ -150,9 +200,9 @@ export default function TopBar({
       width: "w-56",
       items: [
         { label: "新建对话", shortcut: "Ctrl+N", action: newChat },
-        { label: "新建任务", action: () => go("/new") },
-        { label: "文档库", action: () => go("/library") },
-        { label: "插件", action: () => go("/plugins") },
+        { label: "工作台", action: () => go("/new") },
+        { label: "文档夹", action: () => go("/library") },
+        { label: "拓展坞", action: () => go("/plugins") },
         { divider: true },
         {
           label: "账号设置",
@@ -192,7 +242,7 @@ export default function TopBar({
         { label: "全选", shortcut: "Ctrl+A", action: () => editCommand("selectAll"), preserveFocus: true },
         { divider: true },
         {
-          label: "设置",
+          label: "账号设置",
           shortcut: "Ctrl+,",
           action: () => {
             close();
@@ -214,10 +264,7 @@ export default function TopBar({
           },
         },
         { divider: true },
-        { label: "返回", shortcut: "Ctrl+[", action: () => { close(); router.back(); } },
-        { label: "前进", shortcut: "Ctrl+]", action: () => { close(); router.forward(); } },
-        { divider: true },
-        { label: "放大", shortcut: "Ctrl+Shift+=", action: () => zoom(0.1) },
+        { label: "放大", shortcut: "Ctrl+=", action: () => zoom(0.1) },
         { label: "缩小", shortcut: "Ctrl+-", action: () => zoom(-0.1) },
         { label: "实际大小", shortcut: "Ctrl+0", action: () => zoom(null) },
         { divider: true },
@@ -229,7 +276,6 @@ export default function TopBar({
       width: "w-52",
       items: [
         { label: "显示键盘快捷键", shortcut: "Ctrl+/", action: () => { close(); setShortcutsOpen(true); } },
-        { label: "偏好设置", action: () => go("/preferences") },
         { divider: true },
         { label: "关于 海晏", action: () => { close(); setAboutOpen(true); } },
       ],
@@ -240,7 +286,7 @@ export default function TopBar({
     <>
       <header
         ref={barRef}
-        className="app-drag-region relative z-40 hidden h-9 shrink-0 items-center border-b border-line bg-[#f5f5f4] px-2 text-xs text-ink-muted lg:flex"
+        className="app-drag-region relative z-40 hidden h-8 shrink-0 items-center bg-[#f5f5f4] px-2 text-xs text-ink-muted min-[880px]:flex"
       >
         <div className="flex items-center gap-0.5">
           <button
@@ -248,7 +294,7 @@ export default function TopBar({
             onClick={onToggleSidebar}
             aria-label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
             title={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+            className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
           >
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
               <rect x="2" y="2.5" width="12" height="11" rx="2" />
@@ -264,7 +310,7 @@ export default function TopBar({
                 aria-haspopup="menu"
                 aria-expanded={open === id}
                 onClick={() => setOpen(open === id ? null : id)}
-                className={`rounded-[6px] px-2.5 py-1 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink ${
+                className={`rounded-[6px] px-2 py-0.5 text-xs text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink ${
                   open === id ? "bg-side-active text-ink" : ""
                 }`}
               >
@@ -304,14 +350,13 @@ export default function TopBar({
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-0.5">
-          {isDesktopWindow ? (
-            <>
+          <div className="electron-window-controls items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => window.idcaDesktop?.minimize()}
                 aria-label="最小化窗口"
                 title="最小化"
-                className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+                className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
                   <path d="M3.5 8h9" />
@@ -327,7 +372,7 @@ export default function TopBar({
                 }}
                 aria-label={isMaximized ? "还原窗口" : "最大化窗口"}
                 title={isMaximized ? "还原" : "最大化"}
-                className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+                className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
               >
                 {isMaximized ? (
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
@@ -340,14 +385,13 @@ export default function TopBar({
                   </svg>
                 )}
               </button>
-            </>
-          ) : null}
+          </div>
           <button
             type="button"
-            onClick={onCloseProgram}
-            aria-label="关闭程序"
-            title="关闭程序"
-            className="flex h-7 w-7 items-center justify-center rounded-[7px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
+            onClick={onHideToTray}
+            aria-label="关闭到托盘"
+            title="关闭到托盘"
+            className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors duration-150 hover:bg-side-active hover:text-ink"
           >
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -422,6 +466,20 @@ export default function TopBar({
               海晏 · 智能数据合规 Agent。规则先判，证据可查。
             </p>
             <p className="mt-1 text-xs text-ink-muted">规则与模型输出不构成法律意见，结论需人工复核。</p>
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-xs text-ink-muted">
+                邮箱：
+                <a
+                  href="mailto:lopei20020126@gmail.com"
+                  className="text-accent underline-offset-2 hover:underline"
+                >
+                  lopei20020126@gmail.com
+                </a>
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                欢迎来信交流合规实践、产品想法或使用反馈。
+              </p>
+            </div>
           </div>
         </div>
       ) : null}

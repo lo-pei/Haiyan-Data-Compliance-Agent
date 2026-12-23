@@ -410,10 +410,6 @@ export default function CrossBorderPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">企业数据出境合规评估</h1>
-          <p className="mt-1 max-w-[72ch] text-xs leading-6 text-ink-muted">
-            按场景问卷判定应走「安全评估 / 标准合同备案或认证 / 豁免」的路径，并列出义务清单与缺项。
-            结论基于自述场景与内置法规阈值，不构成法律意见；对外使用前需法务复核。
-          </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">
           {template

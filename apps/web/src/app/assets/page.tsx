@@ -599,10 +599,6 @@ export default function AssetsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">数据资产</h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            字段级敏感识别与分级台账；当前识别矩阵 {stats?.matrix_name || "—"}
-            （版本 {stats?.matrix_version || "—"}），低置信度与未命中项交人工确认。
-          </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">
           敏感 {stats?.by_level.sensitive ?? 0} · 待确认 {stats?.unknown_fields ?? 0}

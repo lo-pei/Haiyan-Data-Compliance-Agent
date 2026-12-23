@@ -693,10 +693,6 @@ export default function ProductReviewPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl text-ink">产品/平台合规审查</h1>
-          <p className="mt-1 max-w-[70ch] text-xs leading-6 text-ink-muted">
-            输入产品网址（或粘贴页面正文/产品描述），系统抓取取证并审查可发现的隐私政策，同时给出页面可观测事实。
-            结论基于公开可观测信息，不构成法律意见；观测项为启发式，不等于实际数据处理行为。
-          </p>
         </div>
         <p className="font-mono text-xs text-ink-muted">共 {total} 条产品审查</p>
       </div>

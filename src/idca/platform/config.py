@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # 本地优先知识库总根目录：<knowledge_root>/<tenant_id>/<user_id>/<分知识库目录>/
     # 默认随软件安装根（仓库根 / Docker 的 /app）；相对路径按进程 cwd 解析为绝对路径
     knowledge_root: Path = Path("./knowledge")
+    # 项目本地目录：单机版直接位于 <projects_root>/<创建时间-项目名>；
+    # 多租户版再加 tenant/user 隔离目录。目录内含 README、运行日志与会话记录。
+    projects_root: Path = Path("./projects")
+    # 未选择项目的新对话（最近目录）本地文件夹根目录：<recent_root>/<时间-对话标题>/。
+    recent_root: Path = Path("./recent")
     max_upload_mb: int = 200
     # 单租户整改附件总空间上限（MB），0 表示不限制
     remediation_attachment_quota_mb: int = 500
@@ -268,6 +273,11 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_api_key: str = ""
     llm_model: str = "deepseek-chat"
+    # 同一服务商下的额外可选模型（逗号分隔；复用 llm_base_url / llm_api_key）
+    llm_extra_models: str = ""
+    # 测试阶段：在模型菜单里展示厂商模型名，实际请求统一路由到主 LLM 模型。
+    # 仅用于验收演示，生产环境保持 false，避免误导模型来源。
+    llm_test_aliases: bool = False
     llm_timeout_seconds: float = 60.0
     semantic_max_rules: int = 8
     semantic_batch_size: int = 4
@@ -303,10 +313,13 @@ class Settings(BaseSettings):
     # 对话页合规助手的模型规划器：默认关闭（本地确定性规划器）；开启且主 LLM
     # 已启用时走模型 tool-calling loop，失败自动回落本地规划
     assistant_llm_enabled: bool = False
+    # 首次对话运行结束后用模型概括对话标题（未配置模型时回退首条消息）
+    assistant_auto_title_enabled: bool = True
     # 模型路径优先使用 provider 流式（stream=True）；不支持流式的客户端/端点自动回落 complete_chat
     assistant_llm_stream_enabled: bool = True
-    # 上下文窗口（tokens）：仅用于前端上下文环百分比；用量来自 provider usage
-    assistant_context_window_tokens: int = Field(default=128_000, ge=1000)
+    # 上下文窗口（tokens）：DeepSeek-V4.1-Flash-1214 / V4-Pro 官方最大上下文 1M；
+    # 前端上下文环与历史上下文预算按此上限展示/放行。用量来自 provider usage。
+    assistant_context_window_tokens: int = Field(default=1_000_000, ge=1000)
     assistant_max_turns: int = Field(default=4, ge=1, le=12)
     # 单次运行的工具调用预算（PreToolUse hook 执行）；超限的工具请求被拒绝
     assistant_max_tool_calls: int = Field(default=8, ge=1, le=50)

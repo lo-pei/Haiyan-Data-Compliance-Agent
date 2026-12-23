@@ -1898,3 +1898,41 @@ class AssistantSkill(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+class AssistantCustomModel(Base):
+    """用户级自定义 OpenAI 兼容模型接入（CR-410）。
+
+    每行对应一个用户自备的模型端点；API Key 仅以密文保存，接口不回显。
+    模型 id 使用 ``custom:<row.id>``，只对创建它的用户可见 / 可用。
+    """
+
+    __tablename__ = "assistant_custom_models"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "user_id",
+            "name",
+            name="uq_assistant_custom_models_owner_name",
+        ),
+        Index(
+            "ix_assistant_custom_models_owner",
+            "tenant_id",
+            "user_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    name: Mapped[str] = mapped_column(String(80), default="")
+    base_url: Mapped[str] = mapped_column(String(500), default="")
+    model: Mapped[str] = mapped_column(String(160), default="")
+    api_key_encrypted: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

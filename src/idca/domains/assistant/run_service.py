@@ -17,6 +17,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.assistant.contracts import AssistantRunRequest
+from idca.domains.assistant.conversation_titles import (
+    looks_generic_conversation_title,
+    summarize_conversation_title,
+)
+from idca.domains.assistant.custom_models import custom_model_runtime
 from idca.domains.assistant.mcp_registry import load_tenant_mcp_servers
 from idca.domains.assistant.preferences import (
     DEFAULT_MODEL_ID,
@@ -25,16 +30,25 @@ from idca.domains.assistant.preferences import (
     build_run_config,
     get_preferences,
 )
+from idca.domains.assistant.project_folders import (
+    append_conversation_run,
+    append_project_run,
+    find_conversation_folder,
+    is_deliverable_request,
+)
 from idca.domains.assistant.sessions import (
     acquire_session_lock,
     add_run_events,
+    attach_run_artifacts,
     create_run,
+    derive_title,
     finalize_run,
     get_or_create_session,
     load_history_messages,
     new_run_id,
     release_session_lock,
     renew_session_lock,
+    update_generated_session_title,
 )
 from idca.domains.assistant.skills import enabled_skills_for_runtime
 from idca.domains.assistant.usage import record_usage
@@ -80,10 +94,13 @@ class PreparedRun:
     permission_profile: str
     model_id: str
     mcp_connectors: tuple[str, ...]
+    custom_model: dict[str, str] | None = None
     mcp_transport: Any = None
     skills: tuple[dict[str, Any], ...] = ()
     tool_content_guard: bool = True
     hook_state: dict[str, Any] = field(default_factory=dict)
+    session_title: str = ""
+    project_context: str = ""
 
 
 async def prepare_run(
@@ -101,6 +118,16 @@ async def prepare_run(
         else DEFAULT_PERMISSION_MODE
     )
     model_id = (prefs.model_id if prefs is not None else DEFAULT_MODEL_ID) or DEFAULT_MODEL_ID
+    custom_model: dict[str, str] | None = None
+    if model_id.startswith("custom:"):
+        custom_model = await custom_model_runtime(
+            session,
+            tenant_id=principal.tenant_id,
+            user_id=principal.user_id,
+            model_id=model_id,
+        )
+        if custom_model is None:
+            model_id = DEFAULT_MODEL_ID
     requested_connectors = list(prefs.mcp_connectors or []) if prefs is not None else []
     tenant_mcp_servers = await load_tenant_mcp_servers(session, principal.tenant_id)
     from idca.domains.user_ui_preferences import get_ui_preferences
@@ -127,6 +154,7 @@ async def prepare_run(
     # 抢锁的 commit 会使 ORM 对象过期；先取好后续要用的字段。
     session_id = session_row.id
     session_project = payload.project or session_row.project
+    session_title = session_row.title or ""
 
     # 会话级互斥（CR-371）：同一会话同时只允许一个运行，避免两个标签页
     # 同时读写历史造成消息交错。条件 UPDATE 抢锁，失败转 409。
@@ -154,6 +182,13 @@ async def prepare_run(
             resolved = payload.model_copy(update={"session_id": session_id})
 
         user_text = resolved.messages[-1].text.strip()  # type: ignore[union-attr]
+        project_context = ""
+        if session_project:
+            project_context = await asyncio.to_thread(
+                _build_project_context,
+                principal,
+                session_project,
+            )
         run = await create_run(
             session,
             session_id=session_id,
@@ -172,11 +207,50 @@ async def prepare_run(
         payload=resolved,
         permission_profile=config.permission_mode,
         model_id=config.model_id,
+        custom_model=custom_model,
         mcp_connectors=config.mcp_connectors,
         mcp_transport=mcp_transport,
         tool_content_guard=tool_content_guard,
         skills=skills,
+        session_title=session_title,
+        project_context=project_context,
     )
+
+
+async def _build_project_context(principal: Any, project: str) -> str:
+    """读取项目文件夹内容（文本摘录 + 文件清单），供模型结合对话决定行动。"""
+    try:
+        from idca.domains.assistant.project_folders import build_project_folder_context
+
+        return await asyncio.to_thread(
+            build_project_folder_context,
+            get_settings(),
+            principal.tenant_id,
+            principal.user_id,
+            project,
+        )
+    except Exception:
+        logger.warning("assistant project folder context failed: %s", project, exc_info=True)
+        return ""
+
+
+def _title_transcript(messages: list[Any], assistant_text: str) -> str:
+    parts: list[str] = []
+    for item in messages:
+        role = str(getattr(item, "role", "") or "")
+        text = str(getattr(item, "text", "") or "").strip()
+        if not text:
+            continue
+        if role == "user":
+            parts.append("用户：" + text[:800])
+        elif role == "assistant":
+            parts.append("助手：" + text[:800])
+    answer = (assistant_text or "").strip()
+    if answer:
+        parts.append("助手：" + answer[:1200])
+    if len(parts) > 12:
+        parts = parts[:1] + ["……"] + parts[-10:]
+    return "\n".join(parts)[:6000]
 
 
 def _fold_trace(
@@ -248,7 +322,7 @@ async def _persist_run(
     events: list[tuple[int, dict[str, Any]]],
     result: dict[str, Any] | None,
     status: str | None = None,
-) -> None:
+) -> list[dict[str, Any]]:
     settings = get_settings()
     if result is not None:
         is_error = bool(result.get("is_error"))
@@ -266,6 +340,70 @@ async def _persist_run(
     else:
         status = status or "failed"
         error_message = "助手没有返回结果，请稍后重试"
+
+    messages = prepared.payload.messages or []
+    user_text = str(getattr(messages[-1], "text", "") if messages else "")
+    first_user_text = next(
+        (
+            str(getattr(item, "text", ""))
+            for item in messages
+            if getattr(item, "role", "") == "user"
+            and str(getattr(item, "text", "")).strip()
+        ),
+        user_text,
+    )
+    raw_result = (result or {}).get("result")
+    reply = (result or {}).get("reply")
+    assistant_text = str(
+        raw_result
+        if raw_result
+        else (reply.get("body") if isinstance(reply, dict) else "") or ""
+    )
+    project = str(prepared.payload.project or "").strip()
+    fallback_title = derive_title(first_user_text)
+    conversation_title = fallback_title
+    update_title = False
+
+    if not project:
+        try:
+            existing_conversation = await asyncio.to_thread(
+                find_conversation_folder,
+                settings,
+                principal.tenant_id,
+                principal.user_id,
+                prepared.session_id,
+            )
+        except Exception:
+            existing_conversation = None
+        current_title = (prepared.session_title or "").strip()
+        user_turn_count = sum(
+            1 for item in messages if getattr(item, "role", "") == "user"
+        )
+        should_generate_title = (
+            existing_conversation is None
+            or not current_title
+            or current_title == fallback_title
+            or looks_generic_conversation_title(current_title)
+            or user_turn_count <= 2
+        )
+        if (
+            should_generate_title
+            and bool(getattr(settings, "assistant_auto_title_enabled", False))
+            and (result or {}).get("engine") == "llm"
+        ):
+            try:
+                generated_title = await summarize_conversation_title(
+                    first_user_text,
+                    assistant_text,
+                    settings,
+                    transcript=_title_transcript(messages, assistant_text),
+                )
+            except Exception:
+                generated_title = ""
+            if generated_title:
+                conversation_title = generated_title
+                update_title = True
+
     try:
         async with get_session_factory()() as db:
             await set_tenant_context(db, principal.tenant_id)
@@ -324,8 +462,93 @@ async def _persist_run(
                     prepared.run_id,
                     exc_info=True,
                 )
+            if update_title:
+                try:
+                    await update_generated_session_title(
+                        db,
+                        session_id=prepared.session_id,
+                        tenant_id=principal.tenant_id,
+                        user_id=principal.user_id,
+                        title=conversation_title,
+                        fallback_title=fallback_title,
+                        allow_refresh=user_turn_count <= 2,
+                    )
+                except Exception:
+                    logger.warning(
+                        "assistant generated title update failed: %s",
+                        prepared.run_id,
+                        exc_info=True,
+                    )
     except Exception:
         logger.warning("assistant run persist failed: %s", prepared.run_id, exc_info=True)
+
+    deliverable_title = ""
+    if (
+        status == "completed"
+        and assistant_text.strip()
+        and is_deliverable_request(user_text)
+    ):
+        deliverable_title = user_text
+
+    artifact: dict[str, Any] | None = None
+    try:
+        if project:
+            artifact = await asyncio.to_thread(
+                append_project_run,
+                settings,
+                tenant_id=principal.tenant_id,
+                user_id=principal.user_id,
+                project=project,
+                run_id=prepared.run_id,
+                session_id=prepared.session_id,
+                status=status,
+                engine=str((result or {}).get("engine") or ""),
+                model=str((result or {}).get("model") or ""),
+                user_text=user_text,
+                assistant_text=assistant_text,
+                duration_ms=int((result or {}).get("duration_ms") or 0),
+                num_turns=int((result or {}).get("num_turns") or 0),
+                deliverable_title=deliverable_title,
+            )
+        else:
+            artifact = await asyncio.to_thread(
+                append_conversation_run,
+                settings,
+                tenant_id=principal.tenant_id,
+                user_id=principal.user_id,
+                session_id=prepared.session_id,
+                title=conversation_title,
+                run_id=prepared.run_id,
+                status=status,
+                engine=str((result or {}).get("engine") or ""),
+                model=str((result or {}).get("model") or ""),
+                user_text=user_text,
+                assistant_text=assistant_text,
+                duration_ms=int((result or {}).get("duration_ms") or 0),
+                num_turns=int((result or {}).get("num_turns") or 0),
+                deliverable_title=deliverable_title,
+            )
+    except Exception:
+        logger.warning("assistant %s log failed: %s", "project" if project else "conversation", prepared.run_id, exc_info=True)
+
+    artifacts = [artifact] if artifact else []
+    if artifacts:
+        try:
+            async with get_session_factory()() as adb:
+                await set_tenant_context(adb, principal.tenant_id)
+                await attach_run_artifacts(
+                    adb,
+                    run_id=prepared.run_id,
+                    tenant_id=principal.tenant_id,
+                    artifacts=artifacts,
+                )
+        except Exception:
+            logger.warning(
+                "assistant artifact persist failed: %s",
+                prepared.run_id,
+                exc_info=True,
+            )
+    return artifacts
 
 
 async def recorded_stream(
@@ -351,12 +574,14 @@ async def recorded_stream(
         session_id=prepared.session_id,
         permission_profile=prepared.permission_profile,
         model_id=prepared.model_id,
+        custom_model=prepared.custom_model,
         mcp_connectors=prepared.mcp_connectors,
         mcp_transport=prepared.mcp_transport,
         skills=prepared.skills,
         tool_content_guard=prepared.tool_content_guard,
         cancel_event=cancel_event,
         hook_state=prepared.hook_state,
+        project_context=prepared.project_context,
     )
     persisted = False
     try:
@@ -367,7 +592,9 @@ async def recorded_stream(
             _fold_trace(trace, event, counter)
             stored_events.append((seq, event))
             if event.get("type") == "result":
+                # 先落库/写产出文件，再把附加了 artifacts 的 result 作为最后一帧发出。
                 result = event
+                continue
             yield event
             if time.monotonic() - last_lease_check >= 30:
                 last_lease_check = time.monotonic()
@@ -395,8 +622,7 @@ async def recorded_stream(
                 "errors": ["助手没有返回结果，请稍后重试"],
                 "reply": None,
             }
-            yield result
-        await _persist_run(
+        artifacts = await _persist_run(
             prepared=prepared,
             principal=principal,
             audit_ctx=audit_ctx,
@@ -405,14 +631,16 @@ async def recorded_stream(
             result=result,
         )
         persisted = True
+        if artifacts:
+            result["artifacts"] = artifacts
+        yield result
     except asyncio.CancelledError:
         if cancel_event.is_set():
             # 用户在本次连接内点了「停止」：补发一条 cancelled 结果并正常收尾。
             result = _cancelled_result(prepared.run_id, prepared.session_id, started)
             seq += 1
             stored_events.append((seq, result))
-            yield result
-            await _persist_run(
+            artifacts = await _persist_run(
                 prepared=prepared,
                 principal=principal,
                 audit_ctx=audit_ctx,
@@ -422,6 +650,9 @@ async def recorded_stream(
                 status="cancelled",
             )
             persisted = True
+            if artifacts:
+                result["artifacts"] = artifacts
+            yield result
         else:
             # 客户端断开 / 服务停机：尽力把 running 收尾为 cancelled。
             with contextlib.suppress(Exception):

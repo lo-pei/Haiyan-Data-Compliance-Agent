@@ -3,28 +3,47 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { PersonalizeSettings } from "@/components/PersonalizeModal";
+import { PrivacyPolicyDocument, TermsDocument } from "@/components/LegalDocuments";
+import ModelUsageSettings from "@/components/ModelUsageSettings";
 import {
   ApiError,
   changePassword,
   fetchMe,
   getMyPreferences,
+  getUiPreferences,
   getUser,
   updateAvatar,
   updateMyPreferences,
   updateProfile,
+  updateUiPreferences,
+  type UiPreferences,
+  type UiPreferencesUpdate,
 } from "@/lib/api";
+import { applyUiPreferences } from "@/lib/uiPreferences";
 import type { User } from "@/lib/types";
 
 const ACCOUNT_TABS = [
-  { id: "profile", label: "基本资料" },
+  { id: "profile", label: "账号" },
   { id: "security", label: "登录与安全" },
   { id: "preferences", label: "助手偏好" },
+  { id: "personalize", label: "个性化" },
+  { id: "models", label: "模型与用量" },
   { id: "more", label: "更多设置" },
   { id: "privacy", label: "隐私政策" },
   { id: "terms", label: "使用条款" },
 ] as const;
 type AccountTab = (typeof ACCOUNT_TABS)[number]["id"];
+
+const TAB_GROUP: Record<AccountTab, string> = {
+  profile: "账号",
+  security: "账号",
+  preferences: "账号",
+  personalize: "偏好与能力",
+  models: "偏好与能力",
+  more: "偏好与能力",
+  privacy: "法律与隐私",
+  terms: "法律与隐私",
+};
 
 const INPUT_CLASS =
   "h-10 w-full border border-line rounded-control bg-paper px-3 text-sm text-ink outline-none focus:border-ink";
@@ -87,17 +106,90 @@ function renderAvatar(draft: CropDraft): Promise<string> {
   });
 }
 
+function ThemePreviewSurface({ dark }: { dark: boolean }) {
+  const bg = dark ? "#14181d" : "#f5f7f9";
+  const side = dark ? "#171b20" : "#f7f6f4";
+  const surface = dark ? "#1d232a" : "#ffffff";
+  const line = dark ? "#2c343d" : "#e3e8ee";
+  const ink = dark ? "#e8ecf1" : "#141b24";
+  const muted = dark ? "#6f7b88" : "#a7a29a";
+  const accent = dark ? "#8fb6e8" : "#1b3555";
+  return (
+    <div className="flex h-full w-full overflow-hidden" style={{ background: bg }}>
+      <div
+        className="flex w-[27%] shrink-0 flex-col gap-[5px] p-[6px]"
+        style={{ background: side, borderRight: `1px solid ${line}` }}
+      >
+        <div className="flex items-center gap-[3px]">
+          <span className="h-[5px] w-[5px] rounded-full" style={{ background: accent }} />
+          <span className="h-[4px] w-[18px] rounded-full" style={{ background: ink, opacity: 0.72 }} />
+        </div>
+        {[0.9, 0.62, 0.74, 0.5].map((width, index) => (
+          <span
+            key={index}
+            className="h-[3px] rounded-full"
+            style={{ width: `${width * 100}%`, background: muted, opacity: 0.65 }}
+          />
+        ))}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center px-[8px]">
+        <span
+          className="mb-[7px] whitespace-nowrap text-[6px] font-medium leading-none"
+          style={{ color: ink }}
+        >
+          今天我们要创造什么？
+        </span>
+        <div
+          className="flex h-[24px] w-[88%] items-center gap-[3px] rounded-[5px] border px-[5px]"
+          style={{ background: surface, borderColor: line }}
+        >
+          <span
+            className="h-[3px] w-[38%] rounded-full"
+            style={{ background: muted, opacity: 0.55 }}
+          />
+          <span className="ml-auto h-[8px] w-[8px] rounded-full" style={{ background: accent }} />
+        </div>
+        <div
+          className="mt-[6px] h-[16px] w-[70%] rounded-[5px]"
+          style={{ background: surface, border: `1px solid ${line}`, opacity: 0.8 }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ThemeModePreview({ mode }: { mode: string }) {
+  return (
+    <div
+      className="h-[88px] overflow-hidden rounded-[9px] border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.05)]"
+      aria-label={`${mode} 主页预览`}
+    >
+      {mode === "system" ? (
+        <div className="grid h-full grid-cols-2">
+          <ThemePreviewSurface dark={false} />
+          <ThemePreviewSurface dark />
+        </div>
+      ) : (
+        <ThemePreviewSurface dark={mode === "dark"} />
+      )}
+    </div>
+  );
+}
+
 export default function AccountSettings({
   variant = "page",
   onNavigate,
+  initialTab,
 }: {
   variant?: "page" | "modal";
   onNavigate?: () => void;
+  initialTab?: AccountTab;
 }) {
   const modal = variant === "modal";
   const card = "";
   const sectionTitle = "sr-only";
-  const [tab, setTab] = useState<AccountTab>("profile");
+  const [tab, setTab] = useState<AccountTab>(initialTab ?? "profile");
+  const [settingsQuery, setSettingsQuery] = useState("");
 
   function switchTab(next: AccountTab) {
     setTab(next);
@@ -114,9 +206,13 @@ export default function AccountSettings({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [wechat, setWechat] = useState("");
-  const [profileNotice, setProfileNotice] = useState("");
   const [profileError, setProfileError] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
+  const [editingProfileField, setEditingProfileField] = useState<string | null>(
+    null,
+  );
+  const [profileDraft, setProfileDraft] = useState("");
+  const editingProfileFieldRef = useRef<string | null>(null);
 
   const [avatarNotice, setAvatarNotice] = useState("");
   const [avatarError, setAvatarError] = useState("");
@@ -142,6 +238,11 @@ export default function AccountSettings({
   const [prefsNotice, setPrefsNotice] = useState("");
   const [prefsError, setPrefsError] = useState("");
   const [prefsBusy, setPrefsBusy] = useState(false);
+  const [splashEnabled, setSplashEnabled] = useState(false);
+  const [shutdownEnabled, setShutdownEnabled] = useState(false);
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences | null>(null);
+  const [uiPrefsError, setUiPrefsError] = useState("");
+  const [uiPrefsSaving, setUiPrefsSaving] = useState(false);
 
   // 管理中心：用户管理 / 平台设置 / 开放接口 收纳在账号设置里（CR-332）
   const roles = user?.roles ?? [];
@@ -162,7 +263,24 @@ export default function AccountSettings({
     setWechat(next.wechat || "");
   }
 
+  function startProfileFieldEdit(label: string, value: string) {
+    editingProfileFieldRef.current = label;
+    setEditingProfileField(label);
+    setProfileDraft(value);
+    setProfileError("");
+  }
+
   useEffect(() => {
+    try {
+      setSplashEnabled(
+        window.localStorage.getItem("idca.splashAnimationEnabled") === "1",
+      );
+      setShutdownEnabled(
+        window.localStorage.getItem("idca.shutdownAnimationEnabled") === "1",
+      );
+    } catch {
+      // 本机存储不可用时按默认关闭处理
+    }
     const cached = getUser();
     if (cached) applyUser(cached);
     void fetchMe()
@@ -175,18 +293,74 @@ export default function AccountSettings({
         setBehaviorStyle(prefs.behavior_style);
       })
       .catch(() => undefined);
+    void getUiPreferences()
+      .then((prefs) => {
+        setUiPrefs(prefs);
+        applyUiPreferences(prefs);
+      })
+      .catch(() => setUiPrefsError("读取个性化设置失败"));
   }, []);
 
-  async function saveProfile(event: React.FormEvent) {
-    event.preventDefault();
-    setProfileNotice("");
+  async function saveUiPrefs(patch: Partial<UiPreferencesUpdate>) {
+    if (!uiPrefs || uiPrefsSaving) return;
+    const previous = uiPrefs;
+    const payload: UiPreferencesUpdate = {
+      theme_mode: uiPrefs.theme_mode,
+      theme_accent: "default",
+      font_size: uiPrefs.font_size,
+      link_open_mode: uiPrefs.link_open_mode,
+      tool_content_guard: uiPrefs.tool_content_guard,
+      ...patch,
+    };
+    const optimistic = { ...uiPrefs, ...patch };
+    setUiPrefs(optimistic);
+    applyUiPreferences(optimistic);
+    setUiPrefsSaving(true);
+    setUiPrefsError("");
+    try {
+      const saved = await updateUiPreferences(payload);
+      setUiPrefs(saved);
+      applyUiPreferences(saved);
+    } catch (error) {
+      setUiPrefs(previous);
+      applyUiPreferences(previous);
+      setUiPrefsError(error instanceof ApiError ? error.message : "保存个性化设置失败");
+    } finally {
+      setUiPrefsSaving(false);
+    }
+  }
+
+  async function saveProfileField(field: string | null, rawDraft: string) {
+    if (!field) return;
     setProfileError("");
-    const name = displayName.trim();
+    const draft = rawDraft.trim();
+    const originalName = displayName.trim();
+    const originalEmail = email.trim().toLowerCase();
+    const originalPhone = phone.trim();
+    const originalWechat = wechat.trim();
+    const name = field === "姓名" ? draft : originalName;
+    const address =
+      field === "电子邮箱" ? draft.toLowerCase() : originalEmail;
+    const nextPhone = field === "绑定手机号" ? draft : originalPhone;
+    const nextWechat = field === "绑定微信" ? draft : originalWechat;
+
+    const unchanged =
+      (field === "姓名" && draft === originalName) ||
+      (field === "电子邮箱" && address === originalEmail) ||
+      (field === "绑定手机号" && draft === originalPhone) ||
+      (field === "绑定微信" && draft === originalWechat);
+    if (unchanged) {
+      if (editingProfileFieldRef.current === field) {
+        editingProfileFieldRef.current = null;
+        setEditingProfileField(null);
+        setProfileDraft("");
+      }
+      return;
+    }
     if (!name) {
       setProfileError("账号名称不能为空");
       return;
     }
-    const address = email.trim().toLowerCase();
     if (!address) {
       setProfileError("绑定邮箱不能为空");
       return;
@@ -196,11 +370,15 @@ export default function AccountSettings({
       const updated = await updateProfile({
         display_name: name,
         email: address,
-        phone: phone.trim(),
-        wechat: wechat.trim(),
+        phone: nextPhone,
+        wechat: nextWechat,
       });
       applyUser(updated);
-      setProfileNotice("已保存");
+      if (editingProfileFieldRef.current === field) {
+        editingProfileFieldRef.current = null;
+        setEditingProfileField(null);
+        setProfileDraft("");
+      }
     } catch (err) {
       setProfileError(err instanceof ApiError ? err.message : "保存失败，请稍后重试");
     } finally {
@@ -369,115 +547,154 @@ export default function AccountSettings({
   const dispW = crop ? crop.naturalW * cropScale : 0;
   const dispH = crop ? crop.naturalH * cropScale : 0;
 
+  const profileRows = [
+    {
+      label: "姓名",
+      desc: "你的账号显示名称",
+      value: displayName,
+      empty: "未设置",
+      maxLength: 100,
+      type: "text",
+      onChange: setDisplayName,
+    },
+    {
+      label: "电子邮箱",
+      desc: "与你的账号关联的电子邮箱地址",
+      value: email,
+      empty: "未设置",
+      maxLength: 255,
+      type: "email",
+      onChange: setEmail,
+    },
+    {
+      label: "绑定手机号",
+      desc: "用于安全验证与联系，可选",
+      value: phone,
+      empty: "未绑定",
+      maxLength: 30,
+      type: "text",
+      onChange: setPhone,
+    },
+    {
+      label: "绑定微信",
+      desc: "用于账号找回与通知，可选",
+      value: wechat,
+      empty: "未绑定",
+      maxLength: 60,
+      type: "text",
+      onChange: setWechat,
+    },
+  ];
+
   const profileSection = (
-    <section className={card}>
-      <h2 className={sectionTitle}>基本资料</h2>
-      <div className="mt-4 flex items-center gap-4">
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-weak text-xl font-medium text-accent">
-          {user?.avatar ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={user.avatar} alt="当前头像" className="h-full w-full object-cover" />
-          ) : (
-            <span>{(displayName || user?.email || "账").trim().slice(0, 1).toUpperCase()}</span>
-          )}
+    <section>
+      <h2 className={sectionTitle}>账号</h2>
+      <div className="flex items-center justify-between gap-4 border-b border-line pb-5">
+        <div className="min-w-0">
+          <div className="text-[15px] font-medium text-ink">头像</div>
+          <div className="mt-1 text-xs text-ink-muted">显示在侧边栏、账号菜单与报告中</div>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => avatarInputRef.current?.click()}
-              className="h-8 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
-            >
-              上传头像
-            </button>
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-              onChange={onAvatarPicked}
-            />
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-weak text-lg font-medium text-accent">
+            {user?.avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={user.avatar} alt="当前头像" className="h-full w-full object-cover" />
+            ) : (
+              <span>{(displayName || user?.email || "账").trim().slice(0, 1).toUpperCase()}</span>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            className="h-8 rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
+          >
+            更换头像
+          </button>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={onAvatarPicked}
+          />
         </div>
       </div>
       {avatarError ? (
-        <p role="alert" className="mt-2 border-l-2 border-danger pl-3 text-xs text-danger">
+        <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">
           {avatarError}
         </p>
       ) : null}
-      {avatarNotice ? <p className="mt-2 text-xs text-ok">{avatarNotice}</p> : null}
+      {avatarNotice ? <p className="mt-3 text-xs text-ok">{avatarNotice}</p> : null}
 
-      <form onSubmit={saveProfile} className="mt-5 space-y-3">
-        <div>
-          <label htmlFor="account-name" className="block text-xs text-ink-muted">
-            账号名称
-          </label>
-          <input
-            id="account-name"
-            value={displayName}
-            maxLength={100}
-            onChange={(event) => setDisplayName(event.target.value)}
-            className={`mt-1.5 ${INPUT_CLASS}`}
-            placeholder="用于侧栏、页面顶部与报告操作者展示"
-          />
-        </div>
-        <div>
-          <label htmlFor="account-email" className="block text-xs text-ink-muted">
-            绑定邮箱
-          </label>
-          <input
-            id="account-email"
-            type="email"
-            value={email}
-            maxLength={255}
-            onChange={(event) => setEmail(event.target.value)}
-            className={`mt-1.5 ${INPUT_CLASS}`}
-            placeholder="you@company.com"
-          />
-          <p className="mt-1 text-xs text-ink-muted">用于登录与通知，修改后请用新邮箱登录。</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="account-phone" className="block text-xs text-ink-muted">
-              绑定手机号
-            </label>
-            <input
-              id="account-phone"
-              value={phone}
-              maxLength={30}
-              onChange={(event) => setPhone(event.target.value)}
-              className={`mt-1.5 ${INPUT_CLASS}`}
-              placeholder="选填，例如 13800000000"
-            />
+      <h3 className="mt-7 text-sm font-medium text-ink">详细信息</h3>
+      <div className="mt-3 divide-y divide-line border-y border-line">
+        {profileRows.map((row) => {
+          const editing = editingProfileField === row.label;
+          return (
+            <div
+              key={row.label}
+              className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <div className="text-[15px] font-medium text-ink">{row.label}</div>
+                <div className="mt-1 text-xs text-ink-muted">{row.desc}</div>
+              </div>
+              {editing ? (
+                <input
+                  autoFocus
+                  aria-label={row.label}
+                  type={row.type}
+                  value={profileDraft}
+                  maxLength={row.maxLength}
+                  readOnly={profileBusy}
+                  onChange={(event) => setProfileDraft(event.target.value)}
+                  onBlur={(event) =>
+                    void saveProfileField(row.label, event.currentTarget.value)
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  className="h-9 w-full max-w-full rounded-control border border-line bg-paper px-2.5 text-sm text-ink outline-none focus:border-[#b8b3ab] focus-visible:outline-none sm:mr-3 sm:w-[300px]"
+                />
+              ) : (
+                <div className="flex min-w-0 items-center gap-2 sm:justify-end">
+                  <span className="truncate text-sm text-ink-muted">
+                    {row.value || row.empty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startProfileFieldEdit(row.label, row.value)}
+                    disabled={profileBusy}
+                    aria-label={`编辑${row.label}`}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-[#f1f0ed] hover:text-ink"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                      <path d="M10.8 2.8l2.4 2.4-7.2 7.2H3.6V10z" />
+                    </svg>
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div className="flex items-center justify-between gap-4 py-4">
+          <div className="min-w-0">
+            <div className="text-[15px] font-medium text-ink">账号角色</div>
+            <div className="mt-1 text-xs text-ink-muted">由管理员分配的角色与权限</div>
           </div>
-          <div>
-            <label htmlFor="account-wechat" className="block text-xs text-ink-muted">
-              绑定微信
-            </label>
-            <input
-              id="account-wechat"
-              value={wechat}
-              maxLength={60}
-              onChange={(event) => setWechat(event.target.value)}
-              className={`mt-1.5 ${INPUT_CLASS}`}
-              placeholder="选填，微信号"
-            />
-          </div>
+          <span className="max-w-[55%] truncate text-sm text-ink-muted">
+            {(user?.roles ?? []).join(" · ") || "—"}
+          </span>
         </div>
-        {profileError ? (
-          <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
-            {profileError}
-          </p>
-        ) : null}
-        {profileNotice ? <p className="text-xs text-ok">{profileNotice}</p> : null}
-        <button
-          type="submit"
-          disabled={profileBusy}
-          className="h-10 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
-        >
-          {profileBusy ? "保存中…" : "保存资料"}
-        </button>
-      </form>
+      </div>
+      {profileError ? (
+        <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">
+          {profileError}
+        </p>
+      ) : null}
     </section>
   );
 
@@ -614,26 +831,257 @@ export default function AccountSettings({
     </section>
   );
 
+  const personalizeSection = (
+    <section>
+      <h2 className="sr-only">个性化</h2>
+      {uiPrefs ? (
+        <div className="space-y-7">
+          <div>
+            <div className="text-[15px] text-ink">皮肤</div>
+            <div className="mt-2 divide-y divide-line border-y border-line">
+              <div className="py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="text-sm text-ink">开机</div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs text-ink-muted">开机动画</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={splashEnabled}
+                      aria-label="开机动画"
+                      onClick={() => {
+                        const next = !splashEnabled;
+                        setSplashEnabled(next);
+                        try {
+                          window.localStorage.setItem(
+                            "idca.splashAnimationEnabled",
+                            next ? "1" : "0",
+                          );
+                        } catch {
+                          // 本机存储不可用时仅当前页面生效
+                        }
+                      }}
+                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
+                        splashEnabled ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
+                          splashEnabled ? "left-[22px]" : "left-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className={`mt-2.5 w-[200px] max-w-full overflow-hidden rounded-[9px] border border-line bg-[#05070a] ${
+                    splashEnabled ? "ring-2 ring-ink/25 ring-offset-2 ring-offset-surface" : ""
+                  }`}
+                >
+                  <iframe
+                    src="/splash-preview.html"
+                    title="开机动画动态演示"
+                    data-animation-preview="splash"
+                    tabIndex={-1}
+                    loading="lazy"
+                    className="pointer-events-none block h-[112px] w-full border-0"
+                  />
+                </div>
+              </div>
+              <div className="py-4">
+                <div className="text-sm text-ink">使用中 · 主题模式</div>
+                <div className="mt-3 grid grid-cols-3 gap-2.5">
+                  {uiPrefs.options.theme_modes.map((option) => {
+                    const active = uiPrefs.theme_mode === option.id;
+                    return (
+                      <div key={option.id} className="min-w-0">
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            void saveUiPrefs({
+                              theme_mode: option.id as UiPreferencesUpdate["theme_mode"],
+                            })
+                          }
+                          className={`h-8 w-full rounded-control border px-2 text-xs transition-colors duration-150 ${
+                            active
+                              ? "border-ink bg-ink text-paper"
+                              : "border-line bg-surface text-ink hover:border-ink"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                        <div
+                          className={`mt-2 rounded-[10px] ${
+                            active ? "ring-2 ring-ink/25 ring-offset-2 ring-offset-surface" : ""
+                          }`}
+                        >
+                          <ThemeModePreview mode={option.id} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="text-sm text-ink">关机</div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs text-ink-muted">关机动画</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={shutdownEnabled}
+                      aria-label="关机动画"
+                      onClick={() => {
+                        const next = !shutdownEnabled;
+                        setShutdownEnabled(next);
+                        try {
+                          window.localStorage.setItem(
+                            "idca.shutdownAnimationEnabled",
+                            next ? "1" : "0",
+                          );
+                        } catch {
+                          // 本机存储不可用时仅当前页面生效
+                        }
+                      }}
+                      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
+                        shutdownEnabled ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
+                          shutdownEnabled ? "left-[22px]" : "left-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className={`mt-2.5 w-[200px] max-w-full overflow-hidden rounded-[9px] border border-line bg-[#05070a] ${
+                    shutdownEnabled ? "ring-2 ring-ink/25 ring-offset-2 ring-offset-surface" : ""
+                  }`}
+                >
+                  <iframe
+                    src="/shutdown-preview.html"
+                    title="关机动画动态演示"
+                    data-animation-preview="shutdown"
+                    tabIndex={-1}
+                    loading="lazy"
+                    className="pointer-events-none block h-[112px] w-full border-0"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div className="text-[15px] text-ink">界面</div>
+            <div className="mt-2 divide-y divide-line border-y border-line">
+              <div className="py-4">
+                <div className="text-sm text-ink">字号</div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {uiPrefs.options.font_sizes.map((option) => {
+                    const active = uiPrefs.font_size === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          void saveUiPrefs({
+                            font_size: option.id as UiPreferencesUpdate["font_size"],
+                          })
+                        }
+                        className={`h-8 rounded-control border px-3 text-xs transition-colors duration-150 ${
+                          active
+                            ? "border-ink bg-ink text-paper"
+                            : "border-line hover:border-ink"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="py-4">
+                <div className="text-sm text-ink">链接打开方式</div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {uiPrefs.options.link_open_modes.map((option) => {
+                    const active = uiPrefs.link_open_mode === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          void saveUiPrefs({
+                            link_open_mode: option.id as UiPreferencesUpdate["link_open_mode"],
+                          })
+                        }
+                        className={`h-8 rounded-control border px-3 text-xs transition-colors duration-150 ${
+                          active
+                            ? "border-ink bg-ink text-paper"
+                            : "border-line hover:border-ink"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-4 py-4">
+                <div className="min-w-0">
+                  <div className="text-sm text-ink">工具内容注入防护</div>
+                  <div className="mt-1 text-xs text-ink-muted">
+                    识别工具返回内容中诱导危险操作的指令，命中时在结果前加隔离警示。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={uiPrefs.tool_content_guard}
+                  aria-label="工具内容注入防护"
+                  onClick={() =>
+                    void saveUiPrefs({ tool_content_guard: !uiPrefs.tool_content_guard })
+                  }
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
+                    uiPrefs.tool_content_guard ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
+                      uiPrefs.tool_content_guard ? "left-[22px]" : "left-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : uiPrefsError ? (
+        <p role="alert" className="mt-4 text-xs text-danger">
+          {uiPrefsError}
+        </p>
+      ) : (
+        <p className="mt-4 text-xs text-ink-muted">正在加载个性化设置…</p>
+      )}
+      {uiPrefsError && uiPrefs ? (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          {uiPrefsError}
+        </p>
+      ) : null}
+    </section>
+  );
+
   const moreSection = (
     <section>
       <h2 className="sr-only">更多设置</h2>
       <p className="mt-1 text-xs text-ink-muted">
-        偏好设置、个性化与管理员入口集中在这里；管理员入口仅对相应角色显示。
+        管理中心入口仅对相应角色显示；界面与阅读偏好已移至「个性化」。
       </p>
       <div className="mt-4 space-y-4">
-        <Link
-          href="/preferences"
-          onClick={onNavigate}
-          className="block rounded-control border border-line px-4 py-3 transition-colors duration-150 hover:border-accent"
-        >
-          <div className="text-sm text-ink">偏好设置</div>
-          <div className="mt-1 text-xs text-ink-muted">
-            主题 / 强调色、对话字号、链接打开方式、工具内容注入防护
-          </div>
-        </Link>
-        <div className="rounded-control border border-line px-4 py-3">
-          <PersonalizeSettings />
-        </div>
         {canManage || canOpenApi ? (
           <>
             <h3 className="font-serif text-base text-ink">管理中心</h3>
@@ -759,193 +1207,80 @@ export default function AccountSettings({
     </div>
   ) : null;
 
-  const privacySection = (
-    <section aria-label="隐私政策">
-      <h2 className="font-serif text-base text-ink">隐私政策</h2>
-      <p className="mt-1 text-xs text-ink-muted">
-        更新日期：2026-12-22 · 适用于 IDCA 智能数据合规 Agent
-      </p>
-      <div className="mt-4 space-y-4 text-sm leading-relaxed text-ink-muted">
-        <div>
-          <h3 className="font-medium text-ink">一、适用范围</h3>
-          <p className="mt-1">
-            本政策适用于 IDCA 智能数据合规 Agent（含私有化单租户与 SaaS 多租户部署形态，以下简称“本系统”）。本系统由部署主体（企业或组织）在其自有或租用环境中运行；私有化部署时，部署主体是相关数据的处理者；多租户部署时，各租户管理员管理本租户的数据。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">二、我们处理的信息</h3>
-          <ul className="mt-1 list-disc space-y-1.5 pl-5">
-            <li>
-              <span className="text-ink">账号信息：</span>
-              显示名、登录邮箱、可选绑定的手机号与微信号、头像、角色权限及登录安全状态（失败次数、锁定时间等）。
-            </li>
-            <li>
-              <span className="text-ink">登录与安全：</span>
-              httpOnly 会话 Cookie、访问与刷新令牌标识及吊销记录、IP 地址、User-Agent、trace_id。
-            </li>
-            <li>
-              <span className="text-ink">业务内容：</span>
-              上传的文档原文、切分片段与画像，审查与复核记录、风险项与证据、报告，法规问答记录，合规评估、整改、事件与分级台账，数据源字段元数据及逐字段掩码样例，助手会话、运行事件与用量统计。
-            </li>
-            <li>
-              <span className="text-ink">操作与审计：</span>
-              登录、上传、审查、复核、导出、设置变更、助手运行等审计记录（事件、操作者、时间、IP/UA、trace_id 与必要元数据；不记录口令或完整密钥）。
-            </li>
-            <li>
-              <span className="text-ink">界面偏好：</span>
-              浏览器 localStorage 中保存的界面状态（如侧边栏是否收起、显示配色）与展示用缓存。
-            </li>
-          </ul>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">三、处理目的与依据</h3>
-          <p className="mt-1">
-            上述信息用于提供规则审查、人工复核、法规检索、合规评估、助手会话等功能，保障系统安全、排查故障并满足审计与留存要求。处理个人信息的合法性基础，由部署主体依据其与用户之间的约定及适用法律确定。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">四、对外提供与委托处理</h3>
-          <p className="mt-1">
-            默认不向第三方提供数据。仅当部署主体启用相应配置时，完成该功能所必需的文本或上下文才会发送至其配置的外部服务（如 OpenAI 兼容模型接口、MCP 连接器、邮件 SMTP、Webhook 或归档存储）。语义通道与对话模型规划器默认关闭；密钥只保存在服务端部署环境，不保存在浏览器。第三方服务对信息的处理同时受其自身条款与隐私政策约束。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">五、存储与保留期限</h3>
-          <p className="mt-1">
-            数据存储在部署主体控制的数据库、文件存储或对象存储中。保留期限按部署主体的配置与制度执行；超过期限的数据按配置的保留/归档策略清理或删除。清理失败时不会先行删除源数据。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">六、安全措施</h3>
-          <p className="mt-1">
-            本系统采用基于角色的访问控制、租户隔离与查询过滤、Argon2id 口令哈希、刷新令牌吊销及操作审计等措施。互联网上线应由部署主体启用 HTTPS、更换默认密钥并妥善管理账号；任何系统均无法保证绝对安全。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">七、你的权利</h3>
-          <p className="mt-1">
-            你可以通过「基本资料」查阅、更正账号信息，通过「登录与安全」修改密码；如需查阅、复制、更正或删除其他个人信息、撤回同意或注销账号，请联系部署主体的系统管理员或合规负责人。我们会依法在合理期限内响应。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">八、未成年人保护</h3>
-          <p className="mt-1">
-            本系统面向企业与组织的合规工作场景，不面向未满 14 周岁的儿童。若业务文档涉及未成年人个人信息，部署主体应依法另行取得监护人同意并履行相应义务。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">九、政策更新与联系</h3>
-          <p className="mt-1">
-            我们可能因功能或法律变化更新本政策，并在本页标注更新日期。疑问或权利请求请联系部署主体的系统管理员或合规负责人；如为 SaaS 多租户部署，请先联系所在租户的管理员。
-          </p>
-        </div>
-      </div>
-      <p className="mt-4 rounded-control border border-line bg-paper px-3 py-2 text-xs leading-relaxed text-ink-muted">
-        提示：本页为随产品内置的通用说明文本，不构成针对特定部署的法律意见；正式对外使用前，部署主体应结合自身业务、实际配置与适用法律由法务审阅并调整。
-      </p>
-    </section>
+  const settingsTerm = settingsQuery.trim().toLocaleLowerCase();
+  const filteredTabs = ACCOUNT_TABS.filter(
+    (item) =>
+      !settingsTerm || item.label.toLocaleLowerCase().includes(settingsTerm),
   );
-
-  const termsSection = (
-    <section aria-label="使用条款">
-      <h2 className="font-serif text-base text-ink">使用条款</h2>
-      <p className="mt-1 text-xs text-ink-muted">
-        更新日期：2026-12-22 · 适用于 IDCA 智能数据合规 Agent
-      </p>
-      <div className="mt-4 space-y-4 text-sm leading-relaxed text-ink-muted">
-        <div>
-          <h3 className="font-medium text-ink">一、服务说明</h3>
-          <p className="mt-1">
-            本系统提供文档合规审查、法规检索与问答、数据资产分类分级、合规评估与整改等辅助能力，帮助组织把合规风险、法条依据与原文证据建立可复核的对应关系。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">二、不构成法律意见</h3>
-          <p className="mt-1">
-            系统输出的规则结论、模型回答、评估与报告均为自动化辅助结果，可能存在误报、漏报或滞后，不构成律师意见或对监管结果的保证；正式引用以官方公布的最新法规文本为准。作出合规决策前应由具备资质的专业人员结合具体事实进行人工复核。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">三、账号与使用</h3>
-          <p className="mt-1">
-            账号由所在组织分配，请妥善保管登录凭据，不得出借、转让或绕过权限控制。管理员可依组织制度停用账号或调整权限。因账号保管不善造成的损失由使用者自行承担。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">四、上传内容规范</h3>
-          <p className="mt-1">
-            使用者应确保上传的文档、数据与提供的提示词来源合法，已取得必要授权与告知，不含恶意代码或不法内容，并避免上传与业务无关的敏感个人信息。不得利用本系统实施侵权、歧视、规避监管或其他违法活动。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">五、第三方连接与模型</h3>
-          <p className="mt-1">
-            部署主体可配置 OpenAI 兼容模型、MCP 连接器、邮件或 Webhook 等外部服务。启用后，完成相应功能所需的信息将发送至该第三方，其可用性与处理规则受第三方条款约束；部署主体应在启用前完成安全与合规评估。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">六、知识产权</h3>
-          <p className="mt-1">
-            本系统软件、规则 DSL、界面与文档的知识产权归其权利人所有；内置法规语料按官方发布文本录入并标注来源。使用者对合法输入与依法生成的内容保留相应权利，报告可用于本组织内部合规工作，但不得未经授权转售、反向工程或用于侵害他人权益的用途。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">七、服务变更与中断</h3>
-          <p className="mt-1">
-            系统可能因维护升级、网络或第三方服务故障、不可抗力等原因中断或调整功能。管理员可在必要时停用账号或终止本系统的使用。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">八、责任限制</h3>
-          <p className="mt-1">
-            在适用法律允许的最大范围内，本系统按“现状”提供，不对依赖自动输出作出的经营或法律决策承担间接损失；因故意、重大过失或依法不得限制的责任不受本款限制。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">九、适用法律与争议</h3>
-          <p className="mt-1">
-            本条款适用中华人民共和国法律（为本条款目的，不含香港特别行政区、澳门特别行政区与台湾地区法律）。争议应先友好协商；协商不成的，向部署主体所在地有管辖权的人民法院提起诉讼。
-          </p>
-        </div>
-        <div>
-          <h3 className="font-medium text-ink">十、更新与联系</h3>
-          <p className="mt-1">
-            本条款可能随产品功能与法律要求更新，并在本页标注更新日期；继续使用即表示接受更新后的条款。如有疑问，请联系部署主体的系统管理员或合规负责人。
-          </p>
-        </div>
-      </div>
-      <p className="mt-4 rounded-control border border-line bg-paper px-3 py-2 text-xs leading-relaxed text-ink-muted">
-        提示：本页为系统内置的通用示例条款，部署主体可结合自身业务、合同安排与实际部署调整；正式对外使用前请由法务审核。
-      </p>
-    </section>
-  );
+  const tabGroups = ["账号", "偏好与能力", "法律与隐私"].map((group) => ({
+    group,
+    items: filteredTabs.filter((item) => TAB_GROUP[item.id] === group),
+  }));
+  const activeTabMeta = ACCOUNT_TABS.find((item) => item.id === tab) ?? ACCOUNT_TABS[0];
 
   const tabBar = (
-    <div
-      role="tablist"
-      aria-label="账号设置分区"
-      aria-orientation="vertical"
-      className="flex shrink-0 gap-1 overflow-x-auto sm:w-44 sm:flex-col sm:overflow-visible sm:border-r sm:border-line sm:pr-3"
-    >
-      {ACCOUNT_TABS.map((item) => {
-        const active = tab === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => switchTab(item.id)}
-            className={`whitespace-nowrap rounded-control px-3.5 py-2 text-left text-sm transition-colors duration-150 ${
-              active
-                ? "bg-side-active font-medium text-ink"
-                : "text-ink-muted hover:bg-[#f1f0ed] hover:text-ink"
-            }`}
-          >
-            {item.label}
-          </button>
-        );
-      })}
+    <div className="flex w-full shrink-0 flex-col gap-2 min-[880px]:w-[216px]">
+      <div className="px-2 text-[18px] font-medium tracking-[-0.01em] text-ink">设置</div>
+      <label className="relative block">
+        <span className="sr-only">搜索设置</span>
+        <svg
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+          aria-hidden="true"
+        >
+          <circle cx="7" cy="7" r="4.2" />
+          <path d="M10.2 10.2L14 14" />
+        </svg>
+        <input
+          value={settingsQuery}
+          onChange={(event) => setSettingsQuery(event.target.value)}
+          placeholder="搜索设置"
+          aria-label="搜索设置"
+          className="h-9 w-full rounded-[9px] border border-line bg-surface pl-8 pr-3 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink"
+        />
+      </label>
+      <div
+        role="tablist"
+        aria-label="账号设置分区"
+        aria-orientation="vertical"
+        className="flex gap-1 overflow-x-auto pb-1 min-[880px]:mt-1 min-[880px]:flex-col min-[880px]:overflow-visible min-[880px]:pb-0"
+      >
+        {tabGroups.map((group) =>
+          group.items.length > 0 ? (
+            <div key={group.group} role="presentation" className="contents min-[880px]:block">
+              <div className="hidden px-2 pb-1.5 pt-4 text-[15px] font-normal leading-none text-ink min-[880px]:block">
+                {group.group}
+              </div>
+              {group.items.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => switchTab(item.id)}
+                    className={`whitespace-nowrap rounded-[10px] border px-3 py-2 text-left text-sm transition-colors duration-150 min-[880px]:block min-[880px]:w-full ${
+                      active
+                        ? "border-transparent bg-side-active font-medium text-ink"
+                        : "border-transparent text-ink-muted hover:bg-side-hover hover:text-ink"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null,
+        )}
+        {filteredTabs.length === 0 ? (
+          <p className="px-2 py-3 text-xs text-ink-muted">没有匹配的设置</p>
+        ) : null}
+      </div>
     </div>
   );
   const activeSection =
@@ -953,25 +1288,44 @@ export default function AccountSettings({
       ? profileSection
       : tab === "security"
         ? passwordSection
-          : tab === "preferences"
-            ? prefsSection
+        : tab === "preferences"
+          ? prefsSection
+          : tab === "personalize"
+            ? personalizeSection
+            : tab === "models"
+              ? <ModelUsageSettings />
             : tab === "more"
               ? moreSection
             : tab === "privacy"
-            ? privacySection
-            : termsSection;
+            ? <PrivacyPolicyDocument />
+            : <TermsDocument />;
+
+  const content = (
+    <>
+      <header className={modal ? "mb-5" : "mb-8"}>
+        <h1
+          className={`${
+            modal ? "text-[24px]" : "text-[28px]"
+          } font-medium leading-tight tracking-[-0.015em] text-ink`}
+        >
+          {activeTabMeta?.label}
+        </h1>
+      </header>
+      {activeSection}
+    </>
+  );
 
   if (modal) {
     return (
       <>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-0">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-4">
           {tabBar}
           <div
             role="tabpanel"
             data-account-settings-scroll
-            className="min-w-0 flex-1 overflow-y-auto sm:pl-5"
+            className="min-w-0 flex-1 overflow-y-auto sm:border-l sm:border-line sm:pl-5"
           >
-            {activeSection}
+            {content}
           </div>
         </div>
         {cropDialog}
@@ -980,20 +1334,22 @@ export default function AccountSettings({
   }
 
   return (
-    <>
-      <h1 className="font-serif text-2xl text-ink">账号设置</h1>
-      <p className="mt-1 text-xs text-ink-muted">
-        管理账号名称、头像、绑定信息、登录密码与助手偏好。
-      </p>
-      <div className="mt-6 rounded-card border border-line bg-surface px-5 py-5 shadow-card sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:gap-0">
+    <div
+      data-account-settings="true"
+      className="-mx-4 -my-6 min-h-[calc(100vh-48px)] bg-surface px-4 py-6 sm:-mx-6 sm:px-6 lg:-mx-8 lg:-my-7 lg:px-8 xl:-mx-12 xl:px-12"
+    >
+      <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-0 min-[880px]:flex-row min-[880px]:gap-10">
+        <div className="min-[880px]:sticky min-[880px]:top-0 min-[880px]:self-start min-[880px]:pt-1">
           {tabBar}
-          <div role="tabpanel" className="min-w-0 flex-1 sm:pl-5">
-            {activeSection}
-          </div>
+        </div>
+        <div
+          role="tabpanel"
+          className="min-w-0 flex-1 pt-5 min-[880px]:max-w-[820px] min-[880px]:pt-1"
+        >
+          {content}
         </div>
       </div>
       {cropDialog}
-    </>
+    </div>
   );
 }
