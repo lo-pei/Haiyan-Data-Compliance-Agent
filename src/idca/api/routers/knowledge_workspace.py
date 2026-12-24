@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import ApiResponse
-from idca.domains.knowledge import local_store
+from idca.domains.knowledge import law_docx, law_originals, local_store
 from idca.domains.knowledge.contracts import (
     MAX_SEARCH_LIMIT,
     KnowledgeAskRead,
@@ -289,6 +290,82 @@ async def get_local_note(
         session, user=user, base_id=base_id, note_id=note_id
     )
     return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.get("/bases/{base_id}/notes/{note_id}/export/docx")
+async def export_local_note_docx(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    base_id: str,
+    note_id: str,
+) -> Response:
+    """把当前账号的法规笔记导出为 DOCX；已录入原件的法规优先返回原件字节。"""
+    detail = await local_store.get_note_detail(
+        session, user=user, base_id=base_id, note_id=note_id
+    )
+    original = await law_originals.find_original_for_note(
+        session, user=user, note_id=detail.id
+    )
+    if original is not None and original.content:
+        filename = original.file_name or law_docx.docx_filename(detail.title or "法律法规")
+        return Response(
+            content=original.content,
+            media_type=original.mime
+            or "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+                "Content-Length": str(len(original.content)),
+                "Cache-Control": "no-store",
+                "X-Export-Source": "original",
+            },
+        )
+    fallback_promulgation = law_docx.promulgation_fallback(detail.content or "")
+    content = law_docx.build_law_docx(
+        detail.content or "",
+        detail.title or "法律法规",
+        fallback_promulgation,
+    )
+    # 未录入原件的法规：按国家法规数据库命名规范 {标题}_{YYYYMMDD}.docx
+    filename = law_docx.docx_filename(
+        detail.title or "法律法规",
+        law_docx.publish_date_from_content(detail.content or ""),
+    )
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+            "Content-Length": str(len(content)),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/bases/{base_id}/notes/{note_id}/original-info")
+async def get_local_note_original_info(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    base_id: str,
+    note_id: str,
+) -> ApiResponse[dict]:
+    """原件元信息：历史沿革时间线 + 同法各版本 note_id（供历史沿革点击跳转）。"""
+    detail = await local_store.get_note_detail(
+        session, user=user, base_id=base_id, note_id=note_id
+    )
+    original = await law_originals.get_original_info(
+        session, user=user, note_id=detail.id
+    )
+    source_promulgation = ""
+    if original is None:
+        source_promulgation = await law_originals.find_promulgation_by_title(
+            session, user=user, title=detail.title or ""
+        )
+    return ApiResponse(
+        data={"original": original, "source_promulgation": source_promulgation},
+        trace_id=_trace(request),
+    )
 
 
 @router.put(

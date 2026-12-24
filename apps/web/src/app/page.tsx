@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
 import AppShell from "@/components/AppShell";
 import KnowledgeMarkdown from "@/components/knowledge/KnowledgeMarkdown";
@@ -428,7 +429,7 @@ async function writeClipboard(text: string): Promise<boolean> {
 
 type ProcessAction = {
   id: string;
-  label: "思考" | "读取" | "编辑" | "调用工具" | "技能";
+  label: "思考" | "读取" | "编辑" | "写入" | "调用工具" | "技能";
   text: string;
   running?: boolean;
   error?: boolean;
@@ -458,14 +459,22 @@ function isCommandLikeStep(step: TraceStep): boolean {
   );
 }
 
-function classifyToolLabel(step: TraceStep): "读取" | "编辑" | "调用工具" {
+function classifyToolLabel(
+  step: TraceStep,
+): "读取" | "编辑" | "写入" | "调用工具" {
   const name = (step.name || "").toLowerCase();
   const title = step.title || "";
   if (
-    /(^|[_-])(write|edit|update|create|delete|rename|save|append|modify|replace|insert|artifact|generate)/.test(
+    /(^|[_-])(write|save|append|insert|export|output)/.test(name) ||
+    /写入|保存|追加|插入|导出|输出/.test(title)
+  ) {
+    return "写入";
+  }
+  if (
+    /(^|[_-])(edit|update|create|delete|rename|modify|replace|artifact|generate)/.test(
       name,
     ) ||
-    /编辑|写入|修改|保存|创建|删除|更新|重命名|追加|替换|生成|产出|导出/.test(title)
+    /编辑|修改|创建|删除|更新|重命名|替换|生成|产出/.test(title)
   ) {
     return "编辑";
   }
@@ -871,51 +880,15 @@ function ArtifactPreviewBody({
 }
 
 function UserMessageBubble({ message }: { message: Message }) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  async function handleCopy() {
-    const ok = await writeClipboard(message.text);
-    setCopied(ok);
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setCopied(false), 1800);
-  }
-
+  // 不提供额外复制按钮：直接拖选发送内容（可选择任意部分）后 Ctrl+C 复制。
   return (
     <div
       data-message-id={message.id}
       data-message-role="user"
       className="flex justify-end"
     >
-      <div className="group relative max-w-[560px]">
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          aria-label={copied ? "已复制提问" : "复制提问"}
-          title={copied ? "已复制" : "复制提问"}
-          className="absolute -left-8 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted opacity-0 transition-[opacity,color] duration-150 hover:bg-[#f1f0ed] hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
-        >
-          {copied ? (
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-              <path d="M3.2 8.4l3.1 3.1 6.5-7" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-              <rect x="5.5" y="5.5" width="7" height="8" rx="1.2" />
-              <path d="M3.5 10.5v-5A1.5 1.5 0 0 1 5 4h4.5" />
-            </svg>
-          )}
-        </button>
-        <div className="chat-message-text max-w-[560px] select-text whitespace-pre-wrap break-words rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
-          {message.text}
-        </div>
+      <div className="chat-message-text max-w-[560px] cursor-text select-text whitespace-pre-wrap break-words rounded-card bg-accent-weak px-4 py-2 text-sm text-ink">
+        {message.text}
       </div>
     </div>
   );
@@ -1232,16 +1205,30 @@ export default function ChatPage() {
   const messagesListRef = useRef<HTMLDivElement | null>(null);
   const [activeMessageId, setActiveMessageId] = useState<number | null>(null);
   const [quickJumpTip, setQuickJumpTip] = useState<{
-    side: "left" | "right";
-    maxWidth: number;
-  }>({ side: "left", maxWidth: 320 });
+    id: number;
+    text: string;
+    left: number;
+    top: number;
+  } | null>(null);
   const [chatScrollUi, setChatScrollUi] = useState({
     scrollable: false,
     top: 0,
     height: 0,
+    percent: 0,
   });
   const [chatScrollVisible, setChatScrollVisible] = useState(false);
+  const [chatScrollDragging, setChatScrollDragging] = useState(false);
   const chatScrollHideTimerRef = useRef<number | null>(null);
+  const chatScrollTrackRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollHoverRef = useRef(false);
+  const chatScrollDraggingRef = useRef(false);
+  const chatScrollDragRef = useRef({
+    startY: 0,
+    startTop: 0,
+    trackHeight: 0,
+    thumbHeight: 0,
+    scrollRange: 1,
+  });
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
   const [previewScrollUi, setPreviewScrollUi] = useState({
     scrollable: false,
@@ -1275,7 +1262,7 @@ export default function ChatPage() {
     if (!el) return;
     const maxHeight = 168;
     el.style.height = "auto";
-    const nextHeight = Math.min(maxHeight, Math.max(40, el.scrollHeight));
+    const nextHeight = Math.min(maxHeight, Math.max(64, el.scrollHeight));
     el.style.height = `${nextHeight}px`;
     el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
   }, []);
@@ -1390,7 +1377,24 @@ export default function ChatPage() {
     };
   }, [messages.length]);
 
-  // 对话页滚动条：默认隐藏，滚动时淡入，停止滚动后淡出。
+  function clearChatScrollHideTimer() {
+    if (chatScrollHideTimerRef.current !== null) {
+      window.clearTimeout(chatScrollHideTimerRef.current);
+      chatScrollHideTimerRef.current = null;
+    }
+  }
+
+  function scheduleChatScrollHide(delay = 700) {
+    clearChatScrollHideTimer();
+    chatScrollHideTimerRef.current = window.setTimeout(() => {
+      chatScrollHideTimerRef.current = null;
+      if (!chatScrollHoverRef.current && !chatScrollDraggingRef.current) {
+        setChatScrollVisible(false);
+      }
+    }, delay);
+  }
+
+  // 对话页滚动条：默认隐藏，滚动时淡入；鼠标靠近时保持可见，可点击轨道/拖动滑块。
   useEffect(() => {
     const el = messagesListRef.current;
     if (!el) return;
@@ -1410,17 +1414,12 @@ export default function ChatPage() {
         scrollable,
         top: Math.round(Math.min(maxTop, Math.max(0, ratio * maxTop))),
         height: Math.round(height),
+        percent: Math.round(Math.min(1, Math.max(0, ratio)) * 100),
       });
     };
     const onScroll = () => {
       setChatScrollVisible(true);
-      if (chatScrollHideTimerRef.current !== null) {
-        window.clearTimeout(chatScrollHideTimerRef.current);
-      }
-      chatScrollHideTimerRef.current = window.setTimeout(() => {
-        setChatScrollVisible(false);
-        chatScrollHideTimerRef.current = null;
-      }, 700);
+      scheduleChatScrollHide(700);
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
@@ -1504,6 +1503,73 @@ export default function ChatPage() {
     };
   }, [artifactPreview?.path, artifactPreview?.name, artifactEditing, artifactReloadNonce, artifactPreview?.content]);
 
+  function handleChatScrollPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const el = messagesListRef.current;
+    const track = chatScrollTrackRef.current;
+    if (!el || !track) return;
+    event.preventDefault();
+    const rect = track.getBoundingClientRect();
+    const trackHeight = rect.height;
+    const scrollRange = Math.max(1, el.scrollHeight - el.clientHeight);
+    const thumbHeight = Math.max(
+      24,
+      Math.min(trackHeight, (el.clientHeight / Math.max(1, el.scrollHeight)) * trackHeight),
+    );
+    const maxTop = Math.max(1, trackHeight - thumbHeight);
+    const pointerY = event.clientY - rect.top;
+    const currentTop = Math.min(maxTop, Math.max(0, chatScrollUi.top));
+    const onThumb = pointerY >= currentTop && pointerY <= currentTop + thumbHeight;
+    const grabOffset = onThumb ? pointerY - currentTop : thumbHeight / 2;
+    const startTop = Math.min(maxTop, Math.max(0, pointerY - grabOffset));
+    chatScrollDragRef.current = {
+      startY: event.clientY,
+      startTop,
+      trackHeight,
+      thumbHeight,
+      scrollRange,
+    };
+    chatScrollHoverRef.current = true;
+    chatScrollDraggingRef.current = true;
+    setChatScrollDragging(true);
+    setChatScrollVisible(true);
+    clearChatScrollHideTimer();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 指针捕获不可用时仍可拖动（事件仅在轨道内生效）
+    }
+    el.scrollTop = (startTop / maxTop) * scrollRange;
+  }
+
+  function handleChatScrollPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!chatScrollDraggingRef.current) return;
+    const el = messagesListRef.current;
+    if (!el) return;
+    event.preventDefault();
+    const drag = chatScrollDragRef.current;
+    const maxTop = Math.max(1, drag.trackHeight - drag.thumbHeight);
+    const nextTop = Math.min(
+      maxTop,
+      Math.max(0, drag.startTop + (event.clientY - drag.startY)),
+    );
+    el.scrollTop = (nextTop / maxTop) * drag.scrollRange;
+  }
+
+  function endChatScrollDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!chatScrollDraggingRef.current) return;
+    chatScrollDraggingRef.current = false;
+    setChatScrollDragging(false);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 忽略释放失败
+    }
+    if (!chatScrollHoverRef.current) scheduleChatScrollHide(700);
+  }
+
   function jumpToMessage(messageId: number) {
     const el = messagesListRef.current;
     const target = el?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
@@ -1514,18 +1580,25 @@ export default function ChatPage() {
     setActiveMessageId(messageId);
   }
 
-  function placeQuickJumpTip(target: HTMLElement) {
-    const rect = target.getBoundingClientRect();
-    const rightSpace = window.innerWidth - rect.right - 16;
-    if (rightSpace >= 190) {
-      // 优先放在快捷跳转右侧的空白区，避免浮层盖住对话内容。
-      setQuickJumpTip({
-        side: "right",
-        maxWidth: Math.min(320, Math.max(190, rightSpace)),
-      });
-    } else {
-      setQuickJumpTip({ side: "left", maxWidth: 320 });
+  function showQuickJumpTip(
+    messageId: number,
+    question: string,
+    pointerX: number,
+    pointerY: number,
+  ) {
+    // 提示跟随鼠标位置（偏移 14px），并在靠近窗口边缘时翻到另一侧，避免出界。
+    const maxWidth = 280;
+    const maxHeight = 180;
+    const margin = 10;
+    let left = pointerX + 14;
+    if (left + maxWidth > window.innerWidth - margin) {
+      left = Math.max(margin, pointerX - maxWidth - 14);
     }
+    let top = pointerY + 14;
+    if (top + maxHeight > window.innerHeight - margin) {
+      top = Math.max(margin, pointerY - maxHeight - 14);
+    }
+    setQuickJumpTip({ id: messageId, text: question, left, top });
   }
 
   // 受限上下文：只取当前会话的 messages 摘录与所选项目名（不送历史审查记录/其它数据）
@@ -2260,15 +2333,27 @@ export default function ChatPage() {
                 const existingIds = new Set(
                   (message.trace ?? []).map((step) => step.id),
                 );
-                // 交付物写入动作也进入行动时间线（归类为「编辑」），便于回看做了什么。
+                // 交付物动作进入行动时间线：编辑（生成内容）+ 写入（保存文件）。
                 const artifactSteps: TraceStep[] = finalArtifacts
-                  .map((artifact, index) => ({
-                    id: `artifact-write-${assistantId}-${index}`,
-                    kind: "tool" as const,
-                    name: "write_artifact",
-                    title: `生成交付物：${artifact.name || artifact.path || "文件"}`,
-                    status: "done" as const,
-                  }))
+                  .flatMap((artifact, index) => {
+                    const fileName = artifact.name || artifact.path || "文件";
+                    return [
+                      {
+                        id: `artifact-edit-${assistantId}-${index}`,
+                        kind: "tool" as const,
+                        name: "compose_artifact",
+                        title: `生成交付物：${fileName}`,
+                        status: "done" as const,
+                      },
+                      {
+                        id: `artifact-write-${assistantId}-${index}`,
+                        kind: "tool" as const,
+                        name: "write_artifact",
+                        title: `保存交付物：${fileName}`,
+                        status: "done" as const,
+                      },
+                    ];
+                  })
                   .filter((step) => !existingIds.has(step.id));
                 return {
                   ...message,
@@ -2516,7 +2601,7 @@ export default function ChatPage() {
             rows={1}
             placeholder="在此输入内容…"
             style={{ outline: "none" }}
-            className="block w-full resize-none overflow-y-hidden bg-transparent px-4 pb-2 pt-2.5 text-sm leading-5 text-ink outline-none placeholder:text-ink-muted"
+            className="block min-h-[64px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-2 pt-2.5 text-sm leading-5 text-ink outline-none placeholder:text-ink-muted"
           />
           {optimizeError ? (
             <p role="alert" className="px-4 pb-1 text-xs leading-5 text-danger">
@@ -3424,8 +3509,8 @@ export default function ChatPage() {
     previewArtifactKind === "html" ? "在浏览器中打开" : "用本机应用打开";
 
   return (
-    <AppShell active="chat" isNewChat={!started}>
-      <div className={`mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full ${previewOpen ? "max-w-none lg:gap-4" : "max-w-[760px]"} lg:h-[calc(100dvh-92px)]`}>
+    <AppShell active="chat" isNewChat={!started} bottomTight>
+      <div className={`mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full min-[880px]:h-[calc(100dvh-64px)] ${previewOpen ? "max-w-none lg:gap-4" : "chat-shell"} lg:h-[calc(100dvh-68px)]`}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!started ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-4 pt-2">
@@ -3435,7 +3520,7 @@ export default function ChatPage() {
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1">
-            <div ref={messagesListRef} className="chat-scroll-hidden min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pl-0 pr-16 pt-1">
+            <div ref={messagesListRef} className="chat-scroll-hidden min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pl-4 pr-4 pt-1 md:pl-12 md:pr-6">
             {messages.map((message) =>
               message.role === "user" ? (
                 <UserMessageBubble key={message.id} message={message} />
@@ -3529,13 +3614,36 @@ export default function ChatPage() {
             </div>
             {chatScrollUi.scrollable ? (
               <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute bottom-2 right-1 top-2 z-10 w-[5px] transition-opacity duration-300 ${
-                  chatScrollVisible ? "opacity-100" : "opacity-0"
+                ref={chatScrollTrackRef}
+                role="scrollbar"
+                aria-orientation="vertical"
+                aria-label="对话滚动条"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={chatScrollUi.percent}
+                data-chat-scrollbar="true"
+                className={`absolute bottom-2 right-0 top-2 z-20 w-4 touch-none select-none ${
+                  chatScrollDragging ? "cursor-grabbing" : "cursor-pointer"
                 }`}
+                onPointerDown={handleChatScrollPointerDown}
+                onPointerMove={handleChatScrollPointerMove}
+                onPointerUp={endChatScrollDrag}
+                onPointerCancel={endChatScrollDrag}
+                onMouseEnter={() => {
+                  chatScrollHoverRef.current = true;
+                  setChatScrollVisible(true);
+                  clearChatScrollHideTimer();
+                }}
+                onMouseLeave={() => {
+                  chatScrollHoverRef.current = false;
+                  if (!chatScrollDraggingRef.current) scheduleChatScrollHide(700);
+                }}
               >
                 <div
-                  className="absolute left-0 w-[5px] rounded-full bg-[#c7c2ba]/80"
+                  data-chat-scrollbar-thumb="true"
+                  className={`pointer-events-none absolute right-1 w-[5px] rounded-full transition-opacity duration-300 ${
+                    chatScrollDragging ? "bg-[#a39d94]" : "bg-[#c7c2ba]/80"
+                  } ${chatScrollVisible ? "opacity-100" : "opacity-0"}`}
                   style={{
                     height: `${chatScrollUi.height}px`,
                     transform: `translateY(${chatScrollUi.top}px)`,
@@ -3544,36 +3652,57 @@ export default function ChatPage() {
               </div>
             ) : null}
             {userMessages.length > 0 ? (
-              <div className="absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 md:block">
+              <div className="absolute left-2 top-1/2 z-20 hidden -translate-y-1/2 md:block">
                 <div
                   role="navigation"
                   aria-label="对话位置导航"
-                  className="flex flex-col items-end gap-1.5 py-2"
+                  className="flex flex-col items-start gap-1.5 py-2"
                 >
                   {userMessages.map((message, index) => {
                     const active = activeMessageId === message.id;
                     const label = `跳转到第 ${index + 1} 条提问`;
                     const question = message.text.trim();
                     return (
-                      <div key={message.id} className="group/jump relative flex justify-end">
+                      <div key={message.id} className="group/jump relative flex justify-start">
                         <button
                           type="button"
                           onClick={(event) => {
                             jumpToMessage(message.id);
-                            // 鼠标点击后主动失焦：离开悬停后不再保留提示，避免与下一条提示重叠。
                             if (event.detail > 0) event.currentTarget.blur();
                           }}
                           onMouseEnter={(event) => {
-                            placeQuickJumpTip(event.currentTarget);
+                            showQuickJumpTip(
+                              message.id,
+                              question,
+                              event.clientX,
+                              event.clientY,
+                            );
+                          }}
+                          onMouseLeave={() => {
+                            setQuickJumpTip((current) =>
+                              current?.id === message.id ? null : current,
+                            );
                           }}
                           onFocus={(event) => {
-                            placeQuickJumpTip(event.currentTarget);
+                            if (event.currentTarget.matches(":focus-visible")) {
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              showQuickJumpTip(
+                                message.id,
+                                question,
+                                rect.right + 8,
+                                rect.top + rect.height / 2,
+                              );
+                            }
+                          }}
+                          onBlur={() => {
+                            setQuickJumpTip((current) =>
+                              current?.id === message.id ? null : current,
+                            );
                           }}
                           aria-label={label}
                           aria-current={active ? "true" : undefined}
-                          title={label}
                           data-quick-jump-rail="true"
-                          className="flex h-3.5 w-7 items-center justify-end rounded-full px-1"
+                          className="flex h-3.5 w-7 items-center justify-start rounded-full px-1"
                         >
                           <span
                             className={`block h-[2px] rounded-full transition-all duration-200 ${
@@ -3583,25 +3712,22 @@ export default function ChatPage() {
                             }`}
                           />
                         </button>
-                        <div
-                          role="tooltip"
-                          data-quick-jump-tooltip="true"
-                          data-tip-side={quickJumpTip.side}
-                          style={{ maxWidth: quickJumpTip.maxWidth }}
-                          className={`pointer-events-none invisible absolute top-1/2 z-30 max-h-[180px] w-max -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-white px-3 py-2 text-left text-xs leading-6 text-ink opacity-0 shadow-card transition-opacity duration-150 group-hover/jump:visible group-hover/jump:pointer-events-auto group-hover/jump:opacity-100 ${
-                            quickJumpTip.side === "right"
-                              ? "left-full ml-2"
-                              : "right-full mr-2"
-                          }`}
-                        >
-                          <span className="block whitespace-pre-wrap break-words">
-                            {question}
-                          </span>
-                        </div>
                       </div>
                     );
                   })}
                 </div>
+              </div>
+            ) : null}
+            {quickJumpTip ? (
+              <div
+                role="tooltip"
+                data-quick-jump-tooltip="true"
+                style={{ left: quickJumpTip.left, top: quickJumpTip.top }}
+                className="pointer-events-none fixed z-[80] max-h-[180px] w-max max-w-[280px] overflow-y-auto rounded-card border border-line bg-white px-3 py-2 text-left text-xs leading-6 text-ink shadow-card"
+              >
+                <span className="block whitespace-pre-wrap break-words">
+                  {quickJumpTip.text}
+                </span>
               </div>
             ) : null}
           </div>

@@ -1936,3 +1936,35 @@ class AssistantCustomModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+class LawOriginal(Base):
+    """法律法规原件库（CR-449）：桌面「法律(2)」文件夹中的 DOCX/DOC 原件。
+
+    原件二进制直接保存在数据库（LargeBinary），下载时优先返回原件；
+    未匹配到原件的法规仍由 law_docx 动态生成 DOCX。
+    """
+
+    __tablename__ = "law_originals"
+    __table_args__ = (
+        Index("ix_law_originals_owner_note", "tenant_id", "user_id", "note_id"),
+        Index("ix_law_originals_owner_base_title", "tenant_id", "user_id", "base_title"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    base_title: Mapped[str] = mapped_column(String(300), default="")
+    file_name: Mapped[str] = mapped_column(String(300), default="")
+    ext: Mapped[str] = mapped_column(String(12), default=".docx")
+    mime: Mapped[str] = mapped_column(String(120), default="")
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    doc_date: Mapped[str] = mapped_column(String(16), default="")
+    note_id: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    history_json: Mapped[str] = mapped_column(Text, default="[]")
+    promulgation_text: Mapped[str] = mapped_column(Text, default="")
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

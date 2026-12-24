@@ -103,6 +103,13 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=1, max_length=128)
 
 
+class AccountDeleteRequest(BaseModel):
+    """删除自己的账号：需当前密码 + 明确确认短语（个人信息删除权）。"""
+
+    password: str = Field(min_length=1, max_length=128)
+    confirm_text: str = Field(min_length=1, max_length=32)
+
+
 class ProfileUpdateRequest(BaseModel):
     """更新自己的资料（CR-331/CR-356）：全部可选，仅更新显式传入的字段。"""
 

@@ -1,14 +1,9 @@
 "use client";
 
-import AppShell from "@/components/AppShell";
-import KnowledgeHub from "@/components/KnowledgeHub";
+import KnowledgeExperience from "@/components/KnowledgeExperience";
 
-// 知识库（CR-20261222-400 本地优先重构）：一个总知识库 + 若干分知识库；默认保存在本机安装目录，
-// 可按分知识库开启「同步云端」。旧 KnowledgeWorkspace（云端 / 浏览器文件夹双模式）保留但不在此渲染。
+// 知识库（CR-20261222-400 本地优先重构 + CR-444 模块化入口）：
+// 进入先选择大模块（法律法规库 / 自定义知识库 / 全部知识库），再进入具体工作区。
 export default function KnowledgePage() {
-  return (
-    <AppShell active="knowledge">
-      <KnowledgeHub />
-    </AppShell>
-  );
+  return <KnowledgeExperience />;
 }

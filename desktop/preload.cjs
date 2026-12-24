@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("idcaDesktop", {
   toggleMaximize: () => ipcRenderer.invoke("idca:window-toggle-maximize"),
   isMaximized: () => ipcRenderer.invoke("idca:window-is-maximized"),
   chooseFolder: () => ipcRenderer.invoke("idca:choose-folder"),
+  saveFileToDesktop: (fileName, base64) =>
+    ipcRenderer.invoke("idca:save-desktop-file", { fileName, base64 }),
   openPath: (targetPath) => ipcRenderer.invoke("idca:open-path", targetPath),
   close: () => ipcRenderer.send("idca:window-close"),
   quit: () => ipcRenderer.send("idca:app-quit"),

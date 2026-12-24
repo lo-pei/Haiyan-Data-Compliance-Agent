@@ -8,12 +8,12 @@ import ModelUsageSettings from "@/components/ModelUsageSettings";
 import {
   ApiError,
   changePassword,
+  clearSession,
+  deleteMyAccount,
   fetchMe,
-  getMyPreferences,
   getUiPreferences,
   getUser,
   updateAvatar,
-  updateMyPreferences,
   updateProfile,
   updateUiPreferences,
   type UiPreferences,
@@ -25,7 +25,6 @@ import type { User } from "@/lib/types";
 const ACCOUNT_TABS = [
   { id: "profile", label: "账号" },
   { id: "security", label: "登录与安全" },
-  { id: "preferences", label: "助手偏好" },
   { id: "personalize", label: "个性化" },
   { id: "models", label: "模型与用量" },
   { id: "more", label: "更多设置" },
@@ -37,7 +36,6 @@ type AccountTab = (typeof ACCOUNT_TABS)[number]["id"];
 const TAB_GROUP: Record<AccountTab, string> = {
   profile: "账号",
   security: "账号",
-  preferences: "账号",
   personalize: "偏好与能力",
   models: "偏好与能力",
   more: "偏好与能力",
@@ -213,6 +211,11 @@ export default function AccountSettings({
   );
   const [profileDraft, setProfileDraft] = useState("");
   const editingProfileFieldRef = useRef<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [avatarNotice, setAvatarNotice] = useState("");
   const [avatarError, setAvatarError] = useState("");
@@ -231,13 +234,6 @@ export default function AccountSettings({
   const [passwordError, setPasswordError] = useState("");
   const [passwordBusy, setPasswordBusy] = useState(false);
 
-  // 助手偏好（CR-352）：优化提示词时参考的通用人设 / 个性 / 常用行为风格
-  const [personaPrompt, setPersonaPrompt] = useState("");
-  const [personality, setPersonality] = useState("");
-  const [behaviorStyle, setBehaviorStyle] = useState("");
-  const [prefsNotice, setPrefsNotice] = useState("");
-  const [prefsError, setPrefsError] = useState("");
-  const [prefsBusy, setPrefsBusy] = useState(false);
   const [splashEnabled, setSplashEnabled] = useState(false);
   const [shutdownEnabled, setShutdownEnabled] = useState(false);
   const [uiPrefs, setUiPrefs] = useState<UiPreferences | null>(null);
@@ -285,13 +281,6 @@ export default function AccountSettings({
     if (cached) applyUser(cached);
     void fetchMe()
       .then((me) => applyUser(me))
-      .catch(() => undefined);
-    void getMyPreferences()
-      .then((prefs) => {
-        setPersonaPrompt(prefs.persona_prompt);
-        setPersonality(prefs.personality);
-        setBehaviorStyle(prefs.behavior_style);
-      })
       .catch(() => undefined);
     void getUiPreferences()
       .then((prefs) => {
@@ -520,27 +509,123 @@ export default function AccountSettings({
     }
   }
 
-  async function savePreferences(event: React.FormEvent) {
+  async function confirmDeleteAccount(event: React.FormEvent) {
     event.preventDefault();
-    setPrefsNotice("");
-    setPrefsError("");
-    setPrefsBusy(true);
+    setDeleteError("");
+    if (deleteConfirmText.trim() !== "删除账号") {
+      setDeleteError("请输入「删除账号」以确认删除");
+      return;
+    }
+    if (!deletePassword) {
+      setDeleteError("请输入当前登录密码");
+      return;
+    }
+    setDeleteBusy(true);
     try {
-      const saved = await updateMyPreferences({
-        persona_prompt: personaPrompt,
-        personality,
-        behavior_style: behaviorStyle,
-      });
-      setPersonaPrompt(saved.persona_prompt);
-      setPersonality(saved.personality);
-      setBehaviorStyle(saved.behavior_style);
-      setPrefsNotice("已保存");
+      await deleteMyAccount(deletePassword, deleteConfirmText.trim());
+      // 清除本机缓存的个人偏好/侧栏设置等（以 idca. 开头），避免下一个账号继承。
+      try {
+        const keys: string[] = [];
+        for (let index = 0; index < window.localStorage.length; index += 1) {
+          const key = window.localStorage.key(index);
+          if (key && key.startsWith("idca.")) keys.push(key);
+        }
+        keys.forEach((key) => window.localStorage.removeItem(key));
+      } catch {
+        // 本机存储不可用时仍继续退出
+      }
+      clearSession();
+      window.location.replace("/login");
     } catch (err) {
-      setPrefsError(err instanceof ApiError ? err.message : "保存失败，请稍后重试");
-    } finally {
-      setPrefsBusy(false);
+      setDeleteError(
+        err instanceof ApiError ? err.message : "删除账号失败，请稍后重试",
+      );
+      setDeleteBusy(false);
     }
   }
+
+  const deleteDialog = deleteOpen ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="删除账号"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/35 px-4"
+      onClick={() => {
+        if (!deleteBusy) setDeleteOpen(false);
+      }}
+    >
+      <div
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-card"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2 className="font-serif text-lg text-ink">删除账号</h2>
+        <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+          删除账号后你将无法再登录，以下个人数据会被清除且无法恢复：
+        </p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink-muted">
+          <li>账号资料、头像、手机号、微信与个人偏好</li>
+          <li>全部对话记录、思考/行动过程与个人知识库</li>
+          <li>个人 API Key、自定义技能、自定义模型与用量记录</li>
+        </ul>
+        <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+          组织/租户的业务数据（如文档、审查记录、项目资料）不属于个人账号数据，将按合规要求保留。
+        </p>
+        <form onSubmit={confirmDeleteAccount} className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="delete-account-password" className="block text-xs text-ink-muted">
+              当前登录密码
+            </label>
+            <input
+              id="delete-account-password"
+              type="password"
+              autoComplete="current-password"
+              value={deletePassword}
+              onChange={(event) => setDeletePassword(event.target.value)}
+              className={`mt-1.5 ${INPUT_CLASS}`}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="delete-account-confirm" className="block text-xs text-ink-muted">
+              输入「删除账号」以确认
+            </label>
+            <input
+              id="delete-account-confirm"
+              value={deleteConfirmText}
+              onChange={(event) => setDeleteConfirmText(event.target.value)}
+              placeholder="删除账号"
+              className={`mt-1.5 ${INPUT_CLASS}`}
+              required
+            />
+          </div>
+          {deleteError ? (
+            <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+              {deleteError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (!deleteBusy) setDeleteOpen(false);
+              }}
+              disabled={deleteBusy}
+              className="h-9 rounded-control border border-line px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={deleteBusy}
+              className="h-9 rounded-control bg-danger px-4 text-xs text-white hover:opacity-90 disabled:opacity-40"
+            >
+              {deleteBusy ? "删除中…" : "确认删除账号"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  ) : null;
 
   const cropBase = crop ? CROP_BOX / Math.min(crop.naturalW, crop.naturalH) : 1;
   const cropScale = crop ? cropBase * crop.zoom : 1;
@@ -589,12 +674,10 @@ export default function AccountSettings({
   const profileSection = (
     <section>
       <h2 className={sectionTitle}>账号</h2>
-      <div className="flex items-center justify-between gap-4 border-b border-line pb-5">
-        <div className="min-w-0">
-          <div className="text-[15px] font-medium text-ink">头像</div>
-          <div className="mt-1 text-xs text-ink-muted">显示在侧边栏、账号菜单与报告中</div>
-        </div>
-        <div className="flex items-center gap-3">
+      <div className="border-b border-line pb-5">
+        <div className="text-[15px] font-medium text-ink">头像</div>
+        <div className="mt-1 text-xs text-ink-muted">显示在侧边栏、账号菜单与报告中</div>
+        <div className="mt-3 flex items-center gap-3">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-weak text-lg font-medium text-accent">
             {user?.avatar ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -626,15 +709,11 @@ export default function AccountSettings({
       ) : null}
       {avatarNotice ? <p className="mt-3 text-xs text-ok">{avatarNotice}</p> : null}
 
-      <h3 className="mt-7 text-sm font-medium text-ink">详细信息</h3>
-      <div className="mt-3 divide-y divide-line border-y border-line">
+      <div className="mt-5 divide-y divide-line border-y border-line">
         {profileRows.map((row) => {
           const editing = editingProfileField === row.label;
           return (
-            <div
-              key={row.label}
-              className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
-            >
+            <div key={row.label} className="flex flex-col gap-2 py-4">
               <div className="min-w-0">
                 <div className="text-[15px] font-medium text-ink">{row.label}</div>
                 <div className="mt-1 text-xs text-ink-muted">{row.desc}</div>
@@ -657,11 +736,15 @@ export default function AccountSettings({
                       event.currentTarget.blur();
                     }
                   }}
-                  className="h-9 w-full max-w-full rounded-control border border-line bg-paper px-2.5 text-sm text-ink outline-none focus:border-[#b8b3ab] focus-visible:outline-none sm:mr-3 sm:w-[300px]"
+                  className="h-9 w-full max-w-[420px] rounded-control border border-line bg-paper px-2.5 text-sm text-ink outline-none focus:border-[#b8b3ab] focus-visible:outline-none"
                 />
               ) : (
-                <div className="flex min-w-0 items-center gap-2 sm:justify-end">
-                  <span className="truncate text-sm text-ink-muted">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className={`truncate text-sm ${
+                      row.value ? "text-ink" : "text-ink-muted"
+                    }`}
+                  >
                     {row.value || row.empty}
                   </span>
                   <button
@@ -680,21 +763,34 @@ export default function AccountSettings({
             </div>
           );
         })}
-        <div className="flex items-center justify-between gap-4 py-4">
-          <div className="min-w-0">
-            <div className="text-[15px] font-medium text-ink">账号角色</div>
-            <div className="mt-1 text-xs text-ink-muted">由管理员分配的角色与权限</div>
-          </div>
-          <span className="max-w-[55%] truncate text-sm text-ink-muted">
-            {(user?.roles ?? []).join(" · ") || "—"}
-          </span>
-        </div>
       </div>
       {profileError ? (
         <p role="alert" className="mt-3 border-l-2 border-danger pl-3 text-xs text-danger">
           {profileError}
         </p>
       ) : null}
+      <div className="mt-8 rounded-card border border-danger/25 bg-paper/50 p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-ink">删除账号</div>
+            <div className="mt-1 text-xs leading-relaxed text-ink-muted">
+              永久停用当前账号并删除个人资料、对话记录、个人知识库与偏好；组织业务数据按合规要求保留。
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDeletePassword("");
+              setDeleteConfirmText("");
+              setDeleteError("");
+              setDeleteOpen(true);
+            }}
+            className="h-9 shrink-0 rounded-control border border-danger/40 px-3 text-xs text-danger transition-colors duration-150 hover:bg-danger/5"
+          >
+            删除账号
+          </button>
+        </div>
+      </div>
     </section>
   );
 
@@ -759,73 +855,6 @@ export default function AccountSettings({
           className="h-10 w-full rounded-control bg-accent text-sm text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
         >
           {passwordBusy ? "提交中…" : "修改密码"}
-        </button>
-      </form>
-    </section>
-  );
-
-  const prefsSection = (
-    <section className={card}>
-      <h2 className={sectionTitle}>助手偏好</h2>
-      <p className="mt-1 text-xs text-ink-muted">
-        优化提示词时会参考这些偏好；只对当前账号生效，不会读取其他项目或其他人的对话。
-      </p>
-      <form onSubmit={savePreferences} className="mt-4 space-y-3">
-        <div>
-          <label htmlFor="persona-prompt" className="block text-xs text-ink-muted">
-            通用人设提示词
-          </label>
-          <textarea
-            id="persona-prompt"
-            rows={3}
-            maxLength={500}
-            value={personaPrompt}
-            onChange={(event) => setPersonaPrompt(event.target.value)}
-            className="mt-1.5 min-h-[84px] w-full resize-y border border-line rounded-control bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-ink"
-            placeholder="例如：你是严谨的企业合规专员，回答先给结论再列依据"
-          />
-          <p className="mt-1 text-xs text-ink-muted">最多 500 字，可留空。</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="personality" className="block text-xs text-ink-muted">
-              个性
-            </label>
-            <input
-              id="personality"
-              value={personality}
-              maxLength={200}
-              onChange={(event) => setPersonality(event.target.value)}
-              className={`mt-1.5 ${INPUT_CLASS}`}
-              placeholder="例如：细致、审慎，不夸大结论"
-            />
-          </div>
-          <div>
-            <label htmlFor="behavior-style" className="block text-xs text-ink-muted">
-              常用行为风格
-            </label>
-            <input
-              id="behavior-style"
-              value={behaviorStyle}
-              maxLength={200}
-              onChange={(event) => setBehaviorStyle(event.target.value)}
-              className={`mt-1.5 ${INPUT_CLASS}`}
-              placeholder="例如：简洁直答，先结论后步骤"
-            />
-          </div>
-        </div>
-        {prefsError ? (
-          <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
-            {prefsError}
-          </p>
-        ) : null}
-        {prefsNotice ? <p className="text-xs text-ok">{prefsNotice}</p> : null}
-        <button
-          type="submit"
-          disabled={prefsBusy}
-          className="h-10 rounded-control bg-ink px-4 text-xs text-paper transition-colors duration-150 hover:bg-ink/90 disabled:opacity-40"
-        >
-          {prefsBusy ? "保存中…" : "保存偏好"}
         </button>
       </form>
     </section>
@@ -1251,7 +1280,7 @@ export default function AccountSettings({
       >
         {tabGroups.map((group) =>
           group.items.length > 0 ? (
-            <div key={group.group} role="presentation" className="contents min-[880px]:block">
+            <div key={group.group} role="presentation" className="contents min-[880px]:flex min-[880px]:flex-col min-[880px]:gap-1.5">
               <div className="hidden px-2 pb-1.5 pt-4 text-[15px] font-normal leading-none text-ink min-[880px]:block">
                 {group.group}
               </div>
@@ -1288,10 +1317,8 @@ export default function AccountSettings({
       ? profileSection
       : tab === "security"
         ? passwordSection
-        : tab === "preferences"
-          ? prefsSection
-          : tab === "personalize"
-            ? personalizeSection
+        : tab === "personalize"
+          ? personalizeSection
             : tab === "models"
               ? <ModelUsageSettings />
             : tab === "more"
@@ -1329,6 +1356,7 @@ export default function AccountSettings({
           </div>
         </div>
         {cropDialog}
+        {deleteDialog}
       </>
     );
   }
@@ -1350,6 +1378,7 @@ export default function AccountSettings({
         </div>
       </div>
       {cropDialog}
+      {deleteDialog}
     </div>
   );
 }

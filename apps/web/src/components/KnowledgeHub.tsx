@@ -13,6 +13,7 @@ import {
 import KnowledgeGraphView from "@/components/knowledge/KnowledgeGraph";
 import KnowledgeMarkdown from "@/components/knowledge/KnowledgeMarkdown";
 import { ApiError, fetchMe, getUser } from "@/lib/api";
+import { isCaseLibraryBaseName, isLawLibraryBaseName } from "@/lib/knowledgeModules";
 import {
   createLocalBase,
   deleteLocalBase,
@@ -1589,7 +1590,14 @@ function LegacyImportModal({
 /*                              本地优先工作区                                 */
 /* -------------------------------------------------------------------------- */
 
-export default function KnowledgeHub() {
+export default function KnowledgeHub({
+  scope = "all",
+  onBack,
+}: {
+  /** all：全部知识库（含法条查询分库）；custom：仅自定义知识库（排除「法条查询 · …」分库） */
+  scope?: "all" | "custom";
+  onBack?: () => void;
+} = {}) {
   const [userId, setUserId] = useState("");
   const [workspace, setWorkspace] = useState<LocalWorkspaceRead | null>(null);
   const [bases, setBases] = useState<LocalBaseRead[]>([]);
@@ -1675,15 +1683,22 @@ export default function KnowledgeHub() {
     void listWorkspaceBases()
       .then((data) => {
         if (cancelled) return;
+        // 「自定义知识库」模块不混入「法条查询 · …」系列分库；「全部知识库」模块保留全部。
+        const scopedItems =
+          scope === "custom"
+            ? data.items.filter(
+          (item) => !isLawLibraryBaseName(item.name) && !isCaseLibraryBaseName(item.name),
+        )
+            : data.items;
         setWorkspace(data);
-        setBases(data.items);
+        setBases(scopedItems);
         setBasesLoading(false);
         const uid = getUser()?.id ?? "";
         setSelectedBaseId((previous) => {
-          if (previous && data.items.some((item) => item.id === previous)) return previous;
+          if (previous && scopedItems.some((item) => item.id === previous)) return previous;
           const stored = uid ? readStored(selectionKey(uid)) : "";
-          if (stored && data.items.some((item) => item.id === stored)) return stored;
-          return data.items[0]?.id ?? "";
+          if (stored && scopedItems.some((item) => item.id === stored)) return stored;
+          return scopedItems[0]?.id ?? "";
         });
       })
       .catch((error) => {
@@ -1694,7 +1709,7 @@ export default function KnowledgeHub() {
     return () => {
       cancelled = true;
     };
-  }, [basesVersion]);
+  }, [basesVersion, scope]);
 
   // 切换知识库：清空笔记选择、编辑、搜索、标签与同步提示（编辑中的未保存修改由 guardNavigation 提前确认）。
   useEffect(() => {
@@ -2658,7 +2673,21 @@ export default function KnowledgeHub() {
       {/* 页面头部 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="font-serif text-2xl text-ink">知识库</h1>
+          {onBack ? (
+            <button
+              type="button"
+              onClick={() => guardNavigation(onBack)}
+              className="mb-2 inline-flex items-center gap-1 rounded-control text-xs text-ink-muted transition-colors duration-150 hover:text-ink"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                <path d="M9.5 3.5L5 8l4.5 4.5" />
+              </svg>
+              返回知识库
+            </button>
+          ) : null}
+          <h1 className="font-serif text-2xl text-ink">
+            {onBack ? (scope === "custom" ? "自定义知识库" : "全部知识库") : "知识库"}
+          </h1>
           <p className="mt-1 text-xs text-ink-muted">
             {bases.length} 个知识库 · {totalNotes} 篇笔记
           </p>
@@ -2779,7 +2808,9 @@ export default function KnowledgeHub() {
               aria-label="知识库列表"
             >
               <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-1">
-                <h2 className="text-xs font-medium text-ink-muted">知识库</h2>
+                <h2 className="text-xs font-medium text-ink-muted">
+                  {scope === "custom" ? "我的知识库" : "知识库"}
+                </h2>
                 <span className="font-mono text-xs text-ink-muted">{bases.length}</span>
               </div>
               <div

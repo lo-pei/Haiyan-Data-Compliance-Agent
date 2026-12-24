@@ -2,6 +2,7 @@
 // local IDCA web UI. Start the API (8000) and Next (3000) first; scripts/launch_desktop.ps1
 // does that for Windows. This is still a local-service wrapper, not an offline installer.
 const path = require("node:path");
+const fs = require("node:fs/promises");
 const {
   app,
   BrowserWindow,
@@ -194,6 +195,40 @@ ipcMain.handle("idca:choose-folder", async (event) => {
     : await dialog.showOpenDialog(options);
   if (result.canceled || !result.filePaths?.length) return null;
   return result.filePaths[0];
+});
+
+// 法规 DOCX 下载：由桌面端直接写入系统「桌面」目录；仅接受 .docx，限制文件名并避免覆盖已有文件。
+ipcMain.handle("idca:save-desktop-file", async (_event, payload) => {
+  try {
+    const originalName = typeof payload?.fileName === "string" ? payload.fileName : "";
+    const baseName = path.basename(originalName).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim();
+    if (!baseName || ![".docx", ".doc"].includes(path.extname(baseName).toLowerCase())) {
+      return { ok: false, error: "仅支持保存 .doc / .docx 文件" };
+    }
+    const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
+    if (!base64) return { ok: false, error: "文件内容为空" };
+    const buffer = Buffer.from(base64, "base64");
+    if (!buffer.length || buffer.length > 30 * 1024 * 1024) {
+      return { ok: false, error: "文件内容无效或过大" };
+    }
+    const desktopDir = app.getPath("desktop");
+    await fs.mkdir(desktopDir, { recursive: true });
+    const ext = path.extname(baseName);
+    const stem = baseName.slice(0, -ext.length) || "法律法规";
+    let target = path.join(desktopDir, baseName);
+    for (let index = 2; index < 1000; index += 1) {
+      try {
+        await fs.access(target);
+      } catch {
+        break;
+      }
+      target = path.join(desktopDir, `${stem} (${index})${ext}`);
+    }
+    await fs.writeFile(target, buffer);
+    return { ok: true, path: target };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "保存到桌面失败" };
+  }
 });
 
 // 用系统默认应用打开本次产出的文件；仅允许文档/图片等非可执行类型。

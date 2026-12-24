@@ -2,7 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+// SSR 环境退回 useEffect；浏览器端在首帧绘制前应用本地侧栏/偏好状态，避免开机晃动。
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 import AccountSettings from "@/components/AccountSettings";
 import {
@@ -321,9 +332,11 @@ function moveId(list: string[], source: string, target: string): string[] {
 function Icon({
   name,
   className = "h-4 w-4",
+  strokeWidth = 1.4,
 }: {
   name: string;
   className?: string;
+  strokeWidth?: number;
 }) {
   const body: Record<string, React.ReactNode> = {
     chat: <path d="M3 4.5h10v7H8l-3.5 2.5v-2.5H3z" />,
@@ -455,7 +468,7 @@ function Icon({
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.4"
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -487,9 +500,9 @@ function SideRow({
     <Link
       href={href}
       onClick={onClick}
-      className={`flex items-center gap-2 rounded-control px-2.5 py-1 text-[13px] transition-colors duration-150 ${
+      className={`flex items-center gap-2 rounded-control px-2.5 py-1 font-serif text-[13px] transition-colors duration-150 ${
         active
-          ? "bg-side-active font-medium text-ink"
+          ? "bg-side-active font-bold text-ink"
           : muted
             ? "text-side-muted hover:bg-side-hover hover:text-side-ink"
             : disableHover
@@ -497,7 +510,7 @@ function SideRow({
               : "text-side-ink hover:bg-side-hover"
       }`}
     >
-      <Icon name={icon} className="h-4 w-4 shrink-0" />
+      <Icon name={icon} className="relative -top-px h-4 w-4 shrink-0" strokeWidth={1.05} />
       <span className="truncate">{label}</span>
     </Link>
   );
@@ -631,10 +644,16 @@ export default function AppShell({
   active,
   children,
   isNewChat = false,
+  bottomTight = false,
+  wide = false,
 }: {
   active: string;
   children: React.ReactNode;
   isNewChat?: boolean;
+  /** 对话页：减少内容区底部留白，让输入栏更贴近窗口底部。 */
+  bottomTight?: boolean;
+  /** 法律法规库：去掉内层左右 max-width 限制与右侧大留白，让右侧内容延展到近屏幕最右侧。 */
+  wide?: boolean;
 }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(() => sidebarMemoryUser());
@@ -717,6 +736,7 @@ export default function AppShell({
   // 收起后鼠标靠近窗口最左侧时，侧边栏以浮层方式自动弹出；移出后自动收起。
   const [sidebarPeek, setSidebarPeek] = useState(false);
   const sidebarPeekTimerRef = useRef<number | null>(null);
+  const [sidebarLayoutReady, setSidebarLayoutReady] = useState(false);
   // 侧边栏宽度（CR-395）：拖拽右缘调整，宽度存本机 localStorage
   const [sidebarWidth, setSidebarWidth] = useState(
     () => sidebarMemory.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH,
@@ -730,7 +750,8 @@ export default function AppShell({
   }, []);
 
   // 个人设置中心（CR-384）：主题 / 字号 / 链接方式全站应用；localStorage 只做首屏缓存
-  useEffect(() => {
+  // 在首帧绘制前应用缓存偏好，避免字号/主题在开机后二次变化导致内容晃动。
+  useIsomorphicLayoutEffect(() => {
     applyCachedUiPreferences();
     let cancelled = false;
     void getUiPreferences()
@@ -747,7 +768,7 @@ export default function AppShell({
     };
   }, []);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     try {
       const storedCollapsed =
         window.localStorage.getItem("idca.sidebarCollapsed") === "1";
@@ -770,6 +791,8 @@ export default function AppShell({
       }
     } catch {
       // 本机存储不可用时忽略
+    } finally {
+      setSidebarLayoutReady(true);
     }
   }, []);
 
@@ -816,6 +839,38 @@ export default function AppShell({
       return next;
     });
   }
+
+  // CR-447：侧栏收起时不再保留左侧槽位——主内容左移并放大到整窗居中；
+  // 展开时恢复侧栏宽度对应的左侧槽位。启动首帧由 layout 内联脚本按缓存状态直接给出，无二次跳动。
+  useIsomorphicLayoutEffect(() => {
+    document.documentElement.style.setProperty(
+      "--sidebar-gutter",
+      `${sidebarCollapsed ? 0 : sidebarWidth}px`,
+    );
+    document.documentElement.dataset.sidebarCollapsed = sidebarCollapsed ? "true" : "false";
+  }, [sidebarWidth, sidebarCollapsed]);
+
+  useIsomorphicLayoutEffect(() => {
+    document.documentElement.dataset.sidebarResizing = resizingSidebar ? "true" : "false";
+  }, [resizingSidebar]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!sidebarLayoutReady) return;
+    // 等缓存中的收起状态/宽度真正落到首帧后再启用过渡：两帧后再标记 ready，
+    // 避免开机首帧从默认展开态过渡到缓存收起态（页面/输入框先平移再回弹）。
+    let firstFrame = 0;
+    let secondFrame = 0;
+    firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        document.documentElement.dataset.sidebarReady = "true";
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(secondFrame);
+      delete document.documentElement.dataset.sidebarReady;
+    };
+  }, [sidebarLayoutReady]);
 
   useEffect(() => {
     if (!sidebarCollapsed) setSidebarPeek(false);
@@ -1864,6 +1919,16 @@ export default function AppShell({
 
   const sidebarVisible = !sidebarCollapsed || sidebarPeek;
   const sidebarOverlay = sidebarCollapsed && sidebarPeek;
+  const mainWidthClass = wide
+    ? "max-w-none"
+    : sidebarCollapsed
+      ? "max-w-[1680px]"
+      : "max-w-[1440px]";
+  const mainPaddingClass = wide
+    ? "pl-3 pr-2 pb-3 pt-3 sm:pl-4 sm:pr-3 lg:pl-4 lg:pr-4 lg:pb-3 lg:pt-3 xl:pl-5 xl:pr-4"
+    : bottomTight
+      ? "px-4 pb-2 pt-6 sm:px-6 lg:px-8 lg:pb-2 lg:pt-7 xl:px-12"
+      : "px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12";
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -1955,6 +2020,7 @@ export default function AppShell({
       ) : null}
       <aside
         aria-hidden={!sidebarVisible}
+        data-app-sidebar="true"
         data-sidebar-peek={sidebarOverlay ? "true" : undefined}
         onMouseEnter={() => {
           if (sidebarPeekTimerRef.current) {
@@ -1968,17 +2034,21 @@ export default function AppShell({
         style={{
           width: sidebarCollapsed ? (sidebarPeek ? sidebarWidth : 0) : sidebarWidth,
         }}
-        className={`${
-          sidebarOverlay ? "fixed bottom-0 left-0 top-8 z-50 shadow-card" : "relative"
-        } hidden shrink-0 overflow-hidden bg-side text-side-ink min-[880px]:flex ${
-          resizingSidebar || sidebarOverlay
+        className={`fixed bottom-0 left-0 top-8 ${
+          sidebarOverlay ? "z-50 shadow-card" : "z-30"
+        } hidden overflow-hidden bg-side text-side-ink min-[880px]:flex ${
+          resizingSidebar || sidebarOverlay || !sidebarLayoutReady
             ? ""
             : "transition-[width,opacity] duration-300 ease-out motion-reduce:transition-none"
         } ${sidebarVisible ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <div
           style={{ width: sidebarWidth }}
-          className={`flex h-full shrink-0 flex-col transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
+          className={`flex h-full shrink-0 flex-col ${
+            sidebarLayoutReady
+              ? "transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              : ""
+          } ${
             sidebarVisible ? "translate-x-0 opacity-100" : "-translate-x-4 opacity-0"
           }`}
         >
@@ -2341,8 +2411,10 @@ export default function AppShell({
         ) : null}
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12">
+      <main className="app-main min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div
+          className={`mx-auto w-full ${mainWidthClass} transition-[max-width] duration-300 ease-out motion-reduce:transition-none ${mainPaddingClass}`}
+        >
           {children}
         </div>
       </main>

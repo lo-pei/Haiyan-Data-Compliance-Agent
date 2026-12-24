@@ -107,7 +107,15 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
         # 浏览器端集成方通过 CORS 读取追踪与版本/弃用头
-        expose_headers=["X-Trace-Id", "X-API-Version", "Deprecation", "Sunset"],
+        expose_headers=[
+            "X-Trace-Id",
+            "X-API-Version",
+            "Deprecation",
+            "Sunset",
+            # CR-449：法规原件/动态 DOCX 下载时前端读取文件名与来源（原件/生成）
+            "Content-Disposition",
+            "X-Export-Source",
+        ],
     )
     app.add_exception_handler(AppError, app_error_handler)
 

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request, Response
 
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import (
+    AccountDeleteRequest,
     AccountQuotaRead,
     ApiResponse,
     AssistantPrefsRead,
@@ -26,6 +27,7 @@ from idca.platform.security import (
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
+    verify_password,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -195,6 +197,41 @@ async def delete_my_avatar(
     service = AuthService(session, audit_context(request))
     updated = await service.clear_avatar(user)
     return ApiResponse(data=UserRead.from_user(updated), trace_id=_trace(request))
+
+
+@router.delete("/me", response_model=ApiResponse[dict])
+async def delete_my_account(
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    user: CurrentUser,
+    payload: AccountDeleteRequest,
+) -> ApiResponse[dict]:
+    """删除自己的账号并清理个人数据（个人信息删除权）。
+
+    需要当前密码与确认短语「删除账号」；租户/组织业务数据保持完整，仅去除个人归属标识。
+    """
+    if payload.confirm_text.strip() != "删除账号":
+        raise InvalidPayloadError("请输入「删除账号」以确认删除")
+    if not verify_password(payload.password or "", user.password_hash):
+        raise InvalidPayloadError("当前密码不正确，无法删除账号")
+
+    from idca.domains.auth.account_deletion import delete_personal_account
+
+    summary = await delete_personal_account(session, user, get_settings())
+    await record_audit(
+        session,
+        event="account_deleted",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        detail={"deleted": True, **summary},
+    )
+    response.delete_cookie(ACCESS_COOKIE, path="/")
+    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)
+    return ApiResponse(
+        data={"deleted": True, **summary},
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/me/quota", response_model=ApiResponse[AccountQuotaRead])

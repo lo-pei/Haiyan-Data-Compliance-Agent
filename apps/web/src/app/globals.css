@@ -23,9 +23,10 @@
   --radius-control: 10px;
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 24px rgba(16, 24, 40, 0.06);
 
-  --font-serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
-  --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  /* CR-449：整个项目的数字、字母统一使用 Times New Roman；中文仍回退到原有字体。 */
+  --font-serif: "Times New Roman", Times, "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-sans: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
 
   /* 字号回收（CR-403）：阅读正文 13px 与侧栏基准一致，整体回到紧凑尺度。 */
   --text-xs: 12px;
@@ -140,10 +141,69 @@ a:focus-visible,
   outline: none;
 }
 
-/* 快捷跳转提示：仅悬停或键盘 focus-visible 时出现；鼠标点击后的焦点不会让提示常驻，
-   避免已点击提示与下一条悬停提示重叠。 */
-[data-quick-jump-rail]:focus-visible + [data-quick-jump-tooltip] {
-  visibility: visible;
+/* 侧栏改为固定浮层；主内容始终保留等宽左侧槽位，因此侧栏收起/展开不再推动页面重排。 */
+@media (min-width: 880px) {
+  .app-main {
+    padding-left: var(--sidebar-gutter, 248px);
+    transition: padding-left 300ms ease-out;
+  }
+}
+/* 拖拽调整侧栏宽度时主内容实时跟随，不延迟；减少动态偏好时不做平移动画。 */
+html[data-sidebar-resizing="true"] .app-main {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-main {
+    transition: none;
+  }
+}
+
+/* 侧栏收起时对话主内容区适度放大（760 → 最多 880px），同时随窗口宽度收窄两侧留白；
+   即使在非最大化窗口也不让输入框铺满整个应用界面（至少保留 220px 总左右留白）。 */
+.chat-shell {
+  max-width: 760px;
+  transition: max-width 300ms ease-out;
+}
+@media (min-width: 880px) {
+  html[data-sidebar-collapsed="true"] .chat-shell {
+    max-width: min(880px, calc(100vw - 220px));
+  }
+}
+html:not([data-sidebar-ready="true"]) .chat-shell {
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-shell {
+    transition: none;
+  }
+}
+
+/* 首帧前由 layout 内联脚本恢复缓存状态：水合完成前禁用侧栏过渡，并让服务端默认标记
+   直接呈现为缓存的收起/宽度状态，避免开机时页面先按默认布局绘制再跳变。 */
+html:not([data-sidebar-ready="true"]) .app-main,
+html:not([data-sidebar-ready="true"]) .app-main > div,
+html:not([data-sidebar-ready="true"]) aside[data-app-sidebar],
+html:not([data-sidebar-ready="true"]) aside[data-app-sidebar] > div {
+  transition: none !important;
+}
+
+html:not([data-sidebar-ready="true"]) aside[data-app-sidebar] > div {
+  width: var(--sidebar-gutter, 248px) !important;
+}
+
+html[data-sidebar-boot-collapsed="1"]:not([data-sidebar-ready="true"]) aside[data-app-sidebar] {
+  width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+html[data-sidebar-boot-collapsed="1"]:not([data-sidebar-ready="true"]) aside[data-app-sidebar] > div {
+  transform: translateX(-1rem);
+  opacity: 0;
+}
+
+html[data-sidebar-boot-collapsed="0"]:not([data-sidebar-ready="true"]) aside[data-app-sidebar] {
+  width: var(--sidebar-gutter, 248px) !important;
   opacity: 1;
 }
 
@@ -801,6 +861,68 @@ html[data-theme="dark"] .brand-logo {
 }
 .sidebar-scroll::-webkit-scrollbar-thumb:hover {
   background-color: rgba(99, 108, 118, 0.6);
+}
+
+/* 法律法规库：更细的 3px 滚动条（筛选侧栏贴近分割线、正文/下拉列表同款），
+   去掉 Windows 滚动条箭头；轨道透明，仅保留细滑块。 */
+.law-scroll-thin {
+  /* html 上继承下来的 scrollbar-color 会让 Chromium 改用标准滚动条（15px）并忽略下面的 3px 规则；
+     显式恢复 auto，改用 WebKit 自定义细滚动条。 */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+.law-scroll-thin::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+.law-scroll-thin::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.law-scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.law-scroll-thin::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.law-scroll-thin::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 999px;
+  background-color: rgba(123, 130, 138, 0.38);
+}
+.law-scroll-thin::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(99, 108, 118, 0.58);
+}
+
+/* 法规检索搜索框：聚焦时只做柔和阴影变化，不显示黑色边框 / 浏览器默认 outline。 */
+.law-search-box input:focus,
+.law-search-box input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+.law-search-box:focus-within {
+  outline: none !important;
+}
+/* CR-451：全站输入控件不显示浏览器默认黑色 focus outline（保留各控件自己的边框/阴影反馈）。 */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline: none !important;
+}
+
+/* 法律法规库筛选侧栏：完全不显示滚动条（内容由 39 个国家/地区 + 筛选组成，尽量在一屏内展示；
+   窗口过矮时仍可滚轮滚动但不出现滚动条）。 */
+.law-scroll-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.law-scroll-none::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* 模型选择弹层：窄化滚动条，避免遮挡右侧的选中标记（CR-417）。

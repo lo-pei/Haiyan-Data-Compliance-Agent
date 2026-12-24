@@ -2,7 +2,7 @@
 // 一个账号一个总知识库（安装根 knowledge/<租户>/<用户>/），下面若干分知识库；笔记是真实 .md 文件。
 // 所有写操作与检索问答都在服务端读取本机文件；开启「同步云端」的分知识库会镜像到当前账号云端副本。
 // 响应沿用 ApiResponse（apiRequest 解包 data）；错误沿用 ApiError（422 / 409 / 502 的 message 直接展示）。
-import { apiRequest } from "@/lib/api";
+import { apiRequest, baseUrl } from "@/lib/api";
 import type {
   KnowledgeAskResult,
   KnowledgeBase,
@@ -265,4 +265,67 @@ export async function askWorkspaceBase(
     method: "POST",
     body: JSON.stringify({ question, top_k: topK }),
   });
+}
+
+export type LawHistoryEvent = { date: string; label: string; detail: string };
+export type LawOriginalInfo = {
+  file_name: string;
+  doc_date: string;
+  title: string;
+  base_title: string;
+  history: LawHistoryEvent[];
+  promulgation: string;
+  versions: { note_id: string; date: string; file_name: string }[];
+};
+
+/** GET .../notes/{note_id}/original-info：原件元信息、历史沿革时间线、同法版本列表。 */
+export async function getWorkspaceNoteOriginalInfo(
+  baseId: string,
+  noteId: string,
+): Promise<{ original: LawOriginalInfo | null; source_promulgation: string }> {
+  const data = await apiRequest<{
+    original: LawOriginalInfo | null;
+    source_promulgation?: string;
+  }>(`${notePath(baseId, noteId)}/original-info`);
+  return {
+    original: data.original ?? null,
+    source_promulgation: data.source_promulgation ?? "",
+  };
+}
+
+/** GET /knowledge/workspace/bases/{id}/notes/{note_id}/export/docx：导出法规 DOCX（二进制）。
+ * 已录入原件的法规由后端直接返回原件字节，文件名取 Content-Disposition。 */
+export async function exportWorkspaceNoteDocx(
+  baseId: string,
+  noteId: string,
+): Promise<{ blob: Blob; filename: string | null }> {
+  const response = await fetch(
+    `${baseUrl()}/api/v1/knowledge/workspace/bases/${encodeURIComponent(baseId)}/notes/${encodeURIComponent(noteId)}/export/docx`,
+    { method: "GET", credentials: "include" },
+  );
+  if (!response.ok) {
+    let message = "导出 DOCX 失败，请稍后重试";
+    try {
+      const payload = (await response.json()) as { message?: string };
+      if (payload?.message) message = payload.message;
+    } catch {
+      // 非 JSON 错误响应
+    }
+    throw new Error(message);
+  }
+  let filename: string | null = null;
+  const disposition = response.headers.get("content-disposition") || "";
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      filename = decodeURIComponent(utf8Match[1]);
+    } catch {
+      filename = null;
+    }
+  }
+  if (!filename) {
+    const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+    if (plainMatch?.[1]) filename = plainMatch[1];
+  }
+  return { blob: await response.blob(), filename };
 }

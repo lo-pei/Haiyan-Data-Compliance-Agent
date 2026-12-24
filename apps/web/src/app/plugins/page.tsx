@@ -35,6 +35,50 @@ type BuiltinPlugin = {
   category: string;
 };
 
+type PluginEntry = BuiltinPlugin & { custom?: boolean };
+
+const CUSTOM_PLUGINS_STORAGE_KEY = "idca.customPlugins.v1";
+
+function readCustomPlugins(): PluginEntry[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PLUGINS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is PluginEntry =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof (item as PluginEntry).key === "string" &&
+          typeof (item as PluginEntry).name === "string" &&
+          typeof (item as PluginEntry).href === "string",
+      )
+      .map((item) => ({
+        key: item.key,
+        name: item.name,
+        description: item.description || "",
+        href: item.href,
+        category: item.category || "自定义插件",
+        custom: true,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function persistCustomPlugins(items: PluginEntry[]): void {
+  try {
+    window.localStorage.setItem(CUSTOM_PLUGINS_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // 本机存储不可用时仅当前页面生效
+  }
+}
+
+function isExternalPluginHref(href: string): boolean {
+  return /^https?:\/\//i.test(href);
+}
+
 const BUILTIN_PLUGINS: BuiltinPlugin[] = [
   {
     key: "review",
@@ -446,6 +490,16 @@ export default function PluginsPage() {
   const [skillReading, setSkillReading] = useState(false);
   const skillFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [customPlugins, setCustomPlugins] = useState<PluginEntry[]>([]);
+  const [pluginDialogOpen, setPluginDialogOpen] = useState(false);
+  const [pluginForm, setPluginForm] = useState({
+    name: "",
+    href: "",
+    category: "",
+    description: "",
+  });
+  const [pluginError, setPluginError] = useState("");
+
   async function refreshData() {
     const [nextOptions, nextPrefs, nextSkills] = await Promise.all([
       getAssistantOptions(),
@@ -471,6 +525,7 @@ export default function PluginsPage() {
         setPrefs(nextPrefs);
         setSkills(nextSkills);
         setLocalSkills(readLocalSkills());
+        setCustomPlugins(readCustomPlugins());
         try {
           const servers = await listAssistantMcpServers();
           if (!cancelled) {
@@ -531,16 +586,22 @@ export default function PluginsPage() {
     }
     return ordered;
   }, [filteredSkills]);
+  const allPlugins = useMemo<PluginEntry[]>(
+    () => [...BUILTIN_PLUGINS, ...customPlugins],
+    [customPlugins],
+  );
   const filteredPlugins = useMemo(
     () =>
-      BUILTIN_PLUGINS.filter((item) => {
+      allPlugins.filter((item) => {
         if (!keyword) return true;
         return `${item.name} ${item.description} ${item.category}`
           .toLowerCase()
           .includes(keyword);
       }),
-    [keyword],
+    [allPlugins, keyword],
   );
+  const pluginSearchPlaceholder =
+    tab === "connectors" ? "搜索连接器" : tab === "skills" ? "搜索技能" : "搜索插件";
   const allSkillsEnabled = allSkills.length > 0 && allSkills.every((item) => item.enabled);
   const mcpServersByConnector = useMemo(
     () => new Map(mcpServers.map((item) => [item.connector, item])),
@@ -599,8 +660,63 @@ export default function PluginsPage() {
     }
   }
 
+  function closePluginDialog() {
+    setPluginDialogOpen(false);
+    setPluginError("");
+  }
+
+  function saveCustomPlugin(event: React.FormEvent) {
+    event.preventDefault();
+    const name = pluginForm.name.trim();
+    let href = pluginForm.href.trim();
+    if (!name || !href) {
+      setPluginError("请填写插件名称与入口链接");
+      return;
+    }
+    if (name.length > 40) {
+      setPluginError("插件名称不能超过 40 个字");
+      return;
+    }
+    if (!href.startsWith("/") && !isExternalPluginHref(href)) {
+      href = `https://${href}`;
+    }
+    if (!href.startsWith("/") && !isExternalPluginHref(href)) {
+      setPluginError("入口链接需以 http(s):// 开头，或以 / 开头的站内路径");
+      return;
+    }
+    const next: PluginEntry[] = [
+      ...customPlugins,
+      {
+        key: `custom-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        description: pluginForm.description.trim().slice(0, 160),
+        href,
+        category: pluginForm.category.trim().slice(0, 24) || "自定义插件",
+        custom: true,
+      },
+    ];
+    setCustomPlugins(next);
+    persistCustomPlugins(next);
+    setPluginDialogOpen(false);
+    setPluginError("");
+    setPageNotice(`已添加插件「${name}」。自定义插件保存在本机浏览器。`);
+  }
+
+  function removeCustomPlugin(item: PluginEntry) {
+    if (!window.confirm(`移除自定义插件「${item.name}」？`)) return;
+    const next = customPlugins.filter((plugin) => plugin.key !== item.key);
+    setCustomPlugins(next);
+    persistCustomPlugins(next);
+    setPageNotice(`已移除自定义插件「${item.name}」。`);
+  }
+
   function openAddDialog() {
-    if (tab === "plugins") return;
+    if (tab === "plugins") {
+      setPluginError("");
+      setPluginForm({ name: "", href: "", category: "", description: "" });
+      setPluginDialogOpen(true);
+      return;
+    }
     if (tab === "skills") {
       setSkillError("");
       setSkillForm({ ...EMPTY_SKILL_FORM });
@@ -890,41 +1006,15 @@ export default function PluginsPage() {
           <div>
             <h1 className="font-serif text-2xl text-ink">拓展坞</h1>
           </div>
-          {tab !== "plugins" ? (
-            <div className="relative flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openAddDialog}
-                aria-haspopup="dialog"
-                className="inline-flex h-10 items-center rounded-full bg-[#1f1f1f] px-4 text-xs text-white transition-opacity duration-150 hover:opacity-90"
-              >
-                {tab === "connectors" ? "添加 MCP" : "添加技能"}
-              </button>
-              <label className="relative flex h-10 w-full min-w-[180px] items-center sm:w-64">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted" aria-hidden="true">
-                  <circle cx="7" cy="7" r="4.2" />
-                  <path d="M10.2 10.2L14 14" />
-                </svg>
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  aria-label={tab === "connectors" ? "搜索连接器" : "搜索技能"}
-                  placeholder={tab === "connectors" ? "搜索连接器" : "搜索技能"}
-                  className="h-10 w-full rounded-full border border-line bg-surface pl-9 pr-8 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
-                />
-                {query ? (
-                  <button
-                    type="button"
-                    onClick={() => setQuery("")}
-                    aria-label={tab === "connectors" ? "清空连接器搜索" : "清空技能搜索"}
-                    className="absolute right-3 text-sm text-ink-muted hover:text-ink"
-                  >
-                    ×
-                  </button>
-                ) : null}
-              </label>
-            </div>
-          ) : (
+          <div className="relative flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openAddDialog}
+              aria-haspopup="dialog"
+              className="inline-flex h-10 w-[108px] shrink-0 items-center justify-center rounded-full bg-[#1f1f1f] px-4 text-xs leading-none text-white transition-opacity duration-150 hover:opacity-90"
+            >
+              {tab === "connectors" ? "添加连接器" : tab === "skills" ? "添加技能" : "添加插件"}
+            </button>
             <label className="relative flex h-10 w-full min-w-[180px] items-center sm:w-64">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted" aria-hidden="true">
                 <circle cx="7" cy="7" r="4.2" />
@@ -933,22 +1023,22 @@ export default function PluginsPage() {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                aria-label="搜索插件"
-                placeholder="搜索插件"
+                aria-label={pluginSearchPlaceholder}
+                placeholder={pluginSearchPlaceholder}
                 className="h-10 w-full rounded-full border border-line bg-surface pl-9 pr-8 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
               />
               {query ? (
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  aria-label="清空插件搜索"
+                  aria-label={`清空${tab === "connectors" ? "连接器" : tab === "skills" ? "技能" : "插件"}搜索`}
                   className="absolute right-3 text-sm text-ink-muted hover:text-ink"
                 >
                   ×
                 </button>
               ) : null}
             </label>
-          )}
+          </div>
         </div>
 
 
@@ -967,12 +1057,12 @@ export default function PluginsPage() {
         ) : null}
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="拓展坞内容" className="inline-flex rounded-full border border-line bg-[#f1f0ed] p-1">
+          <div role="tablist" aria-label="拓展坞内容" className="inline-flex gap-1 rounded-full border border-line bg-[#f1f0ed] p-1">
             {(
               [
                 ["connectors", `连接器 ${connectors.length}`],
                 ["skills", `技能 ${allSkills.length}`],
-                ["plugins", `插件 ${BUILTIN_PLUGINS.length}`],
+                ["plugins", `插件 ${allPlugins.length}`],
               ] as [PluginsTab, string][]
             ).map(([id, label]) => {
               const active = tab === id;
@@ -983,7 +1073,7 @@ export default function PluginsPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => switchTab(id)}
-                  className={`h-8 rounded-full px-4 text-xs transition-colors duration-150 ${
+                  className={`inline-flex h-8 w-[112px] items-center justify-center rounded-full px-4 text-center text-xs transition-colors duration-150 ${
                     active ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink"
                   }`}
                 >
@@ -1011,7 +1101,6 @@ export default function PluginsPage() {
             <div className="mt-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-medium text-ink">连接器</h2>
-                <span className="text-xs text-ink-muted">MCP</span>
               </div>
               <div className="mt-3 grid gap-2.5 md:grid-cols-3">
                 {filteredConnectors.map((item) => {
@@ -1178,7 +1267,10 @@ export default function PluginsPage() {
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-medium text-ink">插件</h2>
               <span className="text-xs text-ink-muted">
-                {filteredPlugins.length} 个内置插件
+                {filteredPlugins.length} 个插件
+                {customPlugins.length > 0
+                  ? `（其中 ${customPlugins.length} 个自定义）`
+                  : ""}
               </span>
             </div>
             {filteredPlugins.length === 0 ? (
@@ -1187,22 +1279,25 @@ export default function PluginsPage() {
               </p>
             ) : (
               <div className="mt-3 grid gap-3 md:grid-cols-2">
-                {filteredPlugins.map((item) => (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    className="group rounded-card border border-line bg-surface px-4 py-3.5 shadow-card transition-colors duration-150 hover:border-ink/30"
-                  >
+                {filteredPlugins.map((item) => {
+                  const external = isExternalPluginHref(item.href);
+                  const cardInner = (
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <div className="text-sm text-ink">{item.name}</div>
-                          <span className="rounded-full bg-[#eef2f8] px-2 py-0.5 text-xs text-[#1b3555]">
-                            内置插件
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs ${
+                              item.custom
+                                ? "bg-[#f1f0ed] text-ink-muted"
+                                : "bg-[#eef2f8] text-[#1b3555]"
+                            }`}
+                          >
+                            {item.custom ? "自定义插件" : "内置插件"}
                           </span>
                         </div>
                         <div className="mt-1 text-xs leading-relaxed text-ink-muted">
-                          {item.description}
+                          {item.description || "自定义插件入口"}
                         </div>
                         <div className="mt-2 text-xs text-ink-muted">{item.category}</div>
                       </div>
@@ -1210,11 +1305,53 @@ export default function PluginsPage() {
                         打开 →
                       </span>
                     </div>
-                  </Link>
-                ))}
+                  );
+                  if (item.custom) {
+                    return (
+                      <div
+                        key={item.key}
+                        className="group rounded-card border border-line bg-surface px-4 py-3.5 shadow-card transition-colors duration-150 hover:border-ink/30"
+                      >
+                        {external ? (
+                          <a
+                            href={item.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block"
+                          >
+                            {cardInner}
+                          </a>
+                        ) : (
+                          <Link href={item.href} className="block">
+                            {cardInner}
+                          </Link>
+                        )}
+                        <div className="mt-2 flex justify-end border-t border-line/70 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => removeCustomPlugin(item)}
+                            className="text-xs text-ink-muted transition-colors duration-150 hover:text-danger"
+                          >
+                            移除插件
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <Link
+                      key={item.key}
+                      href={item.href}
+                      className="group rounded-card border border-line bg-surface px-4 py-3.5 shadow-card transition-colors duration-150 hover:border-ink/30"
+                    >
+                      {cardInner}
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>
+
         )}
 
       </div>
@@ -1572,6 +1709,129 @@ export default function PluginsPage() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {pluginDialogOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="添加插件"
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/30 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closePluginDialog();
+          }}
+        >
+          <div
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-card border border-line bg-surface p-5 shadow-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg text-ink">添加插件</h2>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                  添加一个自定义插件入口（保存在本机浏览器）；打开卡片可跳转到对应站内页面或外部链接。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closePluginDialog}
+                aria-label="关闭添加插件"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-[#eceae6] hover:text-ink"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
+            </div>
+            <form onSubmit={saveCustomPlugin} className="mt-4 space-y-3">
+              <div>
+                <label htmlFor="plugin-name" className="text-xs text-ink-muted">
+                  插件名称 *
+                </label>
+                <input
+                  id="plugin-name"
+                  value={pluginForm.name}
+                  onChange={(event) =>
+                    setPluginForm((value) => ({ ...value, name: event.target.value }))
+                  }
+                  placeholder="例如：我的合规工具"
+                  maxLength={40}
+                  className={FIELD}
+                  required
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="plugin-category" className="text-xs text-ink-muted">
+                    分类
+                  </label>
+                  <input
+                    id="plugin-category"
+                    value={pluginForm.category}
+                    onChange={(event) =>
+                      setPluginForm((value) => ({ ...value, category: event.target.value }))
+                    }
+                    placeholder="例如：合规审查"
+                    maxLength={24}
+                    className={FIELD}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="plugin-href" className="text-xs text-ink-muted">
+                    入口链接 *
+                  </label>
+                  <input
+                    id="plugin-href"
+                    value={pluginForm.href}
+                    onChange={(event) =>
+                      setPluginForm((value) => ({ ...value, href: event.target.value }))
+                    }
+                    placeholder="https://... 或 /workbench"
+                    maxLength={500}
+                    className={FIELD}
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="plugin-description" className="text-xs text-ink-muted">
+                  描述
+                </label>
+                <textarea
+                  id="plugin-description"
+                  rows={2}
+                  value={pluginForm.description}
+                  onChange={(event) =>
+                    setPluginForm((value) => ({ ...value, description: event.target.value }))
+                  }
+                  placeholder="一句话说明这个插件做什么（选填）"
+                  maxLength={160}
+                  className={FIELD}
+                />
+              </div>
+              {pluginError ? (
+                <p role="alert" className="border-l-2 border-danger pl-3 text-xs text-danger">
+                  {pluginError}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closePluginDialog}
+                  className="h-9 rounded-control border border-line px-3 text-xs text-ink hover:border-ink"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="h-9 rounded-control bg-ink px-4 text-xs text-paper hover:bg-ink/90"
+                >
+                  添加插件
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       ) : null}

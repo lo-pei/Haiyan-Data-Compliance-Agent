@@ -107,7 +107,7 @@ const CONFIGURED_BASE = process.env.NEXT_PUBLIC_API_BASE;
 const USER_KEY = "idca.user";
 
 /** 默认跟随页面主机名，保证 Cookie 同站，避免 SameSite 拦截。 */
-function baseUrl(): string {
+export function baseUrl(): string {
   if (CONFIGURED_BASE) return CONFIGURED_BASE;
   if (typeof window === "undefined") return "http://127.0.0.1:8000";
   return `http://${window.location.hostname}:8000`;
@@ -234,6 +234,20 @@ export async function changePassword(
       new_password: newPassword,
     }),
   });
+}
+
+/** 删除自己的账号并清理个人数据（需当前密码 + 确认短语「删除账号」）。 */
+export async function deleteMyAccount(
+  password: string,
+  confirmText: string,
+): Promise<{ deleted: boolean; sessions_deleted?: number }> {
+  return request<{ deleted: boolean; sessions_deleted?: number }>(
+    "/api/v1/auth/me",
+    {
+      method: "DELETE",
+      body: JSON.stringify({ password, confirm_text: confirmText }),
+    },
+  );
 }
 
 /** 写入本地缓存的用户信息并通知页面外壳即时刷新（显示名 / 头像等）。 */
