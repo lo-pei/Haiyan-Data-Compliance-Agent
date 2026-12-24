@@ -1,0 +1,85 @@
+{
+  "version": "test-v10-2026.12.24",
+  "annotator": "synthetic-baseline-single-annotator",
+  "note": "只标注新增 12 条高价值规则；未列出的规则视为不适用。单人名构造样本，结果用于规则首次评测，不用于对外宣称通用准确率。",
+  "labels": {
+    "t10-01": {
+      "doc_type": "data_security_policy",
+      "violated": ["CN-DSL-27-001", "CN-DSL-30-001"],
+      "compliant": [],
+      "note": "处理重要数据但未指定数据安全负责人/机构，也未开展风险评估"
+    },
+    "t10-02": {
+      "doc_type": "security_incident_policy",
+      "violated": ["CN-DSL-29-001"],
+      "compliant": [],
+      "note": "有应急预案，但未说明向主管部门报告或告知用户"
+    },
+    "t10-03": {
+      "doc_type": "data_trading_policy",
+      "violated": ["CN-DSL-33-001"],
+      "compliant": [],
+      "note": "数据交易撮合服务未审核双方身份、未留存交易记录"
+    },
+    "t10-04": {
+      "doc_type": "cross_border_policy",
+      "violated": [
+        "CN-DSL-36-001",
+        "CN-NDSR-24-001",
+        "CN-DSL-27-001",
+        "CN-DSL-30-001"
+      ],
+      "compliant": [],
+      "note": "向外国司法机构提供数据未经批准；重要数据出境未申报安全评估，且缺少负责人与风险评估"
+    },
+    "t10-05": {
+      "doc_type": "network_security_policy",
+      "violated": ["CN-CSL-21-001"],
+      "compliant": [],
+      "note": "网络运营者未说明网络安全等级保护义务"
+    },
+    "t10-06": {
+      "doc_type": "platform_policy",
+      "violated": ["CN-CSL-24-001"],
+      "compliant": [],
+      "note": "信息发布、即时通讯与直播服务未要求真实身份信息"
+    },
+    "t10-07": {
+      "doc_type": "content_policy",
+      "violated": ["CN-CSL-47-001"],
+      "compliant": [],
+      "note": "发现违法信息只做社区处理，未停止传输、消除、保存记录或报告"
+    },
+    "t10-08": {
+      "doc_type": "cross_border_policy",
+      "violated": ["CN-PIPL-40-001"],
+      "compliant": [],
+      "note": "关键信息基础设施运营者向境外提供个人信息，未说明境内存储或安全评估"
+    },
+    "t10-09": {
+      "doc_type": "automation_policy",
+      "violated": ["CN-PIPL-36-001", "CN-PIPL-24-004"],
+      "compliant": [],
+      "note": "国家机关处理个人信息未说明境内存储/安全评估；自动化决策重大影响未提供说明或拒绝权"
+    },
+    "t10-10": {
+      "doc_type": "data_security_policy",
+      "violated": [],
+      "compliant": [
+        "CN-DSL-27-001",
+        "CN-DSL-29-001",
+        "CN-DSL-30-001",
+        "CN-DSL-33-001",
+        "CN-DSL-36-001",
+        "CN-CSL-21-001",
+        "CN-CSL-24-001",
+        "CN-CSL-47-001",
+        "CN-NDSR-24-001",
+        "CN-PIPL-40-001",
+        "CN-PIPL-36-001",
+        "CN-PIPL-24-004"
+      ],
+      "note": "逐项写明新增规则要求的义务表述，作为误报对照"
+    }
+  }
+}

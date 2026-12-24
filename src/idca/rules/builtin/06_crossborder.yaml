@@ -1,4 +1,4 @@
-version: "2026.12.18"
+version: "2026.12.24"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-39-001
@@ -46,3 +46,58 @@ rules:
       all_of:
         - any_match: [跨境, 出境, 境外, 海外]
         - none_match: [境外接收方, 接收方名称, 接收方为, 接收方是]
+
+  - id: CN-DSL-36-001
+    name: 未经批准向外国司法或执法机构提供数据
+    category: 数据跨境
+    severity: high
+    law: 中华人民共和国数据安全法
+    article: 第三十六条
+    suggestion: 非经中华人民共和国主管机关批准，不得向外国司法或者执法机构提供境内存储的数据。
+    detect:
+      all_of:
+        - any_match:
+            [外国司法, 外国执法, 境外司法, 境外执法, 外国司法机构, 外国执法机构]
+        - none_match: [主管机关批准, 经批准, 批准后]
+
+  - id: CN-NDSR-24-001
+    name: 向境外提供重要数据未申报安全评估
+    requires: [cross_border]
+    category: 数据跨境
+    severity: high
+    law: 网络数据安全管理条例
+    article: 第二十四条
+    suggestion: 向境外提供重要数据前，应按规定申报数据出境安全评估；未通过评估不得提供。
+    detect:
+      all_of:
+        - any_match: [重要数据]
+        - any_match: [出境, 境外, 跨境]
+        - none_match: [安全评估, 出境评估, 申报评估, 评估申报]
+
+  - id: CN-PIPL-40-001
+    name: 关键信息基础设施运营者未说明境内存储或安全评估
+    requires: [cross_border]
+    category: 数据跨境
+    severity: high
+    law: 中华人民共和国个人信息保护法
+    article: 第四十条
+    suggestion: 关键信息基础设施运营者与达到规定数量的处理者应将境内收集的个人信息存储在境内；确需出境的应通过安全评估。
+    detect:
+      all_of:
+        - any_match:
+            [关键信息基础设施, 关键信息基础设施运营者, 达到国家网信部门规定数量]
+        - none_match: [境内存储, 存储在境内, 本地存储, 安全评估, 出境评估]
+
+  - id: CN-PIPL-36-001
+    name: 国家机关处理个人信息未说明境内存储或安全评估
+    requires: [cross_border]
+    category: 数据跨境
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第三十六条
+    suggestion: 国家机关处理的个人信息应当在境内存储；确需向境外提供的，应当进行安全评估。
+    detect:
+      all_of:
+        - any_match: [国家机关]
+        - any_match: [个人信息]
+        - none_match: [境内存储, 存储在境内, 安全评估, 出境评估]

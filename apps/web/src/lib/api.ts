@@ -1067,8 +1067,10 @@ export function batchCreateReviews(documentIds: string[]): Promise<BatchReviewRe
   });
 }
 
-export function getRuleSetVersion(): Promise<string> {
-  return request<{ version: string }>("/api/v1/rules").then((data) => data.version);
+export function getRuleSetMeta(): Promise<{ version: string; count: number }> {
+  return request<{ version: string; count: number }>("/api/v1/rules").then(
+    (data) => ({ version: data.version, count: data.count }),
+  );
 }
 
 export function getDocument(documentId: string): Promise<DocumentItem> {

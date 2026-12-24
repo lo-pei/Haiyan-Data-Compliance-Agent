@@ -1,0 +1,38 @@
+version: "2026.12.24"
+jurisdiction: CN
+rules:
+  - id: CN-CSL-21-001
+    name: 网络运营者未说明网络安全等级保护义务
+    category: 安全与留存
+    severity: medium
+    law: 中华人民共和国网络安全法
+    article: 第二十一条
+    suggestion: 按网络安全等级保护制度要求履行定级备案、测评与整改义务，并留存网络日志不少于六个月。
+    detect:
+      all_of:
+        - any_match: [网络运营者, 网络服务提供者, 网络运营]
+        - none_match: [等级保护, 定级备案, 等保测评, 网络安全等级保护]
+
+  - id: CN-CSL-24-001
+    name: 信息发布与即时通讯服务未要求用户提供真实身份信息
+    category: 平台治理
+    severity: medium
+    law: 中华人民共和国网络安全法
+    article: 第二十四条
+    suggestion: 为用户提供信息发布、即时通讯等服务时，要求用户提供真实身份信息；未提供不得提供相关服务。
+    detect:
+      all_of:
+        - any_match: [信息发布, 即时通讯, 群组服务, 网络直播]
+        - none_match: [真实身份, 实名认证, 实名注册, 身份认证]
+
+  - id: CN-CSL-47-001
+    name: 未说明违法信息的停止传输、消除与报告义务
+    category: 平台治理
+    severity: medium
+    law: 中华人民共和国网络安全法
+    article: 第四十七条
+    suggestion: 发现用户发布违法信息时立即停止传输、采取消除等处置措施、保存记录并向主管部门报告。
+    detect:
+      all_of:
+        - any_match: [违法信息, 违法内容, 违法违规信息]
+        - none_match: [停止传输, 消除, 保存记录, 报告主管部门, 向主管部门报告]

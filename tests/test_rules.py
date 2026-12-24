@@ -5,10 +5,27 @@ from idca.rules.engine import SEVERITY_ORDER, evaluate, load_rules
 
 def test_builtin_rules_load():
     version, rules = load_rules()
-    assert version
-    assert len(rules) >= 30
+    assert version == "2026.12.24"
+    assert len(rules) >= 45
     ids = {rule.id for rule in rules}
-    assert {"CN-PIPL-17-001", "CN-PIPL-23-001", "CN-PIPL-31-001", "CN-PIPL-39-001"} <= ids
+    assert {
+        "CN-PIPL-17-001",
+        "CN-PIPL-23-001",
+        "CN-PIPL-31-001",
+        "CN-PIPL-39-001",
+        "CN-DSL-27-001",
+        "CN-DSL-29-001",
+        "CN-DSL-30-001",
+        "CN-DSL-33-001",
+        "CN-DSL-36-001",
+        "CN-CSL-21-001",
+        "CN-CSL-24-001",
+        "CN-CSL-47-001",
+        "CN-NDSR-24-001",
+        "CN-PIPL-40-001",
+        "CN-PIPL-36-001",
+        "CN-PIPL-24-004",
+    } <= ids
     assert all(rule.category for rule in rules)
 
 
@@ -361,3 +378,75 @@ def test_trait_terms_walk_unless_branch():
     )
     terms = build_trait_terms([rule])
     assert {"跨境传输", "境内处理"} <= terms["cross_border"]
+
+
+def test_new_high_value_rules_match_positive_and_negative():
+    """新增 12 条规则：缺失义务文本命中，补齐义务后不命中。"""
+    _, rules = load_rules()
+    by_id = {rule.id: rule for rule in rules}
+    cases = [
+        (
+            "CN-DSL-27-001",
+            "我们处理重要数据，但未明确相关责任人。",
+            "我们处理重要数据，数据安全负责人为张三，并设有数据安全管理机构。",
+        ),
+        (
+            "CN-DSL-29-001",
+            "发生数据安全事件时，我们会立即处置。",
+            "发生数据安全事件时立即处置，告知用户并向主管部门报告。",
+        ),
+        (
+            "CN-DSL-30-001",
+            "我们处理重要数据并已建立台账。",
+            "我们处理重要数据，每年开展风险评估并提交风险评估报告。",
+        ),
+        (
+            "CN-DSL-33-001",
+            "本平台提供数据交易服务，买卖双方自行协商。",
+            "数据交易前审核双方身份，并留存交易记录。",
+        ),
+        (
+            "CN-DSL-36-001",
+            "应要求，我们向外国司法机构提供境内存储的数据。",
+            "经主管机关批准后，向外国司法机构提供境内存储的数据。",
+        ),
+        (
+            "CN-CSL-21-001",
+            "作为网络运营者，我们采取技术措施保障安全。",
+            "作为网络运营者，我们落实网络安全等级保护与定级备案。",
+        ),
+        (
+            "CN-CSL-24-001",
+            "我们提供即时通讯与群组服务。",
+            "我们提供即时通讯服务，用户须完成实名认证。",
+        ),
+        (
+            "CN-CSL-47-001",
+            "用户发布违法信息时，平台会进行处理。",
+            "发现违法信息立即停止传输、消除并保存记录，向主管部门报告。",
+        ),
+        (
+            "CN-NDSR-24-001",
+            "因业务需要，我们将重要数据传输至境外。",
+            "重要数据出境前已申报数据出境安全评估并取得通过。",
+        ),
+        (
+            "CN-PIPL-40-001",
+            "作为关键信息基础设施运营者，我们收集个人信息。",
+            "关键信息基础设施运营者将境内收集的个人信息存储在境内。",
+        ),
+        (
+            "CN-PIPL-36-001",
+            "国家机关在履职中处理个人信息。",
+            "国家机关处理的个人信息在境内存储，确需出境时进行安全评估。",
+        ),
+        (
+            "CN-PIPL-24-004",
+            "我们通过自动化决策作出对个人权益有重大影响的决定。",
+            "对个人权益有重大影响的自动化决策，您可以要求说明并拒绝仅通过自动化决策作出决定。",
+        ),
+    ]
+    for rule_id, violating, compliant in cases:
+        rule = by_id[rule_id]
+        assert evaluate(rule.detect, violating).matched is True, rule_id
+        assert evaluate(rule.detect, compliant).matched is False, rule_id

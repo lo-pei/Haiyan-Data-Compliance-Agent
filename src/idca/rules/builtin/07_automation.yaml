@@ -1,4 +1,4 @@
-version: "2026.12.18"
+version: "2026.12.24"
 jurisdiction: CN
 rules:
   - id: CN-PIPL-24-001
@@ -41,3 +41,18 @@ rules:
       all_of:
         - any_match: [自动化决策, 算法推荐, 个性化推荐]
         - none_match: [决策逻辑, 算法机制, 决策规则]
+
+  - id: CN-PIPL-24-004
+    name: 自动化决策重大影响未提供说明或拒绝权
+    requires: [automation]
+    category: 自动化决策
+    severity: medium
+    law: 中华人民共和国个人信息保护法
+    article: 第二十四条
+    suggestion: 通过自动化决策作出对个人权益有重大影响的决定时，应提供说明，并允许个人拒绝仅通过自动化决策作出决定。
+    detect:
+      all_of:
+        - any_match: [自动化决策, 算法决策, 自动决策]
+        - any_match: [重大影响, 重大影响的决定]
+        - none_match:
+            [要求说明, 说明理由, 拒绝仅通过, 拒绝自动化决策, 人工复核, 人工干预]

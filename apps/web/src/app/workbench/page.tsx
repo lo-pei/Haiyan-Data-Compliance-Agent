@@ -9,7 +9,7 @@ import {
   batchCreateReviews,
   createReview,
   getReviewStats,
-  getRuleSetVersion,
+  getRuleSetMeta,
   listDocuments,
   listReviews,
   retryReview,
@@ -150,6 +150,7 @@ export default function WorkbenchPage() {
   const [reviewQuery, setReviewQuery] = useState("");
   const [scope, setScope] = useState<ScopeValue>("auto");
   const [ruleVersion, setRuleVersion] = useState("");
+  const [ruleCount, setRuleCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -268,9 +269,15 @@ export default function WorkbenchPage() {
     if (!listRestored) return;
     // 会话由 httpOnly Cookie 承载，401 时由 api 层自动续期或跳回登录页
     void refresh();
-    void getRuleSetVersion()
-      .then(setRuleVersion)
-      .catch(() => setRuleVersion(""));
+    void getRuleSetMeta()
+      .then((meta) => {
+        setRuleVersion(meta.version);
+        setRuleCount(meta.count);
+      })
+      .catch(() => {
+        setRuleVersion("");
+        setRuleCount(0);
+      });
   }, [refresh, listRestored]);
 
   /** 审查记录页码跳转：按 1 起解析，空/非数字不动作，越界钳到首/末页，跳转后清空输入。 */
@@ -409,7 +416,9 @@ export default function WorkbenchPage() {
         </div>
         <div className="font-mono text-xs text-ink-muted">
           本页 {documents.length} 份文档{docQuery ? "（已筛选）" : ""} · {reviewTotal} 次审查
-          {ruleVersion ? ` · 规则集 ${ruleVersion}` : ""}
+          {ruleVersion
+            ? ` · 规则集 ${ruleVersion}${ruleCount > 0 ? `（${ruleCount} 条）` : ""}`
+            : ""}
         </div>
       </div>
 
