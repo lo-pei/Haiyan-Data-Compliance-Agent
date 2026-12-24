@@ -622,6 +622,7 @@ docs/changelog/
 | [CR-20261224-461](2026/CR-20261224-461-sidebar-icons-align-text.md) | 2026-12-24 | v0.361.0 → v0.362.0 | fix | SideRow 图标 relative -top-px 上移 1px（strokeWidth 1.05 不变）：宋体下墨迹偏低修正；5 项 icon center 90/122/153/184/216 vs text 91/123/154/185/217；选中/文字/间距不变；tsc + 13 passed + 截图复核 | apps/web、docs | A | 生效 |
 | [CR-20261224-462](2026/CR-20261224-462-chat-scrollbar-draggable.md) | 2026-12-24 | v0.362.0 → v0.363.0 | feat/fix | 对话自定义滚动条改为可交互：16px 命中区 + 5px 视觉滑块、role=scrollbar/aria-valuenow；滚动淡入/700ms 淡出、悬停保持、点击轨道跳转、按住滑块拖拽（pointer capture）；实测 hover 保持 opacity 1、拖拽 scrollTop 0→196、点击轨道底部→661、aria-valuenow 30；tsc + 13 passed | apps/web、docs | A | 生效 |
 | [CR-20261224-463](2026/CR-20261224-463-knowledge-module-cards-simplified.md) | 2026-12-24 | v0.363.0 → v0.364.0 | style | 知识库首页四卡精简：仅名称+一句话介绍+底部数据（有则显示/0 则省略）；删 eyebrow、法域胶囊、进入 CTA、个人 badge、长说明与提示；案例卡改纵向数据置底；Chrome 实测各卡文本与数据位置；tsc + 13 passed | apps/web、docs | A | 生效 |
+| [CR-20261224-464](2026/CR-20261224-464-readme-visual-refresh.md) | 2026-12-24 | v0.364.0 → v0.365.0 | docs | 根目录 README 视觉化重写：122 行/0 代码块/无 ✅ 图标；5 张真实界面截图（知识库首页/法规库/案例库/助手/文档审查）入库 docs/assets/screenshots；结构改为 简介→截图→8 模块能力→合规主线→当前数据（1023 法规/37 法域/377 原件/10 案例/12 知识库）→行内命令快速开始→技术架构→文档许可；图片/链接校验通过 | README、docs、pyproject、uv.lock | A | 生效 |
 
 ## 7. Agent 冷启动流程
 
