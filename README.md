@@ -14,7 +14,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=nextdotjs&logoColor=white)](apps/web)
 [![Rules](https://img.shields.io/badge/rules-45%20%C2%B7%2011%20domains-informational?style=flat-square)](src/idca/rules)
 [![Data](https://img.shields.io/badge/laws-1106%20%C2%B7%2039%20jurisdictions-1b3555?style=flat-square)](docs/changelog/STATE.md)
-[![License](https://img.shields.io/badge/license-not%20granted-red?style=flat-square)](#文档与许可)
+[![License](https://img.shields.io/badge/license-%E4%B8%93%E6%9C%89%E8%AE%B8%E5%8F%AF-red?style=flat-square)](LICENSE)
 
 [项目简介](#项目简介) · [界面预览](#界面预览) · [核心能力](#核心能力) · [一条合规主线](#一条合规主线) · [当前数据](#当前数据) · [快速开始](#快速开始) · [文档与许可](#文档与许可)
 
@@ -116,7 +116,7 @@
 **更多文档**：[文档索引](docs/README.md) · [变更记录](docs/changelog/STATE.md) · [项目结构与维护](docs/项目结构与维护.md) · [法条查询知识库导入说明](docs/法条查询知识库导入说明-20261224.md) · [开放接口接入](docs/开放接口接入.md) · [vLLM 部署](deploy/vllm/README.md)
 
 - **反馈**：通过 [GitHub Issues](https://github.com/lo-pei/Haiyan-Data-Compliance-Agent/issues) 提交缺陷或建议，请勿包含真实客户材料、个人信息或密钥。
-- **许可证**：仓库当前未附 `LICENSE`；公开可读不等于授权复制、修改、分发或商用，使用前请联系 [@lo-pei](https://github.com/lo-pei)。
+- **许可证**：采用《海晏数据合规智能体（IDCA）专有许可协议》v1.0，全文见 [LICENSE](LICENSE)。公开可读不等于开源：仅允许非商业的学习、研究与评估；复制、修改、分发、商用、服务化部署、数据抽取及模型训练等均须取得版权人事先书面授权，商业授权请联系 [@lo-pei](https://github.com/lo-pei)。
 - **第三方**：Python / 前端 / 桌面依赖遵循各自上游许可证；法规语料按官方文本录入并标注来源，正式引用请以官方最新文本为准。
 
 ---

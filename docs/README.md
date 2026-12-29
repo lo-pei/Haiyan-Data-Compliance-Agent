@@ -68,6 +68,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [../README.md](../README.md) | 仓库说明、快速开始、界面截图 |
+| [../LICENSE](../LICENSE) | 专有许可协议 v1.0：许可范围、禁止行为、免责、终止与商业授权 |
 | [../apps/web](../apps/web) | 前端控制台（Next.js 15 + React 19） |
 | [assets/screenshots](assets/screenshots) | 根 README 引用的 5 张界面截图 |
 
