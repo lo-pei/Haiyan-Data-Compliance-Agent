@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +51,8 @@ class ToolContext:
     audit_context: Any = None
     # 用户偏好：工具返回内容注入防护（CR-383）；命中可疑内容时加隔离警示
     tool_content_guard: bool = True
+    # 本次运行附带的已解析文件（P0-2b）：仅来自服务端运行上下文，工具参数无法指定。
+    document_ids: tuple[str, ...] = ()
 
     def allows(self, permission: str | None) -> bool:
         if not permission or self.is_superuser:
@@ -284,6 +286,45 @@ class ReadKnowledgeNoteArgs(BaseModel):
     note_id: str = Field(min_length=1, max_length=36)
 
 
+class SearchAttachedDocumentsArgs(BaseModel):
+    """附件检索参数：不提供 document_id，可检索范围只能是本次运行附带的文件。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=3, ge=1, le=5)
+
+    @field_validator("query")
+    @classmethod
+    def _strip_query(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("检索词不能为空")
+        return value
+
+
+async def _search_attached_documents(
+    session: AsyncSession, ctx: ToolContext, args: BaseModel
+) -> ToolOutcome:
+    """只读检索本次运行附带的已解析文件，返回精确原文摘录（不调用生成模型）。"""
+    assert isinstance(args, SearchAttachedDocumentsArgs)
+    from idca.domains.assistant import attachments
+
+    result = await attachments.search_attached_documents(
+        session,
+        tenant_id=ctx.tenant_id,
+        document_ids=ctx.document_ids,
+        query=args.query,
+        limit=args.limit,
+    )
+    return ToolOutcome(
+        ok=result.ok,
+        summary=result.summary,
+        data=result.data,
+        code=result.code,
+    )
+
+
 async def _search_knowledge_base(
     session: AsyncSession, ctx: ToolContext, args: BaseModel
 ) -> ToolOutcome:
@@ -439,6 +480,18 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             ),
             args_model=ReadKnowledgeNoteArgs,
             handler=_read_knowledge_note,
+            permission="document:read",
+        ),
+        ToolSpec(
+            name="search_attached_documents",
+            title="检索附带文件的原文摘录",
+            description=(
+                "仅在本次运行附带的已解析文件中检索原文（只读，本地摘录，不调用生成模型）。"
+                "按问题返回相关段落的文件名、版本指纹（sha256 前 8 位）、段落序号/标题与"
+                "精确连续原文摘录；不能指定任意文档 ID，也不能检索未附带的文件。"
+            ),
+            args_model=SearchAttachedDocumentsArgs,
+            handler=_search_attached_documents,
             permission="document:read",
         ),
     )

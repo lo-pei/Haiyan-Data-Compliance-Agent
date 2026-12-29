@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
+import AppBackgroundSettings from "@/components/AppBackgroundSettings";
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
@@ -36,8 +37,8 @@ const SECTIONS: Section[] = [
   {
     id: "appearance",
     label: "外观",
-    description: "主题模式",
-    keywords: "主题 深色 浅色 跟随系统 外观",
+    description: "主题模式与背景板",
+    keywords: "主题 深色 浅色 跟随系统 外观 背景 背景板 壁纸 图片 颜色",
   },
   {
     id: "assistant",
@@ -66,6 +67,10 @@ function toPayload(prefs: UiPreferences): UiPreferencesUpdate {
     font_size: prefs.font_size,
     link_open_mode: prefs.link_open_mode,
     tool_content_guard: prefs.tool_content_guard,
+    background_mode: prefs.background_mode ?? "default",
+    background_color: prefs.background_color ?? "#ffffff",
+    background_image: prefs.background_image ?? "",
+    background_dim: prefs.background_dim ?? 55,
   };
 }
 
@@ -120,12 +125,12 @@ function Toggle({
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
-        checked ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+        checked ? "bg-accent" : "bg-ink-muted/40"
       }`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
-          checked ? "left-[22px]" : "left-0.5"
+        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+          checked ? "translate-x-5" : "translate-x-0"
         }`}
       />
     </button>
@@ -210,7 +215,7 @@ export default function PreferencesPage() {
   async function save(patch: Partial<UiPreferencesUpdate>) {
     if (!prefs || saving) return;
     const previous = prefs;
-    const payload = { ...toPayload(prefs), ...patch };
+    const payload = { ...toPayload(prefs), ...patch } as UiPreferencesUpdate;
     const optimistic = { ...prefs, ...patch };
     setPrefs(optimistic);
     applyUiPreferences(optimistic);
@@ -282,7 +287,7 @@ export default function PreferencesPage() {
         <div className="space-y-4">
           <div className="rounded-card border border-line bg-surface p-4">
             <div className="text-sm text-ink">主题模式</div>
-            <div className="mt-0.5 text-xs text-ink-muted">深色主题使用 CSS 变量切换；图片主题本期不提供。</div>
+            <div className="mt-0.5 text-xs text-ink-muted">浅色 / 深色 / 跟随系统；主内容区的背景板可在下方单独自定义。</div>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {options.theme_modes.map((item) => {
                 const selected = item.id === prefs.theme_mode;
@@ -299,16 +304,16 @@ export default function PreferencesPage() {
                     <span
                       className={`block h-12 w-full overflow-hidden rounded-control border border-line ${
                         item.id === "dark"
-                          ? "bg-[#1e232a]"
+                          ? "bg-[#1c1c1c]"
                           : item.id === "light"
-                            ? "bg-[#f5f7f9]"
-                            : "bg-[linear-gradient(90deg,#f5f7f9_50%,#1e232a_50%)]"
+                            ? "bg-[#ffffff]"
+                            : "bg-[linear-gradient(90deg,#ffffff_50%,#1c1c1c_50%)]"
                       }`}
                       aria-hidden="true"
                     >
                       <span
                         className={`m-2 block h-2 w-2/3 rounded-full ${
-                          item.id === "dark" ? "bg-[#8fb6e8]" : "bg-[#1b3555]"
+                          item.id === "dark" ? "bg-[#ededec]" : "bg-[#252525]"
                         }`}
                       />
                     </span>
@@ -318,6 +323,11 @@ export default function PreferencesPage() {
               })}
             </div>
           </div>
+          <AppBackgroundSettings
+            prefs={prefs}
+            onChange={(patch) => save(patch)}
+            saving={saving}
+          />
         </div>
       );
     }
@@ -445,7 +455,7 @@ export default function PreferencesPage() {
                     aria-selected={selected}
                     onClick={() => setActive(section.id)}
                     className={`block w-full rounded-control px-3 py-2 text-left text-sm transition-colors duration-150 ${
-                      selected ? "bg-[#eceae6] font-medium text-ink" : "text-ink hover:bg-[#f1f0ed]"
+                      selected ? "bg-[#eceae6] font-normal text-ink" : "text-ink hover:bg-[#f1f0ed]"
                     }`}
                   >
                     <span className="block">{section.label}</span>

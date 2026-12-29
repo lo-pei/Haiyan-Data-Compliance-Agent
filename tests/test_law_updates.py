@@ -2,10 +2,15 @@ import pytest
 import pytest_asyncio
 from conftest import TENANT_A, TENANT_B, auth_header
 
+from idca.domains.law import updates as updates_module
 from idca.domains.law.service import import_corpus
 from idca.domains.law.updates import (
+    RULE_IMPACT_MATCHED,
+    RULE_IMPACT_NO_MATCH,
+    RULE_IMPACT_UNMAPPED,
     NotUpdateApproverError,
     affected_rules,
+    affected_rules_report,
     apply_update,
     article_number,
     chinese_number,
@@ -13,6 +18,7 @@ from idca.domains.law.updates import (
     decide_approval,
     diff_corpus,
     discard_update,
+    law_code_from_name,
     preview_update,
     qa_reference_check,
     referenced_numbers,
@@ -20,6 +26,7 @@ from idca.domains.law.updates import (
     rollback_update,
 )
 from idca.platform.models import LawArticle
+from idca.rules.dsl import Rule
 
 UPDATES_PATH = "/api/v1/law/updates"
 
@@ -42,6 +49,71 @@ def _corpus(code: str, version: str, articles: list[tuple[str, str, str]]) -> di
             {"article_no": no, "topic": topic, "text": text} for no, topic, text in articles
         ],
     }
+
+
+def _rule_ids(entries: list[dict]) -> list[str]:
+    return [entry["rule_id"] for entry in entries]
+
+
+def _test_rule(
+    rule_id: str,
+    *,
+    law: str = "中华人民共和国个人信息保护法",
+    article: str = "第二十九条",
+    law_code: str | None = None,
+    references: list[dict] | None = None,
+) -> Rule:
+    """构造测试规则；不传 law_code/references 时模拟未迁移的旧引用。"""
+    data: dict = {
+        "id": rule_id,
+        "name": f"测试规则 {rule_id}",
+        "severity": "high",
+        "law": law,
+        "article": article,
+        "suggestion": "无",
+        "detect": {"any_match": ["测试"]},
+    }
+    if law_code is not None:
+        data["law_code"] = law_code
+    if references is not None:
+        data["references"] = references
+    return Rule.model_validate(data)
+
+
+def _use_rules(monkeypatch, rules: list[Rule]) -> None:
+    monkeypatch.setattr(updates_module, "load_rules", lambda: ("test", rules))
+
+
+async def _snapshot_law(session, law_code: str) -> list[dict]:
+    """删除某法规的全部条文并返回快照，供用例结束恢复共享测试库。"""
+    from sqlalchemy import delete, select
+
+    fields = (
+        "law_code",
+        "law_name",
+        "article_no",
+        "topic",
+        "content",
+        "effective_date",
+        "source_url",
+        "corpus_version",
+    )
+    rows = list(
+        await session.scalars(select(LawArticle).where(LawArticle.law_code == law_code))
+    )
+    snapshot = [{field: getattr(row, field) for field in fields} for row in rows]
+    await session.execute(delete(LawArticle).where(LawArticle.law_code == law_code))
+    await session.commit()
+    return snapshot
+
+
+async def _restore_law(session, law_code: str, snapshot: list[dict]) -> None:
+    from sqlalchemy import delete
+
+    await session.execute(delete(LawArticle).where(LawArticle.law_code == law_code))
+    for row in snapshot:
+        session.add(LawArticle(**row))
+    await session.commit()
 
 
 def test_chinese_number_and_article_parsing():
@@ -96,9 +168,319 @@ def test_affected_rules_matches_single_and_range():
 
     notice = {item["rule_id"] for item in affected_rules(["第十七条"])}
     assert "CN-PIPL-17-001" in notice
-    # 非《个人信息保护法》或未引用的条文不做提示
+    # 已映射法规但未被任何规则引用：旧接口回空列表；未知法规旧接口也回空，但报告标记未映射
     assert affected_rules(["第九十九条"]) == []
     assert affected_rules(["第四十五条"], "OTHER") == []
+    assert affected_rules_report(["第四十五条"], "OTHER")["status"] == RULE_IMPACT_UNMAPPED
+
+
+def test_affected_rules_matches_law_before_article_number():
+    """建议书二.1 三组复现：同条号跨法不串联，DSL 不再恒为空。"""
+    pipl_29 = affected_rules(["第二十九条"], "PIPL")
+    assert _rule_ids(pipl_29) == ["CN-PIPL-29-001"]
+    assert pipl_29[0]["law_code"] == "PIPL"
+    assert pipl_29[0]["law"] == "中华人民共和国个人信息保护法"
+    assert pipl_29[0]["name"] == "处理敏感个人信息未取得单独同意"
+    assert pipl_29[0]["article"] == "第二十九条"
+    assert pipl_29[0]["changed_articles"] == ["第二十九条"]
+
+    dsl_29 = affected_rules(["第二十九条"], "DSL")
+    assert _rule_ids(dsl_29) == ["CN-DSL-29-001"]
+    assert dsl_29[0]["law_code"] == "DSL"
+    assert dsl_29[0]["law"] == "中华人民共和国数据安全法"
+    assert dsl_29[0]["article"] == "第二十九条"
+    assert dsl_29[0]["changed_articles"] == ["第二十九条"]
+
+    pipl_24 = affected_rules(["第二十四条"], "PIPL")
+    assert _rule_ids(pipl_24) == [
+        "CN-PIPL-24-001",
+        "CN-PIPL-24-002",
+        "CN-PIPL-24-003",
+        "CN-PIPL-24-004",
+    ]
+    assert {entry["law_code"] for entry in pipl_24} == {"PIPL"}
+    # 每条命中结果都能展开看到法规、条号与规则名称
+    assert all(entry["name"] and entry["article"] == "第二十四条" for entry in pipl_24)
+    assert all(entry["changed_articles"] == ["第二十四条"] for entry in pipl_24)
+    assert all(
+        entry["matched_references"]
+        == [
+            {
+                "law_code": "PIPL",
+                "law": "中华人民共和国个人信息保护法",
+                "article": "第二十四条",
+                "changed_articles": ["第二十四条"],
+            }
+        ]
+        for entry in pipl_24
+    )
+
+
+def test_same_article_number_is_scoped_to_each_law():
+    assert _rule_ids(affected_rules(["第二十四条"], "CSL")) == ["CN-CSL-24-001"]
+    assert _rule_ids(affected_rules(["第二十四条"], "NDSR")) == ["CN-NDSR-24-001"]
+    # DSL 没有引用第二十四条的规则：已核对无关联，不能把 CSL/NDSR 的同条号规则带进来
+    assert affected_rules(["第二十四条"], "DSL") == []
+    assert affected_rules_report(["第二十四条"], "DSL")["status"] == RULE_IMPACT_NO_MATCH
+    # 法规代码大小写与首尾空白归一
+    assert _rule_ids(affected_rules(["第二十四条"], " ndsr ")) == ["CN-NDSR-24-001"]
+    assert _rule_ids(affected_rules(["第二十九条"], "dsl")) == ["CN-DSL-29-001"]
+
+
+def test_affected_rules_respects_article_ranges_within_same_law():
+    assert _rule_ids(affected_rules(["第四十四条"], "PIPL")) == ["CN-PIPL-44-001"]
+    assert _rule_ids(affected_rules(["第四十五条"], "PIPL")) == [
+        "CN-PIPL-44-001",
+        "CN-PIPL-45-001",
+    ]
+    assert _rule_ids(affected_rules(["第四十六条"], "PIPL")) == ["CN-PIPL-44-001"]
+    assert _rule_ids(affected_rules(["第四十七条"], "PIPL")) == ["CN-PIPL-44-001"]
+    assert _rule_ids(affected_rules(["第四十八条"], "PIPL")) == ["CN-PIPL-48-001"]
+    # 范围规则属于 PIPL，不能带到 DSL 的同条号上
+    assert affected_rules(["第四十五条"], "DSL") == []
+    assert affected_rules_report(["第四十五条"], "DSL")["status"] == RULE_IMPACT_NO_MATCH
+
+
+def test_returns_every_rule_on_same_article():
+    assert _rule_ids(affected_rules(["第十七条"], "PIPL")) == [
+        "CN-PIPL-17-001",
+        "CN-PIPL-17-002",
+        "CN-PIPL-17-003",
+        "CN-PIPL-17-004",
+    ]
+    assert _rule_ids(affected_rules(["第二十三条"], "PIPL")) == [
+        "CN-PIPL-23-001",
+        "CN-PIPL-23-002",
+    ]
+    assert _rule_ids(affected_rules(["第三十一条"], "PIPL")) == [
+        "CN-PIPL-31-001",
+        "CN-PIPL-31-002",
+    ]
+
+
+def test_affected_rules_report_distinguishes_checked_no_rules_from_unmapped_law():
+    matched = affected_rules_report(["第二十九条"], "PIPL")
+    assert matched["law_code"] == "PIPL"
+    assert matched["mapped"] is True
+    assert matched["status"] == RULE_IMPACT_MATCHED
+    assert _rule_ids(matched["rules"]) == ["CN-PIPL-29-001"]
+    assert matched["removed_rules"] == []
+    assert matched["removed_status"] == RULE_IMPACT_NO_MATCH
+    assert matched["unresolved_rules"] == []
+
+    checked = affected_rules_report(["第九十九条"], "PIPL")
+    assert checked["mapped"] is True
+    assert checked["status"] == RULE_IMPACT_NO_MATCH
+    assert checked["rules"] == []
+
+    checked_dsl = affected_rules_report(["第二十四条"], "DSL")
+    assert checked_dsl["mapped"] is True
+    assert checked_dsl["status"] == RULE_IMPACT_NO_MATCH
+    assert checked_dsl["rules"] == []
+
+    unmapped = affected_rules_report(["第二十九条"], "UNKNOWNLAW")
+    assert unmapped["law_code"] == "UNKNOWNLAW"
+    assert unmapped["mapped"] is False
+    assert unmapped["status"] == RULE_IMPACT_UNMAPPED
+    assert unmapped["rules"] == []
+    assert unmapped["removed_status"] == RULE_IMPACT_UNMAPPED
+    assert unmapped["removed_rules"] == []
+    # 旧调用方仍拿到空列表，但新报告不再把未知法规伪装成「已核对零影响」
+    assert affected_rules(["第二十九条"], "UNKNOWNLAW") == []
+    assert affected_rules(["第九十九条"], "PIPL") == []
+    assert affected_rules_report(["第二十九条"], "")["status"] == RULE_IMPACT_UNMAPPED
+
+
+def test_affected_rules_empty_changes_and_unparseable_numbers():
+    assert affected_rules([]) == []
+    assert affected_rules([], "DSL") == []
+    report = affected_rules_report([], "PIPL")
+    assert report["mapped"] is True
+    assert report["status"] == RULE_IMPACT_NO_MATCH
+    assert report["rules"] == []
+    assert report["removed_rules"] == []
+    assert report["removed_status"] == RULE_IMPACT_NO_MATCH
+    # 无可解析条号：已映射法规是「已核对无规则」；未知法规仍如实标记未映射
+    assert affected_rules(["附件一"], "PIPL") == []
+    assert affected_rules_report(["附件一"], "PIPL")["status"] == RULE_IMPACT_NO_MATCH
+    assert affected_rules_report([], "UNKNOWNLAW")["status"] == RULE_IMPACT_UNMAPPED
+
+
+def test_report_derives_removed_rules_from_same_match():
+    report = affected_rules_report(
+        ["第二十四条", "第二十九条"],
+        "PIPL",
+        removed_nos=["第二十九条"],
+    )
+    assert _rule_ids(report["rules"]) == [
+        "CN-PIPL-29-001",
+        "CN-PIPL-24-001",
+        "CN-PIPL-24-002",
+        "CN-PIPL-24-003",
+        "CN-PIPL-24-004",
+    ]
+    assert report["status"] == RULE_IMPACT_MATCHED
+    assert _rule_ids(report["removed_rules"]) == ["CN-PIPL-29-001"]
+    assert report["removed_status"] == RULE_IMPACT_MATCHED
+    assert report["removed_rules"][0]["changed_articles"] == ["第二十九条"]
+    by_id = {entry["rule_id"]: entry for entry in report["rules"]}
+    assert report["removed_rules"][0] == by_id["CN-PIPL-29-001"]
+
+    # 删除的条号没有命中、但其他变更条号命中：删除提示仍是「已核对无关联规则」
+    report = affected_rules_report(
+        ["第二十四条", "第九十九条"], "PIPL", removed_nos=["第九十九条"]
+    )
+    assert report["status"] == RULE_IMPACT_MATCHED
+    assert report["removed_rules"] == []
+    assert report["removed_status"] == RULE_IMPACT_NO_MATCH
+
+    unmapped = affected_rules_report(
+        ["第二十九条"], "UNKNOWNLAW", removed_nos=["第二十九条"]
+    )
+    assert unmapped["removed_rules"] == []
+    assert unmapped["removed_status"] == RULE_IMPACT_UNMAPPED
+
+
+def test_builtin_rules_declare_explicit_law_codes():
+    from idca.rules.engine import load_rules
+
+    _, rules = load_rules()
+    assert len(rules) >= 45
+    assert {rule.law_code for rule in rules} == {"PIPL", "DSL", "CSL", "NDSR"}
+    for rule in rules:
+        assert rule.law_code, rule.id
+        # 展示名称与显式代码一致；匹配以代码为准，名称只用于展示与旧规则反查
+        assert law_code_from_name(rule.law) == rule.law_code, rule.id
+    assert affected_rules_report(["第二十四条"], "PIPL")["unresolved_rules"] == []
+
+
+def test_multi_law_rule_matches_each_law_separately(monkeypatch):
+    multi = _test_rule(
+        "CN-MULTI-24-001",
+        law="中华人民共和国个人信息保护法、中华人民共和国数据安全法",
+        article="第二十四条",
+        references=[
+            {"law_code": "PIPL", "article": "第二十四条"},
+            {"law_code": "DSL", "article": "第二十四条"},
+            {"law_code": "DSL", "article": "第二十七条"},
+        ],
+    )
+    dsl_only = _test_rule(
+        "CN-DSL-24-001",
+        law="中华人民共和国数据安全法",
+        article="第二十四条",
+        law_code="DSL",
+    )
+    # 展示字段是 PIPL 第二十四条，但显式 references 只引 DSL 第二十七条：
+    # 显式引用优先，不得按展示字段串到 PIPL
+    display_only = _test_rule(
+        "CN-DISPLAY-24-001",
+        law="中华人民共和国个人信息保护法",
+        article="第二十四条",
+        references=[{"law_code": "DSL", "article": "第二十七条"}],
+    )
+    _use_rules(monkeypatch, [multi, dsl_only, display_only])
+
+    pipl = affected_rules_report(["第二十四条"], "PIPL")
+    assert _rule_ids(pipl["rules"]) == ["CN-MULTI-24-001"]
+    assert pipl["rules"][0]["law_code"] == "PIPL"
+    assert pipl["rules"][0]["matched_references"] == [
+        {
+            "law_code": "PIPL",
+            "law": "中华人民共和国个人信息保护法",
+            "article": "第二十四条",
+            "changed_articles": ["第二十四条"],
+        }
+    ]
+
+    dsl = affected_rules_report(["第二十四条"], "DSL")
+    assert _rule_ids(dsl["rules"]) == ["CN-MULTI-24-001", "CN-DSL-24-001"]
+    assert dsl["rules"][0]["law_code"] == "DSL"
+    # 同一条规则在 DSL 下只展开 DSL 的引用，PIPL 的引用不串入
+    assert dsl["rules"][0]["matched_references"] == [
+        {
+            "law_code": "DSL",
+            "law": "中华人民共和国数据安全法",
+            "article": "第二十四条",
+            "changed_articles": ["第二十四条"],
+        }
+    ]
+
+    dsl_27 = affected_rules_report(["第二十七条"], "DSL")
+    assert _rule_ids(dsl_27["rules"]) == ["CN-MULTI-24-001", "CN-DISPLAY-24-001"]
+    assert dsl_27["rules"][0]["changed_articles"] == ["第二十七条"]
+
+    csl = affected_rules_report(["第二十四条"], "CSL")
+    assert csl["status"] == RULE_IMPACT_NO_MATCH
+    assert csl["rules"] == []
+    assert "CN-DISPLAY-24-001" not in _rule_ids(affected_rules(["第二十四条"], "PIPL"))
+
+
+def test_legacy_name_fallback_and_unresolved_references_are_listed(monkeypatch):
+    legacy_pipl = _test_rule("CN-LEGACY-29-001", article="第二十九条")
+    legacy_dsl = _test_rule(
+        "CN-LEGACY-DSL-29-001",
+        law="《中华人民共和国数据安全法》",
+        article="第二十九条",
+    )
+    legacy_ndsr = _test_rule(
+        "CN-LEGACY-NDSR-24-001",
+        law="网络数据安全管理条例",
+        article="第二十四条",
+    )
+    unknown = _test_rule(
+        "CN-UNKNOWN-1-001",
+        law="中华人民共和国某未知法",
+        article="第一条",
+    )
+    # 显式 law_code 优先于展示名称
+    code_wins = _test_rule(
+        "CN-CODEWINS-29-001",
+        law="中华人民共和国数据安全法",
+        article="第二十九条",
+        law_code="PIPL",
+    )
+    # 引用项没写 law_code 时按该项的法规主体名称反查
+    ref_by_name = _test_rule(
+        "CN-REF-BY-NAME-30-001",
+        article="第三十条",
+        references=[{"law": "中华人民共和国数据安全法", "article": "第三十条"}],
+    )
+    _use_rules(
+        monkeypatch,
+        [legacy_pipl, legacy_dsl, legacy_ndsr, unknown, code_wins, ref_by_name],
+    )
+
+    assert _rule_ids(affected_rules(["第二十九条"], "PIPL")) == [
+        "CN-LEGACY-29-001",
+        "CN-CODEWINS-29-001",
+    ]
+    assert _rule_ids(affected_rules(["第二十九条"], "DSL")) == ["CN-LEGACY-DSL-29-001"]
+    assert _rule_ids(affected_rules(["第二十四条"], "NDSR")) == [
+        "CN-LEGACY-NDSR-24-001"
+    ]
+    assert _rule_ids(affected_rules(["第三十条"], "DSL")) == ["CN-REF-BY-NAME-30-001"]
+
+    # 未知法的规则不得归到任何已知法规，并列入待核对清单
+    pipl_report = affected_rules_report(["第一条", "第二十九条"], "PIPL")
+    assert "CN-UNKNOWN-1-001" not in _rule_ids(pipl_report["rules"])
+    assert [item["rule_id"] for item in pipl_report["unresolved_rules"]] == [
+        "CN-UNKNOWN-1-001"
+    ]
+    unresolved = pipl_report["unresolved_rules"][0]
+    assert unresolved["name"] == "测试规则 CN-UNKNOWN-1-001"
+    assert unresolved["article"] == "第一条"
+    assert unresolved["unresolved_references"] == [
+        {
+            "law_code": "",
+            "law": "中华人民共和国某未知法",
+            "article": "第一条",
+        }
+    ]
+    # 只有未知引用时无法建立映射，不能返回「已核对无关联规则」
+    unknown_report = affected_rules_report(["第一条"], "某未知法")
+    assert unknown_report["mapped"] is False
+    assert unknown_report["status"] == RULE_IMPACT_UNMAPPED
 
 
 async def test_create_update_rejects_unchanged_corpus(session):
@@ -195,6 +577,9 @@ async def test_corpus_update_api_permissions_and_flow(client, tokens):
     data = created.json()["data"]
     assert data["status"] == "pending"
     assert data["law_code"] == "TESTUAPI"
+    # API 必须透出核对状态，不能把未建立映射的法规显示成「影响规则：无」
+    assert data["diff"]["affected_rules_status"] == RULE_IMPACT_UNMAPPED
+    assert data["affected_rules"] == []
     update_id = data["id"]
 
     listed = await client.get(UPDATES_PATH, headers=auth_header(tokens["reviewer"]))
@@ -471,12 +856,26 @@ async def test_corpus_update_approval_rejects_non_approver(client, tokens):
     assert forbidden.status_code == 403
 
 
-def test_removed_rule_refs_only_for_pipl():
-    diff = {"removed": [{"article_no": "第四十五条"}]}
-    rule_ids = {item["rule_id"] for item in removed_rule_refs(diff, "PIPL")}
-    assert {"CN-PIPL-44-001", "CN-PIPL-45-001"} <= rule_ids
-    # 非 PIPL 与无删除条文时不做提示
+def test_removed_rule_refs_are_scoped_by_law():
+    # 同条号在不同法规下各归各的规则
+    diff = {"removed": [{"article_no": "第二十九条"}]}
+    assert _rule_ids(removed_rule_refs(diff, "PIPL")) == ["CN-PIPL-29-001"]
+    assert _rule_ids(removed_rule_refs(diff, "DSL")) == ["CN-DSL-29-001"]
+
+    # DSL 第二十四条没有规则，同条号的 NDSR 规则不得串入
+    dsl_24 = {"removed": [{"article_no": "第二十四条"}]}
+    assert removed_rule_refs(dsl_24, "DSL") == []
+    assert _rule_ids(removed_rule_refs(dsl_24, "NDSR")) == ["CN-NDSR-24-001"]
+    assert _rule_ids(removed_rule_refs(dsl_24, "PIPL")) == [
+        "CN-PIPL-24-001",
+        "CN-PIPL-24-002",
+        "CN-PIPL-24-003",
+        "CN-PIPL-24-004",
+    ]
+
+    # 未知法规旧接口仍回空列表，但报告标记未映射；无删除条文时为空
     assert removed_rule_refs(diff, "TESTLAW") == []
+    assert affected_rules_report(["第二十九条"], "TESTLAW")["status"] == RULE_IMPACT_UNMAPPED
     assert removed_rule_refs({"removed": []}, "PIPL") == []
 
 
@@ -499,7 +898,13 @@ async def test_preview_reports_removed_references_for_pipl(session):
     removed = {item["article_no"] for item in preview["diff"]["removed"]}
     assert removed == {"第四十五条"}
     rule_ids = {item["rule_id"] for item in preview["diff"]["removed_references"]}
-    assert {"CN-PIPL-44-001", "CN-PIPL-45-001"} <= rule_ids
+    assert rule_ids == {"CN-PIPL-44-001", "CN-PIPL-45-001"}
+    assert {item["rule_id"] for item in preview["affected_rules"]} == rule_ids
+    # 删除提示与更新预览来自同一次核对结果
+    assert preview["diff"]["removed_references"] == preview["affected_rules"]
+    assert preview["affected_rules_status"] == RULE_IMPACT_MATCHED
+    assert preview["diff"]["affected_rules_status"] == RULE_IMPACT_MATCHED
+    assert preview["diff"]["removed_references_status"] == RULE_IMPACT_MATCHED
 
 
 async def test_qa_reference_check_is_tenant_scoped(session):
@@ -617,3 +1022,220 @@ async def test_update_detail_reports_qa_references(client, tokens, session):
         )
         await session.commit()
 
+
+async def test_preview_and_apply_share_law_scoped_rules_for_delete_renumber_and_rewrite(
+    session,
+):
+    from sqlalchemy import delete, select
+
+    from idca.platform.models import LawCorpusUpdate
+
+    snapshot = await _snapshot_law(session, "PIPL")
+    update_id = ""
+    try:
+        await import_corpus(
+            session,
+            _corpus(
+                "PIPL",
+                "test-rules-1",
+                [
+                    ("第二十四条", "自动化决策", "第二十四条原文。"),
+                    ("第二十九条", "敏感信息", "第二十九条原文。"),
+                ],
+            ),
+        )
+        # 改号（第二十九条 → 第三十一条，原文随条号迁移）+ 内容改写（第二十四条）
+        incoming = _corpus(
+            "PIPL",
+            "test-rules-2",
+            [
+                ("第二十四条", "自动化决策", "第二十四条修订后的内容。"),
+                ("第三十一条", "敏感信息", "第二十九条原文。"),
+            ],
+        )
+        preview = await preview_update(session, incoming)
+        assert preview["changed"] is True
+        assert [item["article_no"] for item in preview["diff"]["added"]] == ["第三十一条"]
+        assert [item["article_no"] for item in preview["diff"]["updated"]] == ["第二十四条"]
+        assert [item["article_no"] for item in preview["diff"]["removed"]] == ["第二十九条"]
+        assert "content" in preview["diff"]["updated"][0]["fields"]
+
+        affected = {item["rule_id"]: item for item in preview["affected_rules"]}
+        assert set(affected) == {
+            "CN-PIPL-24-001",
+            "CN-PIPL-24-002",
+            "CN-PIPL-24-003",
+            "CN-PIPL-24-004",
+            "CN-PIPL-29-001",
+            "CN-PIPL-31-001",
+            "CN-PIPL-31-002",
+        }
+        assert {item["law_code"] for item in affected.values()} == {"PIPL"}
+        assert affected["CN-PIPL-24-001"]["changed_articles"] == ["第二十四条"]
+        assert affected["CN-PIPL-29-001"]["changed_articles"] == ["第二十九条"]
+        assert affected["CN-PIPL-31-001"]["changed_articles"] == ["第三十一条"]
+        assert preview["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert preview["diff"]["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert preview["unresolved_rules"] == []
+
+        # 删除提示仅包含被删除的旧条号，且与整体命中结果一致
+        assert _rule_ids(preview["diff"]["removed_references"]) == ["CN-PIPL-29-001"]
+        assert preview["diff"]["removed_references"][0]["changed_articles"] == ["第二十九条"]
+        assert preview["diff"]["removed_references"][0] == affected["CN-PIPL-29-001"]
+        assert preview["diff"]["removed_references_status"] == RULE_IMPACT_MATCHED
+
+        item = await create_update(session, incoming, note="改号与改写")
+        update_id = item.id
+        assert item.affected_rules == preview["affected_rules"]
+        assert item.diff["removed_references"] == preview["diff"]["removed_references"]
+        assert item.diff["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert item.diff["removed_references_status"] == RULE_IMPACT_MATCHED
+
+        index = await apply_update(session, item)
+        assert index["added"] == 1
+        assert index["updated"] == 1
+        assert index["removed"] == 1
+        # 应用时按最新库状态重算，仍与预览同一口径
+        assert item.affected_rules == preview["affected_rules"]
+        assert item.diff["removed_references"] == preview["diff"]["removed_references"]
+        assert item.diff["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert item.diff["removed_references_status"] == RULE_IMPACT_MATCHED
+        rows = {
+            row.article_no
+            for row in await session.scalars(
+                select(LawArticle).where(LawArticle.law_code == "PIPL")
+            )
+        }
+        assert rows == {"第二十四条", "第三十一条"}
+    finally:
+        if update_id:
+            await session.execute(
+                delete(LawCorpusUpdate).where(LawCorpusUpdate.id == update_id)
+            )
+            await session.commit()
+        await _restore_law(session, "PIPL", snapshot)
+
+
+async def test_preview_empty_deletion_and_no_rule_rewrite_for_dsl_are_law_scoped(session):
+    from sqlalchemy import delete
+
+    from idca.platform.models import LawCorpusUpdate
+
+    snapshot = await _snapshot_law(session, "DSL")
+    update_id = ""
+    try:
+        baseline = _corpus(
+            "DSL",
+            "test-dsl-1",
+            [
+                ("第二十四条", "自动化决策", "第二十四条原文。"),
+                ("第二十九条", "事件处置", "第二十九条原文。"),
+                ("第三十条", "风险评估", "第三十条原文。"),
+            ],
+        )
+        await import_corpus(session, baseline)
+
+        # 空变更：只有语料版本变化，条文无差异
+        unchanged = _corpus(
+            "DSL",
+            "test-dsl-2",
+            [
+                ("第二十四条", "自动化决策", "第二十四条原文。"),
+                ("第二十九条", "事件处置", "第二十九条原文。"),
+                ("第三十条", "风险评估", "第三十条原文。"),
+            ],
+        )
+        preview = await preview_update(session, unchanged)
+        assert preview["changed"] is False
+        assert preview["affected_rules"] == []
+        assert preview["affected_rules_status"] == RULE_IMPACT_NO_MATCH
+        assert preview["diff"]["affected_rules_status"] == RULE_IMPACT_NO_MATCH
+        assert preview["diff"]["removed_references"] == []
+        assert preview["diff"]["removed_references_status"] == RULE_IMPACT_NO_MATCH
+
+        # 内容改写发生在 DSL 未引用的条号：已核对无关联规则，而非未映射
+        rewritten = _corpus(
+            "DSL",
+            "test-dsl-3",
+            [
+                ("第二十四条", "自动化决策", "第二十四条修订后的内容。"),
+                ("第二十九条", "事件处置", "第二十九条原文。"),
+                ("第三十条", "风险评估", "第三十条原文。"),
+            ],
+        )
+        preview = await preview_update(session, rewritten)
+        assert preview["changed"] is True
+        assert [item["article_no"] for item in preview["diff"]["updated"]] == ["第二十四条"]
+        assert preview["affected_rules"] == []
+        assert preview["affected_rules_status"] == RULE_IMPACT_NO_MATCH
+        assert preview["diff"]["affected_rules_status"] == RULE_IMPACT_NO_MATCH
+        assert preview["diff"]["removed_references"] == []
+        assert preview["diff"]["removed_references_status"] == RULE_IMPACT_NO_MATCH
+
+        # 删除 DSL 第二十九条：只命中 DSL 规则，不串到 PIPL 的同条号规则
+        deleted = _corpus(
+            "DSL",
+            "test-dsl-4",
+            [
+                ("第二十四条", "自动化决策", "第二十四条原文。"),
+                ("第三十条", "风险评估", "第三十条原文。"),
+            ],
+        )
+        preview = await preview_update(session, deleted)
+        assert [item["article_no"] for item in preview["diff"]["removed"]] == ["第二十九条"]
+        assert _rule_ids(preview["affected_rules"]) == ["CN-DSL-29-001"]
+        assert preview["affected_rules"][0]["law_code"] == "DSL"
+        assert _rule_ids(preview["diff"]["removed_references"]) == ["CN-DSL-29-001"]
+        assert preview["diff"]["removed_references"][0] == preview["affected_rules"][0]
+        assert preview["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert preview["diff"]["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert preview["diff"]["removed_references_status"] == RULE_IMPACT_MATCHED
+
+        item = await create_update(session, deleted)
+        update_id = item.id
+        assert _rule_ids(item.affected_rules) == ["CN-DSL-29-001"]
+        assert item.diff["affected_rules_status"] == RULE_IMPACT_MATCHED
+        assert item.diff["removed_references_status"] == RULE_IMPACT_MATCHED
+    finally:
+        if update_id:
+            await session.execute(
+                delete(LawCorpusUpdate).where(LawCorpusUpdate.id == update_id)
+            )
+            await session.commit()
+        await _restore_law(session, "DSL", snapshot)
+
+
+async def test_preview_and_create_mark_unmapped_law_instead_of_zero_impact(session):
+    from sqlalchemy import delete
+
+    from idca.platform.models import LawCorpusUpdate
+
+    await import_corpus(
+        session, _corpus("TESTUNMAPPED", "v1", [("第一条", "甲", "原文。")])
+    )
+    update_id = ""
+    try:
+        changed = _corpus("TESTUNMAPPED", "v2", [("第一条", "甲", "修订。")])
+        preview = await preview_update(session, changed)
+        assert preview["changed"] is True
+        assert preview["affected_rules"] == []
+        assert preview["affected_rules_status"] == RULE_IMPACT_UNMAPPED
+        assert preview["diff"]["affected_rules_status"] == RULE_IMPACT_UNMAPPED
+        assert preview["diff"]["removed_references"] == []
+        assert preview["diff"]["removed_references_status"] == RULE_IMPACT_UNMAPPED
+
+        item = await create_update(session, changed)
+        update_id = item.id
+        # 命中列表保持旧结构（空数组），状态随 diff 持久化，调用方可区分未映射
+        assert item.affected_rules == []
+        assert item.diff["affected_rules_status"] == RULE_IMPACT_UNMAPPED
+        assert item.diff["removed_references_status"] == RULE_IMPACT_UNMAPPED
+    finally:
+        if update_id:
+            await session.execute(
+                delete(LawCorpusUpdate).where(LawCorpusUpdate.id == update_id)
+            )
+        await session.execute(
+            delete(LawArticle).where(LawArticle.law_code == "TESTUNMAPPED")
+        )
+        await session.commit()

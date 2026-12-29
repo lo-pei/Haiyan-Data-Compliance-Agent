@@ -1,14 +1,14 @@
 # 规则 DSL 语法与写法约定
 
-> 适用版本：规则集 `2026.12.15` 及以后。实现见 [dsl.py](../../src/idca/rules/dsl.py) 与 [engine.py](../../src/idca/rules/engine.py)。
-> 改动规则前先读 [STATE](../changelog/STATE.md) 与 [下一步清单](../下一步清单.md)，并按本文第 6 节流程验证。
+> 适用版本：规则集 `2026.12.24` 及以后。实现见 [dsl.py](../../src/idca/rules/dsl.py) 与 [engine.py](../../src/idca/rules/engine.py)。
+> 改动规则前先读 [STATE](../changelog/STATE.md) 与 [eval/README.md](../../eval/README.md)（已消耗数据集清单），并按本文第 6 节流程验证。
 
 ---
 
 ## 1. 文件与版本
 
-- 规则按义务域拆成 9 个 YAML：`01_notice`、`02_rights`、`03_sensitive`、`04_sharing`、`05_minor`、`06_crossborder`、`07_automation`、`08_security`、`09_platform`，位于 `src/idca/rules/builtin/`。
-- **9 个文件的 `version` 必须一起改**。`load_rules()` 会把各文件版本去重后用 `+` 拼接（如 `2026.12.13`），只改一部分会出现 `2026.12.13+2026.12.12` 这种混合版本串，历史报告也就不可比。
+- 规则按义务域拆成 11 个 YAML：`01_notice`、`02_rights`、`03_sensitive`、`04_sharing`、`05_minor`、`06_crossborder`、`07_automation`、`08_security`、`09_platform`、`10_data_security`、`11_network_security`，位于 `src/idca/rules/builtin/`。
+- **11 个文件的 `version` 必须一起改**。`load_rules()` 会把各文件版本去重后用 `+` 拼接（如 `2026.12.13`），只改一部分会出现 `2026.12.13+2026.12.12` 这种混合版本串，历史报告也就不可比。
 - 规则 `id` 全局唯一，格式 `CN-PIPL-<条>-<序号>`；`requires` 表示只在命中对应画像特征时才评估（如 `cross_border`）；`provides` 的触发词会进入画像词表，**改这类词表会连带影响章节识别与缺口结论**。
 
 ## 2. 谓词一览
@@ -84,20 +84,20 @@ detect:
 
 ## 6. 改规则的流程（强制）
 
-1. 读 [STATE](../changelog/STATE.md) 与 [下一步清单](../下一步清单.md)，确认要修的规则与已消耗的数据集。
+1. 读 [STATE](../changelog/STATE.md) 与 [eval/README.md](../../eval/README.md)，确认要修的规则与已消耗的数据集。
 2. **先建新封存集**（`eval/datasets/robust-N/`，`docs.json` + `gold.json`），标注先于运行；合规与违规样本同集，构成双向约束。
 3. 用临时库 + 独立端口跑基线，报告写到 `eval/reports/sealed-*.md`（只有 `sealed-*.md` 会被 git 跟踪）。
 4. 改规则，补 `tests/test_rules.py` 用例（正例 + 反例各一）。
 5. 复测新集，再跑 dev 与上一轮封存集做回归；`test-v7` 是封存基准，**不复跑**。
 6. 新建 CR、追加索引、重写 STATE、`commit` 带 CR 号。
 
-禁止：在已消耗的封存集上调词。`robust-1` ~ `robust-6`、`test-v3`/`v4`/`v5`/`v7` 都已消耗，改动只能用新样本验证；对它们重跑只能作为「行为等价」的回归证据，不能据此调参。
+禁止：在已消耗的封存集上调词。`robust-1` ~ `robust-7`、`test-v3` ~ `test-v10` 都已消耗，改动只能用新样本验证；对它们重跑只能作为「行为等价」的回归证据，不能据此调参。
 
 ## 7. 常见坑
 
 | 坑 | 后果 | 规避 |
 | --- | --- | --- |
-| 只改一个 YAML 的版本 | 版本串变成 `A+B`，历史报告不可比 | 9 个文件一起改 |
+| 只改一个 YAML 的版本 | 版本串变成 `A+B`，历史报告不可比 | 11 个文件一起改 |
 | 否决窗口过宽 | 把「不会拒绝受理」「时限以工作日计算」误伤成违规 | 否决条件只认紧邻（≤4~8 字） |
 | 用 `none_match` 表达「不要出现某词」 | 与「缺失条款」语义冲突 | 改用 `not: {any_match: ...}` 或 `unless` |
 | `any_match: []` | 恒为假，规则永不命中 | 空表直接删掉该判据 |

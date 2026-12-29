@@ -343,7 +343,6 @@ export default function DeliveriesPage() {
       <main className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8 xl:px-12">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
           <div>
-            <p className="font-mono text-xs tracking-[0.18em] text-ink-muted">DELIVERIES</p>
             <h1 className="mt-1 font-serif text-2xl text-ink">通知投递</h1>
           </div>
           <span className="font-mono text-xs text-ink-muted">

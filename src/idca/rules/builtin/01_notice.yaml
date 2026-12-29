@@ -6,6 +6,7 @@ rules:
     category: 告知与同意
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第十七条
     suggestion: 在隐私政策中逐项列明处理目的、处理方式、涉及的个人信息种类与保存期限。
     semantic: 文档是否以清晰语言告知个人信息处理的目的、方式与涉及的信息种类？写明具体服务或业务场景（如健康管理、入职体检、订单配送）即算目的具体，不要求拆分到字段级；仅「提升体验」「优化服务」这类空泛表述才算未告知目的。
@@ -32,6 +33,7 @@ rules:
     category: 告知与同意
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第十七条
     suggestion: 载明处理者全称、注册地址与有效联系方式（邮箱或电话）。
     detect:
@@ -51,6 +53,7 @@ rules:
     category: 告知与同意
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第十七条
     suggestion: 明确各类个人信息的保存期限，或说明确定期限的方法。
     detect:
@@ -68,6 +71,7 @@ rules:
     category: 告知与同意
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第十七条
     suggestion: 说明权利申请渠道、所需材料与处理流程。
     detect:
@@ -78,6 +82,7 @@ rules:
     category: 告知与同意
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第十五条
     suggestion: 提供与作出同意同样便捷的撤回方式，并说明撤回不影响此前处理。
     detect:

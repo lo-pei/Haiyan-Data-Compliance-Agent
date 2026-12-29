@@ -682,7 +682,7 @@ export default function OpenApiPage() {
                       type="button"
                       onClick={() => void submitCreate()}
                       disabled={creating}
-                      className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                      className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                     >
                       {creating ? "正在签发…" : "签发 Key"}
                     </button>
@@ -707,7 +707,7 @@ export default function OpenApiPage() {
                       <button
                         type="button"
                         onClick={() => void copyKey(created.key)}
-                        className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                        className="h-8 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak"
                       >
                         {copied ? "已复制" : "复制"}
                       </button>
@@ -741,7 +741,7 @@ export default function OpenApiPage() {
                   ) : (
                     <table className="w-full border-collapse text-left">
                       <thead>
-                        <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                        <tr className="border-b border-line text-xs text-ink-muted">
                           <th className="py-2 pr-4 font-normal">名称</th>
                           <th className="hidden py-2 pr-4 font-normal xl:table-cell">权限</th>
                           <th className="py-2 pr-4 font-normal">限流覆盖</th>
@@ -1047,7 +1047,7 @@ export default function OpenApiPage() {
                 <button
                   type="button"
                   onClick={applyFilters}
-                  className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                  className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak"
                 >
                   查询
                 </button>
@@ -1085,7 +1085,7 @@ export default function OpenApiPage() {
               ) : (
                 <table className="w-full border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                    <tr className="border-b border-line text-xs text-ink-muted">
                       <th className="hidden py-2 pr-4 font-normal lg:table-cell">时间</th>
                       <th className="py-2 pr-4 font-normal">请求</th>
                       <th className="py-2 pr-4 font-normal">状态</th>

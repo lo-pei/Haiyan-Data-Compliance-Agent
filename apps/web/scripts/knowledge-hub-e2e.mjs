@@ -203,14 +203,6 @@ async function waitForText(text, timeout = 20000) {
   );
 }
 
-async function waitForTextGone(text, timeout = 15000) {
-  await page.waitForFunction(
-    (needle) => !(document.body.innerText || "").includes(needle),
-    { timeout },
-    text,
-  );
-}
-
 async function textOf(selector) {
   return page.evaluate((sel) => {
     const element = document.querySelector(sel);
@@ -272,11 +264,24 @@ async function apiData(apiPath, options = {}) {
   return result.payload.data;
 }
 
+// 只转发目标主机可见的 Cookie：page.cookies() 会返回当前浏览器里所有站点的 Cookie，
+// 全量转发给 API 主机等于把无关站点的凭据一起发出去（CR-20261228-001）。
+function cookieHeaderForUrl(cookies, targetUrl) {
+  const hostname = new URL(targetUrl).hostname.toLowerCase();
+  return cookies
+    .filter((cookie) => {
+      const domain = String(cookie.domain || "").replace(/^\./, "").toLowerCase();
+      return domain && (hostname === domain || hostname.endsWith(`.${domain}`));
+    })
+    .map((cookie) => `${cookie.name}=${cookie.value}`)
+    .join("; ");
+}
+
 // 用 Node 直接请求 API（带浏览器 Cookie），用于验证「旧 id 已 404」等预期失败响应，避免在浏览器控制台留下 404 资源错误。
 async function nodeApi(apiPath, options = {}) {
-  const cookies = await page.cookies();
-  const cookie = cookies.map((item) => `${item.name}=${item.value}`).join("; ");
   const base = API_UPSTREAM || API_ORIGIN;
+  const cookies = await page.cookies();
+  const cookie = cookieHeaderForUrl(cookies, base);
   const response = await fetch(`${base}${apiPath}`, {
     method: options.method || "GET",
     headers: {
@@ -361,33 +366,6 @@ async function selectBase(name) {
       target.click();
     }
   }, name);
-  await page.waitForFunction(
-    (wanted) =>
-      (document.querySelector('[data-testid="selected-base-name"]')?.textContent || "").trim() === wanted,
-    { timeout: 20000 },
-    name,
-  );
-  await sleep(500);
-}
-
-async function selectBaseById(baseId, name) {
-  await page.waitForFunction(
-    (wanted) =>
-      Array.from(document.querySelectorAll('[data-testid="base-item"]')).some(
-        (el) => el.getAttribute("data-base-id") === wanted,
-      ),
-    { timeout: 20000 },
-    baseId,
-  );
-  await page.evaluate((wanted) => {
-    const target = Array.from(document.querySelectorAll('[data-testid="base-item"]')).find(
-      (el) => el.getAttribute("data-base-id") === wanted,
-    );
-    if (target) {
-      target.scrollIntoView({ block: "nearest" });
-      target.click();
-    }
-  }, baseId);
   await page.waitForFunction(
     (wanted) =>
       (document.querySelector('[data-testid="selected-base-name"]')?.textContent || "").trim() === wanted,
@@ -1224,7 +1202,13 @@ await fill("#knowledge-ask-question", "个人信息保护影响评估应在什�
 await screenshot("ask-form");
 await clickByText("检索并回答", { selector: "button", exact: true });
 const askResponse = await askResponsePromise;
-const askEnvelope = await askResponse.json();
+// 响应体可能不是 JSON（502/HTML 错误页），先判空再取 data，避免 TypeError 掩盖真实失败原因
+const askEnvelope = await askResponse.json().catch(() => null);
+if (!askEnvelope || askEnvelope.code !== 0 || !askEnvelope.data) {
+  throw new Error(
+    `ask 接口返回异常：status=${askResponse.status()} body=${JSON.stringify(askEnvelope)?.slice(0, 300)}`,
+  );
+}
 const askData = askEnvelope.data;
 await page.waitForSelector('[data-testid="ask-result"]', { visible: true, timeout: 20000 });
 const askDom = await page.evaluate(() => {
@@ -2178,8 +2162,9 @@ check(
   for (const dir of e2eTrashDirs) {
     try {
       await fs.rm(dir, { recursive: true, force: true });
-    } catch {
-      // ignore
+    } catch (error) {
+      errors.push(`cleanup: 删除暂存目录 ${dir} 失败：${error}`);
+      console.error(`cleanup trash ${dir}:`, error);
     }
   }
   await fs.rm(path.join(OUT, "import-src"), { recursive: true, force: true }).catch(() => undefined);
@@ -2188,31 +2173,30 @@ check(
 
 async function cleanupTestData() {
   if (!page || page.isClosed()) return;
-  try {
-    const ws = await api(`${WORKSPACE}/bases`);
-    const items = ws.status === 200 ? ws.payload?.data?.items || [] : [];
-    const ours = items.filter(
-      (item) => createdBaseIds.includes(item.id) || String(item.name || "").includes(STAMP),
-    );
-    for (const item of ours) {
-      try {
-        await api(`${WORKSPACE}/bases/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-      } catch {
-        // ignore
+  const failures = [];
+
+  // 只删本次 E2E 创建的分知识库与暂存目录；不再按名称模糊匹配，避免误删其它运行的数据。
+  for (const id of createdBaseIds) {
+    try {
+      const result = await api(`${WORKSPACE}/bases/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (![200, 204, 404].includes(result.status)) {
+        failures.push(`删除分知识库 ${id} 失败：HTTP ${result.status}`);
       }
-      if (fsReadable && accountDir) {
-        const trash = await listTrashEntries(item.dir_name);
-        for (const dir of trash) {
-          try {
-            await fs.rm(dir, { recursive: true, force: true });
-          } catch {
-            // ignore
-          }
+    } catch (error) {
+      failures.push(`删除分知识库 ${id} 异常：${error}`);
+    }
+  }
+  if (fsReadable && accountDir) {
+    for (const dirName of createdBaseDirs) {
+      const trash = await listTrashEntries(dirName);
+      for (const dir of trash) {
+        try {
+          await fs.rm(dir, { recursive: true, force: true });
+        } catch (error) {
+          failures.push(`删除暂存目录 ${dir} 失败：${error}`);
         }
       }
     }
-  } catch (error) {
-    console.error("cleanup bases:", error);
   }
   try {
     await page.evaluate(async (stamp) => {
@@ -2254,7 +2238,12 @@ async function cleanupTestData() {
       db.close();
     }, STAMP);
   } catch (error) {
-    console.error("cleanup legacy records:", error);
+    failures.push(`清理旧 IndexedDB 失败：${error}`);
+  }
+
+  if (failures.length > 0) {
+    for (const message of failures) errors.push(`cleanup: ${message}`);
+    console.error(`清理失败 ${failures.length} 项：\n${failures.join("\n")}`);
   }
 }
 

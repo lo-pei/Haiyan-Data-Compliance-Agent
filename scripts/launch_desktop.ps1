@@ -58,8 +58,13 @@ function Wait-Url([string]$Url, [int]$TimeoutSeconds = 90) {
   return $false
 }
 
-if (-not ("IdcaDwmWindow" -as [type])) {
-  Add-Type -TypeDefinition @"
+# 受限语言模式 / 编译失败时只跳过窗口描边，不能阻断启动。
+$DwmWindowReady = $false
+if ("IdcaDwmWindow" -as [type]) {
+  $DwmWindowReady = $true
+} else {
+  try {
+    Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public static class IdcaDwmWindow {
@@ -76,9 +81,17 @@ public static class IdcaDwmWindow {
   }
 }
 "@
+    $DwmWindowReady = $true
+  } catch {
+    Write-Log ("Window frame color unavailable: " + $_.Exception.Message)
+  }
 }
 
 function Set-AppWindowWhite {
+  if (-not $DwmWindowReady) {
+    Write-Log "Window frame color skipped: DWM helper unavailable."
+    return
+  }
   $deadline = (Get-Date).AddSeconds(20)
   while ((Get-Date) -lt $deadline) {
     $windows = @(Get-Process -ErrorAction SilentlyContinue |
@@ -169,7 +182,8 @@ try {
     Start-Process -FilePath $Browser -ArgumentList @(
       "--app=$FrontendBase",
       "--window-size=1320,900",
-      "--user-data-dir=$ProfileDir",
+      # 用户名/目录可能含空格，PS 5.1 的 -ArgumentList 不会自动补引号
+      "--user-data-dir=`"$ProfileDir`"",
       "--no-first-run",
       "--no-default-browser-check"
     ) | Out-Null

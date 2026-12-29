@@ -26,6 +26,7 @@ import type {
   ClassificationRestorePreview,
   ClassificationRuleVersionPage,
   ClassificationSettings,
+  CitationComparison,
   CrossBorderAssessment,
   CrossBorderCompare,
   CrossBorderPage,
@@ -77,6 +78,7 @@ import type {
   PromptOptimizeResult,
   Review,
   ReviewPage,
+  ReviewRemediationResult,
   ReviewStats,
   ReportCoverSettings,
   ReportSettings,
@@ -404,6 +406,11 @@ export async function streamAssistantRun(
   options: {
     sessionId?: string | null;
     project?: string;
+    /**
+     * P0-2b：本次提问要使用的已解析文档 ID（仅 parsed 且 char_count>0 的 document.id）。
+     * 带 document_ids 时服务端只读取这些文档，用本地原文摘录问答并在回答中标注依据。
+     */
+    documentIds?: string[];
     signal?: AbortSignal;
     onEvent: (event: AssistantStreamEvent) => void;
   },
@@ -412,6 +419,9 @@ export async function streamAssistantRun(
     text,
     session_id: options.sessionId ?? null,
     project: options.project ?? "",
+    // P0-2b：仅有可用已解析附件时才上送可选字段 document_ids；为空时省略，
+    // 兼容尚未升级请求契约的后端（其请求模型仍可能拒绝未知字段）。
+    ...(options.documentIds?.length ? { document_ids: options.documentIds } : {}),
   });
   const start = async (retry: boolean): Promise<void> => {
     const response = await fetch(`${baseUrl()}/api/v1/assistant/runs`, {
@@ -907,6 +917,11 @@ export type UiPreferencesUpdate = {
   font_size: "sm" | "md" | "lg" | "xl" | "xxl";
   link_open_mode: "same" | "new_tab";
   tool_content_guard: boolean;
+  /** 应用背景板：default 跟随主题 / color 纯色 / image 图片（CR-20261225-465） */
+  background_mode: "default" | "color" | "image";
+  background_color: string;
+  background_image: string;
+  background_dim: number;
 };
 
 export type UiPreferences = UiPreferencesUpdate & {
@@ -916,6 +931,8 @@ export type UiPreferences = UiPreferencesUpdate & {
     theme_accents: { id: string; label: string }[];
     font_sizes: { id: string; label: string }[];
     link_open_modes: { id: string; label: string }[];
+    background_modes: { id: string; label: string }[];
+    background_presets: { id: string; label: string; color: string }[];
     languages: { id: string; label: string; available: boolean }[];
   };
   updated_at?: string | null;
@@ -1093,6 +1110,16 @@ export function createReview(documentId: string): Promise<Review> {
 
 export function getReview(reviewId: string): Promise<Review> {
   return request<Review>(`/api/v1/reviews/${reviewId}`);
+}
+
+/** 读取某条结论的审查时引用快照与现行条文对比；只读，不改变复核结论。 */
+export function getFindingCitation(
+  reviewId: string,
+  findingId: string,
+): Promise<CitationComparison> {
+  return request<CitationComparison>(
+    `/api/v1/reviews/${reviewId}/findings/${findingId}/citation`,
+  );
 }
 
 export function retryReview(reviewId: string): Promise<Review> {
@@ -1422,8 +1449,40 @@ export function decideFindings(
   });
 }
 
-const REPORT_TEMPLATE_LABEL: Record<string, string> = {
-  standard: "标准报告",
+export type RemediationLinkOptions = {
+  owner_email?: string;
+  due_at?: string | null;
+  note?: string;
+};
+
+/** 单条复核结论转整改任务；重复调用返回已有任务（幂等）。 */
+export function createFindingRemediation(
+  reviewId: string,
+  findingId: string,
+  options: RemediationLinkOptions = {},
+): Promise<ReviewRemediationResult> {
+  return request<ReviewRemediationResult>(
+    `/api/v1/reviews/${reviewId}/findings/${findingId}/remediation`,
+    { method: "POST", body: JSON.stringify(options) },
+  );
+}
+
+/** 批量转整改：只处理已采纳的结论，返回逐条结果。 */
+export function createFindingsRemediationBatch(
+  reviewId: string,
+  findingIds: string[],
+  options: RemediationLinkOptions = {},
+): Promise<ReviewRemediationResult> {
+  return request<ReviewRemediationResult>(
+    `/api/v1/reviews/${reviewId}/findings/remediation-batch`,
+    {
+      method: "POST",
+      body: JSON.stringify({ finding_ids: findingIds, ...options }),
+    },
+  );
+}
+
+const REPORT_TEMPLATE_LABEL: Record<string, string> = {  standard: "标准报告",
   executive: "管理层摘要",
   audit: "监管举证",
 };

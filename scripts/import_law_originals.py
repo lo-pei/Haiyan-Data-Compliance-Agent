@@ -1,5 +1,8 @@
 #!/usr/bin/env python
-"""CR-449：把桌面「法律(2)」文件夹的法规原件全部录入 IDCA。
+"""CR-449 / CR-20261226-001：把归档的「法律(2)」法规原件全部录入 IDCA。
+
+原始桌面文件夹已移入 `var/archive/law-originals-source/法律(2)` 并保留；
+默认源目录优先指向该归档，桌面旧位置仅作为兼容回退（CR-20261226-001）。
 
 - 377 个原件（375 DOCX + 2 DOC，DOC 用 LibreOffice 转为 DOCX）：
   * 原件二进制写入数据库 `law_originals` 表（按账号隔离）；
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import json
 import re
@@ -21,6 +25,7 @@ import sqlite3
 import subprocess
 import tempfile
 import uuid
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -30,7 +35,9 @@ from docx import Document
 from idca.platform.security import create_access_token
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE = Path(r"C:\Users\lenovo\OneDrive\Desktop\法律(2)")
+ARCHIVED_SOURCE = ROOT / "var" / "archive" / "law-originals-source" / "法律(2)"
+LEGACY_DESKTOP_SOURCE = Path(r"C:\Users\lenovo\OneDrive\Desktop\法律(2)")
+DEFAULT_SOURCE = ARCHIVED_SOURCE if ARCHIVED_SOURCE.exists() else LEGACY_DESKTOP_SOURCE
 # CR-457：按用户要求将「反分裂国家法」统一显示为「中华人民共和国反分裂国家法」（原件文件名保持原样）。
 TITLE_OVERRIDES = {
     "反分裂国家法": "中华人民共和国反分裂国家法",
@@ -41,7 +48,8 @@ MAX_BATCH = 40
 CN_NUM = "零〇一二三四五六七八九十百千万两0-9"
 DIVISION_RE = re.compile(rf"^第[{CN_NUM}]+(?:分编|编|章|节)")
 ARTICLE_RE = re.compile(rf"^第[{CN_NUM}]+条")
-PROMULGATION_RE = re.compile(r"^[（(].*(?:通过|公布|修正|修订|决定)")
+# 公布说明必须以括号内日期开头，避免把正文中的「（三）…决定…」误识别为公布说明。
+PROMULGATION_RE = re.compile(r"^[（(]\s*\d{4}年\d{1,2}月\d{1,2}日.*(?:通过|公布|修正|修订|决定)")
 DATE_RE = re.compile(r"(\d{4})年(\d{1,2})月(\d{1,2})日")
 CN_ORDINAL = "一二三四五六七八九十"
 
@@ -68,6 +76,37 @@ def base_name(index: int) -> str:
 def convert_doc(source: Path, temp_dir: Path) -> Path:
     target = temp_dir / (source.stem + ".docx")
     if target.exists():
+        return target
+    raw = source.read_bytes()
+    # 部分用户文件的扩展名为 .doc，实际是 Word Flat OPC XML（pkg:package）；LibreOffice 无法直接转，
+    # 这里按包内 part 原样还原为标准 docx 供解析（DB 中仍保留用户原始 .doc 字节）。
+    if raw.lstrip()[:5] == b"<?xml" and b"<pkg:package" in raw[:2000]:
+        from lxml import etree
+
+        pkg_ns = "http://schemas.microsoft.com/office/2006/xmlPackage"
+        root = etree.fromstring(raw)
+        types = [
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+            '<Default Extension="xml" ContentType="application/xml"/>',
+        ]
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+            for part in root.findall(f"{{{pkg_ns}}}part"):
+                name = (part.get(f"{{{pkg_ns}}}name") or "").lstrip("/")
+                content_type = part.get(f"{{{pkg_ns}}}contentType") or ""
+                if not name:
+                    continue
+                types.append(f'<Override PartName="/{name}" ContentType="{content_type}"/>')
+                xml_data = part.find(f"{{{pkg_ns}}}xmlData")
+                if xml_data is not None and len(xml_data):
+                    data = etree.tostring(xml_data[0], xml_declaration=True, encoding="UTF-8", standalone=True)
+                else:
+                    binary = part.find(f"{{{pkg_ns}}}binaryData")
+                    data = base64.b64decode((binary.text or "").strip()) if binary is not None else b""
+                archive.writestr(name, data)
+            types.append("</Types>")
+            archive.writestr("[Content_Types].xml", "".join(types))
         return target
     soffice = Path(r"C:\Program Files\LibreOffice\program\soffice.com")
     if not soffice.exists():
@@ -97,13 +136,33 @@ def parse_docx_source(path: Path, original_name: str) -> dict:
     paras = [re.sub(r"[\u00a0\t]+", " ", (p.text or "").strip()) for p in document.paragraphs]
     paras = [p for p in paras if p]
 
+    # 有些地方法规的公布说明在 DOCX 里被硬换行拆成多段（如「（2021年11月25日上海市…人民代表大会」+
+    # 「常务委员会第三十七次会议通过）」）：先合并为完整一行，再做公布说明/沿革解析。
+    merged: list[str] = []
+    cursor = 0
+    while cursor < len(paras):
+        line = paras[cursor]
+        if re.match(r"^[（(]\s*\d{4}年\d{1,2}月\d{1,2}日", line) and not re.search(r"[）)]\s*$", line):
+            parts = [line]
+            cursor += 1
+            while cursor < len(paras) and len(parts) < 4:
+                parts.append(paras[cursor])
+                cursor += 1
+                if re.search(r"[）)]\s*$", parts[-1]):
+                    break
+            merged.append("".join(parts))
+        else:
+            merged.append(line)
+            cursor += 1
+    paras = merged
+
     publish_index = next((i for i, p in enumerate(paras) if PROMULGATION_RE.match(p)), None)
-    if publish_index is None:
-        publish_index = min(1, len(paras) - 1) if paras else 0
-    promulgation = paras[publish_index] if paras else ""
+    # 国务院令类原件常无公布说明段落；此时不再把正文定义/第一章误当成公布说明。
+    promulgation = paras[publish_index] if publish_index is not None and paras else ""
     date_match = DATE_RE.search(promulgation)
     pub_from_line = iso_date(*date_match.groups()) if date_match else ""
 
+    issuer = ""
     if "全国人民代表大会常务委员会" in promulgation:
         issuer = "全国人大常委会"
     elif "全国人民代表大会" in promulgation:
@@ -114,9 +173,21 @@ def parse_docx_source(path: Path, original_name: str) -> dict:
         issuer = "最高人民法院"
     elif "最高人民检察院" in promulgation:
         issuer = "最高人民检察院"
-    else:
-        issuer = ""
-
+    elif promulgation:
+        # 地方性法规/规章：取首个「某地人民代表大会（常委会）/人民政府 …通过（批准）」作为制定机关。
+        local = re.search(
+            r"\d{4}年\d{1,2}月\d{1,2}日([\u4e00-\u9fa5]{2,}?)(?:第[一二三四五六七八九十百]+届)?"
+            r"(人民代表大会(?:常务委员会)?|人民政府)",
+            promulgation,
+        )
+        if local:
+            region, body = local.group(1), local.group(2)
+            if body == "人民代表大会":
+                issuer = region + "人民代表大会"
+            elif "常务委员会" in body:
+                issuer = region + "人大常委会"
+            else:
+                issuer = region + "人民政府"
     first_article = next((i for i, p in enumerate(paras) if ARTICLE_RE.match(p)), None)
 
     def heading_key(value: str) -> str:
@@ -159,7 +230,7 @@ def parse_docx_source(path: Path, original_name: str) -> dict:
         if cursor + 1 < first_article:
             start = cursor + 1
     if start is None:
-        start = min(publish_index + 1, len(paras))
+        start = min((publish_index if publish_index is not None else -1) + 1, len(paras))
         # 无「第X条」的修正案/解释：若含目录，跳过目录行，再从正文开始。
         normalized_start = paras[start].replace("\u3000", "").replace(" ", "") if start < len(paras) else ""
         if normalized_start == "目录":
@@ -207,53 +278,104 @@ def parse_docx_source(path: Path, original_name: str) -> dict:
     }
 
 
-def parse_history_events(promulgation: str) -> list[dict[str, str]]:
-    """把「（YYYY年M月D日…通过　根据YYYY年…第一次修正　根据…第二次修正）」识别为时间线。
+def _cn_ordinal(n: int) -> str:
+    nums = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+    if n <= 10:
+        return nums[n]
+    if n < 20:
+        return "十" + nums[n - 10]
+    return nums[n // 10] + "十" + (nums[n % 10] if n % 10 else "")
 
-    每个事件：date=YYYY-MM-DD，label=制定 / 第一次修正…，detail=会议 + 决定名称。
+
+def parse_history_events(promulgation: str) -> list[dict[str, str]]:
+    """把公布/修正说明解析为历史沿革事件（CR-20261229-004）。
+
+    规则：
+    - 取说明中全部「YYYY年M月D日」；每段到下一个日期为止；
+    - 首段（非「根据」引导）→ 制定；含「第N次修正/修订/修改」→ 用原序号；
+    - 「根据…决定…修正」→ 修正；「…会议修订」→ 修订；
+    - 同法多次无序号「修正」按出现顺序补「第一次修正/第二次修正…」；
+    - 无序号「修订」首个写「修订」，后续补「第二次修订…」。
+    同时兼容：保守国家秘密法（2010/2024 修订）、公司法（2005 修订）、
+    刑法（多次修正案）、反不正当竞争法（2017修订+2019修正+2025修订）等写法。
     """
     raw = (promulgation or "").strip().strip("（）() ")
     if not raw:
         return []
-    parts = re.split(r"(?=根据\s*\d{4}\s*年)", raw)
+    matches = list(DATE_RE.finditer(raw))
     events: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-
-    def add(date: str, label: str, detail: str) -> None:
-        key = (date, label)
-        if not date or key in seen:
-            return
-        seen.add(key)
-        events.append({"date": date, "label": label, "detail": detail.strip("　 ，,。；;")})
-
-    first = parts[0]
-    first_match = DATE_RE.search(first)
-    if first_match:
-        add(
-            iso_date(*first_match.groups()),
-            "制定",
-            first[first_match.end():],
-        )
-    for part in parts[1:]:
-        date_match = DATE_RE.search(part)
-        if not date_match:
-            continue
-        tail = part[date_match.end():].strip("　 ，,。；;）)")
-        ordinal = re.search(r"(第[一二三四五六七八九十]+次(?:修正|修订|修改))", tail)
-        if ordinal:
-            label = ordinal.group(1)
-            detail = tail[: ordinal.start()]
+    for index, match in enumerate(matches):
+        start_pos = match.start()
+        end_pos = matches[index + 1].start() if index + 1 < len(matches) else len(raw)
+        prefix = raw[max(0, start_pos - 14) : start_pos]
+        segment = raw[match.end() : end_pos].strip("　 ，,。；;、")
+        year, month, day = (int(part) for part in match.groups())
+        date = iso_date(year, month, day)
+        based = "根据" in prefix
+        ordinal = re.search(r"第([一二三四五六七八九十]+)次(修正|修订|修改)", segment)
+        if index == 0 and not based and not any(word in segment for word in ("制定", "修订", "修正")):
+            label, detail = "制定", segment
+        elif ordinal:
+            label = ordinal.group(0).replace("修改", "修正")
+            detail = segment
+        elif "修订" in segment and ("通过" not in segment or based):
+            label, detail = "修订", segment
+        elif "修正" in segment or "修改" in segment or "修正案" in segment or based:
+            label, detail = "修正", segment
+        elif "修订" in segment:
+            label, detail = "修订", segment
+        elif index == 0:
+            label, detail = "制定", segment
         else:
-            label = "修正"
-            detail = tail
-        add(iso_date(*date_match.groups()), label, detail)
-    # 个别法律是「整体修订」而非逐条修正（如 2025 年仲裁法）：
-    # 形如「…第二次修正　2025年9月12日第十四届…第十七次会议修订」，不在「根据」引导内。
-    for revised in re.finditer(
-        r"(?<!根据)(\d{4})年(\d{1,2})月(\d{1,2})日([^　根据]*?会议修订)", raw
-    ):
-        add(iso_date(*revised.groups()[:3]), "修订", revised.group(4))
-    events.sort(key=lambda item: item["date"])
+            # 说明里夹杂的非版本日期（如决定通过日期）忽略
+            continue
+        events.append({"date": date, "label": label, "detail": detail})
+
+    # 归一化无序号修正/修订：补“第一次修正/第二次修正…”等。
+    fixed = 0
+    revised = 0
+    normalized: list[dict[str, str]] = []
+    for event in events:
+        label = event["label"]
+        if label == "修正":
+            fixed += 1
+            label = f"第{_cn_ordinal(fixed)}次修正"
+        elif "修正" in label:
+            found = re.search(r"第([一二三四五六七八九十]+)次修正", label)
+            if found:
+                nums = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+                fixed = max(fixed, nums.get(found.group(1), 1))
+        elif label == "修订":
+            revised += 1
+            if revised > 1:
+                label = f"第{_cn_ordinal(revised)}次修订"
+        elif "修订" in label:
+            revised += 1
+        normalized.append({"date": event["date"], "label": label, "detail": event["detail"]})
+
+    # 同日期去重（保留首条）
+    seen: set[str] = set()
+    unique: list[dict[str, str]] = []
+    for event in normalized:
+        if event["date"] in seen:
+            continue
+        seen.add(event["date"])
+        unique.append(event)
+    unique.sort(key=lambda item: item["date"])
+    return unique
+
+
+def unify_history_labels(events: list[dict]) -> list[dict]:
+    """统一版本标签（CR-20261229-009）：所有修订/修正/修改按时间顺序改为「第N次修正」（阿拉伯数字）。
+
+    每部法律独立编号；制定、征求意见稿等非修改事件保持不变。只改标签，不改事件日期、说明与原始公布说明。
+    """
+    amended = 0
+    for event in sorted(events, key=lambda item: item.get("date", "")):
+        label = (event.get("label") or "").strip()
+        if any(word in label for word in ("修订", "修正", "修改")):
+            amended += 1
+            event["label"] = f"第{amended}次修正"
     return events
 
 

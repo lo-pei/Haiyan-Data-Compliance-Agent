@@ -16,10 +16,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "datasources",
-        sa.Column("consecutive_failures", sa.Integer(), nullable=False, server_default="0"),
-    )
+    # 与其它迁移保持一致：SQLite 用 batch 模式重建表，PostgreSQL 下自动退化为 ALTER TABLE
+    with op.batch_alter_table("datasources") as batch:
+        batch.add_column(
+            sa.Column("consecutive_failures", sa.Integer(), nullable=False, server_default="0")
+        )
     op.create_table(
         "data_source_syncs",
         sa.Column("id", sa.String(length=36), primary_key=True),
@@ -45,4 +46,5 @@ def downgrade() -> None:
     op.drop_index("ix_data_source_syncs_source_id", table_name="data_source_syncs")
     op.drop_index("ix_data_source_syncs_tenant_id", table_name="data_source_syncs")
     op.drop_table("data_source_syncs")
-    op.drop_column("datasources", "consecutive_failures")
+    with op.batch_alter_table("datasources") as batch:
+        batch.drop_column("consecutive_failures")

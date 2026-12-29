@@ -87,15 +87,17 @@ function foamField(i, j, t, patch){
 }
 
 function resize(){
-  W = innerWidth;
-  H = innerHeight;
+  // 窗口最小化/隐藏时 innerWidth/innerHeight 可能为 0：
+  // createImageData(0, rows) 会抛 IndexSizeError 并让遮罩状态错位，这里至少保留 1×1。
+  W = Math.max(1, Math.floor(innerWidth || 0));
+  H = Math.max(1, Math.floor(innerHeight || 0));
   c.width = W;
   c.height = H;
   c.style.width = W + 'px';
   c.style.height = H + 'px';
 
-  cols = Math.ceil(W / PITCH);
-  rows = Math.ceil(H / PITCH);
+  cols = Math.max(1, Math.ceil(W / PITCH));
+  rows = Math.max(1, Math.ceil(H / PITCH));
 
   // 静态点阵层：白色小方点，之后用遮罩调亮度与颜色
   charCanvas = document.createElement('canvas');

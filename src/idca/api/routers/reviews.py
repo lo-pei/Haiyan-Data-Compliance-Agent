@@ -4,6 +4,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response, status
+from sqlalchemy import select
 
 from idca.api.deps import (
     ReviewDecideUser,
@@ -23,6 +24,7 @@ from idca.api.schemas import (
     BatchReviewItem,
     BatchReviewResult,
     BatchReviewSkip,
+    FindingCitationRead,
     FindingDecisionPage,
     FindingDecisionRead,
     FindingDecisionRestoreBatch,
@@ -30,20 +32,51 @@ from idca.api.schemas import (
     ReviewCreate,
     ReviewPage,
     ReviewRead,
+    ReviewRemediationBatch,
+    ReviewRemediationOptions,
+    ReviewRemediationResult,
     ReviewStatsRead,
     ReviewSummary,
 )
+from idca.domains.reviews import remediation_link
 from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown, build_pdf
 from idca.domains.reviews.service import ReviewService
 from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
 from idca.platform.errors import AppError, InvalidPayloadError
+from idca.platform.models import RemediationTask
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 
 def _trace(request: Request) -> str:
     return getattr(request.state, "trace_id", "")
+
+
+async def _remediation_map(
+    session: SessionDep, tenant_id: str, review_id: str
+) -> dict[str, tuple[str, str]]:
+    """该审查已生成的整改任务：风险项 id → (任务 id, 任务状态)。"""
+    rows = await session.execute(
+        select(
+            RemediationTask.finding_id,
+            RemediationTask.id,
+            RemediationTask.status,
+        ).where(
+            RemediationTask.tenant_id == tenant_id,
+            RemediationTask.source == "review",
+            RemediationTask.source_id == review_id,
+            RemediationTask.finding_id != "",
+        )
+    )
+    return {finding_id: (task_id, status) for finding_id, task_id, status in rows}
+
+
+async def _review_with_links(
+    session: SessionDep, tenant_id: str, review
+) -> ReviewRead:
+    """审查详情读模型 + 逐条整改状态，保证复核后刷新不回退。"""
+    return _review_read(review, await _remediation_map(session, tenant_id, review.id))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ApiResponse[ReviewRead])
@@ -58,7 +91,7 @@ async def create_review(
         document_id=payload.document_id,
         created_by=user.id,
     )
-    response_data = _review_read(review)
+    response_data = await _review_with_links(session, user.tenant_id, review)
     await record_audit(
         session,
         event="review_created",
@@ -179,7 +212,7 @@ async def retry_review(
     review_id: str,
 ) -> ApiResponse[ReviewRead]:
     review = await ReviewService(session).retry(user.tenant_id, review_id)
-    response_data = _review_read(review)
+    response_data = await _review_with_links(session, user.tenant_id, review)
     await record_audit(
         session,
         event="review_retried",
@@ -212,7 +245,7 @@ async def decide_findings(
         user_id=user.id,
         user_email=user.email,
     )
-    response_data = _review_read(review)
+    response_data = await _review_with_links(session, user.tenant_id, review)
     await record_audit(
         session,
         event="findings_decided_batch",
@@ -251,7 +284,10 @@ async def get_review(
                 "document_id": review.document_id,
             },
         )
-    return ApiResponse(data=_review_read(review), trace_id=_trace(request))
+    return ApiResponse(
+        data=await _review_with_links(session, user.tenant_id, review),
+        trace_id=_trace(request),
+    )
 
 
 @router.get("/{review_id}/findings", response_model=ApiResponse[list[FindingRead]])
@@ -259,7 +295,120 @@ async def list_findings(
     request: Request, session: SessionDep, user: ReviewReadUser, review_id: str
 ) -> ApiResponse[list[FindingRead]]:
     review = await ReviewService(session).get(user.tenant_id, review_id)
-    return ApiResponse(data=_findings_read(review), trace_id=_trace(request))
+    findings = _findings_read(
+        review, await _remediation_map(session, user.tenant_id, review.id)
+    )
+    return ApiResponse(data=findings, trace_id=_trace(request))
+
+
+@router.get(
+    "/{review_id}/findings/{finding_id}/citation",
+    response_model=ApiResponse[FindingCitationRead],
+)
+async def get_finding_citation(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    review_id: str,
+    finding_id: str,
+) -> ApiResponse[FindingCitationRead]:
+    """审查时法条快照与现行法条对比；旧审查无快照时明确返回 snapshot_missing。"""
+    data = await ReviewService(session).citation(user.tenant_id, review_id, finding_id)
+    return ApiResponse(
+        data=FindingCitationRead.model_validate(data), trace_id=_trace(request)
+    )
+
+
+@router.post(
+    "/{review_id}/findings/{finding_id}/remediation",
+    response_model=ApiResponse[ReviewRemediationResult],
+)
+async def create_finding_remediation(
+    request: Request,
+    session: SessionDep,
+    user: ReviewDecideUser,
+    review_id: str,
+    finding_id: str,
+    payload: ReviewRemediationOptions | None = None,
+) -> ApiResponse[ReviewRemediationResult]:
+    """把单条复核采纳的结论转成整改任务；已有任务时返回原任务（幂等）。"""
+    options = payload or ReviewRemediationOptions()
+    result = await remediation_link.create_from_findings(
+        session,
+        tenant_id=user.tenant_id,
+        review_id=review_id,
+        finding_ids=[finding_id],
+        actor_email=user.email,
+        owner_email=options.owner_email,
+        due_at=options.due_at,
+        note=options.note,
+    )
+    await record_audit(
+        session,
+        event="remediation_task_created_from_review",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "review_id": review_id,
+            "finding_id": finding_id,
+            "created": result["created"],
+            "existing": result["existing"],
+            "skipped": result["skipped"],
+            "task_id": result["items"][0].get("task_id", "") if result["items"] else "",
+        },
+    )
+    return ApiResponse(
+        data=ReviewRemediationResult(**result), trace_id=_trace(request)
+    )
+
+
+@router.post(
+    "/{review_id}/findings/remediation-batch",
+    response_model=ApiResponse[ReviewRemediationResult],
+)
+async def create_findings_remediation_batch(
+    request: Request,
+    session: SessionDep,
+    user: ReviewDecideUser,
+    review_id: str,
+    payload: ReviewRemediationBatch,
+) -> ApiResponse[ReviewRemediationResult]:
+    """批量转整改：只处理已采纳的结论，重复与未采纳项逐条给出原因。"""
+    result = await remediation_link.create_from_findings(
+        session,
+        tenant_id=user.tenant_id,
+        review_id=review_id,
+        finding_ids=payload.finding_ids,
+        actor_email=user.email,
+        owner_email=payload.owner_email,
+        due_at=payload.due_at,
+        note=payload.note,
+    )
+    await record_audit(
+        session,
+        event="remediation_task_created_from_review",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail={
+            "review_id": review_id,
+            "count": len(payload.finding_ids),
+            "created": result["created"],
+            "existing": result["existing"],
+            "skipped": result["skipped"],
+            "task_ids": [
+                item.get("task_id", "")
+                for item in result["items"]
+                if item.get("task_id")
+            ],
+        },
+    )
+    return ApiResponse(
+        data=ReviewRemediationResult(**result), trace_id=_trace(request)
+    )
 
 
 @router.get("/{review_id}/decisions", response_model=ApiResponse[FindingDecisionPage])
@@ -314,7 +463,7 @@ async def restore_review_decision(
     review = await ReviewService(session).restore_decision(
         user.tenant_id, review_id, decision_id, user.id, user.email
     )
-    response_data = _review_read(review)
+    response_data = await _review_with_links(session, user.tenant_id, review)
     await record_audit(
         session,
         event="finding_decision_restored",
@@ -350,7 +499,7 @@ async def restore_review_decisions_batch(
     review = await ReviewService(session).restore_decisions_batch(
         user.tenant_id, review_id, ids, user.id, user.email
     )
-    response_data = _review_read(review)
+    response_data = await _review_with_links(session, user.tenant_id, review)
     await record_audit(
         session,
         event="finding_decisions_restored_batch",
@@ -380,24 +529,50 @@ async def download_report(
     if template not in TEMPLATES:
         raise AppError(f"不支持的报告模板：{template}，可选 standard / executive / audit")
     branding = await settings_service.branding(user.tenant_id, template)
+    # 报告附「整改跟踪」：只取由本审查结论生成的整改任务，按创建时间正序
+    remediation_tasks = list(
+        await session.scalars(
+            select(RemediationTask)
+            .where(
+                RemediationTask.tenant_id == user.tenant_id,
+                RemediationTask.source == "review",
+                RemediationTask.source_id == review.id,
+            )
+            .order_by(RemediationTask.created_at)
+        )
+    )
 
     # Word 版式只作用于 DOCX；md / pdf 不受影响
     word_layout_key = ""
     if format == "md":
-        content = build_markdown(review, template=template, branding=branding).encode("utf-8")
+        content = build_markdown(
+            review,
+            template=template,
+            branding=branding,
+            remediation_tasks=remediation_tasks,
+        ).encode("utf-8")
         media_type = "text/markdown; charset=utf-8"
         suffix = "md"
     elif format == "docx":
         _, word_layout_key = await settings_service.report_word_layout(user.tenant_id)
         content = build_docx(
-            review, template=template, branding=branding, layout=word_layout_key
+            review,
+            template=template,
+            branding=branding,
+            layout=word_layout_key,
+            remediation_tasks=remediation_tasks,
         )
         media_type = (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
         suffix = "docx"
     elif format == "pdf":
-        content = build_pdf(review, template=template, branding=branding)
+        content = build_pdf(
+            review,
+            template=template,
+            branding=branding,
+            remediation_tasks=remediation_tasks,
+        )
         media_type = "application/pdf"
         suffix = "pdf"
     else:

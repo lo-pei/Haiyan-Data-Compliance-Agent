@@ -1030,9 +1030,17 @@ export default function LawPage() {
         approvers: approvers.length > 0 ? approvers : undefined,
         approval_threshold: threshold,
       });
+      const ruleImpactText =
+        item.affected_rules.length > 0
+          ? `${item.affected_rules.length} 条`
+          : item.diff.affected_rules_status === "unmapped"
+            ? "暂未建立该法规的规则映射，不能视为零影响"
+            : item.diff.affected_rules_status === "no_match"
+              ? "已核对，无关联规则"
+              : "无（历史记录未记录核对状态）";
       setUpdateMessage(
         `已生成待审更新单：新增 ${item.diff.added.length}、变化 ${item.diff.updated.length}、` +
-          `删除 ${item.diff.removed.length}，影响规则 ${item.affected_rules.length} 条。` +
+          `删除 ${item.diff.removed.length}，影响规则 ${ruleImpactText}。` +
           (item.approvers.length > 0
             ? `需 ${item.approval_threshold} 位会签人通过后才能应用；`
             : "") +
@@ -1589,7 +1597,7 @@ export default function LawPage() {
                   type="button"
                   onClick={() => void submitQuestion()}
                   disabled={asking}
-                  className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="primary-action h-11 px-6 disabled:opacity-40"
                 >
                   {asking ? "正在生成…" : "提交问题"}
                 </button>
@@ -1604,7 +1612,7 @@ export default function LawPage() {
 
             {priorAskTurns.length > 0 ? (
               <div className="mt-4 border border-line rounded-control bg-paper px-4 py-3">
-                <p className="text-xs tracking-wider text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   本次会话追问上下文
                 </p>
                 <ol className="mt-2 flex flex-col gap-2">
@@ -1663,21 +1671,21 @@ export default function LawPage() {
                     </p>
                     <div className="grid gap-5 md:grid-cols-3">
                       <div>
-                        <h3 className="text-xs tracking-wider text-ink-muted">适用条件</h3>
+                        <h3 className="text-xs text-ink-muted">适用条件</h3>
                         <p className="mt-1 text-sm leading-6 text-ink">{answer.conditions || "—"}</p>
                       </div>
                       <div>
-                        <h3 className="text-xs tracking-wider text-ink-muted">例外情形</h3>
+                        <h3 className="text-xs text-ink-muted">例外情形</h3>
                         <p className="mt-1 text-sm leading-6 text-ink">{answer.exceptions || "—"}</p>
                       </div>
                       <div>
-                        <h3 className="text-xs tracking-wider text-ink-muted">操作建议</h3>
+                        <h3 className="text-xs text-ink-muted">操作建议</h3>
                         <p className="mt-1 text-sm leading-6 text-ink">{answer.advice || "—"}</p>
                       </div>
                     </div>
 
                     <div>
-                      <h3 className="text-xs tracking-wider text-ink-muted">引用条文</h3>
+                      <h3 className="text-xs text-ink-muted">引用条文</h3>
                       <ul className="mt-2 flex flex-col gap-3">
                         {answer.basis.map((citation) => (
                           <li key={citation.article_no} className="border-l-2 border-accent pl-3">
@@ -1945,7 +1953,7 @@ export default function LawPage() {
                 <button
                   type="button"
                   onClick={applyQaFilters}
-                  className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                  className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak"
                 >
                   查询
                 </button>
@@ -2118,7 +2126,7 @@ export default function LawPage() {
                   <button
                     type="button"
                     onClick={jumpQaPage}
-                    className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                    className="h-9 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak"
                   >
                     跳转
                   </button>
@@ -2185,7 +2193,7 @@ export default function LawPage() {
                 <button
                   type="button"
                   onClick={applyFilters}
-                  className="h-11 border border-ink px-5 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                  className="primary-action h-11 px-5"
                 >
                   检索
                 </button>
@@ -2259,7 +2267,7 @@ export default function LawPage() {
             ) : (
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                  <tr className="border-b border-line text-xs text-ink-muted">
                     <th className="py-2 pr-4 font-normal">法规</th>
                     <th className="py-2 pr-4 font-normal">条文号</th>
                     <th className="hidden py-2 pr-4 font-normal md:table-cell">要点</th>
@@ -2422,7 +2430,7 @@ export default function LawPage() {
                     type="button"
                     onClick={() => void submitCorpusUpdate()}
                     disabled={submitting}
-                    className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                    className="primary-action h-11 px-6 disabled:opacity-40"
                   >
                     {submitting ? "正在比对…" : "提交更新单"}
                   </button>
@@ -2442,7 +2450,7 @@ export default function LawPage() {
 
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs tracking-wider text-ink-muted">最近更新单</h3>
+                  <h3 className="text-xs text-ink-muted">最近更新单</h3>
                   <span className="font-mono text-xs text-ink-muted">{updates.length} 条</span>
                 </div>
                 {updates.length === 0 ? (
@@ -2483,9 +2491,17 @@ export default function LawPage() {
                               .map((rule) => `${rule.rule_id} ${rule.name}`)
                               .join("；")}
                           </p>
+                        ) : item.diff.affected_rules_status === "unmapped" ? (
+                          <p className="mt-1 text-xs leading-5 text-warn">
+                            影响规则：暂未建立该法规的规则映射，不能视为零影响。
+                          </p>
+                        ) : item.diff.affected_rules_status === "no_match" ? (
+                          <p className="mt-1 text-xs leading-5 text-ink-muted">
+                            影响规则：已核对，无关联规则
+                          </p>
                         ) : (
                           <p className="mt-1 text-xs leading-5 text-ink-muted">
-                            影响规则：无
+                            影响规则：无（历史记录未记录核对状态）
                           </p>
                         )}
                         {item.diff.removed_references.length > 0 ? (
@@ -2497,6 +2513,11 @@ export default function LawPage() {
                                   `${rule.rule_id} ${rule.name}（${rule.changed_articles.join("、")}）`,
                               )
                               .join("；")}
+                          </p>
+                        ) : item.diff.removed.length > 0 &&
+                          item.diff.removed_references_status === "unmapped" ? (
+                          <p className="mt-1 text-xs leading-5 text-warn">
+                            删除条文规则引用：暂未建立该法规的规则映射，无法确认是否影响规则。
                           </p>
                         ) : null}
                         {item.diff.removed.length > 0 ? (
@@ -2771,7 +2792,7 @@ export default function LawPage() {
                   type="button"
                   onClick={() => void addSource()}
                   disabled={sourceBusy === "create"}
-                  className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="primary-action h-11 px-6 disabled:opacity-40"
                 >
                   {sourceBusy === "create" ? "正在登记…" : "登记来源"}
                 </button>
@@ -2790,7 +2811,7 @@ export default function LawPage() {
 
               <div className="mt-6 border-t border-line pt-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs tracking-wider text-ink-muted">已登记来源</h3>
+                  <h3 className="text-xs text-ink-muted">已登记来源</h3>
                   <span className="font-mono text-xs text-ink-muted">{sources.length} 个</span>
                 </div>
                 {sources.length === 0 ? (

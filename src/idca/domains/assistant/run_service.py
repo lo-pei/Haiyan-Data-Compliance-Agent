@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from idca.domains.assistant.attachments import validate_attached_documents
 from idca.domains.assistant.contracts import AssistantRunRequest
 from idca.domains.assistant.conversation_titles import (
     looks_generic_conversation_title,
@@ -101,6 +102,8 @@ class PreparedRun:
     hook_state: dict[str, Any] = field(default_factory=dict)
     session_title: str = ""
     project_context: str = ""
+    # 本次运行附带的已解析文件 ID（保持请求顺序）；空表示普通无附件运行。
+    document_ids: tuple[str, ...] = ()
 
 
 async def prepare_run(
@@ -169,6 +172,13 @@ async def prepare_run(
     if not locked:
         raise AssistantRunConflictError()
     try:
+        # 附件校验必须在创建运行前完成：跨租户 / 未解析 / 无正文的文件直接拒绝；
+        # 异常会释放会话锁，不会留下 running 运行。
+        document_ids = await validate_attached_documents(
+            session,
+            tenant_id=principal.tenant_id,
+            document_ids=payload.document_ids,
+        )
         if payload.text is not None:
             history = await load_history_messages(
                 session, session_id=session_id, new_text=payload.text
@@ -177,9 +187,15 @@ async def prepare_run(
                 messages=history,
                 session_id=session_id,
                 project=session_project,
+                document_ids=document_ids,
             )
         else:
-            resolved = payload.model_copy(update={"session_id": session_id})
+            resolved = payload.model_copy(
+                update={
+                    "session_id": session_id,
+                    "document_ids": list(document_ids),
+                }
+            )
 
         user_text = resolved.messages[-1].text.strip()  # type: ignore[union-attr]
         project_context = ""
@@ -214,6 +230,7 @@ async def prepare_run(
         skills=skills,
         session_title=session_title,
         project_context=project_context,
+        document_ids=document_ids,
     )
 
 
@@ -582,6 +599,7 @@ async def recorded_stream(
         cancel_event=cancel_event,
         hook_state=prepared.hook_state,
         project_context=prepared.project_context,
+        document_ids=prepared.document_ids,
     )
     persisted = False
     try:

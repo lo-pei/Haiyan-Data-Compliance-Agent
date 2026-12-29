@@ -24,7 +24,7 @@ function ArrowIcon() {
 
 function LawBookIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden="true">
       <path d="M4 5.5c2.8-1 5.6-1 8 .2 2.4-1.2 5.2-1.2 8-.2v12.8c-2.8-1-5.6-1-8 .2-2.4-1.2-5.2-1.2-8-.2V5.5Z" />
       <path d="M12 5.7v12.8M7 9h2.2M7 12h2.2M14.8 9H17M14.8 12H17" />
     </svg>
@@ -33,7 +33,7 @@ function LawBookIcon() {
 
 function NoteIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden="true">
       <path d="M6 3.8h8.2L19 8.6v11.6H6V3.8Z" />
       <path d="M14 3.8v5h5M9 12h7M9 15.5h7M9 19h4" />
     </svg>
@@ -42,7 +42,7 @@ function NoteIcon() {
 
 function GridIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden="true">
       <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
       <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
       <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
@@ -53,7 +53,7 @@ function GridIcon() {
 
 function CaseIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden="true">
       <path d="M5 8.2h14v11.3H5V8.2Z" />
       <path d="M9.2 8.2V6.4c0-.9.7-1.6 1.6-1.6h2.4c.9 0 1.6.7 1.6 1.6v1.8M9.5 12h5M9.5 15.2h3.4" />
     </svg>
@@ -72,7 +72,7 @@ function CloudIcon() {
 function HomeError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div className="mt-8 rounded-card border border-danger/25 bg-danger/5 p-6">
-      <p className="text-sm font-medium text-danger">知识库加载失败</p>
+      <p className="text-sm text-danger">知识库加载失败</p>
       <p className="mt-1 text-xs leading-6 text-danger">{message}</p>
       <button
         type="button"
@@ -87,17 +87,42 @@ function HomeError({ message, onRetry }: { message: string; onRetry: () => void 
 
 function HomeSkeleton() {
   return (
-    <div className="mt-8 grid animate-pulse gap-5 lg:grid-cols-12" aria-hidden="true">
-      <div className="min-h-[380px] rounded-[22px] bg-[#e9e6e0] lg:col-span-7" />
-      <div className="flex flex-col gap-5 lg:col-span-5">
-        <div className="min-h-[180px] flex-1 rounded-[22px] bg-[#eeece7]" />
-        <div className="min-h-[180px] flex-1 rounded-[22px] bg-[#eeece7]" />
-      </div>
+    <div className="mt-6 grid gap-4 sm:grid-cols-2" role="status">
+      <span className="sr-only">正在加载知识库</span>
+      {[0, 1, 2, 3].map((id) => (
+        <div key={id} className="h-48 rounded-card border border-line bg-surface" />
+      ))}
     </div>
   );
 }
 
+const KNOWLEDGE_VIEW_STORAGE_KEY = "idca.knowledge.lastView";
+const KNOWLEDGE_VIEWS: KnowledgeView[] = ["home", "law", "case", "custom", "all"];
+
+function isKnowledgeView(value: unknown): value is KnowledgeView {
+  return typeof value === "string" && (KNOWLEDGE_VIEWS as string[]).includes(value);
+}
+
+function readSavedKnowledgeView(): KnowledgeView {
+  try {
+    const saved = window.localStorage.getItem(KNOWLEDGE_VIEW_STORAGE_KEY);
+    if (isKnowledgeView(saved)) return saved;
+  } catch {
+    // localStorage 不可用时退回 home
+  }
+  return "home";
+}
+
+function rememberKnowledgeView(view: KnowledgeView): void {
+  try {
+    window.localStorage.setItem(KNOWLEDGE_VIEW_STORAGE_KEY, view);
+  } catch {
+    // ignore
+  }
+}
+
 export default function KnowledgeExperience() {
+  // 首屏先渲染 home 以匹配服务端输出；挂载后立即按 hash / 上次离开的子页恢复，避免 hydration 不一致。
   const [view, setView] = useState<KnowledgeView>("home");
   const [bases, setBases] = useState<LocalBaseRead[]>([]);
   const [loading, setLoading] = useState(true);
@@ -106,16 +131,30 @@ export default function KnowledgeExperience() {
 
   useEffect(() => {
     const syncFromHash = () => {
+      // 无 hash 时恢复上次离开的知识库子页（如法律法规库），而不是每次回首页重进。
       const hash = window.location.hash.replace("#", "");
-      setView(
-        hash === "law" || hash === "case" || hash === "custom" || hash === "all"
+      const next = isKnowledgeView(hash) ? hash : readSavedKnowledgeView();
+      setView(next);
+      rememberKnowledgeView(next);
+    };
+    const onPopState = (event: PopStateEvent) => {
+      const stateView = (event.state || {}).idcaKnowledgeView;
+      const hash = window.location.hash.replace("#", "");
+      const next = isKnowledgeView(stateView)
+        ? stateView
+        : isKnowledgeView(hash)
           ? hash
-          : "home",
-      );
+          : "home";
+      setView(next);
+      rememberKnowledgeView(next);
     };
     syncFromHash();
     window.addEventListener("hashchange", syncFromHash);
-    return () => window.removeEventListener("hashchange", syncFromHash);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("hashchange", syncFromHash);
+      window.removeEventListener("popstate", onPopState);
+    };
   }, []);
 
   useEffect(() => {
@@ -145,9 +184,11 @@ export default function KnowledgeExperience() {
 
   function navigate(next: KnowledgeView) {
     setView(next);
+    rememberKnowledgeView(next);
     try {
-      window.history.replaceState(
-        null,
+      // pushState：让鼠标宏/浏览器「上一步/下一步」能回到上一个点击（模块间也可返回）。
+      window.history.pushState(
+        { idcaKnowledgeView: next },
         "",
         next === "home"
           ? window.location.pathname
@@ -170,6 +211,29 @@ export default function KnowledgeExperience() {
   const totalNotes = lawNotes + caseNotes + customNotes;
   const syncedCount = bases.filter((item) => item.sync_enabled).length;
 
+  const modules = [
+    {
+      id: "law", title: "法律法规库", Icon: LawBookIcon,
+      description: "按法域、效力层级与时效检索法规原文。",
+      counts: [[lawBases.length, "个法域分库"], [lawNotes, "篇法规笔记"]],
+    },
+    {
+      id: "custom", title: "自定义知识库", Icon: NoteIcon,
+      description: "检索个人资料和笔记，提问或查看知识图谱。",
+      counts: [[customBases.length, "个知识库"], [customNotes, "篇笔记"]],
+    },
+    {
+      id: "all", title: "全部知识库", Icon: GridIcon,
+      description: "统一查看与管理全部知识库。",
+      counts: [[bases.length, "个知识库"], [totalNotes, "篇笔记"]],
+    },
+    {
+      id: "case", title: "案例数据库", Icon: CaseIcon,
+      description: "按案由、法院和年份检索裁判与教学案例。",
+      counts: [[caseNotes, "篇案例"], [caseBases.length, "个案例库"]],
+    },
+  ] as const;
+
   return (
     <AppShell active="knowledge" wide={view === "law" || view === "case"}>
       {view === "law" ? (
@@ -184,13 +248,13 @@ export default function KnowledgeExperience() {
         <div className="mx-auto w-full max-w-[1180px]">
           <header className="flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="font-serif text-[32px] leading-tight tracking-[-0.02em] text-ink">
+              <h1 className="font-serif text-2xl text-ink">
                 知识库
               </h1>
             </div>
             {bases.length > 0 ? (
               <div className="flex items-center gap-2 pb-1 text-xs text-ink-muted">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5">
+                <span className="inline-flex items-center gap-2">
                   <CloudIcon />
                   {syncedCount} 个知识库已同步云端
                 </span>
@@ -217,170 +281,36 @@ export default function KnowledgeExperience() {
                 </div>
               ) : null}
 
-              <div className="mt-8 grid gap-5 lg:grid-cols-12">
-                {/* 法律法规库 */}
-                <button
-                  type="button"
-                  onClick={() => navigate("law")}
-                  data-knowledge-module="law"
-                  className="group relative flex min-h-[300px] flex-col justify-between overflow-hidden rounded-[22px] bg-ink p-7 text-left text-paper shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_40px_rgba(20,27,36,0.22)] sm:p-8 lg:col-span-7"
-                >
-                  <div className="pointer-events-none absolute -right-16 -top-20 h-[300px] w-[300px] rounded-full border border-white/10" aria-hidden="true" />
-                  <div className="pointer-events-none absolute -right-6 -top-10 h-[190px] w-[190px] rounded-full border border-white/10" aria-hidden="true" />
-                  <div className="pointer-events-none absolute bottom-[-70px] right-4 select-none font-serif text-[190px] leading-none text-white/[0.045]" aria-hidden="true">
-                    法
-                  </div>
-                  <div className="relative">
-                    <div className="flex items-start justify-between gap-4">
-                      <span className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-white/10 bg-white/[0.07] text-paper">
-                        <LawBookIcon />
-                      </span>
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-paper/70 transition-all duration-200 group-hover:border-white/40 group-hover:bg-white/10 group-hover:text-paper">
-                        <ArrowIcon />
-                      </span>
-                    </div>
-                    <h2 className="mt-8 font-serif text-[34px] leading-tight tracking-[-0.01em] sm:text-[38px]">
-                      法律法规库
-                    </h2>
-                    <p className="mt-3 max-w-[460px] text-sm leading-7 text-paper/65">
-                      按法域、效力层级与时效检索法规原文。
-                    </p>
-                  </div>
-                  {lawBases.length > 0 || lawNotes > 0 ? (
-                    <div className="relative mt-8 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-white/10 pt-4 text-xs text-paper/55">
-                      {lawBases.length > 0 ? (
-                        <span>
-                          <b className="mr-1 font-mono text-lg font-medium text-paper">{lawBases.length}</b>
-                          个法域分库
-                        </span>
-                      ) : null}
-                      {lawNotes > 0 ? (
-                        <span>
-                          <b className="mr-1 font-mono text-lg font-medium text-paper">{lawNotes}</b>
-                          篇法规笔记
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </button>
-
-                {/* 自定义知识库 / 全部知识库 */}
-                <div className="flex flex-col gap-5 lg:col-span-5">
+              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                {modules.map(({ id, title, description, Icon, counts }) => (
                   <button
+                    key={id}
                     type="button"
-                    onClick={() => navigate("custom")}
-                    data-knowledge-module="custom"
-                    className="group flex min-h-[140px] flex-1 flex-col justify-between rounded-[22px] border border-line bg-surface p-6 text-left shadow-card transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[0_12px_30px_rgba(20,27,36,0.08)]"
+                    onClick={() => navigate(id)}
+                    data-knowledge-module={id}
+                    data-feature={id === "law" ? "" : undefined}
+                    className={"group flex flex-col gap-4 rounded-card border p-5 text-left transition-colors hover:border-accent sm:p-6 " + (
+                      id === "law" ? "index-tab border-accent/20 bg-accent-weak" : "border-line bg-surface"
+                    )}
                   >
-                    <div className="flex items-start justify-between gap-4">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-[13px] bg-[#f1f0ed] text-ink">
-                        <NoteIcon />
-                      </span>
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full border border-line text-ink-muted transition-all duration-200 group-hover:border-ink/30 group-hover:bg-ink group-hover:text-paper">
-                        <ArrowIcon />
-                      </span>
-                    </div>
-                    <div className="mt-5">
-                      <h2 className="font-serif text-[25px] leading-tight text-ink">自定义知识库</h2>
-                      <p className="mt-2 text-xs leading-6 text-ink-muted">
-                        你的笔记与个人资料库，可检索、问答与查看图谱。
-                      </p>
-                    </div>
-                    {customBases.length > 0 || customNotes > 0 ? (
-                      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-3 text-[11px] text-ink-muted">
-                        {customBases.length > 0 ? (
-                          <span>
-                            <b className="mr-1 font-mono text-sm font-medium text-ink">{customBases.length}</b>
-                            个知识库
-                          </span>
-                        ) : null}
-                        {customNotes > 0 ? (
-                          <span>
-                            <b className="mr-1 font-mono text-sm font-medium text-ink">{customNotes}</b>
-                            篇笔记
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
+                    <span className="flex w-full items-center gap-2 text-accent">
+                      <Icon />
+                      <span className="flex-1 text-lg">{title}</span>
+                      <ArrowIcon />
+                    </span>
+                    <span className="flex-1 text-base leading-relaxed text-ink-muted">{description}</span>
+                    <span className="flex w-full flex-wrap gap-x-5 gap-y-1 border-t border-ink/10 pt-3 text-sm text-ink-muted">
+                      {counts.filter(([value]) => value > 0).map(([value, label]) => (
+                        <span key={label}>
+                          <span className="mr-1 font-mono text-lg text-ink">{value.toLocaleString("zh-CN")}</span>
+                          {label}
+                        </span>
+                      ))}
+                      {counts.every(([value]) => value === 0) && <span>打开{title}</span>}
+                    </span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigate("all")}
-                    data-knowledge-module="all"
-                    className="group flex min-h-[140px] flex-1 flex-col justify-between rounded-[22px] border border-line bg-[#f3f1ec] p-6 text-left shadow-card transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-ink/25 hover:shadow-[0_12px_30px_rgba(20,27,36,0.08)]"
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-[13px] bg-surface text-ink shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
-                        <GridIcon />
-                      </span>
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full border border-line text-ink-muted transition-all duration-200 group-hover:border-ink/30 group-hover:bg-ink group-hover:text-paper">
-                        <ArrowIcon />
-                      </span>
-                    </div>
-                    <div className="mt-5">
-                      <h2 className="font-serif text-[25px] leading-tight text-ink">全部知识库</h2>
-                      <p className="mt-2 text-xs leading-6 text-ink-muted">
-                        统一查看与管理全部知识库。
-                      </p>
-                    </div>
-                    {bases.length > 0 || totalNotes > 0 ? (
-                      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-3 text-[11px] text-ink-muted">
-                        {bases.length > 0 ? (
-                          <span>
-                            <b className="mr-1 font-mono text-sm font-medium text-ink">{bases.length}</b>
-                            个知识库
-                          </span>
-                        ) : null}
-                        {totalNotes > 0 ? (
-                          <span>
-                            <b className="mr-1 font-mono text-sm font-medium text-ink">{totalNotes}</b>
-                            篇笔记
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </button>
-                </div>
+                ))}
               </div>
-
-              <button
-                type="button"
-                onClick={() => navigate("case")}
-                data-knowledge-module="case"
-                className="group mt-5 flex w-full flex-col justify-between gap-5 rounded-[22px] bg-ink p-6 text-left text-paper shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_40px_rgba(20,27,36,0.22)] sm:p-7"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-white/10 bg-white/[0.07] text-paper">
-                    <CaseIcon />
-                  </span>
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-paper/70 transition-all duration-200 group-hover:border-white/40 group-hover:bg-white/10 group-hover:text-paper">
-                    <ArrowIcon />
-                  </span>
-                </div>
-                <div>
-                  <h2 className="font-serif text-[25px] leading-tight">案例数据库</h2>
-                  <p className="mt-2 max-w-[620px] text-xs leading-6 text-paper/60">
-                    按案由、法院、年份检索裁判与教学案例。
-                  </p>
-                </div>
-                {caseNotes > 0 || caseBases.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-white/10 pt-4 text-xs text-paper/55">
-                    {caseNotes > 0 ? (
-                      <span>
-                        <b className="mr-1 font-mono text-sm font-medium text-paper">{caseNotes}</b>
-                        篇案例
-                      </span>
-                    ) : null}
-                    {caseBases.length > 0 ? (
-                      <span>
-                        <b className="mr-1 font-mono text-sm font-medium text-paper">{caseBases.length}</b>
-                        个案例库
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-              </button>
             </>
           )}
         </div>

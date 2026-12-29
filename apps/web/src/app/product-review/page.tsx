@@ -746,7 +746,7 @@ export default function ProductReviewPage() {
             type="button"
             onClick={() => void submit()}
             disabled={busy}
-            className="h-11 border border-ink px-5 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+            className="primary-action h-11 px-5 disabled:opacity-40"
           >
             {busy ? "提交中…" : "发起产品审查"}
           </button>
@@ -838,7 +838,7 @@ export default function ProductReviewPage() {
           <button
             type="button"
             onClick={() => applyFilters()}
-            className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+            className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak"
           >
             查询
           </button>
@@ -868,7 +868,7 @@ export default function ProductReviewPage() {
         ) : (
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+              <tr className="border-b border-line text-xs text-ink-muted">
                 <th className="py-2 pr-4 font-normal">产品/平台</th>
                 <th className="hidden py-2 pr-4 font-normal sm:table-cell">取证</th>
                 <th className="hidden py-2 pr-4 font-normal md:table-cell">政策</th>
@@ -1017,7 +1017,7 @@ export default function ProductReviewPage() {
                   type="button"
                   onClick={() => void retryReview()}
                   disabled={retryBusy}
-                  className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="h-9 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                 >
                   {retryBusy ? "重试中…" : "重试审查"}
                 </button>
@@ -1095,7 +1095,7 @@ export default function ProductReviewPage() {
           ) : null}
 
           <div className="mt-6">
-            <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+            <h3 className="text-xs text-ink-muted">
               页面可观测事实
             </h3>
             <table className="mt-2 w-full border-collapse text-left text-xs">
@@ -1132,7 +1132,7 @@ export default function ProductReviewPage() {
 
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div>
-              <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+              <h3 className="text-xs text-ink-muted">
                 隐私政策内容审查
               </h3>
               {selected.review_summary ? (
@@ -1161,7 +1161,7 @@ export default function ProductReviewPage() {
 
             <div>
               <div className="flex items-center justify-between">
-                <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+                <h3 className="text-xs text-ink-muted">
                   独立复核意见
                 </h3>
                 <button
@@ -1171,7 +1171,7 @@ export default function ProductReviewPage() {
                     reviewerBusy ||
                     selected.status !== "completed"
                   }
-                  className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="h-9 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                 >
                   {reviewerBusy ? "复核中…" : "发起独立复核"}
                 </button>

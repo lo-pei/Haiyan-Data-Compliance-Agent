@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
@@ -12,6 +13,7 @@ import {
   ApiError,
   assistantArtifactFileUrl,
   compressAssistantSession,
+  createReview,
   ensureAssistantProjectFolder,
   getAssistantOptions,
   getAssistantPreferences,
@@ -23,6 +25,7 @@ import {
   updateAssistantArtifactFile,
   updateAssistantPreferences,
   updateAssistantSkill,
+  uploadDocument,
   type AssistantArtifact,
   type AssistantMcpConnectorOption,
   type AssistantModelOption,
@@ -42,7 +45,7 @@ import {
   requestNewProject,
 } from "@/lib/chatLifecycle";
 import { requestOpenModelSettings } from "@/lib/settingsLifecycle";
-import type { PromptOptimizeContext } from "@/lib/types";
+import type { DocumentItem, PromptOptimizeContext } from "@/lib/types";
 
 // Codex 式「对话」开始窗口（CR-334/336）：极简——一句标题 + 一个输入框；描述任务 → 意图识别 → 带到对应流程入口
 type Action = { label: string; href: string };
@@ -86,15 +89,18 @@ const OPTIMIZE_CONTEXT_CHARS = 2000;
 const SKILLS = [
   {
     name: "文档审查",
+    example: "审查隐私政策",
     prompt:
       "请以合规专员的视角审查一份隐私政策文档，列出高风险条款并逐条说明法律依据和整改建议。",
   },
   {
     name: "法规检索与问答",
+    example: "查找法条依据",
     prompt: "请依据《个人信息保护法》及相关条文回答问题，并注明法条依据与适用条件：",
   },
   {
     name: "影响评估（DPIA）",
+    example: "梳理评估要点",
     prompt: "请梳理一次个人信息保护影响评估（DPIA）需要评估的要点与风险项：",
   },
   {
@@ -149,9 +155,9 @@ function readLocalSkillRows(): AssistantSkill[] {
 
 // 底栏圆钮统一样式（CR-359）：尺寸回调到 30px；默认无背景，悬停加深；选中 / 展开再加深一档
 const TOOL_BTN =
-  "group relative flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors duration-150";
-const TOOL_BTN_IDLE = "bg-transparent text-ink-muted hover:bg-[#eceae6] hover:text-ink";
-const TOOL_BTN_ACTIVE = "bg-[#e2e0db] text-ink";
+  "group relative flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150";
+const TOOL_BTN_IDLE = "bg-transparent text-ink-muted hover:bg-paper hover:text-ink";
+const TOOL_BTN_ACTIVE = "bg-accent-weak text-ink";
 
 // 运行配置（CR-369）：权限档位 / 模型 / MCP 连接器列表都由服务端
 // GET /assistant/options 返回，选择结果 PUT /assistant/preferences 持久化。
@@ -426,6 +432,64 @@ async function writeClipboard(text: string): Promise<boolean> {
     }
   }
 }
+
+// P0-2b：首页「添加文件」真实上传并解析（uploadDocument(file, "auto")），不再把文件名标记拼进输入框。
+// 旧版 [文件：...] 标记仅作兜底剔除，避免历史标记混入「转到文档审查」带过去的问题草稿。
+const HOMEPAGE_DRAFT_MAX_CHARS = 2000;
+
+function stripFileMarkers(text: string): string {
+  return text
+    .replace(/[ \t]*\[文件：[^\]\r\n]*\]/g, "")
+    .replace(/[ \t]+$/gm, "")
+    .trim();
+}
+
+// 逐文件附件状态：只有后端返回 status === "parsed" 且确有可抽取正文（char_count > 0）时，
+// 才允许作为问答上下文或发起完整审查；空文件/扫描件按失败处理。
+type HomeAttachmentStatus = "uploading" | "parsed" | "failed";
+
+type HomeAttachment = {
+  id: number;
+  /** 保留原始 File 对象，失败重试时重新上传同一份文件。 */
+  file: File;
+  name: string;
+  status: HomeAttachmentStatus;
+  document: DocumentItem | null;
+  error: string;
+  reviewBusy: boolean;
+  reviewError: string;
+};
+
+function parsedDocumentSummary(document: DocumentItem): string {
+  const parts: string[] = [];
+  if (document.page_count > 0) parts.push(`${document.page_count} 页`);
+  if (document.char_count > 0) {
+    parts.push(`${document.char_count.toLocaleString("zh-CN")} 字`);
+  }
+  return parts.length > 0 ? `解析结果：${parts.join(" · ")}` : "解析完成（未返回页数/字数）";
+}
+
+/** 可作为问答上下文 / 完整审查依据的附件：解析成功且后端确实抽取到正文。 */
+function isUsableParsedAttachment(item: HomeAttachment): boolean {
+  return (
+    item.status === "parsed" &&
+    item.document !== null &&
+    Number.isFinite(item.document.char_count) &&
+    item.document.char_count > 0
+  );
+}
+
+/** 版本指纹：sha256 前 8 位，用于区分同名异文文件。 */
+function documentFingerprint(document: DocumentItem): string {
+  const sha256 = typeof document.sha256 === "string" ? document.sha256.trim() : "";
+  return sha256 ? sha256.slice(0, 8).toLowerCase() : "";
+}
+
+// 发送按钮在附件未就绪时的可见禁用原因，按钮通过 aria-describedby 关联。
+const ATTACHMENT_SEND_BLOCK_ID = "home-attachment-send-block";
+// 后端单次问答最多接收 10 个 document_ids；超过时前端直接禁用发送并提示移除，
+// 不做静默截断（否则与状态条“已解析 N 份”的文案不一致）。
+const HOME_QA_MAX_DOCUMENTS = 10;
 
 type ProcessAction = {
   id: string;
@@ -769,7 +833,7 @@ function LocalReaderArtifact({
           <path d="M14 3v5h5M9 13h6M9 17h4" />
         </svg>
       </div>
-      <div className="mt-3 text-sm font-medium text-ink">{label}</div>
+      <div className="mt-3 text-sm text-ink">{label}</div>
       <p className="mt-1 max-w-[260px] text-xs leading-6 text-ink-muted">
         此类文件由本机默认阅读器打开，不在页面内嵌预览。
       </p>
@@ -777,7 +841,7 @@ function LocalReaderArtifact({
         <button
           type="button"
           onClick={() => void onOpenDefault(artifact)}
-          className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3.5 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+          className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3.5 text-xs text-paper transition-colors duration-150 hover:bg-accent"
         >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
             <path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" />
@@ -788,7 +852,7 @@ function LocalReaderArtifact({
         <p className="mt-3 text-xs text-ink-muted">未找到本地文件路径。</p>
       )}
       {artifact.path ? (
-        <div className="mt-2 max-w-full truncate text-[10px] text-ink-muted" title={artifact.path}>
+        <div className="mt-2 max-w-full truncate text-xs text-ink-muted" title={artifact.path}>
           {artifact.path}
         </div>
       ) : null}
@@ -1080,6 +1144,7 @@ function AssistantMessageFooter({
 }
 
 export default function ChatPage() {
+  const router = useRouter();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -1173,14 +1238,119 @@ export default function ChatPage() {
     setArtifactEditBusy(false);
   }
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // P0-2b：首页附件独立于输入框，逐文件真实上传并解析；文件对象保留用于失败重试。
+  const [pickedFiles, setPickedFiles] = useState<HomeAttachment[]>([]);
+  const pickedFileSeq = useRef(1);
+  // 同步 ref 兜底防重复触发（state 更新前的连续点击也能拦住）。
+  const uploadInFlightRef = useRef<Set<number>>(new Set());
+  const reviewInFlightRef = useRef<Set<number>>(new Set());
+
+  function patchPickedFile(id: number, patch: Partial<HomeAttachment>) {
+    setPickedFiles((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  }
+
+  /**
+   * 上传并解析一个文件；只有 status === "parsed" 且 char_count > 0 才算成功。
+   * 空文件/扫描件即使后端状态为 parsed，也没有可摘录正文，按失败处理并允许重试/移除。
+   */
+  async function uploadPickedFile(id: number, file: File) {
+    if (uploadInFlightRef.current.has(id)) return;
+    uploadInFlightRef.current.add(id);
+    patchPickedFile(id, {
+      status: "uploading",
+      document: null,
+      error: "",
+      reviewBusy: false,
+      reviewError: "",
+    });
+    try {
+      const document = await uploadDocument(file, "auto");
+      if (document.status === "parsed" && document.char_count > 0) {
+        patchPickedFile(id, { status: "parsed", document, error: "" });
+      } else if (document.status === "parsed") {
+        patchPickedFile(id, {
+          status: "failed",
+          document: null,
+          error: "未解析到可用文本（可能为空文件或扫描件），请重试或移除",
+        });
+      } else if (document.status === "failed") {
+        patchPickedFile(id, {
+          status: "failed",
+          document: null,
+          error: document.error?.trim() || "文档解析失败，请检查文件格式后重试",
+        });
+      } else {
+        // 后端也可能返回 uploaded 等未就绪状态：不能当作已解析，允许重试或移除。
+        patchPickedFile(id, {
+          status: "failed",
+          document: null,
+          error: `文档尚未解析完成（状态：${document.status || "未知"}），请重试`,
+        });
+      }
+    } catch (error) {
+      patchPickedFile(id, {
+        status: "failed",
+        document: null,
+        error:
+          error instanceof ApiError
+            ? error.message
+            : "上传或解析失败，请检查网络或文件格式后重试",
+      });
+    } finally {
+      uploadInFlightRef.current.delete(id);
+    }
+  }
 
   function onFilesPicked(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
-    if (files.length > 0) {
-      const names = files.map((file) => `[文件：${file.name}]`).join(" ");
-      setInput((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${names}`);
-    }
     event.target.value = "";
+    if (files.length === 0) return;
+    const nextFiles: HomeAttachment[] = files.map((file) => ({
+      id: pickedFileSeq.current++,
+      file,
+      name: file.name,
+      status: "uploading",
+      document: null,
+      error: "",
+      reviewBusy: false,
+      reviewError: "",
+    }));
+    // 不改写输入框：用户已输入的问题原样保留。每个文件独立入列、各自上传，互不拖累。
+    setPickedFiles((previous) => [...previous, ...nextFiles]);
+    for (const item of nextFiles) void uploadPickedFile(item.id, item.file);
+  }
+
+  /** 失败/空文件用保留的原始 File 对象重新上传解析；正在上传中不会重复触发。 */
+  function retryPickedFile(item: HomeAttachment) {
+    if (item.status === "uploading" || isUsableParsedAttachment(item)) return;
+    void uploadPickedFile(item.id, item.file);
+  }
+
+  /** 移除只清理该附件；仍在途的上传结果因按 id 匹配不会再写回界面。 */
+  function removePickedFile(id: number) {
+    setPickedFiles((previous) => previous.filter((item) => item.id !== id));
+  }
+
+  /** 对指定已解析文件发起完整审查；busy 状态 + 同步 ref 双重防重复提交。 */
+  async function launchFullReview(item: HomeAttachment) {
+    if (!isUsableParsedAttachment(item) || !item.document) return;
+    if (reviewInFlightRef.current.has(item.id)) return;
+    reviewInFlightRef.current.add(item.id);
+    patchPickedFile(item.id, { reviewBusy: true, reviewError: "" });
+    try {
+      const review = await createReview(item.document.id);
+      // 成功后保持 busy 直到路由切换，避免同一文件被重复发起审查。
+      router.push(`/reviews/${review.id}`);
+    } catch (error) {
+      reviewInFlightRef.current.delete(item.id);
+      patchPickedFile(item.id, {
+        reviewBusy: false,
+        reviewError:
+          error instanceof ApiError ? error.message : "发起审查失败，请稍后重试",
+      });
+    }
   }
 
   // 优化提示词（CR-354）：点击就地改写；再次点击还原优化前原稿（往返切换，不重复调用模型）
@@ -1196,8 +1366,6 @@ export default function ChatPage() {
   const [connectorNote, setConnectorNote] = useState("");
   const [connectors, setConnectors] = useState<Record<string, boolean>>({});
   const [contextOpen, setContextOpen] = useState(false);
-  const [contextPanelOffset, setContextPanelOffset] = useState(0);
-  const contextAnchorRef = useRef<HTMLDivElement | null>(null);
   const [fullConfirmOpen, setFullConfirmOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const liveRunIdRef = useRef<number | null>(null);
@@ -2000,6 +2168,7 @@ export default function ChatPage() {
       setSessionId(null);
       seq.current = 1;
       setInput("");
+      setPickedFiles([]);
       setProjectName("");
       setProjectMenuOpen(false);
       setProjectError("");
@@ -2053,7 +2222,7 @@ export default function ChatPage() {
       if ((delta < 0 && atTop) || (delta > 0 && atBottom)) return;
       event.preventDefault();
       const row = list.querySelector<HTMLElement>('[role="option"]');
-      const step = row?.getBoundingClientRect().height || 29;
+      const step = row?.getBoundingClientRect().height || 32;
       list.scrollTop += Math.sign(delta) * Math.min(Math.abs(delta), step);
     };
     list.addEventListener("wheel", onWheel, { passive: false });
@@ -2189,6 +2358,22 @@ export default function ChatPage() {
   async function send(raw: string) {
     const text = raw.trim();
     if (!text || abortRef.current) return;
+    // P0-2b：发送门槛与按钮禁用保持一致，Enter / 表单提交也不能绕过。
+    // 上传中一律不发送；有附件但没有任何「已解析且非空」的文件时也不发送普通文本问题；
+    // 可用已解析文件超过后端单次问答上限（10 份）时也不发送（不静默截断）。
+    const usableAttachments = pickedFiles.filter(isUsableParsedAttachment);
+    if (
+      pickedFiles.some((item) => item.status === "uploading") ||
+      (pickedFiles.length > 0 && usableAttachments.length === 0) ||
+      usableAttachments.length > HOME_QA_MAX_DOCUMENTS
+    ) {
+      return;
+    }
+    // 当次发送的已解析文件快照：仅带 status === "parsed" 且 char_count > 0 的 document.id；
+    // 失败/上传中文件绝不上送。发送后附件保留供后续提问，移除/重试只影响之后的问题。
+    const documentIds = usableAttachments
+      .map((item) => item.document?.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
     const userMessage: Message = { id: seq.current++, role: "user", text };
     const assistantId = seq.current++;
     const newSessionId =
@@ -2210,6 +2395,8 @@ export default function ChatPage() {
     anchoredRunIdRef.current = null;
     setMessages([...messages, userMessage, placeholder]);
     setInput("");
+    // P0-2b：附件已独立上传/解析，不属于对话正文；发送只清空输入框，保留附件状态供后续提问，
+    // 用户仍可继续对已解析文件发起完整审查。新建对话时统一清空附件。
     setOptimizeError("");
 
     const controller = new AbortController();
@@ -2227,6 +2414,7 @@ export default function ChatPage() {
       await streamAssistantRun(text, {
         sessionId: newSessionId,
         project: projectName,
+        documentIds,
         signal: controller.signal,
         onEvent: (event: AssistantStreamEvent) => {
           if (event.type === "system") {
@@ -2526,6 +2714,126 @@ export default function ChatPage() {
     const optimizeActive = Boolean(optimizeToggle && input === optimizeToggle.optimized);
     const optimizeLoading = optimizeStatus === "loading";
     const hasInput = input.trim().length > 0;
+    // P0-2b：转到文档审查只携带用户问题草稿，不再携带文件名（文件已真实上传解析，不自动提交）。
+    const carriedQuestion = stripFileMarkers(input).slice(0, HOMEPAGE_DRAFT_MAX_CHARS);
+    const workbenchParams = new URLSearchParams();
+    if (carriedQuestion) workbenchParams.set("draft", carriedQuestion);
+    const workbenchQuery = workbenchParams.toString();
+    const workbenchHref = `/workbench${workbenchQuery ? `?${workbenchQuery}` : ""}`;
+    const pickedUploadingCount = pickedFiles.filter(
+      (file) => file.status === "uploading",
+    ).length;
+    // 仅「已解析且确有可抽取正文」的文件进入问答上下文；空文件/扫描件不算可用。
+    const pickedUsableCount = pickedFiles.filter(isUsableParsedAttachment).length;
+    // 其余非上传中的文件均按失败/不可用计数（含防御性的 parsed 但无正文状态）。
+    const pickedFailedCount =
+      pickedFiles.length - pickedUploadingCount - pickedUsableCount;
+    const attachmentSummaryState =
+      pickedFiles.length === 0
+        ? "empty"
+        : pickedUploadingCount > 0
+          ? "uploading"
+          : pickedFailedCount > 0
+            ? pickedUsableCount > 0
+              ? "partial"
+              : "failed"
+            : "parsed";
+    const pickedOverQaLimit = pickedUsableCount > HOME_QA_MAX_DOCUMENTS;
+    // 发送门槛（按钮禁用与 send() 内部校验共用）：上传中一律不可发送；
+    // 有附件但没有任何可用已解析文本时不可发送；可用已解析文件超过单次问答上限（10 份）
+    // 时也不可发送，并提示移除多余文件（不静默截断，保证与“已解析 N 份”文案一致）。
+    const attachmentSendBlockedReasons: string[] = [];
+    if (pickedUploadingCount > 0) {
+      attachmentSendBlockedReasons.push(
+        "附件正在上传解析，完成前暂不可发送问题；上传中的文件不会进入问答。",
+      );
+    }
+    if (pickedOverQaLimit) {
+      attachmentSendBlockedReasons.push(
+        `单次问答最多使用 ${HOME_QA_MAX_DOCUMENTS} 份已解析文件，请移除多余文件后再发送。`,
+      );
+    }
+    if (
+      pickedUploadingCount === 0 &&
+      pickedFiles.length > 0 &&
+      pickedUsableCount === 0
+    ) {
+      attachmentSendBlockedReasons.push(
+        "附件中没有可用的已解析文本（可能为空文件或扫描件），请重试或移除后再发送。",
+      );
+    }
+    const attachmentSendBlockedReason = attachmentSendBlockedReasons.join("");
+    const attachmentSendBlocked = attachmentSendBlockedReason.length > 0;
+    const attachmentTitle =
+      pickedUploadingCount > 0
+        ? pickedUsableCount > 0
+          ? `还有 ${pickedUploadingCount} 份文件正在上传解析，完成前暂不可发送问题`
+          : "文件正在上传解析，完成前暂不可发送问题"
+        : pickedOverQaLimit
+          ? `已解析 ${pickedUsableCount} 份文件，超过单次问答上限（${HOME_QA_MAX_DOCUMENTS} 份）`
+          : pickedUsableCount > 0 && pickedFailedCount > 0
+            ? `已解析 ${pickedUsableCount} 份文件，另有 ${pickedFailedCount} 份失败`
+            : pickedUsableCount > 0
+              ? `已解析 ${pickedUsableCount} 份文件，可用于本次问答`
+              : "附件均未解析出可用文本，暂不能用于问答";
+    const attachmentHintParts: string[] = [];
+    if (pickedUploadingCount > 0) {
+      attachmentHintParts.push(
+        "上传中的文件不会进入问答，完成前暂不可发送问题，也暂不能发起完整审查。",
+      );
+      if (pickedUsableCount > 0) {
+        if (pickedOverQaLimit) {
+          attachmentHintParts.push(
+            `即使上传完成，已解析的 ${pickedUsableCount} 份文件也超过单次问答上限（${HOME_QA_MAX_DOCUMENTS} 份）：单次问答最多使用 ${HOME_QA_MAX_DOCUMENTS} 份已解析文件，请移除多余文件后再发送；移除到 ${HOME_QA_MAX_DOCUMENTS} 份及以内后，发送问题将基于已解析文件做本地原文摘录问答（不调用生成模型），回答会标出文件名、版本、段落序号与原文摘录。`,
+          );
+        } else {
+          attachmentHintParts.push(
+            `上传完成后，发送问题将基于已解析的 ${pickedUsableCount} 份文件做本地原文摘录问答（不调用生成模型），回答会标出文件名、版本、段落序号与原文摘录；已解析文件现在也可单独发起完整审查。`,
+          );
+        }
+      } else if (pickedFailedCount === 0) {
+        attachmentHintParts.push(
+          "上传完成后，发送问题将基于已解析文件做本地原文摘录问答（不调用生成模型），回答会标出文件名、版本、段落序号与原文摘录；这是本地摘录，不是生成式法律结论。",
+        );
+      }
+      if (pickedFailedCount > 0) {
+        attachmentHintParts.push(
+          `${pickedFailedCount} 份文件解析失败，不会进入问答上下文，可重试或移除。`,
+        );
+      }
+      if (pickedOverQaLimit) {
+        attachmentHintParts.push("已解析文件仍可在下方单独点击「发起完整审查」。");
+      }
+    } else if (pickedOverQaLimit) {
+      attachmentHintParts.push(
+        `已解析 ${pickedUsableCount} 份文件，超过单次问答上限（${HOME_QA_MAX_DOCUMENTS} 份）：单次问答最多使用 ${HOME_QA_MAX_DOCUMENTS} 份已解析文件，请移除多余文件后再发送。`,
+        `移除到 ${HOME_QA_MAX_DOCUMENTS} 份及以内后，发送问题将基于已解析文件做本地原文摘录问答（不调用生成模型），回答会标出文件名、版本、段落序号与原文摘录；这是本地摘录，不是生成式法律结论。`,
+      );
+      if (pickedFailedCount > 0) {
+        attachmentHintParts.push(
+          `失败的 ${pickedFailedCount} 份文件不会进入问答上下文，可重试或移除。`,
+        );
+      }
+      attachmentHintParts.push("也可在下方对单个已解析文件点击「发起完整审查」。");
+    } else if (pickedUsableCount > 0 && pickedFailedCount > 0) {
+      attachmentHintParts.push(
+        `发送问题时仅使用已解析的 ${pickedUsableCount} 份文件做本地原文摘录问答（不调用生成模型），回答会标出文件名、版本、段落序号与原文摘录；这是本地摘录，不是生成式法律结论。`,
+        `失败的 ${pickedFailedCount} 份文件不会进入问答上下文，可重试或移除；也可在下方对单个已解析文件点击「发起完整审查」。`,
+      );
+    } else if (pickedUsableCount > 0) {
+      attachmentHintParts.push(
+        `发送问题将基于已解析的 ${pickedUsableCount} 份文件做本地原文摘录问答（不调用生成模型），回答会标出文件名、版本、段落序号与原文摘录；这是本地摘录，不是生成式法律结论。也可在下方对单个文件点击「发起完整审查」。`,
+      );
+    } else if (pickedFailedCount > 0) {
+      attachmentHintParts.push(
+        "失败的文件不会被问答或完整审查使用，请重试或移除后再发送问题。",
+      );
+    }
+    const attachmentHint = attachmentHintParts.join(" ");
+    const sendActive = hasInput && !attachmentSendBlocked;
+    const sendBlockHint = pickedOverQaLimit
+      ? `单次问答最多使用 ${HOME_QA_MAX_DOCUMENTS} 份已解析文件`
+      : "附件未就绪，暂不可发送";
     const currentApproval =
       permissionModes.find((option) => option.id === permissionMode) ?? permissionModes[0];
     // 上下文用量（CR-371）：优先用服务端 usage（最近一次模型调用）；本地规划器
@@ -2577,13 +2885,13 @@ export default function ChatPage() {
           ? `${(value / 1000).toFixed(1)}K`
           : `${value}`;
     return (
-      <div className="w-full">
+      <div className="chat-composer w-full">
         <form
           onSubmit={(event) => {
             event.preventDefault();
             void send(input);
           }}
-          className="relative z-10 rounded-[22px] border border-line bg-surface shadow-card transition-colors duration-150 focus-within:border-ink/20"
+          className="relative z-10 rounded-2xl border border-ink/15 bg-surface shadow-card transition-colors duration-150 focus-within:border-accent"
         >
           <textarea
             ref={textareaRef}
@@ -2593,22 +2901,233 @@ export default function ChatPage() {
               setOptimizeError("");
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
                 void send(input);
               }
             }}
             rows={1}
-            placeholder="在此输入内容…"
+            aria-label="合规问题或审查任务"
+            placeholder={started ? "继续提问" : "描述合规问题，或添加文件提问、发起审查"}
             style={{ outline: "none" }}
-            className="block min-h-[64px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-2 pt-2.5 text-sm leading-5 text-ink outline-none placeholder:text-ink-muted"
+            className="block min-h-[64px] w-full resize-none overflow-y-hidden bg-transparent px-4 pb-2 pt-4 text-base leading-6 text-ink outline-none placeholder:text-ink-muted"
           />
           {optimizeError ? (
             <p role="alert" className="px-4 pb-1 text-xs leading-5 text-danger">
               {optimizeError}
             </p>
           ) : null}
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+          {pickedFiles.length > 0 ? (
+            <section
+              aria-label="首页附件"
+              data-attachment-state={attachmentSummaryState}
+              data-usable-count={pickedUsableCount}
+              data-qa-limit={HOME_QA_MAX_DOCUMENTS}
+              data-send-blocked={attachmentSendBlocked ? "true" : "false"}
+              className="mx-3 mb-2 rounded-control border border-line bg-paper/50 px-3 py-2 text-xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                <div className="flex min-w-0 flex-1 items-start gap-2">
+                  <span
+                    className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${
+                      pickedUploadingCount > 0
+                        ? "animate-pulse bg-warn"
+                        : pickedFailedCount > 0
+                          ? "bg-danger"
+                          : "bg-ok"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p role="status" className="font-medium text-ink">
+                      {attachmentTitle}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
+                      {attachmentHint}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Link
+                    href={workbenchHref}
+                    prefetch={false}
+                    title="带着当前问题进入文档审查页（不会自动提交，也不会重复上传）"
+                    className="inline-flex h-7 items-center rounded-control border border-line bg-surface px-2.5 text-xs text-ink transition-colors duration-150 hover:border-ink"
+                  >
+                    转到文档审查
+                  </Link>
+                </div>
+              </div>
+              <ul
+                aria-label="首页附件列表"
+                className="mt-2 flex max-h-60 flex-col gap-1.5 overflow-y-auto"
+              >
+                {pickedFiles.map((file) => {
+                  // 展示状态与发送门槛一致：parsed 但没有可用正文的防御性状态按失败展示。
+                  const displayStatus: HomeAttachmentStatus =
+                    file.status === "uploading"
+                      ? "uploading"
+                      : isUsableParsedAttachment(file)
+                        ? "parsed"
+                        : "failed";
+                  const usable = displayStatus === "parsed" && file.document !== null;
+                  const statusLabel =
+                    displayStatus === "uploading"
+                      ? "上传/解析中"
+                      : displayStatus === "parsed"
+                        ? "已解析"
+                        : "失败";
+                  const statusTone =
+                    displayStatus === "uploading"
+                      ? "bg-warn/10 text-warn"
+                      : displayStatus === "parsed"
+                        ? "bg-ok/10 text-ok"
+                        : "bg-danger/10 text-danger";
+                  const canReview = usable;
+                  const fingerprint =
+                    usable && file.document ? documentFingerprint(file.document) : "";
+                  return (
+                    <li
+                      key={file.id}
+                      data-attachment-id={file.id}
+                      data-attachment-status={file.status}
+                      data-attachment-usable={usable ? "true" : "false"}
+                      data-document-id={usable ? file.document?.id : undefined}
+                      data-sha256-prefix={fingerprint || undefined}
+                      aria-busy={file.status === "uploading"}
+                      className="rounded-control border border-line bg-surface px-2.5 py-2"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                        <div className="flex min-w-0 flex-1 items-start gap-2">
+                          <span
+                            className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${
+                              displayStatus === "uploading"
+                                ? "animate-pulse bg-warn"
+                                : displayStatus === "parsed"
+                                  ? "bg-ok"
+                                  : "bg-danger"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              <span
+                                className="max-w-[260px] truncate font-medium text-ink"
+                                title={file.name}
+                              >
+                                {file.name}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded-[4px] px-1.5 py-0.5 text-[10px] ${statusTone}`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </p>
+                            {displayStatus === "uploading" ? (
+                              <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
+                                正在上传并解析，完成前暂不能发起完整审查或发送问题…
+                              </p>
+                            ) : null}
+                            {usable && file.document ? (
+                              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-ink-muted">
+                                <span>{parsedDocumentSummary(file.document)}</span>
+                                {fingerprint ? (
+                                  <span
+                                    className="rounded-[4px] border border-line px-1.5 py-px text-[10px] leading-4"
+                                    title={
+                                      file.document.sha256
+                                        ? `SHA-256：${file.document.sha256}`
+                                        : "未返回 SHA-256"
+                                    }
+                                  >
+                                    版本 {fingerprint}
+                                  </span>
+                                ) : null}
+                              </p>
+                            ) : null}
+                            {displayStatus === "failed" ? (
+                              <p
+                                role="alert"
+                                className="mt-0.5 break-words text-[11px] leading-relaxed text-danger"
+                              >
+                                {file.error ||
+                                  (file.status === "parsed"
+                                    ? "未解析到可用文本（可能为空文件或扫描件），请重试或移除"
+                                    : "上传或解析失败，请重试")}
+                              </p>
+                            ) : null}
+                            {file.reviewError ? (
+                              <p
+                                role="alert"
+                                className="mt-0.5 break-words text-[11px] leading-relaxed text-danger"
+                              >
+                                {file.reviewError}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void launchFullReview(file)}
+                            disabled={!canReview || file.reviewBusy}
+                            aria-label={
+                              file.reviewBusy
+                                ? `正在为 ${file.name} 发起完整审查`
+                                : `为 ${file.name} 发起完整审查`
+                            }
+                            title={
+                              canReview
+                                ? undefined
+                                : displayStatus === "uploading"
+                                  ? "文件上传解析完成后才能发起完整审查"
+                                  : "文件未解析出可用文本，无法发起完整审查"
+                            }
+                            className={`inline-flex h-7 items-center rounded-control px-2.5 text-[11px] transition-colors duration-150 ${
+                              canReview
+                                ? "bg-ink text-paper hover:bg-accent disabled:cursor-wait disabled:opacity-60"
+                                : "cursor-not-allowed border border-line text-ink-muted opacity-50"
+                            }`}
+                          >
+                            {file.reviewBusy ? "正在发起审查…" : "发起完整审查"}
+                          </button>
+                          {displayStatus === "failed" ? (
+                            <button
+                              type="button"
+                              onClick={() => retryPickedFile(file)}
+                              aria-label={`重试上传解析 ${file.name}`}
+                              className="inline-flex h-7 items-center rounded-control border border-line bg-surface px-2.5 text-[11px] text-ink transition-colors duration-150 hover:border-ink"
+                            >
+                              重试
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => removePickedFile(file.id)}
+                            disabled={file.reviewBusy}
+                            aria-label={`移除附件 ${file.name}`}
+                            className="inline-flex h-7 items-center rounded-control px-1.5 text-[11px] text-ink-muted underline underline-offset-4 transition-colors duration-150 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
+                          >
+                            移除
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+          {attachmentSendBlocked ? (
+            <p
+              id={ATTACHMENT_SEND_BLOCK_ID}
+              role="status"
+              className="px-4 pb-1 text-[11px] leading-5 text-ink-muted"
+            >
+              {attachmentSendBlockedReason}
+            </p>
+          ) : null}
+          <div className="flex items-center justify-between gap-1 px-2 pb-3 sm:px-3">
             <div className="relative flex items-center gap-1">
               <button
                 type="button"
@@ -2638,8 +3157,7 @@ export default function ChatPage() {
                 className={`${TOOL_BTN} ${quickOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE}`}
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <path d="M8 1.8l1.4 3.3 3.3 1.3-3.3 1.4L8 11.2 6.6 7.8 3.3 6.4l3.3-1.3z" />
-                  <path d="M12.5 9.5l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z" />
+                  <path d="M2 5h3m3 0h6M2 11h6m3 0h3" /><circle cx="6.5" cy="5" r="1.5" /><circle cx="9.5" cy="11" r="1.5" />
                 </svg>
                 {quickOpen ? null : <TooltipHint label="快捷操作" />}
               </button>
@@ -2660,7 +3178,7 @@ export default function ChatPage() {
                     aria-label="快捷操作"
                     className="absolute bottom-full left-0 z-30 mb-1.5 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card"
                   >
-                    <div className="px-2 pb-1 pt-0.5 text-[10px] text-ink-muted">
+                    <div className="px-2 pb-1 pt-0.5 text-xs text-ink-muted">
                       快捷操作
                     </div>
                     <div
@@ -2715,12 +3233,12 @@ export default function ChatPage() {
                                     disabled={skill.fallback || skillBusyId === skill.id}
                                     onClick={() => void toggleSkillSwitch(skill)}
                                     className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
-                                      skill.enabled ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                                      skill.enabled ? "bg-accent" : "bg-ink-muted/40"
                                     }`}
                                   >
                                     <span
-                                      className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${
-                                        skill.enabled ? "left-3.5" : "left-0.5"
+                                      className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                                        skill.enabled ? "translate-x-3" : "translate-x-0"
                                       }`}
                                     />
                                   </button>
@@ -2788,10 +3306,10 @@ export default function ChatPage() {
                                       aria-label={`${item.name} 连接器`}
                                       disabled={!item.available}
                                       onClick={() => toggleConnector(item.id)}
-                                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-[#12a37b]" : "bg-[#d6d3cd]"}`}
+                                      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-accent" : "bg-ink-muted/40"}`}
                                     >
                                       <span
-                                        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${on ? "left-3.5" : "left-0.5"}`}
+                                        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${on ? "translate-x-3" : "translate-x-0"}`}
                                       />
                                     </button>
                                   </div>
@@ -2846,9 +3364,9 @@ export default function ChatPage() {
                 </>
               ) : null}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
               {/* 模型选择器（CR-370）：只显示模型名称，不再显示厂商 logo */}
-              <div className="relative">
+              <div className="relative min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -2859,13 +3377,14 @@ export default function ChatPage() {
                   aria-label={`选择模型（当前 ${currentModel.name}）`}
                   aria-haspopup="listbox"
                   aria-expanded={modelOpen}
-                  className={`group relative flex h-[30px] items-center gap-1.5 rounded-full px-2.5 transition-colors duration-150 ${
+                  className={`group relative flex h-8 max-w-full items-center gap-1 rounded-control px-2 transition-colors duration-150 ${
                     modelOpen ? TOOL_BTN_ACTIVE : TOOL_BTN_IDLE
                   }`}
                 >
-                  <span className="whitespace-nowrap text-xs text-ink max-sm:max-w-[112px] max-sm:truncate">
-                    {currentModel.name}
+                  <span className="max-w-48 truncate text-sm text-ink">
+                    {currentModel.name === "自动（服务端默认）" ? "自动选择" : currentModel.name}
                   </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-4 w-4 shrink-0" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
                   {modelOpen ? null : <TooltipHint label="选择模型" />}
                 </button>
                 {modelOpen ? (
@@ -2883,7 +3402,7 @@ export default function ChatPage() {
                       <div className="relative">
                         <div
                           ref={modelListRef}
-                          className="model-menu-scroll max-h-[153px] space-y-[2px] overflow-y-auto pr-2.5"
+                          className="model-menu-scroll max-h-[168px] space-y-[2px] overflow-y-auto pr-2.5"
                         >
                         {pickerModelOptions.map((item) => {
                           const selected = item.id === selectedPickerModelId;
@@ -2904,7 +3423,7 @@ export default function ChatPage() {
                                 void chooseModel(item.id);
                                 setModelOpen(false);
                               }}
-                              className={`flex h-[29px] w-full items-center gap-2 rounded-control px-2.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
+                              className={`flex h-8 w-full items-center gap-2 rounded-control px-2.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
                                 selected ? "bg-[#f1f0ed]" : ""
                               }`}
                             >
@@ -2914,7 +3433,7 @@ export default function ChatPage() {
                                     {item.name}
                                   </span>
                                   {item.badge ? (
-                                    <span className="rounded-full bg-[#eef5ff] px-1.5 py-0.5 text-[9px] font-medium leading-none text-[#2f6fed]">
+                                    <span className="rounded bg-accent-weak px-1.5 py-0.5 text-xs leading-none text-accent">
                                       {item.badge}
                                     </span>
                                   ) : null}
@@ -3019,9 +3538,7 @@ export default function ChatPage() {
                   </svg>
                 ) : (
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                    <path d="M3 13l6.6-6.6 1.6 1.6L4.6 14.6z" />
-                    <path d="M11.2 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
-                    <path d="M13.6 8.4l.3.9.9.3-.9.3-.3.9-.3-.9-.9-.3.9-.3z" />
+                    <path d="M3 10 10.5 2.5a2 2 0 0 1 3 3L6 13l-4 1 1-4Zm6-6 3 3M9 14h5" />
                   </svg>
                 )}
                 <TooltipHint
@@ -3038,7 +3555,7 @@ export default function ChatPage() {
                   <rect x="6" y="2" width="4" height="7" rx="2" />
                   <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14.5" />
                 </svg>
-                <TooltipHint label="听写" shortcut="Ctrl+Shift+D" />
+                <TooltipHint alignEnd label="听写" shortcut="Ctrl+Shift+D" />
               </button>
               {/* 发送 / 停止（CR-355/359/366/369）：流式中点击方形按钮断开 SSE，服务端把运行收尾为 cancelled */}
               {streaming ? (
@@ -3046,34 +3563,44 @@ export default function ChatPage() {
                   type="button"
                   onClick={() => abortRef.current?.abort()}
                   aria-label="停止生成"
-                  className="group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-ink text-paper transition-colors duration-150 hover:bg-ink/90"
+                  className="group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-paper transition-colors duration-150 hover:bg-ink/90"
                 >
                   <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
                     <rect x="5" y="5" width="6" height="6" rx="1" fill="currentColor" />
                   </svg>
-                  <TooltipHint label="停止生成" />
+                  <TooltipHint alignEnd label="停止生成" />
                 </button>
               ) : (
                 <button
                   type="submit"
-                  disabled={!hasInput}
+                  disabled={!sendActive}
                   aria-label="发送"
-                  className={`group relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-white transition-colors duration-150 ${
-                    hasInput ? "bg-[#4176e6] hover:bg-[#3567d2]" : "bg-[#9cc2ee]"
+                  aria-describedby={
+                    attachmentSendBlocked ? ATTACHMENT_SEND_BLOCK_ID : undefined
+                  }
+                  title={attachmentSendBlocked ? attachmentSendBlockedReason : undefined}
+                  className={`group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-control transition-colors duration-150 ${
+                    sendActive
+                      ? "bg-accent text-on-accent hover:opacity-90"
+                      : "bg-accent-weak text-ink-muted"
                   }`}
                 >
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                     <path d="M8 13V3.5M4 7.2l4-3.8 4 3.8" />
                   </svg>
-                  <TooltipHint label="发送" shortcut="Enter" />
+                  <TooltipHint
+                    alignEnd
+                    label={attachmentSendBlocked ? sendBlockHint : "发送"}
+                    shortcut={attachmentSendBlocked ? undefined : "Enter"}
+                  />
                 </button>
               )}
             </div>
           </div>
         </form>
 
-        {/* 灰条在白卡下方（被白卡下沿叠压）：选择项目 / 默认权限。不设 z-index/层叠上下文，弹层才能盖过白卡 */}
-        <div className="relative -mt-2.5 mx-auto flex w-[94%] items-center gap-4 rounded-b-[16px] bg-[#f3f2ef] px-4 pb-2.5 pt-4">
+        {/* 输入区下方：选择项目 / 默认权限。不设 z-index/层叠上下文，弹层才能盖过白卡 */}
+        <div className="relative mx-auto flex w-full items-center gap-3 px-2 py-3 sm:gap-4 sm:px-4">
           <div className="relative max-w-[55%]">
             <button
               type="button"
@@ -3211,7 +3738,7 @@ export default function ChatPage() {
                           </span>
                         </span>
                         {option.exp ? (
-                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-[10px] leading-none text-ink-muted">
+                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-xs leading-none text-ink-muted">
                             EXP
                           </span>
                         ) : null}
@@ -3243,24 +3770,11 @@ export default function ChatPage() {
               {preferenceError}
             </span>
           ) : null}
-          {/* 上下文使用情况（CR-359）：灰条最右侧的小环 + 百分比，点击看明细 */}
-          <div ref={contextAnchorRef} className="relative ml-auto">
+          {/* 上下文使用情况（CR-359）：输入区右下方的小环 + 百分比，点击看明细 */}
+          <div className="relative ml-auto">
             <button
               type="button"
               onClick={() => {
-                if (!contextOpen) {
-                  const rect = contextAnchorRef.current?.getBoundingClientRect();
-                  // 始终以指示器左缘为起点向右上展开；若会出右边，只向左平移最小距离。
-                  // 弹窗基准宽度 340px × 0.8 等比例缩放（CR-390）；偏移按缩放后的视觉宽度计算。
-                  setContextPanelOffset(
-                    rect
-                      ? Math.min(
-                          0,
-                          window.innerWidth - 16 - 340 * 0.8 - rect.left,
-                        )
-                      : 0,
-                  );
-                }
                 setContextOpen((value) => !value);
                 setApprovalOpen(false);
                 setModelOpen(false);
@@ -3297,12 +3811,11 @@ export default function ChatPage() {
                 <div
                   role="dialog"
                   aria-label="上下文使用情况"
-                  style={{ left: contextPanelOffset / 0.8, zoom: 0.8 }}
-                  className="absolute bottom-full z-30 mb-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-4 shadow-card"
+                  className="absolute bottom-full right-0 z-30 mb-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-4 shadow-card"
                 >
                   <div className="flex items-baseline justify-between gap-4">
-                    <span className="text-sm text-ink">上下文已用</span>
-                    <span className="font-mono text-[28px] font-medium leading-none tracking-tight text-ink">
+                    <span className="text-sm text-ink">预计已用上下文</span>
+                    <span className="font-mono text-[28px] leading-none text-ink">
                       {contextPctLabel}%
                     </span>
                   </div>
@@ -3409,7 +3922,7 @@ export default function ChatPage() {
             >
               <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                  <div className="flex items-center gap-1.5 text-sm text-ink">
                     <span
                       className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
                       style={{ backgroundColor: artifactAccentColor(artifactPreview) }}
@@ -3453,7 +3966,7 @@ export default function ChatPage() {
                   </button>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto bg-[#fbfbfa] p-5">
+              <div className="min-h-0 flex-1 overflow-auto bg-paper p-5">
                 <ArtifactPreviewBody artifact={artifactPreview} onOpenDefault={openArtifactWithDefault} />
               </div>
             </div>
@@ -3511,13 +4024,12 @@ export default function ChatPage() {
   return (
     <AppShell active="chat" isNewChat={!started} bottomTight>
       <div className={`mx-auto flex h-[calc(100dvh-96px)] min-h-0 w-full min-[880px]:h-[calc(100dvh-64px)] ${previewOpen ? "max-w-none lg:gap-4" : "chat-shell"} lg:h-[calc(100dvh-68px)]`}>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className={"flex min-h-0 min-w-0 flex-1 flex-col" + (started ? "" : " chat-start")}>
         {!started ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center pb-4 pt-2">
-            <h1 className="select-none text-center text-[30px] font-medium leading-tight tracking-[-0.01em] text-ink">
-              今天我们要创造什么？
-            </h1>
-          </div>
+          <header className="mb-6 flex items-center justify-center gap-3">
+            <img src="/logo.svg" className="brand-logo h-7 w-auto" alt="" />
+            <h1 className="text-2xl leading-tight text-ink">海晏合规助手</h1>
+          </header>
         ) : (
           <div className="relative flex min-h-0 flex-1">
             <div ref={messagesListRef} className="chat-scroll-hidden min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pl-4 pr-4 pt-1 md:pl-12 md:pr-6">
@@ -3534,7 +4046,7 @@ export default function ChatPage() {
                 >
                   {message.streaming ? (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
-                      <span className="inline-flex items-center gap-1 text-[#3567d2]">
+                      <span className="inline-flex items-center gap-1 text-accent">
                         <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                         正在执行
                       </span>
@@ -3705,7 +4217,7 @@ export default function ChatPage() {
                           className="flex h-3.5 w-7 items-center justify-start rounded-full px-1"
                         >
                           <span
-                            className={`block h-[2px] rounded-full transition-all duration-200 ${
+                            className={`block h-[2px] rounded-full transition-colors duration-200 ${
                               active
                                 ? "w-5 bg-ink"
                                 : "w-2.5 bg-[#d5d1ca] group-hover/jump:bg-[#b6b1a9]"
@@ -3733,6 +4245,24 @@ export default function ChatPage() {
           </div>
         )}
           <div className="shrink-0 pb-1">{composer()}</div>
+          {!started && (
+            <div className="chat-examples mt-4 flex flex-wrap justify-center gap-1 sm:gap-3" role="group" aria-label="填入任务示例">
+              {SKILLS.filter((skill) => skill.example).map((skill) => (
+                <button
+                  key={skill.name}
+                  type="button"
+                  disabled={Boolean(input)}
+                  onClick={() => applySkill(skill.prompt)}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-control px-2 text-sm text-ink-muted transition-colors hover:bg-accent-weak hover:text-accent sm:px-3"
+                >
+                  {skill.example}
+                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-4 w-4">
+                    <path d="M4 12 12 4M4 4h8v8" />
+                  </svg>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         {artifactPreview ? (
           artifactPanelCollapsed ? (

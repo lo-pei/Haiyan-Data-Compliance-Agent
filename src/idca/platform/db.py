@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -10,6 +11,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from idca.platform.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -90,6 +93,36 @@ async def require_schema(engine: AsyncEngine | None = None) -> None:
         "请先执行 `alembic upgrade head` 完成迁移，"
         "或把 IDCA_DATABASE_URL 指向已迁移的数据库。"
     )
+
+
+async def warn_if_rls_bypassed(engine: AsyncEngine | None = None) -> bool:
+    """PostgreSQL 下检查连接角色是否超级用户 / BYPASSRLS，并告警。
+
+    FORCE ROW LEVEL SECURITY 不约束超级用户与 BYPASSRLS 角色，用这类角色连接时
+    租户行级安全实际不生效。默认 compose 用的 POSTGRES_USER 就是超级用户，
+    启动时通过该检查把边界显式化；启用 RLS 还要求租户上下文在事务级可靠设置，
+    并改用非超级用户 / 无 BYPASSRLS 角色连接。
+    """
+    target = engine or get_engine()
+    if target.dialect.name != "postgresql":
+        return False
+    async with target.connect() as conn:
+        privileged = bool(
+            (
+                await conn.execute(
+                    text(
+                        "SELECT rolsuper OR rolbypassrls FROM pg_roles "
+                        "WHERE rolname = current_user"
+                    )
+                )
+            ).scalar()
+        )
+    if privileged:
+        logger.warning(
+            "数据库连接角色是超级用户或带 BYPASSRLS，PostgreSQL 行级安全（RLS）对该连接不生效；"
+            "要启用租户行级隔离，需先把租户上下文改为事务级自动设置，再用非超级用户连接"
+        )
+    return privileged
 
 
 async def set_tenant_context(session: AsyncSession, tenant_id: str) -> None:

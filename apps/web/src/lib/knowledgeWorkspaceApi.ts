@@ -246,8 +246,9 @@ export async function searchWorkspaceNotes(
   baseId: string,
   query: string,
   limit = 12,
+  mode: "fuzzy" | "phrase" = "fuzzy",
 ): Promise<KnowledgeSearchResult> {
-  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  const params = new URLSearchParams({ q: query, limit: String(limit), mode });
   return apiRequest<KnowledgeSearchResult>(`${basePath(baseId)}/search?${params.toString()}`);
 }
 
@@ -267,7 +268,13 @@ export async function askWorkspaceBase(
   });
 }
 
-export type LawHistoryEvent = { date: string; label: string; detail: string };
+export type LawHistoryEvent = {
+  date: string;
+  label: string;
+  detail: string;
+  effective_date?: string;
+  effective_source?: string;
+};
 export type LawOriginalInfo = {
   file_name: string;
   doc_date: string;

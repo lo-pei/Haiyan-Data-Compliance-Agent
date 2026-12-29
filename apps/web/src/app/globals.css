@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source "../components/knowledge";
 
 @theme inline {
   --color-ink: var(--ink);
@@ -19,16 +20,18 @@
   --color-side-hover: var(--sidebar-hover);
   --color-side-active: var(--sidebar-active);
 
-  --radius-card: 16px;
-  --radius-control: 10px;
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 24px rgba(16, 24, 40, 0.06);
+  --radius-card: 14px;
+  --radius-control: 8px;
+  --shadow-card: var(--elevation);
+  --color-on-accent: var(--on-accent);
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* CR-449：整个项目的数字、字母统一使用 Times New Roman；中文仍回退到原有字体。 */
   --font-serif: "Times New Roman", Times, "Noto Serif SC", "Songti SC", "SimSun", serif;
   --font-sans: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
 
-  /* 字号回收（CR-403）：阅读正文 13px 与侧栏基准一致，整体回到紧凑尺度。 */
+  /* 12px 元数据、13px 紧凑正文、14px 主导航与表单、26px 页标题。 */
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
@@ -37,27 +40,30 @@
   --text-2xl: 26px;
 }
 
-/* WorkBuddy 配色（CR-330）：冷浅灰蓝底 + 藏蓝主色 + 金色点缀；语义色与主色分离 */
+/* 内容用白底，导航和选中态用中性灰。颜色留给风险与时效等业务状态。 */
 :root {
   color-scheme: light;
-  --ink: #141b24;
-  --ink-muted: #62707f;
-  --paper: #f5f7f9;
+  --ink: #242424;
+  --on-accent: #fff;
+  --elevation: 0 1px 3px rgb(0 0 0 / 5%);
+  --ink-muted: #666664;
+  --paper: #ffffff;
   --surface: #ffffff;
-  --line: #e3e8ee;
-  --accent: #1b3555;
-  --accent-weak: #e8eef6;
+  --line: #e6e6e4;
+  --accent: #252525;
+  --accent-weak: #f1f1ef;
   --gold: #a8823f;
   --ok: #2f6b3f;
   --warn: #8f6212;
   --danger: #b42318;
-  /* Codex 浅色侧栏（CR-338，复刻 Codex 桌面版）：暖白底 + 圆角行 + 灰度层级 */
-  --sidebar-bg: #f7f6f4;
-  --sidebar-ink: #262626;
-  --sidebar-muted: #8f8f8f;
+  --sidebar-bg: #f7f7f6;
+  --sidebar-ink: var(--ink);
+  --sidebar-muted: var(--ink-muted);
   --sidebar-line: rgba(0, 0, 0, 0.07);
   --sidebar-hover: rgba(0, 0, 0, 0.045);
-  --sidebar-active: rgba(0, 0, 0, 0.07);
+  --sidebar-active: #e8e8e6;
+  /* 应用背景板（CR-20261225-465）：默认跟随主题；图片遮罩按明暗主题自动选色。 */
+  --app-bg-veil: 255, 255, 255;
 }
 
 html,
@@ -72,13 +78,20 @@ body {
   font-size: 14px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  line-break: strict;
 }
 
 /* CR-386：取消纵向滚动条默认的白底轨道，改用透明轨道 + 细圆角滑块。
    主内容区仍保留 scrollbar-gutter:stable 以稳定切换 tab 时的宽度。 */
-html {
-  scrollbar-color: rgba(123, 130, 138, 0.42) transparent;
-  scrollbar-width: thin;
+/* CR-20261227-004：标准 scrollbar-* 属性会让 Chromium 改用原生滚动条并忽略下面的
+   ::-webkit-scrollbar 自定义样式；只在“不支持 webkit 伪元素”的浏览器（如 Firefox）
+   启用标准属性，两套样式互斥。 */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: rgba(123, 130, 138, 0.42) transparent;
+    scrollbar-width: thin;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -123,7 +136,12 @@ html[data-idca-electron="true"] .electron-window-controls {
 .app-drag-region button,
 .app-drag-region a,
 .app-drag-region input,
-.app-drag-region [role="menu"] {
+.app-drag-region select,
+.app-drag-region textarea,
+.app-drag-region [role="button"],
+.app-drag-region [role="menu"],
+.app-drag-region [role="menuitem"],
+.app-drag-region [contenteditable="true"] {
   -webkit-app-region: no-drag;
 }
 
@@ -132,52 +150,27 @@ html[data-idca-electron="true"] .electron-window-controls {
   outline-offset: 2px;
 }
 
-/* CR-351：点击按钮/链接不出现黑白焦点框（表单控件保留 :focus-visible 轮廓以便键盘填写） */
-button:focus-visible,
-summary:focus-visible,
-a:focus-visible,
-[role="button"]:focus-visible,
-[role="option"]:focus-visible {
-  outline: none;
-}
+/* CR-20261227-002：恢复键盘焦点可见性（WCAG 2.4.7）。上面的 :focus-visible 只在键盘/
+   辅助技术聚焦时命中，鼠标点击不会出现焦点框，因此不再用整组 outline:none 覆盖。 */
 
 /* 侧栏改为固定浮层；主内容始终保留等宽左侧槽位，因此侧栏收起/展开不再推动页面重排。 */
 @media (min-width: 880px) {
   .app-main {
     padding-left: var(--sidebar-gutter, 248px);
-    transition: padding-left 300ms ease-out;
   }
 }
-/* 拖拽调整侧栏宽度时主内容实时跟随，不延迟；减少动态偏好时不做平移动画。 */
-html[data-sidebar-resizing="true"] .app-main {
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-main {
-    transition: none;
-  }
-}
-
 /* 侧栏收起时对话主内容区适度放大（760 → 最多 880px），同时随窗口宽度收窄两侧留白；
    即使在非最大化窗口也不让输入框铺满整个应用界面（至少保留 220px 总左右留白）。 */
 .chat-shell {
   max-width: 760px;
-  transition: max-width 300ms ease-out;
 }
 @media (min-width: 880px) {
   html[data-sidebar-collapsed="true"] .chat-shell {
-    max-width: min(880px, calc(100vw - 220px));
+    /* CR-20261227-004：880–980px 时 calc(100vw - 220px) < 760px 会把对话列收窄，
+       用 max() 兜住默认 760px，窗口再宽才逐步放大到 880px。 */
+    max-width: max(760px, min(880px, calc(100vw - 220px)));
   }
 }
-html:not([data-sidebar-ready="true"]) .chat-shell {
-  transition: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .chat-shell {
-    transition: none;
-  }
-}
-
 /* 首帧前由 layout 内联脚本恢复缓存状态：水合完成前禁用侧栏过渡，并让服务端默认标记
    直接呈现为缓存的收起/宽度状态，避免开机时页面先按默认布局绘制再跳变。 */
 html:not([data-sidebar-ready="true"]) .app-main,
@@ -215,11 +208,53 @@ html[data-sidebar-boot-collapsed="0"]:not([data-sidebar-ready="true"]) aside[dat
 
 [data-account-settings]
   :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus {
-  border-color: #b8b3ab;
+  border-color: var(--accent);
 }
 
-/* 交互组件的文字默认不可选中（CR-335）：避免双击按钮/侧栏文字弹出翻译、搜索浮层；正文与引文保持可选中 */
 @layer base {
+  /* Windows 的中文字体常仅提供常规与粗体，避免控件出现合成粗体。 */
+  :is(nav, header, aside, button, label, select, [role="tablist"]) {
+    font-synthesis-weight: none;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    font-weight: 400;
+  }
+  button:enabled, summary, select:enabled {
+    cursor: pointer;
+  }
+  button:disabled { cursor: not-allowed; }
+  button, input, textarea, select {
+    border-radius: var(--radius-control);
+  }
+  input, select, textarea {
+    accent-color: var(--accent);
+  }
+  kbd {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--paper);
+    padding: 2px 4px;
+    line-height: 1;
+  }
+  .app-main thead {
+    background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+    color: var(--ink-muted);
+  }
+  .app-main th { font-weight: 400; }
+  .app-main tbody tr:where(:hover, :focus-within) {
+    background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  }
+  .app-main tbody tr[aria-selected="true"] {
+    background: var(--accent-weak);
+  }
+  .app-main tbody tr:focus-within {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  /* 防止操作导航时误选文字，正文与引文仍可选中。 */
   button,
   summary,
   label,
@@ -232,7 +267,7 @@ html[data-sidebar-boot-collapsed="0"]:not([data-sidebar-ready="true"]) aside[dat
 }
 
 ::selection {
-  background: var(--accent-weak);
+  background: color-mix(in srgb, var(--ink) 16%, var(--surface));
 }
 
 ::placeholder {
@@ -289,7 +324,31 @@ html[data-sidebar-boot-collapsed="0"]:not([data-sidebar-ready="true"]) aside[dat
    整页（背景+内容）向中心凝缩，内容压暗，随后以 68px 黑点 + 闪光收尾。 */
 #idca-page-root {
   min-height: 100dvh;
-  background: var(--paper);
+  background-color: var(--app-bg-color, var(--paper));
+  background-image:
+    linear-gradient(
+      rgba(var(--app-bg-veil, 255, 255, 255), var(--app-bg-dim, 0)),
+      rgba(var(--app-bg-veil, 255, 255, 255), var(--app-bg-dim, 0))
+    ),
+    var(--app-bg-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* 设置页里的背景板小预览：与主内容区使用同一组 CSS 变量。 */
+.app-bg-preview {
+  background-color: var(--app-bg-color, var(--paper));
+  background-image:
+    linear-gradient(
+      rgba(var(--app-bg-veil, 255, 255, 255), var(--app-bg-dim, 0)),
+      rgba(var(--app-bg-veil, 255, 255, 255), var(--app-bg-dim, 0))
+    ),
+    var(--app-bg-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 html[data-program-closing="true"] {
@@ -608,7 +667,7 @@ html[data-program-closing="true"] #idca-page-root {
   align-items: center;
   justify-content: center;
   background: #050505;
-  color: #e8ecf1;
+  color: #ececeb;
 }
 
 .app-closed-dot {
@@ -647,29 +706,33 @@ html[data-program-closing="true"] #idca-page-root {
 /* ===== 个人设置中心（CR-384）：主题 / 强调色 / 对话字号 ===== */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #e8ecf1;
-  --ink-muted: #9aa5b1;
-  --paper: #14181d;
-  --surface: #1d232a;
-  --line: #2c343d;
-  --accent: #8fb6e8;
-  --accent-weak: #233246;
+  --ink: #ececeb;
+  --on-accent: #191919;
+  --elevation: none;
+  --ink-muted: #adadab;
+  --paper: #1c1c1c;
+  --surface: #242424;
+  --line: #383838;
+  --accent: #ededec;
+  --accent-weak: #333332;
   --gold: #d4b16a;
   --ok: #7fd49d;
   --warn: #e1b866;
   --danger: #ff9588;
-  --sidebar-bg: #171b20;
-  --sidebar-ink: #e6e8eb;
-  --sidebar-muted: #8e97a3;
+  --sidebar-bg: #171717;
+  --sidebar-ink: var(--ink);
+  --sidebar-muted: var(--ink-muted);
   --sidebar-line: rgba(255, 255, 255, 0.08);
   --sidebar-hover: rgba(255, 255, 255, 0.06);
-  --sidebar-active: rgba(255, 255, 255, 0.1);
+  --sidebar-active: #30302f;
+  /* 深色主题下背景图片使用深色遮罩，避免亮图破坏文字对比度。 */
+  --app-bg-veil: 24, 24, 24;
 }
 
 /* 深色下常见硬编码浅灰面（Tailwind 任意值类）做兜底，避免局部仍是亮色块 */
 html[data-theme="dark"] .bg-\[\#f1f0ed\],
 html[data-theme="dark"] .hover\:bg-\[\#f1f0ed\]:hover {
-  background-color: #262d35;
+  background-color: #303030;
 }
 html[data-theme="dark"] .bg-\[\#eceae6\],
 html[data-theme="dark"] .bg-\[\#e9e8e5\],
@@ -677,7 +740,7 @@ html[data-theme="dark"] .bg-\[\#e2e0db\],
 html[data-theme="dark"] .bg-\[\#f3f2ef\],
 html[data-theme="dark"] .bg-\[\#f5f5f4\],
 html[data-theme="dark"] .bg-white {
-  background-color: #242b33;
+  background-color: #282828;
 }
 /* CR-387：hover 态硬编码浅灰在深色下同样要转深，否则会出现“闪白 + 文字同色不可见”。 */
 html[data-theme="dark"] .hover\:bg-\[\#eceae6\]:hover,
@@ -686,7 +749,7 @@ html[data-theme="dark"] .hover\:bg-\[\#e2e0db\]:hover,
 html[data-theme="dark"] .hover\:bg-\[\#f3f2ef\]:hover,
 html[data-theme="dark"] .hover\:bg-\[\#f5f5f4\]:hover,
 html[data-theme="dark"] .hover\:bg-white:hover {
-  background-color: #2d353e;
+  background-color: #333333;
 }
 html[data-theme="dark"] .border-line {
   border-color: var(--line);
@@ -815,6 +878,9 @@ html[data-font-size="xxl"] {
 /* 回答符号一律黑白灰：链接、引用、任务框不使用彩色强调。 */
 .assistant-markdown a {
   color: var(--ink);
+  /* CR-20261227-004：不加下划线时链接与正文同色无法识别（WCAG 1.4.1），恢复下划线。 */
+  text-decoration: underline;
+  text-underline-offset: 2px;
   text-decoration-color: rgba(123, 130, 138, 0.55);
 }
 
@@ -841,8 +907,12 @@ html[data-theme="dark"] .brand-logo {
 }
 
 /* 侧栏滚动滑块变细（CR-406）：仅侧栏，不影响主内容区 / 其他浮层。 */
-.sidebar-scroll {
-  scrollbar-width: thin;
+/* CR-20261227-004：标准 scrollbar-width 会让 Chromium 忽略下面的 3px 规则，
+   只在没有 webkit 伪元素的浏览器里生效。 */
+@supports not selector(::-webkit-scrollbar) {
+  .sidebar-scroll {
+    scrollbar-width: thin;
+  }
 }
 .sidebar-scroll::-webkit-scrollbar {
   width: 3px;
@@ -895,7 +965,7 @@ html[data-theme="dark"] .brand-logo {
   background-color: rgba(99, 108, 118, 0.58);
 }
 
-/* 法规检索搜索框：聚焦时只做柔和阴影变化，不显示黑色边框 / 浏览器默认 outline。 */
+/* 搜索框以整组控件作为键盘焦点边界。 */
 .law-search-box input:focus,
 .law-search-box input:focus-visible {
   outline: none !important;
@@ -903,15 +973,11 @@ html[data-theme="dark"] .brand-logo {
   border-color: transparent !important;
 }
 .law-search-box:focus-within {
-  outline: none !important;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-/* CR-451：全站输入控件不显示浏览器默认黑色 focus outline（保留各控件自己的边框/阴影反馈）。 */
-input:focus,
-input:focus-visible,
-textarea:focus,
-textarea:focus-visible {
-  outline: none !important;
-}
+/* CR-20261227-002：输入控件同样保留键盘焦点环（键盘可见性优先于“无黑色边框”的观感）；
+   需要弱化外观的局部容器（如法规检索）只在自身作用域内覆盖。 */
 
 /* 法律法规库筛选侧栏：完全不显示滚动条（内容由 39 个国家/地区 + 筛选组成，尽量在一屏内展示；
    窗口过矮时仍可滚轮滚动但不出现滚动条）。 */
@@ -949,20 +1015,153 @@ textarea:focus-visible {
   height: 0;
 }
 
-/* 今日额度：∞ 管道内跑动的光柱（CR-407），速度由组件内 animationDuration 控制。 */
+/* 额度环的路径归一到 100，每一圈的起点和终点重合。 */
 @keyframes quota-flow {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: -100;
-  }
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -100; }
 }
-.quota-flow-light {
-  animation: quota-flow 2.6s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
   .quota-flow-light {
-    animation: none;
+    animation: quota-flow 2.8s linear infinite;
   }
+}
+
+/* 重点任务入口的页签与侧栏选中态分开处理。 */
+.index-tab {
+  position: relative;
+}
+.index-tab::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: var(--accent);
+  border-radius: 0 2px 2px 0;
+}
+.index-tab[data-feature]::before { height: 32px; }
+
+@layer components {
+  .primary-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--text-sm);
+    font-weight: 400;
+    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .primary-action:where(:hover:not(:disabled)) {
+    background: color-mix(in srgb, var(--accent) 86%, var(--surface));
+  }
+}
+
+@media (max-width: 639px) {
+  .audit-filters > label { flex: 1 1 128px; min-width: 0; }
+  .audit-filters > label > :is(input, select) { width: 100%; min-width: 0; }
+  .app-main h1.text-2xl { font-size: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #idca-page-root *, #idca-page-root *::before, #idca-page-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.mobile-navigation :is(a, button) {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: 14px;
+}
+.chat-start {
+  justify-content: center;
+  padding-bottom: min(6dvh, 48px);
+}
+.chat-start textarea {
+  min-height: 88px;
+}
+.chat-examples:has(button:disabled) {
+  visibility: hidden;
+}
+@media (max-width: 639px) {
+  .chat-examples {
+    display: grid;
+    justify-content: stretch;
+    margin-top: 8px;
+  }
+  .chat-examples button {
+    justify-content: space-between;
+    min-height: 40px;
+    padding-inline: 12px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+}
+@media (max-height: 600px) {
+  .chat-start { padding-bottom: 0; }
+  .chat-examples { display: none; }
+  .chat-start textarea { min-height: 64px; }
+}
+@media (max-height: 400px) {
+  .chat-start > header { display: none; }
+}
+@media (max-width: 639px), (max-height: 640px) {
+  .chat-composer .bottom-full .left-full { position: static; padding: 4px 0 0; }
+  .chat-composer .bottom-full .left-full > div { width: 100%; }
+  .chat-composer .bottom-full:is([role="menu"], [role="listbox"], [role="dialog"]) {
+    position: fixed;
+    inset: auto 16px 16px auto;
+    margin: 0;
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    box-shadow: 0 4px 24px rgb(0 0 0 / 12%);
+  }
+}
+
+/* 侧栏可调整宽度，按结果区的实际可用宽度切换布局。 */
+[data-law-results] {
+  container: law-results / inline-size;
+}
+.law-result {
+  grid-template-columns: minmax(0, 1fr) 116px 116px 72px 108px;
+  scroll-margin-block: 8px;
+}
+.law-result-region {
+  /* 优先在法域与层级之间折行，保留“地方政府规章”等完整词组。 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container law-results (width < 680px) {
+  .law-result {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px 108px;
+    gap: 8px;
+    padding-block: 12px;
+  }
+  .law-result-title {
+    grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+  }
+  .law-result [data-law-result-date] {
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container law-results (width < 456px) {
+  .law-result {
+    grid-template-columns: 72px minmax(0, 1fr) minmax(0, 2fr);
+  }
+  [data-law-result-date="publish"] { grid-column: 1 / 3; }
+  [data-law-result-date="effective"] { text-align: right; }
+  .law-result-region { grid-column: 2 / -1; }
 }

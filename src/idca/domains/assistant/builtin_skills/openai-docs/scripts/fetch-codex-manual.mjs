@@ -107,7 +107,22 @@ const tempFilePath = (cacheDir, suffix) =>
       .slice(2)}${suffix}`,
   );
 
+// curl 会把以 - 开头的参数当作选项，fetch 也不支持 file:；统一在这里校验 scheme。
+const assertHttpUrl = (value) => {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new ManualFetchError(`Manual URL is not a valid URL: ${value}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new ManualFetchError(`Manual URL must use http(s): ${value}`);
+  }
+  return parsed.href;
+};
+
 const requestManualWithCurl = async (url, { cacheDir, method, timeoutMs }) => {
+  const safeUrl = assertHttpUrl(url);
   const headerPath = tempFilePath(cacheDir, ".headers");
   const bodyPath = tempFilePath(cacheDir, ".body");
   const curlNames =
@@ -131,7 +146,8 @@ const requestManualWithCurl = async (url, { cacheDir, method, timeoutMs }) => {
   } else {
     args.push("--request", method);
   }
-  args.push(url);
+  // -- 结束选项解析，URL 不会被当成 -K/--config 之类的 curl 参数
+  args.push("--", safeUrl);
 
   let lastError;
   for (const curlName of curlNames) {
@@ -165,6 +181,7 @@ const requestManualWithCurl = async (url, { cacheDir, method, timeoutMs }) => {
 };
 
 const requestManualWithFetch = async (url, { method, timeoutMs }) => {
+  const safeUrl = assertHttpUrl(url);
   if (typeof fetch !== "function") {
     throw new ManualFetchError(
       "Native fetch is unavailable in this Node runtime.",
@@ -172,7 +189,7 @@ const requestManualWithFetch = async (url, { method, timeoutMs }) => {
   }
 
   return withTimeout(async (signal) => {
-    const response = await fetch(url, {
+    const response = await fetch(safeUrl, {
       method,
       headers: { "User-Agent": USER_AGENT },
       signal,
@@ -394,18 +411,42 @@ const readCachedManual = async (cacheDir, expectedSha256) => {
   }
 };
 
-const writeCachedManual = async (cacheDir, manual) => {
+const RENAME_RETRY_CODES = new Set(["EEXIST", "EPERM", "EBUSY"]);
+
+// 多个进程可能同时刷新同一缓存目录：先写唯一临时文件再原子 rename。
+// Windows 上目标被占用时会报 EPERM/EBUSY，退避重试后仍有冲突说明另一个进程
+// 已写入完整文件，保留现有缓存即可；临时文件在 finally 里清理。
+const renameIntoPlace = async (tmpPath, targetPath) => {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await rename(tmpPath, targetPath);
+      return;
+    } catch (error) {
+      if (!RENAME_RETRY_CODES.has(error?.code)) throw error;
+      if (attempt === 3) return;
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+  }
+};
+
+const writeFileAtomically = async (targetPath, content) => {
+  const cacheDir = path.dirname(targetPath);
   await mkdir(cacheDir, { recursive: true });
-  const tmpPath = tempFilePath(cacheDir, `.${CACHE_FILE_NAME}.tmp`);
-  await writeFile(tmpPath, manual, "utf8");
-  await rename(tmpPath, cacheFilePath(cacheDir));
+  const tmpPath = tempFilePath(cacheDir, `.${path.basename(targetPath)}.tmp`);
+  try {
+    await writeFile(tmpPath, content, "utf8");
+    await renameIntoPlace(tmpPath, targetPath);
+  } finally {
+    await rm(tmpPath, { force: true });
+  }
+};
+
+const writeCachedManual = async (cacheDir, manual) => {
+  await writeFileAtomically(cacheFilePath(cacheDir), manual);
 };
 
 const writeOutline = async (cacheDir, outlineText) => {
-  await mkdir(cacheDir, { recursive: true });
-  const tmpPath = tempFilePath(cacheDir, `.${OUTLINE_FILE_NAME}.tmp`);
-  await writeFile(tmpPath, outlineText, "utf8");
-  await rename(tmpPath, outlineFilePath(cacheDir));
+  await writeFileAtomically(outlineFilePath(cacheDir), outlineText);
 };
 
 const fetchCodexManual = async ({
@@ -504,6 +545,7 @@ const parseArgs = (argv) => {
   if (!args.manualUrl) {
     throw new ManualFetchError("--manual-url cannot be empty.");
   }
+  args.manualUrl = assertHttpUrl(args.manualUrl);
   if (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0) {
     throw new ManualFetchError("--timeout-ms must be a positive number.");
   }

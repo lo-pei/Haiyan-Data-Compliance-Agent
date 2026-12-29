@@ -484,33 +484,24 @@ function SideRow({
   label,
   icon,
   active,
-  muted = false,
-  disableHover = false,
   onClick,
 }: {
   href: string;
   label: string;
   icon: string;
   active: boolean;
-  muted?: boolean;
-  disableHover?: boolean;
   onClick?: () => void;
 }) {
   return (
     <Link
       href={href}
       onClick={onClick}
-      className={`flex items-center gap-2 rounded-control px-2.5 py-1 font-serif text-[13px] transition-colors duration-150 ${
-        active
-          ? "bg-side-active font-bold text-ink"
-          : muted
-            ? "text-side-muted hover:bg-side-hover hover:text-side-ink"
-            : disableHover
-              ? "text-side-ink"
-              : "text-side-ink hover:bg-side-hover"
-      }`}
+      aria-current={active ? "page" : undefined}
+      className={"flex h-8 items-center gap-2.5 rounded-control px-3 text-base transition-colors " + (
+        active ? "bg-side-active text-side-ink" : "text-side-ink hover:bg-side-hover"
+      )}
     >
-      <Icon name={icon} className="relative -top-px h-4 w-4 shrink-0" strokeWidth={1.05} />
+      <Icon name={icon} className="h-4 w-4 shrink-0 text-side-ink/80" strokeWidth={1.35} />
       <span className="truncate">{label}</span>
     </Link>
   );
@@ -531,27 +522,25 @@ function AccountAvatar({
   }
   return (
     <span
-      className={`${className} flex shrink-0 items-center justify-center rounded-full bg-ink/10 text-xs font-medium text-ink`}
+      className={`${className} flex shrink-0 items-center justify-center rounded-full bg-ink/10 text-xs font-normal text-ink`}
     >
       {displayName.trim().slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-// 余额（CR-372）：莫比乌斯环缩回账号行原「额度环」的位置与量级（约 32×18），
-// 中心数字是真实的今日剩余优化次数；金色双回环与右下蓝色上下文圆环区分。
+// 今日优化额度：剩余越少，莫比乌斯环上的亮段越短，流速越快。
 function QuotaBalance({ quota }: { quota: AccountQuota | null }) {
   if (!quota || quota.optimize_daily_quota <= 0) return null;
   const limit = quota.optimize_daily_quota;
   const remaining = Math.max(0, quota.optimize_remaining);
   const usedRatio = Math.min(1, Math.max(0, quota.optimize_used_today / limit));
   const remainingRatio = Math.min(1, Math.max(0, remaining / limit));
-  const color =
-    usedRatio >= 0.9 ? "#ef4444" : usedRatio >= 2 / 3 ? "#f59e0b" : "#3b82f6";
-  const status =
-    usedRatio >= 0.9 ? "即将用完" : usedRatio >= 2 / 3 ? "额度已过三分之二" : "额度充足";
+  const color = usedRatio >= 0.9 ? "#ef4444" : usedRatio >= 2 / 3 ? "#f59e0b" : "#3b82f6";
   const duration = Math.max(0.55, 2.8 - usedRatio * 2.2);
   const lightLength = Math.max(5, Math.round(remainingRatio * 70));
+  const status =
+    usedRatio >= 0.9 ? "即将用完" : usedRatio >= 2 / 3 ? "额度已过三分之二" : "额度充足";
   const infinityPath =
     "M12 12C10 9.33 8 8 6 8a4 4 0 1 0 0 8c2 0 4-1.33 6-4 2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z";
   return (
@@ -579,11 +568,11 @@ function QuotaBalance({ quota }: { quota: AccountQuota | null }) {
           pathLength={100}
           strokeDasharray={`${lightLength} ${100 - lightLength}`}
           className="quota-flow-light"
-          style={{ animationDuration: `${duration.toFixed(2)}s`, color }}
+          style={{ animationDuration: `${duration.toFixed(2)}s` }}
         />
       </svg>
-      <span className="pointer-events-none absolute right-0 bottom-full z-50 mb-1.5 inline-flex h-5 items-center justify-center whitespace-nowrap rounded-full bg-[#1f1f1f] px-2 text-center text-[10px] leading-none text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-        今日剩余优化额度 · {status}
+      <span className="pointer-events-none absolute right-0 bottom-full z-50 mb-1.5 inline-flex h-5 items-center justify-center whitespace-nowrap rounded-full bg-[#1f1f1f] px-2 text-center text-xs leading-none text-white opacity-0 shadow-card transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+        今日剩余 {remaining}/{limit} · {status}
       </span>
     </span>
   );
@@ -601,7 +590,7 @@ function AccountMenu({
   className: string;
 }) {
   const item =
-    "flex w-full items-center gap-1.5 rounded-control px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]";
+    "flex w-full items-center gap-1.5 rounded-control px-2 py-2 text-left text-sm text-ink transition-colors duration-150 hover:bg-[#f1f0ed]";
   return (
     <div
       role="menu"
@@ -1877,18 +1866,18 @@ export default function AppShell({
             markSessionRead(session.id);
             requestOpenSession(session.id);
           }}
-          className={`flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-[3px] text-[12px] transition-colors duration-150 hover:text-ink ${
-            unread ? "font-medium text-ink" : "text-side-ink/85"
+          className={`flex min-w-0 flex-1 items-center gap-1.5 px-3 py-1 text-[12px] transition-colors duration-150 hover:text-ink ${
+            unread ? "font-normal text-ink" : "text-side-ink/85"
           }`}
         >
           <span className="truncate">{title}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
             {timeLabel ? (
-              <span className="text-[10px] text-side-muted/70">{timeLabel}</span>
+              <span className="text-xs text-side-muted/70">{timeLabel}</span>
             ) : null}
             {unread ? (
               <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#3b82f6]"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
                 title="未读"
                 aria-label="未读"
               />
@@ -1905,7 +1894,7 @@ export default function AppShell({
           aria-label={pinned ? `取消置顶 ${title}` : `置顶 ${title}`}
           title={pinned ? "取消置顶" : "置顶"}
           aria-pressed={pinned}
-          className={`mr-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-side-muted transition-all duration-150 hover:bg-side-hover hover:text-side-ink ${
+          className={`mr-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-side-muted transition-[color,background-color,opacity,transform] duration-150 hover:bg-side-hover hover:text-side-ink ${
             pinned
               ? "opacity-100"
               : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -1927,11 +1916,11 @@ export default function AppShell({
   const mainPaddingClass = wide
     ? "pl-3 pr-2 pb-3 pt-3 sm:pl-4 sm:pr-3 lg:pl-4 lg:pr-4 lg:pb-3 lg:pt-3 xl:pl-5 xl:pr-4"
     : bottomTight
-      ? "px-4 pb-2 pt-6 sm:px-6 lg:px-8 lg:pb-2 lg:pt-7 xl:px-12"
-      : "px-4 py-6 sm:px-6 lg:px-8 lg:py-7 xl:px-12";
+      ? "px-4 pb-2 pt-6 sm:px-6 lg:px-8 lg:pb-2 lg:pt-7 xl:px-8"
+      : "px-4 py-6 sm:px-6 lg:px-8 lg:py-8 xl:px-8";
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={toggleSidebar}
@@ -1944,17 +1933,19 @@ export default function AppShell({
         onHideToTray={requestHideToTray}
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[880px]:flex-row">
-      {/* 移动端顶栏（<1024 隐藏侧栏，改为菜单） */}
+      {/* 移动端顶栏（<880 隐藏侧栏，改为菜单） */}
       <header className="flex items-center justify-between bg-surface px-4 py-2 min-[880px]:hidden">
         <Link href="/" className="flex min-w-0 items-center gap-2">
-          <img src="/logo.svg" alt="" className="brand-logo h-4 w-auto shrink-0" />
-          <span className="text-[15px] font-medium tracking-[0.08em] text-ink">海晏</span>
+          <img src="/logo.svg" alt="" className="brand-logo h-5 w-auto shrink-0" />
+          <span className="text-lg text-ink">海晏</span>
         </Link>
-        <details className="relative">
+        <details className="mobile-navigation relative" onClick={(event) => {
+          if ((event.target as Element).closest("a")) event.currentTarget.open = false;
+        }}>
           <summary className="cursor-pointer list-none rounded-control border border-line px-3 py-1.5 text-xs text-ink">
             菜单
           </summary>
-          <div className="absolute right-0 z-40 mt-2 w-56 rounded-card border border-line bg-surface p-1.5 shadow-card">
+          <div className="absolute right-0 z-40 mt-2 max-h-[calc(100dvh-72px)] w-56 overflow-y-auto rounded-card border border-line bg-surface p-1.5 shadow-card">
             <Link
               href="/"
               onClick={requestNewChat}
@@ -1974,7 +1965,7 @@ export default function AppShell({
             <Link
               href="/knowledge"
               className={`block rounded-control px-2 py-1.5 text-xs hover:bg-accent-weak ${
-                active === "knowledge" ? "font-medium text-accent" : "text-ink"
+                active === "knowledge" ? "bg-side-active text-ink" : "text-ink"
               }`}
             >
               知识库
@@ -2036,10 +2027,10 @@ export default function AppShell({
         }}
         className={`fixed bottom-0 left-0 top-8 ${
           sidebarOverlay ? "z-50 shadow-card" : "z-30"
-        } hidden overflow-hidden bg-side text-side-ink min-[880px]:flex ${
+        } hidden overflow-hidden shadow-[inset_-1px_0_var(--sidebar-line)] bg-side text-side-ink min-[880px]:flex ${
           resizingSidebar || sidebarOverlay || !sidebarLayoutReady
             ? ""
-            : "transition-[width,opacity] duration-300 ease-out motion-reduce:transition-none"
+            : "transition-opacity duration-150 motion-reduce:transition-none"
         } ${sidebarVisible ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <div
@@ -2052,30 +2043,28 @@ export default function AppShell({
             sidebarVisible ? "translate-x-0 opacity-100" : "-translate-x-4 opacity-0"
           }`}
         >
-        <div className="flex items-center gap-2 px-3 pb-1.5 pt-3">
+        <div className="flex items-center gap-2 px-6 py-4">
           <Link href="/" className="flex min-w-0 items-center gap-2">
-            <img src="/logo.svg" alt="" className="brand-logo h-4 w-auto shrink-0" />
-            <span className="text-[16px] font-medium tracking-[0.08em] text-ink">海晏</span>
+            <img src="/logo.svg" alt="" className="brand-logo h-5 w-auto shrink-0" />
+            <span className="text-lg text-ink">海晏</span>
           </Link>
         </div>
 
-        <div className="space-y-0.5 px-2.5">
+        <nav aria-label="主导航" className="space-y-0.5 px-3">
           <SideRow
             href="/"
             label="新对话"
             icon="chat"
-            active={false}
-            disableHover={isNewChat}
+            active={active === "chat" && isNewChat}
             onClick={requestNewChat}
           />
-          {/* CR-343：仅对话页例外——「对话」项不加重背景 */}
-          <SideRow href="/new" label="工作台" icon="workbench" active={active === "new"} />
+          <SideRow href="/new" label="工作台" icon="workbench" active={["new", "workbench", "law", "product-review", "cross-border", "dpia", "incidents", "remediation", "deliveries", "assets", "audit"].includes(active)} />
           {/* 文档库（CR-364）：独立页面，树状浏览历史对话与项目产出文档 */}
           <SideRow href="/library" label="文档夹" icon="library" active={active === "library"} />
           {/* 知识库（CR-383）：在文档库下新增；云端随账号 / 本地文件夹两种模式 */}
           <SideRow href="/knowledge" label="知识库" icon="knowledge" active={active === "knowledge"} />
           <SideRow href="/plugins" label="拓展坞" icon="plugins" active={active === "plugins"} />
-        </div>
+        </nav>
 
         <div
           ref={restoreSidebarScroll}
@@ -2083,7 +2072,7 @@ export default function AppShell({
             sidebarMemory.scrollTop = event.currentTarget.scrollTop;
             if (contextMenu) setContextMenu(null);
           }}
-          className="sidebar-scroll mt-2 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
+          className="sidebar-scroll mt-4 min-w-0 flex-1 overflow-x-hidden overflow-y-auto border-t border-side-line px-3 pb-2 pt-4"
         >
           <div className="flex items-center justify-between px-1.5">
             <div className="flex items-center gap-1.5 py-0.5 text-[13px] text-side-muted">
@@ -2190,7 +2179,7 @@ export default function AppShell({
                           <span className="truncate">{name}</span>
                           {projectUnread.includes(name.toLocaleLowerCase()) ? (
                             <span
-                              className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-[#3b82f6]"
+                              className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
                               title="未读"
                               aria-label="未读"
                             />
@@ -2206,7 +2195,7 @@ export default function AppShell({
                           aria-label={pinned ? `取消置顶项目 ${name}` : `置顶项目 ${name}`}
                           title={pinned ? "取消置顶" : "置顶"}
                           aria-pressed={pinned}
-                          className={`flex h-6 w-5 shrink-0 items-center justify-center rounded-control text-side-muted transition-all duration-150 hover:bg-side-hover hover:text-side-ink ${
+                          className={`flex h-6 w-5 shrink-0 items-center justify-center rounded-control text-side-muted transition-[color,background-color,opacity,transform] duration-150 hover:bg-side-hover hover:text-side-ink ${
                             pinned
                               ? "opacity-100"
                               : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -2225,12 +2214,12 @@ export default function AppShell({
                 })}
               </div>
             ) : (
-              <p className="px-2.5 py-1 text-[12px] text-side-muted/80">
+              <p className="px-2.5 py-1 text-[12px] text-side-muted">
                 没有项目
               </p>
             )}
           </div>
-          <div className="mt-3 flex items-center justify-between px-1.5">
+          <div className="mt-4 flex items-center justify-between px-2">
             <button
               type="button"
               onClick={() => setRecentOpen((value) => !value)}
@@ -2262,7 +2251,7 @@ export default function AppShell({
                   {visibleRecentSessions.map((session) => renderSessionRow(session))}
                 </div>
               ) : (
-                <p id="sidebar-recent-empty" className="px-2.5 py-1 text-[12px] text-side-muted/80">
+                <p id="sidebar-recent-empty" className="px-2.5 py-1 text-[12px] text-side-muted">
                   无聊天
                 </p>
               )}
@@ -2278,7 +2267,7 @@ export default function AppShell({
                 className="flex w-full items-center gap-1.5 rounded-control px-1.5 py-0.5 text-[13px] text-side-muted transition-colors hover:text-side-ink"
               >
                 <span>归档</span>
-                <span className="font-mono text-[10px]">
+                <span className="font-mono text-xs">
                   {archivedProjectNames.length + archivedSessionItems.length}
                 </span>
                 <svg
@@ -2310,10 +2299,10 @@ export default function AppShell({
                         openSidebarContextMenu(event, "project", name, name)
                       }
                       title="点击取消归档"
-                      className="flex w-full items-center gap-2 rounded-control px-2.5 py-[3px] text-left text-[12px] text-side-ink/70 transition-colors hover:bg-side-hover hover:text-side-ink"
+                      className="flex w-full items-center gap-2 rounded-control px-3 py-1 text-left text-[12px] text-side-ink/70 transition-colors hover:bg-side-hover hover:text-side-ink"
                     >
                       <span className="truncate">{name}</span>
-                      <span className="ml-auto text-[10px] text-side-muted">项目</span>
+                      <span className="ml-auto text-xs text-side-muted">项目</span>
                     </button>
                   ))}
                   {archivedSessionItems.map((session) => {
@@ -2330,10 +2319,10 @@ export default function AppShell({
                         onContextMenu={(event) =>
                           openSidebarContextMenu(event, "session", session.id, title)
                         }
-                        className="flex items-center rounded-control px-2.5 py-[3px] text-[12px] text-side-ink/70 transition-colors hover:bg-side-hover hover:text-side-ink"
+                        className="flex items-center rounded-control px-3 py-1 text-[12px] text-side-ink/70 transition-colors hover:bg-side-hover hover:text-side-ink"
                       >
                         <span className="truncate">{title}</span>
-                        <span className="ml-auto text-[10px] text-side-muted">对话</span>
+                        <span className="ml-auto text-xs text-side-muted">对话</span>
                       </Link>
                     );
                   })}
@@ -2345,7 +2334,7 @@ export default function AppShell({
         </div>
 
         {/* 账号：固定在侧栏左下角——头像 + 账号名称 + 莫比乌斯额度；悬停加深（CR-362/372） */}
-        <div className="flex items-center gap-1 p-1.5">
+        <div className="flex items-center gap-1 border-t border-side-line p-3">
           <div ref={accountMenuRef} className="relative min-w-0 flex-1">
             <button
               type="button"
@@ -2353,12 +2342,12 @@ export default function AppShell({
               aria-haspopup="menu"
               aria-expanded={accountOpen}
               title={user?.email || ""}
-              className={`flex w-full items-center gap-2 rounded-control px-2 py-0.5 text-left transition-colors duration-150 hover:bg-side-hover ${
+              className={`flex w-full items-center gap-2 rounded-control px-2 py-2 text-left transition-colors duration-150 hover:bg-side-hover ${
                 accountOpen ? "bg-side-active" : ""
               }`}
             >
-              <AccountAvatar user={user} displayName={displayName} className="h-5 w-5" />
-              <span className="min-w-0 flex-1 truncate text-[12px] text-side-ink">
+              <AccountAvatar user={user} displayName={displayName} className="h-6 w-6" />
+              <span className="min-w-0 flex-1 truncate text-sm text-side-ink">
                 {displayName}
               </span>
             </button>
@@ -2413,7 +2402,7 @@ export default function AppShell({
 
       <main className="app-main min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div
-          className={`mx-auto w-full ${mainWidthClass} transition-[max-width] duration-300 ease-out motion-reduce:transition-none ${mainPaddingClass}`}
+          className={`mx-auto w-full ${mainWidthClass} ${mainPaddingClass}`}
         >
           {children}
         </div>

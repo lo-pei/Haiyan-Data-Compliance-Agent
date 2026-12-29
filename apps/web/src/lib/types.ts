@@ -63,6 +63,49 @@ export type Evidence = {
   char_end: number;
 };
 
+/** 审查时引用快照中的法规条文（schema: idca-review-citation-v1）。 */
+export type CitationSnapshotLaw = {
+  law_code: string;
+  law_name: string;
+  article_no: string;
+  article_text: string;
+  topic: string;
+  corpus_version: string;
+  effective_date: string;
+  /** known / pending；pending 或日期缺失时不得推定具体施行日期 */
+  effective_date_status: string;
+  source_url: string;
+  /** captured / article_not_indexed / law_code_missing */
+  snapshot_status: string;
+};
+
+export type CitationSnapshotRule = {
+  rule_id: string;
+  rule_name: string;
+  rule_set_version: string;
+  severity: string;
+  category: string;
+  suggestion: string;
+};
+
+export type CitationSnapshotDocument = {
+  document_id: string;
+  filename: string;
+  sha256: string;
+  page_count: number;
+};
+
+export type CitationSnapshot = {
+  schema: string;
+  captured_at: string;
+  rule: CitationSnapshotRule;
+  document: CitationSnapshotDocument;
+  law: CitationSnapshotLaw;
+};
+
+/** 旧审查未保存快照时为空对象 {}，不得用现行语料补位。 */
+export type CitationSnapshotValue = CitationSnapshot | Record<string, never>;
+
 export type Finding = {
   id: string;
   rule_id: string;
@@ -84,7 +127,43 @@ export type Finding = {
   char_start: number;
   char_end: number;
   is_gap: boolean;
+  /** 由本结论生成的整改任务；未转整改时为空串 */
+  remediation_task_id: string;
+  remediation_status: string;
   evidences: Evidence[];
+  /** 法规编码；旧数据为空串 */
+  law_code: string;
+  /** 审查时法条引用快照；旧数据为 {} */
+  citation_snapshot: CitationSnapshotValue;
+};
+
+export type CitationCurrent = {
+  available: boolean;
+  law_code: string;
+  law_name: string;
+  article_no: string;
+  article_text: string;
+  topic: string;
+  corpus_version: string;
+  effective_date: string;
+  source_url: string;
+  message: string;
+};
+
+export type CitationComparisonStatus =
+  | "same"
+  | "changed"
+  | "snapshot_missing"
+  | "current_unavailable";
+
+/** GET /api/v1/reviews/{review_id}/findings/{finding_id}/citation 的 data。 */
+export type CitationComparison = {
+  snapshot: CitationSnapshotValue;
+  current: CitationCurrent;
+  changed: boolean | null;
+  /** 字段名列表，固定顺序：article_text / topic / effective_date / corpus_version / source_url */
+  changes: string[];
+  status: CitationComparisonStatus;
 };
 
 export type ReviewJob = {
@@ -241,6 +320,27 @@ export type ReviewStats = {
   report_exports_by_template: Record<string, number>;
   report_exports_trend: ReportExportTrendPoint[];
   report_export_alert: ReportExportAlert;
+  /** 由审查结论转出的整改任务（source=review） */
+  remediation_total: number;
+  remediation_open: number;
+};
+
+export type ReviewRemediationItem = {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  task_id: string;
+  status: string;
+  result: "created" | "existing" | "skipped";
+  reason: string;
+};
+
+export type ReviewRemediationResult = {
+  requested: number;
+  created: number;
+  existing: number;
+  skipped: number;
+  items: ReviewRemediationItem[];
 };
 
 export type BatchReviewResult = {
@@ -882,6 +982,9 @@ export type LawCorpusDiff = {
   unchanged: number;
   // 删除条文仍被内置规则引用的清单
   removed_references: LawAffectedRule[];
+  // 规则影响核对状态（旧记录可能缺省）：matched / no_match / unmapped
+  affected_rules_status?: "matched" | "no_match" | "unmapped";
+  removed_references_status?: "matched" | "no_match" | "unmapped";
 };
 
 export type LawQaReferenceCheck = {
@@ -897,6 +1000,14 @@ export type LawAffectedRule = {
   article: string;
   severity: string;
   changed_articles: string[];
+  law?: string;
+  law_code?: string;
+  matched_references?: Array<{
+    law_code: string;
+    law: string;
+    article: string;
+    changed_articles: string[];
+  }>;
 };
 
 export type LawCorpusUpdateApproval = {
@@ -1539,6 +1650,8 @@ export type RemediationTask = {
   title: string;
   source: string;
   source_id: string;
+  /** 由审查结论生成时记录风险项 id，可回跳审查详情 */
+  finding_id?: string;
   severity: "high" | "medium" | "low";
   owner_email: string;
   due_at: string | null;

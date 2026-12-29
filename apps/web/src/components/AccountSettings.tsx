@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import AppBackgroundSettings from "@/components/AppBackgroundSettings";
 import { PrivacyPolicyDocument, TermsDocument } from "@/components/LegalDocuments";
 import ModelUsageSettings from "@/components/ModelUsageSettings";
 import {
@@ -105,13 +106,13 @@ function renderAvatar(draft: CropDraft): Promise<string> {
 }
 
 function ThemePreviewSurface({ dark }: { dark: boolean }) {
-  const bg = dark ? "#14181d" : "#f5f7f9";
-  const side = dark ? "#171b20" : "#f7f6f4";
-  const surface = dark ? "#1d232a" : "#ffffff";
-  const line = dark ? "#2c343d" : "#e3e8ee";
-  const ink = dark ? "#e8ecf1" : "#141b24";
-  const muted = dark ? "#6f7b88" : "#a7a29a";
-  const accent = dark ? "#8fb6e8" : "#1b3555";
+  const bg = dark ? "#1c1c1c" : "#ffffff";
+  const side = dark ? "#171717" : "#f7f7f6";
+  const surface = dark ? "#242424" : "#ffffff";
+  const line = dark ? "#383838" : "#e6e6e4";
+  const ink = dark ? "#ececeb" : "#242424";
+  const muted = dark ? "#adadab" : "#999997";
+  const accent = dark ? "#ededec" : "#252525";
   return (
     <div className="flex h-full w-full overflow-hidden" style={{ background: bg }}>
       <div
@@ -132,10 +133,10 @@ function ThemePreviewSurface({ dark }: { dark: boolean }) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center px-[8px]">
         <span
-          className="mb-[7px] whitespace-nowrap text-[6px] font-medium leading-none"
+          className="mb-[7px] whitespace-nowrap text-[6px] leading-none"
           style={{ color: ink }}
         >
-          今天我们要创造什么？
+          海晏合规助手
         </span>
         <div
           className="flex h-[24px] w-[88%] items-center gap-[3px] rounded-[5px] border px-[5px]"
@@ -299,8 +300,12 @@ export default function AccountSettings({
       font_size: uiPrefs.font_size,
       link_open_mode: uiPrefs.link_open_mode,
       tool_content_guard: uiPrefs.tool_content_guard,
+      background_mode: uiPrefs.background_mode ?? "default",
+      background_color: uiPrefs.background_color ?? "#ffffff",
+      background_image: uiPrefs.background_image ?? "",
+      background_dim: uiPrefs.background_dim ?? 55,
       ...patch,
-    };
+    } as UiPreferencesUpdate;
     const optimistic = { ...uiPrefs, ...patch };
     setUiPrefs(optimistic);
     applyUiPreferences(optimistic);
@@ -675,10 +680,10 @@ export default function AccountSettings({
     <section>
       <h2 className={sectionTitle}>账号</h2>
       <div className="border-b border-line pb-5">
-        <div className="text-[15px] font-medium text-ink">头像</div>
+        <div className="text-[15px] text-ink">头像</div>
         <div className="mt-1 text-xs text-ink-muted">显示在侧边栏、账号菜单与报告中</div>
         <div className="mt-3 flex items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-weak text-lg font-medium text-accent">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-weak text-lg text-accent">
             {user?.avatar ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={user.avatar} alt="当前头像" className="h-full w-full object-cover" />
@@ -715,7 +720,7 @@ export default function AccountSettings({
           return (
             <div key={row.label} className="flex flex-col gap-2 py-4">
               <div className="min-w-0">
-                <div className="text-[15px] font-medium text-ink">{row.label}</div>
+                <div className="text-[15px] text-ink">{row.label}</div>
                 <div className="mt-1 text-xs text-ink-muted">{row.desc}</div>
               </div>
               {editing ? (
@@ -772,7 +777,7 @@ export default function AccountSettings({
       <div className="mt-8 rounded-card border border-danger/25 bg-paper/50 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="text-sm font-medium text-ink">删除账号</div>
+            <div className="text-sm text-ink">删除账号</div>
             <div className="mt-1 text-xs leading-relaxed text-ink-muted">
               永久停用当前账号并删除个人资料、对话记录、个人知识库与偏好；组织业务数据按合规要求保留。
             </div>
@@ -852,7 +857,7 @@ export default function AccountSettings({
         <button
           type="submit"
           disabled={passwordBusy}
-          className="h-10 w-full rounded-control bg-accent text-sm text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
+          className="h-10 w-full rounded-control bg-accent text-sm text-on-accent transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
         >
           {passwordBusy ? "提交中…" : "修改密码"}
         </button>
@@ -891,12 +896,12 @@ export default function AccountSettings({
                         }
                       }}
                       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
-                        splashEnabled ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                        splashEnabled ? "bg-accent" : "bg-ink-muted/40"
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
-                          splashEnabled ? "left-[22px]" : "left-0.5"
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                          splashEnabled ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -975,12 +980,12 @@ export default function AccountSettings({
                         }
                       }}
                       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
-                        shutdownEnabled ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                        shutdownEnabled ? "bg-accent" : "bg-ink-muted/40"
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
-                          shutdownEnabled ? "left-[22px]" : "left-0.5"
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                          shutdownEnabled ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -1060,6 +1065,13 @@ export default function AccountSettings({
                   })}
                 </div>
               </div>
+              <div className="py-4">
+                <AppBackgroundSettings
+                  prefs={uiPrefs}
+                  onChange={saveUiPrefs}
+                  saving={uiPrefsSaving}
+                />
+              </div>
               <div className="flex items-center justify-between gap-4 py-4">
                 <div className="min-w-0">
                   <div className="text-sm text-ink">工具内容注入防护</div>
@@ -1076,12 +1088,12 @@ export default function AccountSettings({
                     void saveUiPrefs({ tool_content_guard: !uiPrefs.tool_content_guard })
                   }
                   className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
-                    uiPrefs.tool_content_guard ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+                    uiPrefs.tool_content_guard ? "bg-accent" : "bg-ink-muted/40"
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-all duration-150 ${
-                      uiPrefs.tool_content_guard ? "left-[22px]" : "left-0.5"
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                      uiPrefs.tool_content_guard ? "translate-x-5" : "translate-x-0"
                     }`}
                   />
                 </button>
@@ -1249,7 +1261,7 @@ export default function AccountSettings({
 
   const tabBar = (
     <div className="flex w-full shrink-0 flex-col gap-2 min-[880px]:w-[216px]">
-      <div className="px-2 text-[18px] font-medium tracking-[-0.01em] text-ink">设置</div>
+      <div className="px-2 text-[18px] tracking-[-0.01em] text-ink">设置</div>
       <label className="relative block">
         <span className="sr-only">搜索设置</span>
         <svg
@@ -1295,7 +1307,7 @@ export default function AccountSettings({
                     onClick={() => switchTab(item.id)}
                     className={`whitespace-nowrap rounded-[10px] border px-3 py-2 text-left text-sm transition-colors duration-150 min-[880px]:block min-[880px]:w-full ${
                       active
-                        ? "border-transparent bg-side-active font-medium text-ink"
+                        ? "border-transparent bg-side-active text-ink"
                         : "border-transparent text-ink-muted hover:bg-side-hover hover:text-ink"
                     }`}
                   >
@@ -1333,7 +1345,7 @@ export default function AccountSettings({
         <h1
           className={`${
             modal ? "text-[24px]" : "text-[28px]"
-          } font-medium leading-tight tracking-[-0.015em] text-ink`}
+          } leading-tight tracking-[-0.015em] text-ink`}
         >
           {activeTabMeta?.label}
         </h1>
@@ -1364,7 +1376,7 @@ export default function AccountSettings({
   return (
     <div
       data-account-settings="true"
-      className="-mx-4 -my-6 min-h-[calc(100vh-48px)] bg-surface px-4 py-6 sm:-mx-6 sm:px-6 lg:-mx-8 lg:-my-7 lg:px-8 xl:-mx-12 xl:px-12"
+      className="-mx-4 -my-6 min-h-[calc(100vh-48px)] bg-surface px-4 py-6 sm:-mx-6 sm:px-6 lg:-mx-8 lg:-my-8 lg:px-8 lg:py-8"
     >
       <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-0 min-[880px]:flex-row min-[880px]:gap-10">
         <div className="min-[880px]:sticky min-[880px]:top-0 min-[880px]:self-start min-[880px]:pt-1">

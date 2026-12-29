@@ -12,6 +12,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
 
+from idca.domains.reviews.citations import (
+    NO_SNAPSHOT_NOTE,
+    SNAPSHOT_CAPTURED,
+    citation_article_text,
+    citation_basis,
+    citation_compact_line,
+    citation_meta,
+    citation_missing_reason,
+    citation_snapshot_status,
+    has_citation_snapshot,
+)
 from idca.knowledge.profile import is_coverage_gap
 from idca.platform.models import Review
 
@@ -23,6 +34,44 @@ SEMANTIC_LABEL = {
     "ok": "已启用",
     "failed": "调用失败，已降级为仅规则通道",
 }
+REM_STATUS_LABEL = {
+    "open": "待处理",
+    "in_progress": "处理中",
+    "pending_review": "待复验",
+    "verified": "已复验",
+    "closed": "已关闭",
+}
+
+
+def _rem_due(task) -> str:
+    return task.due_at.strftime("%Y-%m-%d") if task.due_at else "—"
+
+
+def _rem_owner(task) -> str:
+    return task.owner_email or "未指定"
+
+
+def _rem_rows(tasks: list) -> list[tuple[str, str, str, str, str]]:
+    """整改跟踪表：规则、严重度、状态、责任人、期限；Markdown / Word / PDF 共用。"""
+    return [
+        (
+            f"{task.title}",
+            SEVERITY_LABEL.get(task.severity, task.severity),
+            REM_STATUS_LABEL.get(task.status, task.status),
+            _rem_owner(task),
+            _rem_due(task),
+        )
+        for task in tasks
+    ]
+
+
+def _rem_summary(tasks: list) -> str:
+    """一句话汇总：总数、未关闭数与已关闭数。"""
+    if not tasks:
+        return "本次审查暂无由结论生成的整改任务。"
+    open_count = sum(1 for item in tasks if item.status != "closed")
+    closed = sum(1 for item in tasks if item.status == "closed")
+    return f"共转出整改任务 {len(tasks)} 项，未关闭 {open_count} 项，已关闭 {closed} 项。"
 
 TEMPLATES: dict[str, str] = {
     "standard": "标准报告",
@@ -275,23 +324,102 @@ def _summary_sentences(data: dict) -> list[str]:
     ]
 
 
+# --- 审查时法条引用快照 ---
+# 报告只读 finding.citation_snapshot；旧数据无快照时回退原 law/article 并明确提示，
+# 绝不回查现行 LawArticle 冒充审查时的依据。
+
+
+def _old_snapshot_note() -> str:
+    return (
+        f"{NO_SNAPSHOT_NOTE}：以上依据来自规则记录，"
+        "未与审查时法规语料比对，不代表现行法条内容。"
+    )
+
+
+def _markdown_citation(finding) -> list[str]:
+    """Markdown 风险项内的快照块：依据行已在调用方输出，这里补版本信息与条文原文。"""
+    if not has_citation_snapshot(finding):
+        return [f"- {_old_snapshot_note()}"]
+    lines = [f"- 审查时法条快照：{citation_basis(finding)}"]
+    if citation_snapshot_status(finding) != SNAPSHOT_CAPTURED:
+        lines.append(f"- {citation_missing_reason(finding)}")
+        return lines
+    lines.append(f"- 快照信息：{citation_meta(finding)}")
+    text = citation_article_text(finding)
+    if not text:
+        lines.append(f"- {citation_missing_reason(finding)}")
+        return lines
+    lines += ["", "审查时条文原文：", ""]
+    lines += [f"> {line}" if line.strip() else ">" for line in text.splitlines()]
+    return lines
+
+
+def _docx_citation(document, finding) -> None:
+    if not has_citation_snapshot(finding):
+        document.add_paragraph(_old_snapshot_note())
+        return
+    document.add_paragraph(f"审查时法条快照：{citation_basis(finding)}")
+    if citation_snapshot_status(finding) != SNAPSHOT_CAPTURED:
+        document.add_paragraph(citation_missing_reason(finding))
+        return
+    document.add_paragraph(f"快照信息：{citation_meta(finding)}")
+    text = citation_article_text(finding)
+    if text:
+        document.add_paragraph(f"审查时条文原文：{text}")
+    else:
+        document.add_paragraph(citation_missing_reason(finding))
+
+
+def _pdf_citation(pdf, finding) -> None:
+    if not has_citation_snapshot(finding):
+        _pdf_text(pdf, _old_snapshot_note(), size=8)
+        return
+    _pdf_text(pdf, f"审查时法条快照：{citation_basis(finding)}", size=8)
+    if citation_snapshot_status(finding) != SNAPSHOT_CAPTURED:
+        _pdf_text(pdf, citation_missing_reason(finding), size=8)
+        return
+    _pdf_text(pdf, f"快照信息：{citation_meta(finding)}", size=8)
+    text = citation_article_text(finding)
+    if text:
+        _pdf_text(pdf, f"审查时条文原文：{text}", size=8)
+    else:
+        _pdf_text(pdf, citation_missing_reason(finding), size=8)
+
+
 def build_markdown(
     review: Review,
     *,
     template: str = "standard",
     branding: ReportBranding | None = None,
+    remediation_tasks: list | None = None,
 ) -> str:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
+    tasks = remediation_tasks or []
     if template == "executive":
-        return _markdown_executive(review, brand)
+        return _markdown_executive(review, brand, tasks)
     if template == "audit":
-        return _markdown_audit(review, brand)
-    return _markdown_standard(review, brand)
+        return _markdown_audit(review, brand, tasks)
+    return _markdown_standard(review, brand, tasks)
 
 
-def _markdown_standard(review: Review, brand: ReportBranding) -> str:
+def _markdown_remediation(tasks: list, index: str) -> list[str]:
+    lines = [f"## {index}、整改跟踪", "", _rem_summary(tasks), ""]
+    if tasks:
+        lines += [
+            "| 规则 | 严重度 | 状态 | 责任人 | 期限 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for title, severity, status, owner, due in _rem_rows(tasks):
+            lines.append(f"| {title} | {severity} | {status} | {owner} | {due} |")
+        lines.append("")
+    return lines
+
+
+def _markdown_standard(
+    review: Review, brand: ReportBranding, tasks: list
+) -> str:
     data = summarize(review)
     evidence, gaps = split_findings(review)
     lines = [
@@ -326,7 +454,7 @@ def _markdown_standard(review: Review, brand: ReportBranding) -> str:
         lines.append("")
         lines.append(f"- 严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}")
         lines.append(f"- 分类：{finding.category}")
-        lines.append(f"- 依据：{finding.law} {finding.article}")
+        lines.append(f"- 依据：{citation_basis(finding)}")
         lines.append(f"- 规则编号：{finding.rule_id}")
         lines.append(f"- 判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}")
         if finding.conflict:
@@ -336,6 +464,7 @@ def _markdown_standard(review: Review, brand: ReportBranding) -> str:
             lines.append(f"- 语义判断：{finding.semantic_reason}")
         if finding.decision_note:
             lines.append(f"- 复核意见：{finding.decision_note}")
+        lines += _markdown_citation(finding)
         quote = finding.evidences[0].quote if finding.evidences else ""
         if quote:
             lines.append("")
@@ -371,6 +500,10 @@ def _markdown_standard(review: Review, brand: ReportBranding) -> str:
         lines.append("")
         note_index = "五"
 
+    rem_index = note_index
+    lines += _markdown_remediation(tasks, rem_index)
+    note_index = {"四": "五", "五": "六"}.get(note_index, "六")
+
     lines += [
         f"## {note_index}、说明",
         "",
@@ -383,7 +516,9 @@ def _markdown_standard(review: Review, brand: ReportBranding) -> str:
     return "\n".join(lines)
 
 
-def _markdown_executive(review: Review, brand: ReportBranding) -> str:
+def _markdown_executive(
+    review: Review, brand: ReportBranding, tasks: list
+) -> str:
     data = summarize(review)
     evidence, _ = split_findings(review)
     high = [item for item in evidence if item.severity == "high"]
@@ -417,11 +552,16 @@ def _markdown_executive(review: Review, brand: ReportBranding) -> str:
         for index, finding in enumerate(high, start=1):
             lines.append(
                 f"| {index} | {finding.rule_id} {finding.rule_name} | {finding.category} | "
-                f"{finding.law} {finding.article} | "
+                f"{citation_basis(finding)} | "
                 f"{STATUS_LABEL.get(finding.status, finding.status)} |"
             )
     else:
         lines.append("本次审查没有高风险结论。")
+
+    if high:
+        # 管理层摘要同样保留审查时法条快照：逐条紧凑展示，旧数据明确提示未保存
+        lines += ["", "**审查时法条快照**", ""]
+        lines += [f"- {citation_compact_line(finding)}" for finding in high]
 
     lines += ["", "## 四、优先整改建议", ""]
     if high:
@@ -430,9 +570,10 @@ def _markdown_executive(review: Review, brand: ReportBranding) -> str:
     else:
         lines.append("无需优先整改的高风险项，按常规节奏处理中低风险即可。")
 
+    lines += _markdown_remediation(tasks, "五")
     lines += [
         "",
-        "## 五、说明",
+        "## 六、说明",
         "",
         "本摘要由规则引擎自动生成，完整证据与逐条依据见标准报告或监管举证报告。",
         "",
@@ -442,7 +583,9 @@ def _markdown_executive(review: Review, brand: ReportBranding) -> str:
     return "\n".join(lines)
 
 
-def _markdown_audit(review: Review, brand: ReportBranding) -> str:
+def _markdown_audit(
+    review: Review, brand: ReportBranding, tasks: list
+) -> str:
     data = summarize(review)
     evidence, gaps = split_findings(review)
     lines = [
@@ -470,7 +613,7 @@ def _markdown_audit(review: Review, brand: ReportBranding) -> str:
             f"- 规则编号：{finding.rule_id}",
             f"- 严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}",
             f"- 分类：{finding.category}",
-            f"- 法条依据：{finding.law} {finding.article}",
+            f"- 法条依据：{citation_basis(finding)}",
             f"- 判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}",
             f"- 复核状态：{STATUS_LABEL.get(finding.status, finding.status)}",
         ]
@@ -480,6 +623,7 @@ def _markdown_audit(review: Review, brand: ReportBranding) -> str:
             lines.append(f"- 复核人：{finding.decided_by}")
         if finding.conflict:
             lines.append("- 通道冲突：规则与语义结论不一致，已交人工判断")
+        lines += _markdown_citation(finding)
         quote = finding.evidences[0].quote if finding.evidences else ""
         if quote:
             lines += ["", "原文引用：", ""]
@@ -507,8 +651,11 @@ def _markdown_audit(review: Review, brand: ReportBranding) -> str:
             )
         lines.append("")
 
+    rem_index = "五" if gaps else "四"
+    lines += _markdown_remediation(tasks, rem_index)
+    trace_index = "六" if gaps else "五"
     lines += [
-        "## 五、追溯与声明",
+        f"## {trace_index}、追溯与声明",
         "",
         f"- 审查编号：{review.id}",
         f"- 规则集版本：{review.rule_set_version}",
@@ -528,16 +675,18 @@ def build_docx(
     template: str = "standard",
     branding: ReportBranding | None = None,
     layout: str = "classic",
+    remediation_tasks: list | None = None,
 ) -> bytes:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
     style = word_layout(layout)
+    tasks = remediation_tasks or []
     if template == "executive":
-        return _docx_executive(review, brand, style)
+        return _docx_executive(review, brand, style, tasks)
     if template == "audit":
-        return _docx_audit(review, brand, style)
-    return _docx_standard(review, brand, style)
+        return _docx_audit(review, brand, style, tasks)
+    return _docx_standard(review, brand, style, tasks)
 
 
 def add_docx_page_footer(paragraph, brand: ReportBranding) -> None:
@@ -620,8 +769,32 @@ def _docx_footer(document, brand: ReportBranding) -> None:
     document.add_paragraph(brand.footer)
 
 
+def _docx_remediation(document, tasks: list, index: str) -> None:
+    document.add_heading(f"{index}、整改跟踪", level=2)
+    document.add_paragraph(_rem_summary(tasks))
+    if not tasks:
+        return
+    table = document.add_table(rows=1, cols=5)
+    for cell, text in zip(
+        table.rows[0].cells,
+        ("规则", "严重度", "状态", "责任人", "期限"),
+        strict=False,
+    ):
+        cell.text = text
+    for title, severity, status, owner, due in _rem_rows(tasks):
+        row = table.add_row().cells
+        row[0].text = title
+        row[1].text = severity
+        row[2].text = status
+        row[3].text = owner
+        row[4].text = due
+
+
 def _docx_standard(
-    review: Review, brand: ReportBranding, layout: WordLayout | None = None
+    review: Review,
+    brand: ReportBranding,
+    layout: WordLayout | None = None,
+    tasks: list | None = None,
 ) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
@@ -661,7 +834,8 @@ def _docx_standard(
             f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
             f"状态：{STATUS_LABEL.get(finding.status, finding.status)}"
         )
-        document.add_paragraph(f"依据：{finding.law} {finding.article}（{finding.rule_id}）")
+        document.add_paragraph(f"依据：{citation_basis(finding)}（{finding.rule_id}）")
+        _docx_citation(document, finding)
         if finding.conflict:
             document.add_paragraph("通道冲突：规则与语义结论不一致，需人工判断。")
         if finding.semantic_reason:
@@ -687,7 +861,9 @@ def _docx_standard(
                 style="List Bullet",
             )
 
-    document.add_heading("五、说明" if gaps else "四、说明", level=2)
+    _docx_remediation(document, tasks or [], "五" if gaps else "四")
+
+    document.add_heading("六、说明" if gaps else "五、说明", level=2)
     document.add_paragraph(
         "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。"
         "未命中的条款不代表不存在风险；人工复核结论以复核状态为准。"
@@ -700,7 +876,10 @@ def _docx_standard(
 
 
 def _docx_executive(
-    review: Review, brand: ReportBranding, layout: WordLayout | None = None
+    review: Review,
+    brand: ReportBranding,
+    layout: WordLayout | None = None,
+    tasks: list | None = None,
 ) -> bytes:
     data = summarize(review)
     evidence, _ = split_findings(review)
@@ -733,12 +912,17 @@ def _docx_executive(
         for finding in high:
             document.add_paragraph(
                 f"{finding.rule_id} {finding.rule_name}（{finding.category}）："
-                f"{finding.law} {finding.article}，"
+                f"{citation_basis(finding)}，"
                 f"{STATUS_LABEL.get(finding.status, finding.status)}",
                 style="List Bullet",
             )
     else:
         document.add_paragraph("本次审查没有高风险结论。")
+
+    if high:
+        document.add_paragraph("审查时法条快照：")
+        for finding in high:
+            document.add_paragraph(citation_compact_line(finding), style="List Bullet")
 
     document.add_heading("四、优先整改建议", level=2)
     for finding in high:
@@ -746,7 +930,9 @@ def _docx_executive(
     if not high:
         document.add_paragraph("无需优先整改的高风险项。")
 
-    document.add_heading("五、说明", level=2)
+    _docx_remediation(document, tasks or [], "五")
+
+    document.add_heading("六、说明", level=2)
     document.add_paragraph("本摘要由规则引擎自动生成，完整证据见标准报告或监管举证报告。")
     _docx_footer(document, brand)
 
@@ -756,7 +942,10 @@ def _docx_executive(
 
 
 def _docx_audit(
-    review: Review, brand: ReportBranding, layout: WordLayout | None = None
+    review: Review,
+    brand: ReportBranding,
+    layout: WordLayout | None = None,
+    tasks: list | None = None,
 ) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
@@ -791,7 +980,8 @@ def _docx_audit(
             f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
             f"分类：{finding.category}"
         )
-        document.add_paragraph(f"法条依据：{finding.law} {finding.article}")
+        document.add_paragraph(f"法条依据：{citation_basis(finding)}")
+        _docx_citation(document, finding)
         document.add_paragraph(
             f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
             f"复核状态：{STATUS_LABEL.get(finding.status, finding.status)}"
@@ -816,7 +1006,9 @@ def _docx_audit(
                 style="List Bullet",
             )
 
-    document.add_heading("五、追溯与声明", level=2)
+    _docx_remediation(document, tasks or [], "五" if gaps else "四")
+
+    document.add_heading("六、追溯与声明" if gaps else "五、追溯与声明", level=2)
     document.add_paragraph(
         f"审查编号：{review.id}；规则集版本：{review.rule_set_version}；"
         f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}。"
@@ -837,15 +1029,17 @@ def build_pdf(
     *,
     template: str = "standard",
     branding: ReportBranding | None = None,
+    remediation_tasks: list | None = None,
 ) -> bytes:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
+    tasks = remediation_tasks or []
     if template == "executive":
-        return _pdf_executive(review, brand)
+        return _pdf_executive(review, brand, tasks)
     if template == "audit":
-        return _pdf_audit(review, brand)
-    return _pdf_standard(review, brand)
+        return _pdf_audit(review, brand, tasks)
+    return _pdf_standard(review, brand, tasks)
 
 
 def _pdf_new(review: Review, brand: ReportBranding, *, title: str | None = None):
@@ -920,7 +1114,24 @@ def _pdf_gap_section(pdf, review: Review, data: dict, gaps: list) -> str:
     return "五"
 
 
-def _pdf_standard(review: Review, brand: ReportBranding) -> bytes:
+def _pdf_remediation(pdf, tasks: list, index: str) -> None:
+    _pdf_heading(pdf, f"{index}、整改跟踪")
+    _pdf_text(pdf, _rem_summary(tasks))
+    if not tasks:
+        return
+    pdf.set_font("cjk", size=8)
+    with pdf.table(col_widths=(4, 1, 2, 2, 2), first_row_as_headings=False) as table:
+        header = table.row()
+        for cell in ("规则", "严重度", "状态", "责任人", "期限"):
+            header.cell(cell)
+        for row_data in _rem_rows(tasks):
+            row = table.row()
+            for cell in row_data:
+                row.cell(cell)
+    pdf.ln(2)
+
+
+def _pdf_standard(review: Review, brand: ReportBranding, tasks: list) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
     pdf = _pdf_new(review, brand)
@@ -952,7 +1163,8 @@ def _pdf_standard(review: Review, brand: ReportBranding) -> bytes:
             f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
             f"复核状态：{STATUS_LABEL.get(finding.status, finding.status)}",
         )
-        _pdf_text(pdf, f"依据：{finding.law} {finding.article}（{finding.rule_id}）")
+        _pdf_text(pdf, f"依据：{citation_basis(finding)}（{finding.rule_id}）")
+        _pdf_citation(pdf, finding)
         if finding.conflict:
             _pdf_text(pdf, "通道冲突：规则与语义结论不一致，需人工判断。")
         if finding.semantic_reason:
@@ -968,6 +1180,9 @@ def _pdf_standard(review: Review, brand: ReportBranding) -> bytes:
     if gaps:
         note_index = _pdf_gap_section(pdf, review, data, gaps)
 
+    _pdf_remediation(pdf, tasks, note_index)
+    note_index = {"四": "五", "五": "六"}.get(note_index, "六")
+
     _pdf_heading(pdf, f"{note_index}、说明")
     _pdf_text(
         pdf,
@@ -979,7 +1194,7 @@ def _pdf_standard(review: Review, brand: ReportBranding) -> bytes:
     return bytes(pdf.output())
 
 
-def _pdf_executive(review: Review, brand: ReportBranding) -> bytes:
+def _pdf_executive(review: Review, brand: ReportBranding, tasks: list) -> bytes:
     data = summarize(review)
     evidence, _ = split_findings(review)
     high = [item for item in evidence if item.severity == "high"]
@@ -1018,11 +1233,16 @@ def _pdf_executive(review: Review, brand: ReportBranding) -> bytes:
                 row.cell(str(index))
                 row.cell(f"{finding.rule_id} {finding.rule_name}")
                 row.cell(finding.category)
-                row.cell(f"{finding.law} {finding.article}")
+                row.cell(citation_basis(finding))
                 row.cell(STATUS_LABEL.get(finding.status, finding.status))
         pdf.ln(2)
     else:
         _pdf_text(pdf, "本次审查没有高风险结论。")
+
+    if high:
+        _pdf_text(pdf, "审查时法条快照：", size=8)
+        for finding in high:
+            _pdf_text(pdf, f"· {citation_compact_line(finding)}", size=8)
 
     _pdf_heading(pdf, "四、优先整改建议")
     if high:
@@ -1031,14 +1251,16 @@ def _pdf_executive(review: Review, brand: ReportBranding) -> bytes:
     else:
         _pdf_text(pdf, "无需优先整改的高风险项，按常规节奏处理中低风险即可。")
 
-    _pdf_heading(pdf, "五、说明")
+    _pdf_remediation(pdf, tasks, "五")
+
+    _pdf_heading(pdf, "六、说明")
     _pdf_text(pdf, "本摘要由规则引擎自动生成，完整证据与逐条依据见标准报告或监管举证报告。")
     _pdf_text(pdf, brand.footer)
 
     return bytes(pdf.output())
 
 
-def _pdf_audit(review: Review, brand: ReportBranding) -> bytes:
+def _pdf_audit(review: Review, brand: ReportBranding, tasks: list) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
     title = f"{brand.title}（监管举证）"
@@ -1065,7 +1287,8 @@ def _pdf_audit(review: Review, brand: ReportBranding) -> bytes:
             f"严重度：{SEVERITY_LABEL.get(finding.severity, finding.severity)}　"
             f"分类：{finding.category}",
         )
-        _pdf_text(pdf, f"法条依据：{finding.law} {finding.article}")
+        _pdf_text(pdf, f"法条依据：{citation_basis(finding)}")
+        _pdf_citation(pdf, finding)
         _pdf_text(
             pdf,
             f"判定来源：{SOURCE_LABEL.get(finding.source, finding.source)}　"
@@ -1085,7 +1308,9 @@ def _pdf_audit(review: Review, brand: ReportBranding) -> bytes:
     if gaps:
         _pdf_gap_section(pdf, review, data, gaps)
 
-    _pdf_heading(pdf, "五、追溯与声明")
+    _pdf_remediation(pdf, tasks, "五" if gaps else "四")
+
+    _pdf_heading(pdf, "六、追溯与声明" if gaps else "五、追溯与声明")
     _pdf_text(
         pdf,
         f"审查编号：{review.id}；规则集版本：{review.rule_set_version}；"

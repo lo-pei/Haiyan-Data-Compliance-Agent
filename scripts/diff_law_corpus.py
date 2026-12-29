@@ -43,7 +43,30 @@ def _print_diff(preview: dict) -> None:
                 f"（{rule['article']}；命中 {', '.join(rule['changed_articles'])}）"
             )
     else:
-        print("影响规则：无（变更条文未被内置规则引用，或非《个人信息保护法》）")
+        status = preview.get("affected_rules_status") or diff.get("affected_rules_status")
+        if status == "unmapped":
+            print("影响规则：暂未建立该法规的规则映射，不能据此视为零影响。")
+        elif status == "no_match":
+            print("影响规则：已核对，无关联规则。")
+        else:
+            print("影响规则：无（旧记录未记录核对状态）。")
+    unresolved = preview.get("unresolved_rules") or []
+    if unresolved:
+        print(f"待核对规则引用 {len(unresolved)} 条（未归到任何法规）：")
+        for entry in unresolved:
+            refs = "、".join(
+                f"{item.get('law_code') or item.get('law') or '未知'}·{item.get('article') or '?'}"
+                for item in entry.get("unresolved_references", [])
+            )
+            print(f"  - {entry['rule_id']} {entry['name']}（{refs}）")
+    removed_rules = diff.get("removed_references") or []
+    if removed_rules:
+        print(f"删除条文仍被规则引用 {len(removed_rules)} 条：")
+        for rule in removed_rules:
+            print(
+                f"  - {rule['rule_id']} {rule['name']}"
+                f"（命中 {', '.join(rule.get('changed_articles', []))}）"
+            )
 
 
 async def _diff(path: Path, submit: bool, note: str) -> None:

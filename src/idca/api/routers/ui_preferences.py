@@ -1,10 +1,11 @@
 """个人设置中心偏好（CR-384）：主题 / 字号 / 链接打开方式 / 工具内容注入防护。"""
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from idca.api.deps import CurrentUser, SessionDep, audit_context
 from idca.api.schemas import ApiResponse
@@ -27,6 +28,33 @@ class UiPreferencesUpdate(BaseModel):
     font_size: Literal["sm", "md", "lg", "xl", "xxl"]
     link_open_mode: Literal["same", "new_tab"]
     tool_content_guard: bool = True
+    # 背景板（CR-20261225-465）：默认跟随主题；纯色用 #RRGGBB；图片为压缩后的 data URL。
+    background_mode: Literal["default", "color", "image"] = "default"
+    background_color: str = "#f5f7f9"
+    background_image: str = ""
+    background_dim: int = Field(default=55, ge=0, le=90)
+
+    @field_validator("background_color")
+    @classmethod
+    def _normalize_background_color(cls, value: str) -> str:
+        color = (value or "").strip().lower()
+        if not re.fullmatch(r"#[0-9a-f]{6}", color):
+            raise ValueError("背景颜色须为 #RRGGBB 格式")
+        return color
+
+    @field_validator("background_image")
+    @classmethod
+    def _validate_background_image(cls, value: str) -> str:
+        image = (value or "").strip()
+        if not image:
+            return ""
+        if len(image) > 2_000_000:
+            raise ValueError("背景图片过大（请压缩至 2MB 以内）")
+        if not re.match(
+            r"^data:image/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$", image
+        ):
+            raise ValueError("背景图片仅支持 PNG / JPG / WebP / GIF 的 data URL")
+        return image
 
 
 class UiPreferencesRead(UiPreferencesUpdate):
@@ -65,6 +93,10 @@ async def update_ui_preferences_endpoint(
         font_size=payload.font_size,
         link_open_mode=payload.link_open_mode,
         tool_content_guard=payload.tool_content_guard,
+        background_mode=payload.background_mode,
+        background_color=payload.background_color,
+        background_image=payload.background_image,
+        background_dim=payload.background_dim,
     )
     await record_audit(
         session,
@@ -79,6 +111,10 @@ async def update_ui_preferences_endpoint(
             "font_size": row.font_size,
             "link_open_mode": row.link_open_mode,
             "tool_content_guard": bool(row.tool_content_guard),
+            "background_mode": row.background_mode,
+            "background_color": row.background_color,
+            "background_has_image": bool(row.background_image),
+            "background_dim": int(row.background_dim),
         },
     )
     return ApiResponse(

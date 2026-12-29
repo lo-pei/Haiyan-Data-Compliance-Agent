@@ -326,15 +326,27 @@ export default function LawBody({
         }
         return (
           <div key={`plain-${index}`} id={domId} data-law-unit-index={index} className="law-plain scroll-mt-4">
-            {unit.paragraphs.map((paragraph, pIndex) => (
-              <p
-                key={`plain-${index}-p-${pIndex}`}
-                className="law-plain-paragraph my-3 text-[16px] leading-[2] text-ink first:mt-0 last:mb-0"
-                style={{ fontFamily: FANGSONG, textIndent: "2em", textAlign: "justify" }}
-              >
-                {paragraph}
-              </p>
-            ))}
+            {unit.paragraphs.map((paragraph, pIndex) => {
+              const text = paragraph.trim();
+              const isPromulgation =
+                text.startsWith("（") &&
+                text.endsWith("）") &&
+                /通过|公布|修正|修订|批准|施行|废止/.test(text);
+              return (
+                <p
+                  key={`plain-${index}-p-${pIndex}`}
+                  data-law-promulgation={isPromulgation ? "true" : undefined}
+                  className={
+                    isPromulgation
+                      ? "law-promulgation mb-5 break-words text-[16px] leading-[2] text-ink"
+                      : "law-plain-paragraph my-3 text-[16px] leading-[2] text-ink first:mt-0 last:mb-0"
+                  }
+                  style={{ fontFamily: FANGSONG, textIndent: "2em", textAlign: "justify" }}
+                >
+                  {paragraph}
+                </p>
+              );
+            })}
           </div>
         );
       })}

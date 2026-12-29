@@ -6,6 +6,7 @@ rules:
     category: 安全与留存
     severity: medium
     law: 中华人民共和国数据安全法
+    law_code: DSL
     article: 第二十七条
     suggestion: 明确数据安全负责人与管理机构，并说明其职责与联系方式。
     detect:
@@ -18,6 +19,7 @@ rules:
     category: 安全与留存
     severity: high
     law: 中华人民共和国数据安全法
+    law_code: DSL
     article: 第二十九条
     suggestion: 发生数据安全事件时立即处置，并按规定向主管部门报告、告知可能受影响的用户。
     detect:
@@ -30,6 +32,7 @@ rules:
     category: 安全与留存
     severity: medium
     law: 中华人民共和国数据安全法
+    law_code: DSL
     article: 第三十条
     suggestion: 定期对重要数据处理活动开展风险评估，并向主管部门提交风险评估报告。
     detect:
@@ -42,6 +45,7 @@ rules:
     category: 共享与委托
     severity: medium
     law: 中华人民共和国数据安全法
+    law_code: DSL
     article: 第三十三条
     suggestion: 数据交易中介服务应要求交易双方说明数据来源、审核双方身份，并留存审核与交易记录。
     detect:

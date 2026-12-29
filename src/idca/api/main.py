@@ -45,7 +45,7 @@ from idca.domains.open_api.version import version_headers
 from idca.domains.reviews.retention_worker import ReviewRetentionWorker
 from idca.domains.reviews.worker import ReviewWorker
 from idca.platform.config import DEV_JWT_SECRET, get_settings
-from idca.platform.db import get_session_factory, require_schema
+from idca.platform.db import get_session_factory, require_schema, warn_if_rls_bypassed
 from idca.platform.errors import AppError, app_error_handler
 from idca.platform.responses import UTF8JSONResponse
 
@@ -56,6 +56,8 @@ async def lifespan(app: FastAPI):
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     # 库未迁移时在启动阶段就报出可读原因，避免后续查询抛方言相关的「表不存在」
     await require_schema()
+    # PostgreSQL 下超级用户 / BYPASSRLS 连接会绕过行级安全，启动即告警（CR-20261227-002）
+    await warn_if_rls_bypassed()
     async with get_session_factory()() as session:
         # 预置角色权限随版本升级同步到已存在的租户
         await AuthService(session).sync_role_presets()

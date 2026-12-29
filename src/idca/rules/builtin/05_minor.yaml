@@ -8,6 +8,7 @@ rules:
     category: 未成年人保护
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第三十一条
     suggestion: 明确不满十四周岁未成年人信息的处理规则，并取得监护人单独同意。
     semantic: 涉及不满十四周岁未成年人时，文档是否明确将取得监护人同意？
@@ -22,6 +23,7 @@ rules:
     category: 未成年人保护
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第三十一条
     suggestion: 针对不满十四周岁未成年人制定专门的个人信息处理规则。
     detect:

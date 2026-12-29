@@ -73,7 +73,7 @@ function BackIcon() {
 
 function CaseSearch({ value, onChange, ariaLabel = "搜索案例" }: { value: string; onChange: (value: string) => void; ariaLabel?: string }) {
   return (
-    <div className="flex h-10 w-full items-center gap-2.5 rounded-[10px] bg-surface px-3 text-ink shadow-[0_1px_2px_rgba(20,27,36,0.06),0_8px_22px_rgba(20,27,36,0.06)]">
+    <div className="law-search-box flex h-10 w-full items-center gap-2 rounded-control border border-line bg-surface px-3 text-ink shadow-card">
       <span className="text-ink-muted"><SearchIcon /></span>
       <input
         value={value}

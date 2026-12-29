@@ -21,11 +21,51 @@ export function resolveTheme(mode: UiPreferencesUpdate["theme_mode"]): "light" |
   return "light";
 }
 
+export const DEFAULT_BACKGROUND = {
+  background_mode: "default" as const,
+  background_color: "#ffffff",
+  background_image: "",
+  background_dim: 55,
+};
+
+type BackgroundPrefs = Partial<
+  Pick<
+    UiPreferencesUpdate,
+    "background_mode" | "background_color" | "background_image" | "background_dim"
+  >
+>;
+
+/** 应用背景板 CSS 变量：主内容区底色 / 图片 / 图片遮罩（侧栏与顶栏保持中性色）。 */
+export function applyBackgroundPreferences(prefs: BackgroundPrefs): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const mode = prefs.background_mode ?? DEFAULT_BACKGROUND.background_mode;
+  const color = prefs.background_color || DEFAULT_BACKGROUND.background_color;
+  const image = prefs.background_image || "";
+  const dim = Number.isFinite(prefs.background_dim)
+    ? Number(prefs.background_dim)
+    : DEFAULT_BACKGROUND.background_dim;
+  root.dataset.appBg = mode;
+  root.style.setProperty(
+    "--app-bg-color",
+    mode === "color" ? color : "var(--paper)",
+  );
+  root.style.setProperty(
+    "--app-bg-image",
+    mode === "image" && image ? `url("${image.replace(/"/g, "%22")}")` : "none",
+  );
+  root.style.setProperty(
+    "--app-bg-dim",
+    mode === "image" ? String(Math.min(0.9, Math.max(0, dim / 100))) : "0",
+  );
+}
+
 export function applyUiPreferences(
   prefs: Pick<
     UiPreferencesUpdate,
     "theme_mode" | "theme_accent" | "font_size" | "link_open_mode" | "tool_content_guard"
-  >,
+  > &
+    BackgroundPrefs,
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -36,6 +76,7 @@ export function applyUiPreferences(
     "--chat-font-size",
     FONT_SIZE_PX[prefs.font_size] ?? "clamp(12px, 0.9vw, 13px)",
   );
+  applyBackgroundPreferences(prefs);
   try {
     window.localStorage.setItem(UI_PREFS_CACHE_KEY, JSON.stringify(prefs));
   } catch {
@@ -65,5 +106,9 @@ export function applyCachedUiPreferences(): void {
     font_size: cached.font_size ?? "md",
     link_open_mode: cached.link_open_mode ?? "same",
     tool_content_guard: cached.tool_content_guard ?? true,
+    background_mode: cached.background_mode ?? "default",
+    background_color: cached.background_color ?? "#ffffff",
+    background_image: cached.background_image ?? "",
+    background_dim: cached.background_dim ?? 55,
   });
 }

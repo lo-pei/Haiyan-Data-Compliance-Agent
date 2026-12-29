@@ -7,6 +7,7 @@ rules:
     category: 数据跨境
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第三十九条
     suggestion: 告知境外接收方名称、联系方式、处理目的与方式，并取得个人的单独同意。
     detect:
@@ -26,6 +27,7 @@ rules:
     category: 数据跨境
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第三十八条
     suggestion: 说明所采用的安全评估、个人信息保护认证或标准合同等合法路径。
     semantic: 涉及数据出境时，文档是否说明所采用的安全评估、认证或标准合同等合法路径？
@@ -40,6 +42,7 @@ rules:
     category: 数据跨境
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第三十八条
     suggestion: 列明境外接收方名称、所在国家或地区、联系方式与处理目的。
     detect:
@@ -52,6 +55,7 @@ rules:
     category: 数据跨境
     severity: high
     law: 中华人民共和国数据安全法
+    law_code: DSL
     article: 第三十六条
     suggestion: 非经中华人民共和国主管机关批准，不得向外国司法或者执法机构提供境内存储的数据。
     detect:
@@ -66,6 +70,7 @@ rules:
     category: 数据跨境
     severity: high
     law: 网络数据安全管理条例
+    law_code: NDSR
     article: 第二十四条
     suggestion: 向境外提供重要数据前，应按规定申报数据出境安全评估；未通过评估不得提供。
     detect:
@@ -80,6 +85,7 @@ rules:
     category: 数据跨境
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第四十条
     suggestion: 关键信息基础设施运营者与达到规定数量的处理者应将境内收集的个人信息存储在境内；确需出境的应通过安全评估。
     detect:
@@ -94,6 +100,7 @@ rules:
     category: 数据跨境
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第三十六条
     suggestion: 国家机关处理的个人信息应当在境内存储；确需向境外提供的，应当进行安全评估。
     detect:

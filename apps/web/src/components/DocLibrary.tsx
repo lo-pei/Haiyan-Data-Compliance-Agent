@@ -312,7 +312,7 @@ export default function DocLibrary() {
                 setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))
               }
               aria-expanded={open}
-              className="flex w-full items-center gap-1.5 rounded-control py-1.5 pr-2 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center min-h-9 gap-2 rounded-control py-2 pr-3 text-left text-sm text-ink transition-colors duration-150 hover:bg-accent-weak"
               style={{ paddingLeft: 6 + depth * 16 }}
             >
               <svg
@@ -362,7 +362,7 @@ export default function DocLibrary() {
           key={node.id}
           type="button"
           onClick={node.onOpen}
-          className="flex w-full items-center gap-1.5 rounded-control py-1.5 pr-2 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+          className="flex w-full items-center min-h-9 gap-2 rounded-control py-2 pr-3 text-left text-sm text-ink transition-colors duration-150 hover:bg-accent-weak"
           style={{ paddingLeft: 6 + depth * 16 + 18 }}
         >
           <DocTypeIcon kind={node.kind ?? "other"} color={colorOf(node.kind)} />
@@ -372,7 +372,7 @@ export default function DocLibrary() {
     });
 
   return (
-    <div className="mx-auto w-full max-w-[860px]">
+    <div className="mx-auto w-full max-w-[1180px]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
         <h1 className="font-serif text-2xl text-ink">文档夹</h1>
@@ -406,8 +406,8 @@ export default function DocLibrary() {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           aria-label="筛选文档夹"
-          placeholder="筛选文件…"
-          className="h-9 w-full rounded-control border border-line bg-paper pl-8 pr-3 text-xs text-ink outline-none focus:border-ink"
+          placeholder="按文件名筛选"
+          className="h-9 w-full rounded-control border border-line bg-surface pl-8 pr-3 text-sm text-ink outline-none focus:border-ink"
         />
       </div>
       <div className="mt-3 rounded-card border border-line bg-surface p-2 shadow-card">

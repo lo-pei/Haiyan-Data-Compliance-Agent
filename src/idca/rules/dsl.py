@@ -62,6 +62,11 @@ class Rule(BaseModel):
     severity: Literal["high", "medium", "low"]
     law: str
     article: str
+    # 显式法规代码（如 PIPL/DSL/CSL/NDSR）：影响提示按代码匹配，law/article 仅用于展示。
+    # 旧规则未填时由 updates.py 按 law 法规主体名称反查；无法映射的引用列入待核对清单。
+    law_code: str | None = None
+    # 同一条规则引用多部法规时逐项列出；非空时以本列表为准，每项独立按法规匹配条号。
+    references: list["RuleReference"] = Field(default_factory=list)
     suggestion: str
     detect: Predicate
     # 语义通道判断问题；为空表示该规则只走确定性通道
@@ -73,6 +78,14 @@ class Rule(BaseModel):
     scope: Literal["document", "segment"] = "document"
 
 
+class RuleReference(BaseModel):
+    """规则引用的一部法规与条号；`law` 仅用于展示，匹配以 `law_code` 为准。"""
+
+    law_code: str | None = None
+    law: str = ""
+    article: str
+
+
 class RuleSet(BaseModel):
     version: str
     jurisdiction: str
@@ -80,3 +93,4 @@ class RuleSet(BaseModel):
 
 
 Predicate.model_rebuild()
+Rule.model_rebuild()

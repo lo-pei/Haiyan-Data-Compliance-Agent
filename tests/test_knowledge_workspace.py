@@ -2318,3 +2318,105 @@ async def test_limits_validation_and_external_oversize(ws_root, client, tokens):
     r = await client.post(f"{WS}/bases", json={"name": "第51个"}, headers=_h(token))
     assert r.status_code == 422 and "上限" in r.json()["message"]
     assert not (account / "第51个").exists()
+
+
+async def test_law_phrase_search_dates_and_phrase_mode(ws_root, client, tokens):
+    """CR-20261229-004：法规库短语检索（不把「网络安全法」拆成网络/安全 OR 召回）；摘要带公布/施行日期。"""
+    token = tokens["reviewer"]
+    base = await _create_base(client, token, name=_uniq("法规短语检索"))
+    base_id = base["id"]
+    title_note = await _create_note(
+        client,
+        token,
+        base_id,
+        title="中华人民共和国网络安全法（2025年第一次修正）",
+        content=(
+            "# 中华人民共和国网络安全法（2025年第一次修正）\n\n"
+            "| 字段 | 内容 |\n| --- | --- |\n"
+            "| 公布 / 施行 | 2025-10-28 / 2026-01-01 |\n\n"
+            "## 条文全文\n\n（2016年11月7日……通过　根据2025年10月28日……修正）\n\n"
+            "第一条　为了保障网络安全，制定本法。"
+        ),
+        tags=["法条查询", "中国", "法律", "现行", "全文"],
+    )
+    body_note = await _create_note(
+        client,
+        token,
+        base_id,
+        title="数据合规实施指引",
+        content="本指引依据《中华人民共和国网络安全法》制定，用于内部合规。",
+    )
+    noise_note = await _create_note(
+        client,
+        token,
+        base_id,
+        title="中华人民共和国安全生产法",
+        content="第一条　为了加强安全生产工作，防止和减少生产安全事故，制定本法。",
+    )
+    other_title_note = await _create_note(
+        client,
+        token,
+        base_id,
+        title="网络安全法培训手册",
+        content="内部培训材料。",
+    )
+
+    response = await client.get(
+        f"{WS}/bases/{base_id}/search",
+        params={"q": "网络安全法", "mode": "phrase", "limit": 30},
+        headers=_h(token),
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["total"] == 3, [(i["title"], i["match_type"]) for i in data["items"]]
+    by_id = {item["note_id"]: item for item in data["items"]}
+    assert set(by_id) == {title_note["id"], body_note["id"], other_title_note["id"]}
+    assert noise_note["id"] not in by_id
+    assert by_id[title_note["id"]]["match_type"] == "title"
+    assert by_id[other_title_note["id"]]["match_type"] == "title"
+    assert by_id[body_note["id"]]["match_type"] == "body"
+    types = [item["match_type"] for item in data["items"]]
+    assert types.index("body") > types.index("title")
+
+    # 默认 fuzzy 模式保持旧行为（「安全」二元词能命中安全生产法）
+    fuzzy = await client.get(
+        f"{WS}/bases/{base_id}/search",
+        params={"q": "网络安全法", "limit": 30},
+        headers=_h(token),
+    )
+    assert fuzzy.status_code == 200, fuzzy.text
+    assert noise_note["id"] in {item["note_id"] for item in fuzzy.json()["data"]["items"]}
+
+    # 摘要带公布 / 施行日期（供检索结果展示）
+    listed = (await _list_notes(client, token, base_id))["items"]
+    listed_by_id = {item["id"]: item for item in listed}
+    assert listed_by_id[title_note["id"]]["publish_date"] == "2025-10-28"
+    assert listed_by_id[title_note["id"]]["effective_date"] == "2026-01-01"
+    assert listed_by_id[noise_note["id"]]["publish_date"] == ""
+    assert listed_by_id[noise_note["id"]]["effective_date"] == ""
+
+
+async def test_phrase_search_abbreviation_keeps_original_title(ws_root, client, tokens):
+    """CR-20261229-007：检索「全人常」可命中原始长标题，但返回仍是原始元数据（仅前端显示层缩写）。"""
+    token = tokens["reviewer"]
+    base = await _create_base(client, token, name=_uniq("全人常简称检索"))
+    raw_title = "全国人民代表大会常务委员会关于修改《中华人民共和国网络安全法》的决定"
+    note = await _create_note(
+        client,
+        token,
+        base["id"],
+        title=raw_title,
+        content="第一条　为了维护国家安全，制定本决定。",
+    )
+    for query in ("全人常", "全国人大常委会", "全国人民代表大会常务委员会"):
+        response = await client.get(
+            f"{WS}/bases/{base['id']}/search",
+            params={"q": query, "mode": "phrase", "limit": 30},
+            headers=_h(token),
+        )
+        assert response.status_code == 200, response.text
+        items = response.json()["data"]["items"]
+        hit = next((item for item in items if item["note_id"] == note["id"]), None)
+        assert hit is not None, (query, items)
+        assert hit["match_type"] == "title"
+        assert hit["title"] == raw_title

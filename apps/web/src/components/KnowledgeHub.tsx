@@ -620,7 +620,7 @@ function ConfirmDialog({
           data-testid="confirm-ok"
           onClick={() => void confirm()}
           disabled={busy}
-          className={`inline-flex h-9 items-center rounded-control px-4 text-xs font-medium transition-colors duration-150 disabled:opacity-40 ${
+          className={`inline-flex h-9 items-center rounded-control px-4 text-xs font-normal transition-colors duration-150 disabled:opacity-40 ${
             state.tone === "danger"
               ? "border border-danger bg-danger/5 text-danger hover:bg-danger hover:text-paper"
               : "bg-ink text-paper hover:bg-accent"
@@ -692,7 +692,7 @@ function inlineWithCitations(
           onClick={() => onCitationClick(citationIndex)}
           aria-label={`查看引用 ${citationIndex}`}
           title={`查看引用 ${citationIndex}`}
-          className="mx-0.5 inline-flex h-[18px] min-w-[18px] translate-y-[-1px] items-center justify-center rounded-[5px] bg-accent-weak px-1 align-middle font-mono text-xs font-medium text-accent transition-colors duration-150 hover:bg-accent hover:text-paper"
+          className="mx-0.5 inline-flex h-[18px] min-w-[18px] translate-y-[-1px] items-center justify-center rounded-[5px] bg-accent-weak px-1 align-middle font-mono text-xs font-normal text-accent transition-colors duration-150 hover:bg-accent hover:text-paper"
         >
           {citationIndex}
         </button>
@@ -893,7 +893,7 @@ function AskPanel({
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="knowledge-ask-question" className="text-xs font-medium text-ink">
+              <label htmlFor="knowledge-ask-question" className="text-xs font-normal text-ink">
                 问题
               </label>
               <span className="font-mono text-xs text-ink-muted">{question.length}/1000</span>
@@ -931,7 +931,7 @@ function AskPanel({
               <button
                 type="submit"
                 disabled={loading || !question.trim()}
-                className="inline-flex h-10 items-center justify-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-10 items-center justify-center rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {loading ? "正在本机检索…" : "检索并回答"}
               </button>
@@ -969,7 +969,7 @@ function AskPanel({
             >
               <div className="rounded-control border border-line bg-paper px-4 py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-medium text-ink">
+                  <h3 className="text-sm font-normal text-ink">
                     {result.status === "insufficient" ? "未找到足够依据" : "回答"}
                   </h3>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1017,7 +1017,7 @@ function AskPanel({
               {result.citations.length > 0 ? (
                 <div className="mt-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-medium text-ink">引用来源</h3>
+                    <h3 className="text-xs font-normal text-ink">引用来源</h3>
                     <span className="font-mono text-xs text-ink-muted">
                       {result.citations.length} 条 · 命中 {result.retrieved_count} 段
                     </span>
@@ -1035,12 +1035,12 @@ function AskPanel({
                           className="group block w-full rounded-control border border-line bg-surface px-3 py-2.5 text-left transition-colors duration-150 hover:border-ink"
                         >
                           <div className="flex items-start gap-2">
-                            <span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-[5px] bg-accent-weak px-1 font-mono text-xs font-medium text-accent">
+                            <span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-[5px] bg-accent-weak px-1 font-mono text-xs font-normal text-accent">
                               {citation.index}
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                <span className="text-sm font-medium text-ink group-hover:text-accent">
+                                <span className="text-sm font-normal text-ink group-hover:text-accent">
                                   {citation.note_title}
                                 </span>
                                 {citation.folder ? (
@@ -1368,12 +1368,12 @@ function LegacyImportModal({
         <div data-testid="legacy-import-result" role="status" className="rounded-control border border-line bg-paper px-4 py-4">
           <h3 className="font-serif text-lg text-ink">导入完成</h3>
           <p className="mt-2 text-sm leading-7 text-ink">
-            已导入 <span className="font-mono font-medium text-ok">{result.createdCount}</span> 篇，跳过{" "}
-            <span className="font-mono font-medium text-warn">{result.skippedCount}</span> 篇（旧文件夹共{" "}
+            已导入 <span className="font-mono font-normal text-ok">{result.createdCount}</span> 篇，跳过{" "}
+            <span className="font-mono font-normal text-warn">{result.skippedCount}</span> 篇（旧文件夹共{" "}
             <span className="font-mono">{result.total}</span> 篇）。
           </p>
           <p className="mt-1 text-xs leading-6 text-ink-muted">
-            新知识库「<span className="font-medium text-ink">{result.baseName}</span>」已创建并选中，默认仅保存在本机、不同步云端；可在主界面按需开启「同步云端」。
+            新知识库「<span className="font-normal text-ink">{result.baseName}</span>」已创建并选中，默认仅保存在本机、不同步云端；可在主界面按需开启「同步云端」。
           </p>
           {result.removed ? (
             <p className="mt-1 text-xs leading-6 text-ink-muted">
@@ -1398,7 +1398,7 @@ function LegacyImportModal({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-9 items-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+              className="inline-flex h-9 items-center rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent"
             >
               完成
             </button>
@@ -1419,7 +1419,7 @@ function LegacyImportModal({
           ) : (
             <>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-medium text-ink">旧本地文件夹登记</h3>
+                <h3 className="text-xs font-normal text-ink">旧本地文件夹登记</h3>
                 <button
                   type="button"
                   onClick={() => void chooseOther()}
@@ -1488,7 +1488,7 @@ function LegacyImportModal({
                             >
                               {selected ? <span className="h-2 w-2 rounded-full bg-accent" /> : null}
                             </span>
-                            <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{old.name}</span>
+                            <span className="min-w-0 flex-1 truncate text-sm font-normal text-ink">{old.name}</span>
                             <span className="font-mono text-xs text-ink-muted">{old.note_count} 篇</span>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-2 pl-6 text-[12px] text-ink-muted">
@@ -1514,7 +1514,7 @@ function LegacyImportModal({
 
               {selectedOld ? (
                 <div className="mt-4 rounded-control border border-line bg-paper/50 px-3 py-3">
-                  <label htmlFor="knowledge-legacy-target-name" className="text-xs font-medium text-ink">
+                  <label htmlFor="knowledge-legacy-target-name" className="text-xs font-normal text-ink">
                     新知识库名称 <span className="font-normal text-ink-muted">（1–60 字，可编辑；默认「旧本地-&lt;原名&gt;」）</span>
                   </label>
                   <input
@@ -1573,7 +1573,7 @@ function LegacyImportModal({
                   data-testid="legacy-import-start"
                   onClick={() => void startImport()}
                   disabled={busy || pickBusy || !selectedOld || !userId}
-                  className="inline-flex h-10 items-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex h-10 items-center rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {busy ? "正在导入…" : progress ? "继续导入" : "开始导入"}
                 </button>
@@ -2647,7 +2647,7 @@ export default function KnowledgeHub({
         onClick={() => openNote(note.id)}
         title={note.folder ? `${note.folder}/${note.title}` : note.title}
         className={`flex w-full items-center gap-1.5 rounded-control py-1.5 pr-2 text-left text-xs transition-colors duration-150 ${
-          active ? "bg-accent-weak font-medium text-accent" : "text-ink hover:bg-paper"
+          active ? "bg-accent-weak font-normal text-accent" : "text-ink hover:bg-paper"
         }`}
         style={{ paddingLeft: 22 + depth * 14 }}
       >
@@ -2696,7 +2696,7 @@ export default function KnowledgeHub({
           <button
             type="button"
             onClick={() => guardNavigation(() => openBaseModal("create"))}
-            className="inline-flex h-10 items-center gap-1.5 rounded-control border border-line bg-surface px-4 text-xs font-medium text-ink transition-colors duration-150 hover:border-ink"
+            className="inline-flex h-10 items-center gap-1.5 rounded-control border border-line bg-surface px-4 text-xs font-normal text-ink transition-colors duration-150 hover:border-ink"
           >
             <PlusMark />
             新建知识库
@@ -2709,7 +2709,7 @@ export default function KnowledgeHub({
               </svg>
             </summary>
             <div className="absolute right-0 z-30 mt-1.5 w-[320px] max-w-[calc(100vw-2rem)] rounded-card border border-line bg-surface p-3 shadow-card">
-              <div className="text-xs font-medium text-ink">本机目录</div>
+              <div className="text-xs font-normal text-ink">本机目录</div>
               <div className="mt-1.5 flex items-center gap-1.5">
                 <code
                   id="knowledge-account-dir"
@@ -2769,7 +2769,7 @@ export default function KnowledgeHub({
       ) : bases.length === 0 ? (
         basesError ? (
           <section className="mt-5 rounded-card border border-danger/25 bg-danger/5 p-5 shadow-card">
-            <h2 className="text-sm font-medium text-danger">知识库加载失败</h2>
+            <h2 className="text-sm font-normal text-danger">知识库加载失败</h2>
             <p className="mt-1 text-xs leading-6 text-danger">{basesError}</p>
             <button
               type="button"
@@ -2788,7 +2788,7 @@ export default function KnowledgeHub({
             <button
               type="button"
               onClick={() => guardNavigation(() => openBaseModal("create"))}
-              className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+              className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent"
             >
               <PlusMark />
               新建知识库
@@ -2808,7 +2808,7 @@ export default function KnowledgeHub({
               aria-label="知识库列表"
             >
               <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 pt-1">
-                <h2 className="text-xs font-medium text-ink-muted">
+                <h2 className="text-xs font-normal text-ink-muted">
                   {scope === "custom" ? "我的知识库" : "知识库"}
                 </h2>
                 <span className="font-mono text-xs text-ink-muted">{bases.length}</span>
@@ -2843,7 +2843,7 @@ export default function KnowledgeHub({
                           {base.sync_enabled ? <CloudMark /> : <LaptopMark />}
                         </span>
                         <span
-                          className="min-w-0 flex-1 truncate text-xs font-medium text-ink"
+                          className="min-w-0 flex-1 truncate text-xs font-normal text-ink"
                           title={base.name}
                         >
                           {base.name}
@@ -2921,7 +2921,7 @@ export default function KnowledgeHub({
                               }`}
                             />
                           </button>
-                          <label htmlFor="knowledge-sync-toggle" className="cursor-pointer text-xs font-medium text-ink">
+                          <label htmlFor="knowledge-sync-toggle" className="cursor-pointer text-xs font-normal text-ink">
                             同步云端
                           </label>
                         </div>
@@ -2931,7 +2931,7 @@ export default function KnowledgeHub({
                               type="button"
                               onClick={() => void syncNow()}
                               disabled={syncBusy || pullBusy || syncToggling || Boolean(editor)}
-                              className="inline-flex h-8 items-center rounded-control border border-ink bg-surface px-2.5 text-xs font-medium text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:cursor-not-allowed disabled:opacity-40"
+                              className="inline-flex h-8 items-center rounded-control border border-ink bg-surface px-2.5 text-xs font-normal text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               {syncBusy ? "同步中…" : "立即同步"}
                             </button>
@@ -3035,7 +3035,7 @@ export default function KnowledgeHub({
                           onClick={() => changeView(tab.key)}
                           className={`inline-flex h-8 items-center rounded-control px-3 text-xs transition-colors duration-150 ${
                             active
-                              ? "bg-accent-weak font-medium text-accent"
+                              ? "bg-accent-weak font-normal text-accent"
                               : "text-ink-muted hover:text-ink"
                           }`}
                         >
@@ -3096,7 +3096,7 @@ export default function KnowledgeHub({
                         <button
                           type="button"
                           onClick={() => openCreateEditor()}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent"
                         >
                           <PlusMark />
                           新建第一篇笔记
@@ -3141,7 +3141,7 @@ export default function KnowledgeHub({
                             <button
                               type="button"
                               onClick={() => openCreateEditor()}
-                              className="inline-flex h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-control bg-ink px-2.5 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+                              className="inline-flex h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-control bg-ink px-2.5 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent"
                             >
                               <PlusMark />
                               新建笔记
@@ -3161,7 +3161,7 @@ export default function KnowledgeHub({
 
                         {allTags.length > 0 ? (
                           <details className="mt-3 border-t border-line px-1 pt-3">
-                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-ink-muted [&::-webkit-details-marker]:hidden">
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-normal text-ink-muted [&::-webkit-details-marker]:hidden">
                               <span>按标签筛选</span>
                               <span className="text-[12px] font-normal text-ink-muted">
                                 {activeTag ? `#${activeTag}` : `${allTags.length} 个标签`}
@@ -3209,7 +3209,7 @@ export default function KnowledgeHub({
 
                         <div className="mt-3 border-t border-line px-1 pt-3">
                           <div className="flex items-center justify-between gap-2">
-                            <h3 className="text-xs font-medium text-ink-muted">
+                            <h3 className="text-xs font-normal text-ink-muted">
                               {showSearch ? "搜索结果" : activeTag ? `标签 · ${activeTag}` : "笔记"}
                             </h3>
                             <span className="font-mono text-xs text-ink-muted">
@@ -3246,7 +3246,7 @@ export default function KnowledgeHub({
                                       onClick={() => openNote(item.note_id)}
                                       className="block w-full rounded-control px-1.5 py-2 text-left transition-colors duration-150 hover:bg-paper"
                                     >
-                                      <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+                                      <div className="flex items-center gap-1.5 text-xs font-normal text-ink">
                                         <NoteMark />
                                         <span className="min-w-0 flex-1 truncate">{item.title}</span>
                                       </div>
@@ -3345,7 +3345,7 @@ export default function KnowledgeHub({
                                   type="button"
                                   onClick={() => void saveEditor()}
                                   disabled={saving}
-                                  className="inline-flex h-9 items-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent disabled:opacity-40"
+                                  className="inline-flex h-9 items-center rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent disabled:opacity-40"
                                 >
                                   {saving ? "保存中…" : "保存笔记"}
                                 </button>
@@ -3363,7 +3363,7 @@ export default function KnowledgeHub({
                             ) : null}
 
                             <div className="mt-4">
-                              <label htmlFor="knowledge-note-title" className="text-xs font-medium text-ink">
+                              <label htmlFor="knowledge-note-title" className="text-xs font-normal text-ink">
                                 标题
                               </label>
                               <input
@@ -3377,12 +3377,12 @@ export default function KnowledgeHub({
                               />
                             </div>
                             <details className="mt-3 rounded-control border border-line bg-paper/40 px-3 py-2">
-                              <summary className="cursor-pointer text-xs font-medium text-ink">
+                              <summary className="cursor-pointer text-xs font-normal text-ink">
                                 更多属性（文件夹、标签、别名）
                               </summary>
                               <div className="mt-3 grid gap-3 @min-[480px]:grid-cols-2">
                                 <div className="min-w-0">
-                                  <label htmlFor="knowledge-note-folder" className="text-xs font-medium text-ink">
+                                  <label htmlFor="knowledge-note-folder" className="text-xs font-normal text-ink">
                                     文件夹
                                   </label>
                                   <input
@@ -3401,7 +3401,7 @@ export default function KnowledgeHub({
                                   </datalist>
                                 </div>
                                 <div className="min-w-0">
-                                  <label htmlFor="knowledge-note-tags" className="text-xs font-medium text-ink">
+                                  <label htmlFor="knowledge-note-tags" className="text-xs font-normal text-ink">
                                     标签
                                   </label>
                                   <input
@@ -3414,7 +3414,7 @@ export default function KnowledgeHub({
                                   />
                                 </div>
                                 <div className="min-w-0 @min-[480px]:col-span-2">
-                                  <label htmlFor="knowledge-note-aliases" className="text-xs font-medium text-ink">
+                                  <label htmlFor="knowledge-note-aliases" className="text-xs font-normal text-ink">
                                     别名
                                   </label>
                                   <input
@@ -3428,7 +3428,7 @@ export default function KnowledgeHub({
                                 </div>
                               </div>
                               <div className="mt-3">
-                                <label htmlFor="knowledge-note-extra" className="text-xs font-medium text-ink">
+                                <label htmlFor="knowledge-note-extra" className="text-xs font-normal text-ink">
                                   其他 frontmatter 属性（可选）
                                 </label>
                                 <textarea
@@ -3453,7 +3453,7 @@ export default function KnowledgeHub({
 
                             <div className="mt-2 grid gap-3 @min-[620px]:grid-cols-2">
                               <div className="min-w-0">
-                                <label htmlFor="knowledge-note-content" className="text-xs font-medium text-ink">
+                                <label htmlFor="knowledge-note-content" className="text-xs font-normal text-ink">
                                   Markdown 正文
                                 </label>
                                 <textarea
@@ -3468,7 +3468,7 @@ export default function KnowledgeHub({
                               </div>
                               <div className="min-w-0">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-medium text-ink">实时预览</span>
+                                  <span className="text-xs font-normal text-ink">实时预览</span>
                                   <span className="text-[12px] text-ink-muted">Ctrl / ⌘ + S 保存</span>
                                 </div>
                                 <div
@@ -3486,7 +3486,7 @@ export default function KnowledgeHub({
                           </section>
                         ) : noteError ? (
                           <section className="rounded-card border border-danger/25 bg-danger/5 p-5">
-                            <h2 className="text-sm font-medium text-danger">笔记加载失败</h2>
+                            <h2 className="text-sm font-normal text-danger">笔记加载失败</h2>
                             <p className="mt-1 break-words text-xs leading-6 text-danger">{noteError}</p>
                             <div className="mt-3 flex flex-wrap gap-2">
                               <button
@@ -3558,7 +3558,7 @@ export default function KnowledgeHub({
                                   <button
                                     type="button"
                                     onClick={openEditEditor}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-control bg-ink px-3 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent"
                                   >
                                     <EditMark />
                                     编辑
@@ -3599,7 +3599,7 @@ export default function KnowledgeHub({
 
                             {outline.length > 0 || noteDetail.backlinks.length > 0 ? (
                               <details className="rounded-card border border-line bg-surface px-3 py-2 shadow-card">
-                                <summary className="cursor-pointer list-none text-xs font-medium text-ink [&::-webkit-details-marker]:hidden">
+                                <summary className="cursor-pointer list-none text-xs font-normal text-ink [&::-webkit-details-marker]:hidden">
                                   大纲与反向链接
                                 </summary>
                                 <div className="mt-3 grid gap-3 @min-[540px]:grid-cols-2">
@@ -3607,7 +3607,7 @@ export default function KnowledgeHub({
                                     data-testid="outline-card"
                                     className="rounded-control border border-line bg-paper/40 p-3"
                                   >
-                                <h3 className="text-xs font-medium text-ink-muted">大纲</h3>
+                                <h3 className="text-xs font-normal text-ink-muted">大纲</h3>
                                 {outline.length === 0 ? (
                                   <p className="mt-1.5 text-xs leading-6 text-ink-muted">
                                     正文里使用 <code className="font-mono">## 标题</code> 可生成可跳转大纲。
@@ -3638,7 +3638,7 @@ export default function KnowledgeHub({
                                     className="rounded-control border border-line bg-paper/40 p-3"
                                   >
                                 <div className="flex items-center justify-between gap-2">
-                                  <h3 className="text-xs font-medium text-ink-muted">反向链接</h3>
+                                  <h3 className="text-xs font-normal text-ink-muted">反向链接</h3>
                                   <span className="font-mono text-xs text-ink-muted">
                                     {noteDetail.backlinks.length}
                                   </span>
@@ -3658,7 +3658,7 @@ export default function KnowledgeHub({
                                         onClick={() => openNote(backlink.note_id)}
                                         className="block w-full rounded-control border border-line bg-paper/60 px-2.5 py-2 text-left transition-colors hover:border-ink"
                                       >
-                                        <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+                                        <div className="flex items-center gap-1.5 text-xs font-normal text-ink">
                                           <NoteMark />
                                           <span className="min-w-0 flex-1 truncate">{backlink.title}</span>
                                         </div>
@@ -3708,7 +3708,7 @@ export default function KnowledgeHub({
                                     <button
                                       type="button"
                                       onClick={() => openCreateEditor()}
-                                      className="inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent"
+                                      className="inline-flex h-10 items-center gap-1.5 rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent"
                                     >
                                       <PlusMark />
                                       新建笔记
@@ -3757,7 +3757,7 @@ export default function KnowledgeHub({
               void submitKbModal();
             }}
           >
-            <label htmlFor="knowledge-kb-name" className="text-xs font-medium text-ink">
+            <label htmlFor="knowledge-kb-name" className="text-xs font-normal text-ink">
               名称
             </label>
             <input
@@ -3770,7 +3770,7 @@ export default function KnowledgeHub({
               placeholder="例如：合规项目A"
               className="mt-1.5 h-10 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-ink"
             />
-            <label htmlFor="knowledge-kb-description" className="mt-3 block text-xs font-medium text-ink">
+            <label htmlFor="knowledge-kb-description" className="mt-3 block text-xs font-normal text-ink">
               说明 <span className="font-normal text-ink-muted">（可选）</span>
             </label>
             <textarea
@@ -3802,7 +3802,7 @@ export default function KnowledgeHub({
               <button
                 type="submit"
                 disabled={kbModal.busy}
-                className="inline-flex h-10 items-center rounded-control bg-ink px-4 text-xs font-medium text-paper transition-colors duration-150 hover:bg-accent disabled:opacity-40"
+                className="inline-flex h-10 items-center rounded-control bg-ink px-4 text-xs font-normal text-paper transition-colors duration-150 hover:bg-accent disabled:opacity-40"
               >
                 {kbModal.busy ? "处理中…" : kbModal.mode === "create" ? "创建知识库" : "保存修改"}
               </button>
@@ -3835,7 +3835,7 @@ export default function KnowledgeHub({
               type="button"
               disabled={importBusy}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex h-10 items-center rounded-control border border-ink bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-ink hover:text-paper disabled:opacity-40"
+              className="inline-flex h-10 items-center rounded-control border border-ink bg-surface px-3 text-xs font-normal text-ink transition-colors hover:bg-ink hover:text-paper disabled:opacity-40"
             >
               选择 Markdown 文件
             </button>
@@ -3892,8 +3892,8 @@ export default function KnowledgeHub({
               className="mt-3 rounded-control border border-line bg-paper px-3 py-3"
             >
               <p className="text-xs leading-6 text-ink">
-                已导入 <span className="font-mono font-medium text-ok">{importResult.created_count}</span> 篇，跳过{" "}
-                <span className="font-mono font-medium text-warn">{importResult.skipped_count}</span> 篇（共{" "}
+                已导入 <span className="font-mono font-normal text-ok">{importResult.created_count}</span> 篇，跳过{" "}
+                <span className="font-mono font-normal text-warn">{importResult.skipped_count}</span> 篇（共{" "}
                 <span className="font-mono">{importResult.total}</span> 个文件）。
               </p>
               {importResult.skipped.length > 0 ? (

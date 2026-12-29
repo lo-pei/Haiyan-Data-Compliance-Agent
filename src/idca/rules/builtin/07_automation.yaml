@@ -8,6 +8,7 @@ rules:
     category: 自动化决策
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十四条
     suggestion: 说明自动化决策逻辑，并提供不针对个人特征的选项或便捷的拒绝方式。
     semantic: 涉及自动化决策时，文档是否提供不针对个人特征的选项或便捷的拒绝方式？
@@ -22,6 +23,7 @@ rules:
     category: 自动化决策
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十四条
     suggestion: 在信息推送与商业营销中提供不针对个人特征的选项，或提供便捷的退订方式。
     detect:
@@ -35,6 +37,7 @@ rules:
     category: 自动化决策
     severity: low
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十四条
     suggestion: 以通俗语言说明自动化决策的基本逻辑与主要参数。
     detect:
@@ -48,6 +51,7 @@ rules:
     category: 自动化决策
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十四条
     suggestion: 通过自动化决策作出对个人权益有重大影响的决定时，应提供说明，并允许个人拒绝仅通过自动化决策作出决定。
     detect:

@@ -8,6 +8,7 @@ rules:
     category: 共享与委托
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十三条
     suggestion: 向个人告知接收方名称、联系方式、处理目的与信息种类，并取得单独同意。
     semantic: 向第三方提供个人信息时，文档是否取得单独同意并告知接收方名称与联系方式？写明「共享前另行取得同意，并告知接收方名称与联系方式」即算满足；接收方用类型化表述（如合作的维修厂、物流服务商、花卉供应商）并承诺告知名称与联系方式即可，不要求在正文逐字列出具体主体名称。
@@ -38,6 +39,7 @@ rules:
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十三条
     suggestion: 以清单方式列明接收方名称、联系方式、处理目的与处理方式。
     detect:
@@ -57,6 +59,7 @@ rules:
     category: 共享与委托
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十五条
     suggestion: 公开个人信息前取得单独同意，并明确公开的渠道与范围。
     detect:
@@ -71,6 +74,7 @@ rules:
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十一条
     suggestion: 与受托方约定处理目的、期限、方式与保护措施，并对受托方进行监督。
     detect:
@@ -85,6 +89,7 @@ rules:
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十条
     suggestion: 约定各自的权利义务，并向个人告知共同处理者的名称与联系方式。
     detect:
@@ -99,6 +104,7 @@ rules:
     category: 共享与委托
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第二十二条
     suggestion: 因合并、分立、解散、被宣告破产等需要转移个人信息时，告知接收方名称与联系方式。
     detect:

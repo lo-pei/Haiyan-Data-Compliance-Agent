@@ -627,7 +627,7 @@ export default function IncidentsPage() {
                 type="button"
                 onClick={() => void submit()}
                 disabled={submitting}
-                className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                className="primary-action h-11 px-6 disabled:opacity-40"
               >
                 {submitting ? "正在登记…" : "登记事件"}
               </button>
@@ -724,7 +724,7 @@ export default function IncidentsPage() {
                         void patch({ status: statusDraft, measures: measuresDraft })
                       }
                       disabled={saving}
-                      className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                      className="primary-action h-11 px-4 disabled:opacity-40"
                     >
                       保存进展
                     </button>

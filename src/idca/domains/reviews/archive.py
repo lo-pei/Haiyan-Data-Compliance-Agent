@@ -209,6 +209,9 @@ def review_record(review: Review, job: ReviewJob | None, archived_at: datetime) 
                 "severity": finding.severity,
                 "law": finding.law,
                 "article": finding.article,
+                # 归档同样保留审查时引用快照，法规语料后续更新不影响历史归档
+                "law_code": finding.law_code,
+                "citation_snapshot": finding.citation_snapshot or {},
                 "source": finding.source,
                 "confidence": finding.confidence,
                 "suggestion": finding.suggestion,

@@ -2414,7 +2414,7 @@ export default function ReportSettingsPage() {
                 </div>
                 {emailTemplatePreview?.event === item.value ? (
                   <div className="mt-2 border border-line rounded-control bg-surface px-3 py-2">
-                    <p className="text-xs tracking-wider text-ink-muted">
+                    <p className="text-xs text-ink-muted">
                       预览（固定样例任务，未发送）
                     </p>
                     <p className="mt-1 text-sm text-ink">
@@ -2600,7 +2600,7 @@ export default function ReportSettingsPage() {
             </div>
             {incidentPreview ? (
               <div className="border border-line rounded-control bg-paper px-3 py-2">
-                <p className="text-xs tracking-wider text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   预览（固定样例事件，未发送）
                 </p>
                 <p className="mt-1 text-sm text-ink">{incidentPreview.subject}</p>

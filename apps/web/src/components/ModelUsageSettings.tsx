@@ -137,12 +137,12 @@ function TokenTrend({ points }: { points: AssistantUsagePoint[] }) {
           </g>
         ))}
       </svg>
-      <div className="flex justify-between px-1 text-[10px] text-ink-muted">
+      <div className="flex justify-between px-1 text-xs text-ink-muted">
         {points.map((item) => (
           <span key={item.day}>{shortDay(item.day)}</span>
         ))}
       </div>
-      <div className="mt-1 text-right text-[10px] text-ink-muted">峰值 {formatTokens(max)} tokens</div>
+      <div className="mt-1 text-right text-xs text-ink-muted">峰值 {formatTokens(max)} tokens</div>
     </div>
   );
 }
@@ -161,16 +161,16 @@ function ApiBarChart({ points }: { points: { day: string; count: number }[] }) {
       <div className="flex h-40 items-end gap-2 border-b border-line px-1 pt-3">
         {points.map((item) => (
           <div key={item.day} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-            <span className="text-[10px] text-ink-muted">{item.count || ""}</span>
+            <span className="text-xs text-ink-muted">{item.count || ""}</span>
             <div
-              className="w-full max-w-9 rounded-t-[5px] bg-[#3b82f6]/80 transition-[height]"
+              className="w-full max-w-9 rounded-t-[5px] bg-accent/80 transition-colors"
               style={{ height: `${Math.max(3, (item.count / max) * 100)}%` }}
               title={`${item.day} · ${item.count} 次调用`}
             />
           </div>
         ))}
       </div>
-      <div className="mt-1 flex justify-between px-1 text-[10px] text-ink-muted">
+      <div className="mt-1 flex justify-between px-1 text-xs text-ink-muted">
         {points.map((item) => (
           <span key={item.day}>{shortDay(item.day)}</span>
         ))}
@@ -378,7 +378,7 @@ export default function ModelUsageSettings() {
           onClick={() => setSubTab("models")}
           aria-pressed={subTab === "models"}
           className={`h-8 flex-1 rounded-[7px] px-3 text-xs transition-colors ${
-            subTab === "models" ? "bg-surface font-medium text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+            subTab === "models" ? "bg-surface font-normal text-ink shadow-sm" : "text-ink-muted hover:text-ink"
           }`}
         >
           模型
@@ -388,7 +388,7 @@ export default function ModelUsageSettings() {
           onClick={() => setSubTab("usage")}
           aria-pressed={subTab === "usage"}
           className={`h-8 flex-1 rounded-[7px] px-3 text-xs transition-colors ${
-            subTab === "usage" ? "bg-surface font-medium text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+            subTab === "usage" ? "bg-surface font-normal text-ink shadow-sm" : "text-ink-muted hover:text-ink"
           }`}
         >
           用量
@@ -421,21 +421,21 @@ export default function ModelUsageSettings() {
       {subTab === "models" ? (
         <div className="space-y-7">
           <div>
-            <h2 className="text-base font-medium text-ink">当前模型</h2>
+            <h2 className="text-base font-normal text-ink">当前模型</h2>
             <div className="mt-3 border-y border-line py-4">
               {currentModel ? (
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
-                      <span className="font-medium">{currentModel.name}</span>
-                      <span className="rounded-full bg-[#eef5ff] px-2 py-0.5 text-[10px] text-[#2563eb]">
+                      <span className="font-normal">{currentModel.name}</span>
+                      <span className="rounded-full bg-accent-weak px-2 py-0.5 text-xs text-accent">
                         使用中
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] ${
+                        className={`rounded-full px-2 py-0.5 text-xs ${
                           currentModel.available
-                            ? "bg-[#eaf8f0] text-[#176c4f]"
-                            : "bg-[#fff4e5] text-[#9a5b00]"
+                            ? "bg-ok/10 text-ok"
+                            : "bg-warn/10 text-warn"
                         }`}
                       >
                         {currentModel.available ? "可用" : "当前不可用"}
@@ -445,7 +445,7 @@ export default function ModelUsageSettings() {
                       {currentModel.description}
                     </p>
                     {!currentModel.available && currentModel.reason ? (
-                      <p className="mt-1 text-xs text-[#9a5b00]">{currentModel.reason}</p>
+                      <p className="mt-1 text-xs text-warn">{currentModel.reason}</p>
                     ) : null}
                   </div>
                   <span className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-muted">
@@ -463,7 +463,7 @@ export default function ModelUsageSettings() {
           </div>
 
           <div>
-            <h2 className="text-base font-medium text-ink">可选模型</h2>
+            <h2 className="text-base font-normal text-ink">可选模型</h2>
             <p className="mt-1 text-xs text-ink-muted">
               模型由服务端目录提供；不可用项会说明原因，不会伪装成可用。
             </p>
@@ -474,12 +474,12 @@ export default function ModelUsageSettings() {
                   <div key={model.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
-                        <span className="font-medium">{model.name}</span>
+                        <span className="font-normal">{model.name}</span>
                         {selected ? (
-                          <span className="text-[10px] text-[#2563eb]">当前</span>
+                          <span className="text-xs text-accent">当前</span>
                         ) : null}
                         {!model.available ? (
-                          <span className="text-[10px] text-[#9a5b00]">不可用</span>
+                          <span className="text-xs text-warn">不可用</span>
                         ) : null}
                       </div>
                       <p className="mt-0.5 text-xs text-ink-muted">
@@ -502,7 +502,7 @@ export default function ModelUsageSettings() {
           </div>
 
           <div>
-            <h2 className="text-base font-medium text-ink">接入其他模型</h2>
+            <h2 className="text-base font-normal text-ink">接入其他模型</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-muted">
               支持接入任意 OpenAI 兼容接口（中继、自部署网关或其它厂商的兼容模式）。凭据加密保存，仅服务端调用时使用；接口地址需为 HTTPS 公网地址。
             </p>
@@ -589,7 +589,7 @@ export default function ModelUsageSettings() {
 
             {customModels.length > 0 ? (
               <div className="mt-4">
-                <h3 className="text-xs font-medium text-ink-muted">已接入的自定义模型</h3>
+                <h3 className="text-xs font-normal text-ink-muted">已接入的自定义模型</h3>
                 <div className="mt-2 divide-y divide-line border-y border-line">
                   {customModels.map((item) => {
                     const selected = preferences?.model_id === item.model_id;
@@ -597,11 +597,11 @@ export default function ModelUsageSettings() {
                       <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
-                            <span className="font-medium">{item.name}</span>
+                            <span className="font-normal">{item.name}</span>
                             {selected ? (
-                              <span className="text-[10px] text-[#2563eb]">当前</span>
+                              <span className="text-xs text-accent">当前</span>
                             ) : null}
-                            <span className="text-[10px] text-ink-muted">
+                            <span className="text-xs text-ink-muted">
                               {item.has_key ? "Key 已加密保存" : "无 Key"}
                             </span>
                           </div>
@@ -640,7 +640,7 @@ export default function ModelUsageSettings() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <div className="rounded-control border border-line px-4 py-4">
               <div className="text-xs text-ink-muted">订阅剩余额度</div>
-              <div className="mt-2 text-2xl font-medium tracking-tight text-ink">
+              <div className="mt-2 text-2xl font-normal tracking-tight text-ink">
                 {usage
                   ? usage.quota_tokens > 0
                     ? `${formatTokens(quotaRemaining)}`
@@ -655,7 +655,7 @@ export default function ModelUsageSettings() {
               {usage && usage.quota_tokens > 0 ? (
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#eceae6]">
                   <div
-                    className={`h-full rounded-full ${quotaPct <= 10 ? "bg-[#ef4444]" : quotaPct <= 33 ? "bg-[#f59e0b]" : "bg-[#3b82f6]"}`}
+                    className={`h-full rounded-full ${quotaPct <= 10 ? "bg-[#ef4444]" : quotaPct <= 33 ? "bg-[#f59e0b]" : "bg-accent"}`}
                     style={{ width: `${quotaPct}%` }}
                   />
                 </div>
@@ -663,7 +663,7 @@ export default function ModelUsageSettings() {
             </div>
             <div className="rounded-control border border-line px-4 py-4">
               <div className="text-xs text-ink-muted">今日已用</div>
-              <div className="mt-2 text-2xl font-medium tracking-tight text-ink">
+              <div className="mt-2 text-2xl font-normal tracking-tight text-ink">
                 {usage ? formatTokens(usage.total_tokens) : "—"}
               </div>
               <div className="mt-1 text-[11px] text-ink-muted">
@@ -674,14 +674,14 @@ export default function ModelUsageSettings() {
             </div>
             <div className="rounded-control border border-line px-4 py-4">
               <div className="text-xs text-ink-muted">账号余额</div>
-              <div className="mt-2 text-2xl font-medium tracking-tight text-ink">未开通</div>
+              <div className="mt-2 text-2xl font-normal tracking-tight text-ink">未开通</div>
               <div className="mt-1 text-[11px] text-ink-muted">
                 当前工作区按额度计量，未启用在线充值与余额扣费
               </div>
             </div>
             <div className="rounded-control border border-line px-4 py-4">
               <div className="text-xs text-ink-muted">提示词优化额度（今日）</div>
-              <div className="mt-2 text-2xl font-medium tracking-tight text-ink">
+              <div className="mt-2 text-2xl font-normal tracking-tight text-ink">
                 {optimizeQuota
                   ? `${Math.max(0, optimizeQuota.optimize_remaining)} / ${optimizeQuota.optimize_daily_quota}`
                   : "—"}
@@ -692,7 +692,7 @@ export default function ModelUsageSettings() {
             </div>
             <div className="rounded-control border border-line px-4 py-4">
               <div className="text-xs text-ink-muted">API 调用（今日）</div>
-              <div className="mt-2 text-2xl font-medium tracking-tight text-ink">
+              <div className="mt-2 text-2xl font-normal tracking-tight text-ink">
                 {apiCallsToday.toLocaleString("zh-CN")}
               </div>
               <div className="mt-1 text-[11px] text-ink-muted">
@@ -704,7 +704,7 @@ export default function ModelUsageSettings() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="min-w-0 rounded-control border border-line px-4 py-4">
-              <h2 className="text-sm font-medium text-ink">助手 Token 用量 · 近 7 天</h2>
+              <h2 className="text-sm font-normal text-ink">助手 Token 用量 · 近 7 天</h2>
               <p className="mt-0.5 text-[11px] text-ink-muted">
                 每日助手运行累计 token（UTC 日）；数据来自服务端用量账本。
               </p>
@@ -713,7 +713,7 @@ export default function ModelUsageSettings() {
               </div>
             </div>
             <div className="min-w-0 rounded-control border border-line px-4 py-4">
-              <h2 className="text-sm font-medium text-ink">开放 API 调用 · 近 7 天</h2>
+              <h2 className="text-sm font-normal text-ink">开放 API 调用 · 近 7 天</h2>
               <p className="mt-0.5 text-[11px] text-ink-muted">
                 汇总当前生效 API Key 的每日调用次数。
               </p>
@@ -724,7 +724,7 @@ export default function ModelUsageSettings() {
           </div>
 
           <div>
-            <h2 className="text-base font-medium text-ink">API Key 使用情况</h2>
+            <h2 className="text-base font-normal text-ink">API Key 使用情况</h2>
             {activeKeys.length === 0 ? (
               <p className="mt-3 border-y border-line py-4 text-xs text-ink-muted">
                 当前账号暂无可用的开放 API Key，或没有 API Key 管理权限。
@@ -745,7 +745,7 @@ export default function ModelUsageSettings() {
                       <tr key={key.id}>
                         <td className="py-2.5 text-ink">
                           {key.name}
-                          <span className="ml-2 text-[10px] text-ink-muted">
+                          <span className="ml-2 text-xs text-ink-muted">
                             {key.key_prefix}…
                           </span>
                         </td>

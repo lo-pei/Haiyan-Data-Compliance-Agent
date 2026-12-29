@@ -2,7 +2,7 @@
 
 > 本文件每次改动后**重写**，用于回答「现在在哪、下一步做什么」。
 > 历史事实请查 [变更索引](README.md#6-变更索引) 与各 CR 文件。
-> 最后更新：2026-12-24 · 对应版本 `v0.366.1` · 对应 CR [CR-20261224-466](2026/CR-20261224-466-readme-rule-count.md)
+> 最后更新：2026-12-30 · 对应版本 `v0.383.0` · 对应 CR [CR-20261230-005](2026/CR-20261230-005-homepage-real-attachments.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | 项 | 当前值 |
 | --- | --- |
 | 项目 | IDCA 智能数据合规 Agent |
-| 当前版本 | `v0.366.1` |
+| 当前版本 | `v0.383.0` |
 | 当前里程碑 | M1 内测（进行中；版本号已进入 0.340.0，M2 试点「3 家客户跑通真实文档」门槛未达成；里程碑重排草案见 [决策与外部阻塞推进](../决策与外部阻塞推进.md) §2） |
 | 阶段 | 主体能力可用：登录 → 上传 → 切分 → 规则+语义双通道审查 → 人工复核 → 报告导出 |
 | 后端 | Python 3.12（uv），FastAPI + SQLAlchemy + Alembic，SQLite 开发 / PostgreSQL 生产 |
@@ -41,12 +41,13 @@
 | 版本与评测元数据 | `idca.__version__` 同步到 `0.58.3`（`/healthz` 与 OpenAPI 显示真实版本）；评测脚本在 git 不可用时把「代码版本」回落为 `v{__version__}`，不再输出 `unknown` |
 | 审计留存 | `IDCA_AUDIT_RETENTION_DAYS`（默认 180，0 关闭）+ [scripts/purge_audit_logs.py](../../scripts/purge_audit_logs.py)（`--days`、`--dry-run`、`--archive-dir`、`--no-archive`），按截止时间先归档再删除过期流水（CR-216），不自动调度 |
 | 真实客户端 IP | `IDCA_TRUSTED_PROXIES` 白名单（IP 或 CIDR，非法条目启动即报错）：直连地址命中网段时取 `X-Forwarded-For` 最左的合法地址（`unknown`/带端口等非法值回落直连、IPv6 归一），否则记录直连地址；登录与业务路由共用同一解析（CR-212） |
-| 迁移 | Alembic 0001–0085，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146 修真缺陷） |
+| 迁移 | Alembic 0001–0092，SQLite 与 PostgreSQL 均 `alembic check` 无漂移；PG 下版本列自动按需加宽到 VARCHAR(255)（CR-146），`--sql` 离线脚本同样输出 VARCHAR(255)（CR-20261227-003） |
 | 租户隔离 | 令牌 + 服务层强制过滤 + PG RLS 策略 |
 | 规则引擎 | YAML DSL（any/all/none/near/regex/negated/unless/组合）+ 45 条规则（PIPL / 数据安全法 / 网络安全法 / 网络数据安全管理条例），规则集 2026.12.24；新增 12 条高价值规则覆盖重要数据负责人/风险评估、数据安全事件报告、数据交易审核、外国司法执法、等保、实名、违法信息处置、重要数据出境评估、CII/国家机关境内存储、自动化决策重大影响；新封存集 test-v10 首跑 P/R/高风险/引用 1.000（单人名合成）；语法见 [规则DSL语法](../rules/规则DSL语法.md) |
 | 文档索引 | [docs/README.md](../README.md)：规划与设计、规则、评测、变更与进度四类入口 |
 | 风险复核 | 采纳/驳回 + 复核意见 + 责任人留痕，审查页实时统计；支持类别/严重度/状态组合筛选、勾选后批量采纳/驳回（上限 100 条，任一条越权即整批拒绝） |
 | 复核历史 | 迁移 0023 新建 `finding_decisions`：每次采纳/驳回追加一行（规则与名称快照、结论、意见、操作者邮箱、时间），重跑审查重建风险项也不覆盖；`GET /reviews/{id}/decisions`（`review:read`）时间倒序分页，迁移 0025 加 `restored_from`；审查页「复核记录」服务端分页（每页 10 条），`POST /reviews/{id}/decisions/{decision_id}/restore` 按历史结论重写当前风险项并追加恢复记录（风险项已被重跑重建时 400），写审计 `finding_decision_restored`；归档一并写入 `decisions`（含 `restored_from`），清理时随审查删除 |
+| 复核转整改 | 迁移 0090 给 `remediation_tasks` 加 `finding_id` 与 `(tenant_id, finding_id)` 索引；`POST /reviews/{id}/findings/{finding_id}/remediation`（单条，幂等）与 `POST /reviews/{id}/findings/remediation-batch`（1–100 条）只处理复核采纳的结论，驳回/未采纳逐条跳过并给原因，重复调用返回已有任务；任务标题带规则编号、描述含受审文档/法条/证据/复核意见/整改建议，写审计 `remediation_task_created_from_review`；审查详情每条 finding 回写 `remediation_task_id` / `remediation_status`，工作台新增「待整改（来自审查）」计数（`/reviews/stats` 的 `remediation_total` / `remediation_open`）；报告三模板三格式新增「整改跟踪」表（CR-468） |
 | 报告导出 | Markdown、Word 与 PDF 三种格式，三套模板（标准/管理层摘要/监管举证）；抬头、标题、保密声明按租户配置并可按模板覆盖，默认值开箱可用；封面附加文案（报送对象 + 附加说明）可按租户配置（CR-176）；Word 报告版式三选一（经典 / 公文 / 商务）可按租户配置并作用于 DOCX 导出（CR-177） |
 | 报告 Word 封面与页码 | 审查报告三模板 DOCX 均带封面（机构名/标题/受审文档名/审查编号/规则集版本/日期/保密声明）、页眉与 PAGE 页码页脚，首页封面不继承页眉页脚；共享助手 `add_docx_cover` / `add_docx_page_footer` 沉淀于 `reviews/report.py`，DPIA 同步复用去重（无迁移、无接口变化，CR-161） |
 | 批量审查与看板 | `POST /reviews/batch`（1–50 份、去重、单条失败跳过）+ `GET /reviews/stats`；工作台四格进度看板、文档多选与批量发起，进行中自动刷新 |
@@ -55,7 +56,7 @@
 | 评测闭环 | [eval](../../eval)：dev 12 份（调参用，已饱和）+ dev-3 10 份（45-001 / 23-001 定向）+ dev-4 8 份（17-001 / 29-001 定向）+ dev-5 8 份（44-001 部分权利定向）+ test / test-v2 / test-v3 / test-v4 / test-v5 / test-v6 / test-v7 / test-v8 / test-v9 / robust-1 ~ robust-7 / semantic-1 / semantic-2 均已运行消耗 |
 | 封存指标 | test-v7（标准写法基准）：首跑 P=1.000 / R=0.972 / F1=0.986 / 引用 100% / 高风险 0.947（未达 0.95）；2026-12-02 规则集 2026.12.13 复测 P=1.000 / R=0.986 / 高风险 0.947（唯一 FN 为 17-001）；补近义词后规则集 2026.12.14 复测 P=1.000 / R=1.000 / 高风险 1.000（**调参后复测，不作封存证据**）；test-v10（2026-12-24，规则集 2026.12.24）：新增 12 条规则首跑 P=1.000 / R=1.000 / 高风险 1.000 / 引用 100%（159/159），单人名合成样本、未据结果调参，不作通用准确率 |
 | 鲁棒性下界 | robust-1（8 份全同义改写）：P=**0.000**（FP=49 / TN=2），证明 test-v7 的 1.000 不具鲁棒性；robust-2 误报 30→5；robust-3 误报 9→0 且 7 条违规全命中；robust-4 收紧后 R 0.400→1.000；robust-5 补拒绝/推诿写法后 R 0.000→1.000；robust-6 补跨句与后置否决后 R 0.000→1.000；robust-7 补 17-001 近义空泛词后 R 0.000→1.000 且 FP=0；dev 集 P/R 仍为 1.000 |
-| 交接清单 | [下一步清单](../下一步清单.md)：P0 与 P1 全部完成，下一步语义通道评测与全文/片段声明 |
+| 文档整理 | CR-467：删除《下一步清单》、3 份会话交接、2 个本机大体积副本（HTML 业务逻辑图 / 审核原始 JSON）与 2 份一次性交付文档；[docs/README.md](../README.md) 重写为 8 个分组入口，冷启动第 4 步改为[下一阶段计划书](../下一阶段计划书-20261224.md)；同步规则 45 条 / 11 域、迁移 head 0089、970 项测试等事实；docs 体积 9.4 → 5.1 MB |
 | 质量结论 | test-v9 复核九项门槛全部通过（P=0.875 / R=1.000 / 高风险 1.000 / 冲突 4.6%），17-001 误报已收敛到 0；CR-081 用 dev-3 新样本修掉 45-001 规则误报（含 test-v9 离线复算 P 0.929→1.000）与 23-001 规则侧「单独取得您的同意」漏配；23-001 语义判据已在 dev-3 真机复测通过（TP=2 / FP=0 / FN=0，d3-06 不再误报）；CR-097 复核 dev-3 的 4 条冲突，17-001 认服务级目的、29-001 补体检，dev-4 / dev-3 / semantic-1 复跑 P/R 1.000；CR-098 补 dev-5 证明 44-001 旧语义过严（4 条 FP），放宽为「任一可执行途径即达标」后 dev-5 P/R 1.000、dev-3 冲突 2 → 1（剩 d3-02「只给可携带路径」）；sample 规模仍小、标注非人工，整体质量不得对外宣称达标 |
 | 法规库与检索 | 迁移 0028 新建 `law_articles`（全租户共享、无 `tenant_id`，按法规代码 + 条文号唯一）；内置三部法规全文语料共 210 条——《个人信息保护法》74 条（`corpus_version=2026.12.2`，按中国人大网官方文本录入并经中央网信办镜像核对）、《数据安全法》55 条、《网络安全法》81 条（2025-10-28 修正版；两法 `corpus_version=2026.12.1`，以官方 docx 为正本、网页镜像与 2016 年原版逐条核对，附施行日期与官方链接）；语料文件 `knowledge/laws/*.yaml`（文件名即法规代码），启动时空表逐份自动导入、已有数据不覆盖；`GET /law/articles`（关键词 + 条文号检索，内存加权排序）、`/law/articles/{id}`、`/law/laws`；新增权限码 `law:read`；`scripts/import_law_articles.py` 默认导入全部内置语料（`--file` 单文件 / `--dry-run`，逐文件写审计 `law_articles_imported`）；对外引用以官方发布文本为准 |
 | 法规问答 | `POST /law/ask` 问答：中文问题按二元组召回条文（要点权重 3、正文封顶 3），`law-qa-v2` Prompt 要求只用给定条文并输出五段式；可选 `session_id` 支持多轮（迁移 0070：记录带会话编号，同会话带入最近 4 轮，`GET /law/qa-sessions/{id}` 按租户恢复）；引用条号必须在召回集内、`quote` 必须在原文连续出现，核验不过即丢弃，全丢则拒答；模型未配置或调用失败返回 503（`code=1006`）；每次问答写审计 `law_question_answered`（不记原文，记会话编号与历史轮数）；真机冒烟：第四十五条引用可在原文定位、未编造时限；记录可标记有用/没用并附原因（迁移 0040 四列，审计只记原因字数）；问答记录按 180 天留存，`scripts/purge_law_qa_records.py`（`--days` / `--dry-run`）清理过期记录并写审计 `law_qa_records_purged`；`GET /law/qa-records/feedback-stats` 汇总好评/差评/未评价与按法规好评率（只统计有反馈记录，租户内聚合） |
@@ -488,6 +489,10 @@
 
 | 案例数据库/现行有效/堆叠线条侧栏/历史沿革时间线/提示与命名 | 新增 案例查询·典型案例 10 篇（铭远诉华宸全文+9 篇法律英语判例），首页案例卡、搜索、法域筛选、详情；现行→现行有效；删 #；法条侧栏三组件从上到下堆叠、线条化、宽196px；去法律法规库标题、搜索置标签下并白色突出/去黑边、导航分隔线；法域 label 4em；回顶/下载统一 TooltipHint 移至 right/bottom 6px；下载成功顶部居中绿勾 toast 2.6s；原件原名原字节（含 .doc）不改写、生成件 _{YYYYMMDD}.docx；history_json 0088 时间线（制定/N次修正/修订，可点击跳版本，未入库标未列入），电力法/仲裁法/专利法实测；tsc + 13 passed + Chrome 实测（CR-450） |
 
+| 案例库扩充（数据与人工智能） | 通过北大法宝 MCP 语义检索筛选 12 篇写入「案例查询 · 典型案例 / 案例/数据与人工智能」：AI 生成内容著作权 4（Dreamwriter、AI 文生图、林某案、孙某某案）、人脸识别 2（郭兵案、物业强制刷脸）、AI 换脸 2（虞某公益诉讼、廖某案）、数据抓取 2（淘某诉慢某、公众号助手）、算法自动化决策 2（许某某案、郭某某案）；每篇含 7 字段元信息、案号/法院/日期/参照级别与法宝链接，正文为原文摘录；案例库 10 → 22 篇，达到阶段一「案例 ≥20 篇」目标（CR-20261225-001） |
+| 案例库二次扩充 | 扩检 10 组主题 ×20 条（个人信息、数据出境、数据犯罪、算法歧视、AI 标识、未成年人、商业秘密、公共数据、智能投顾、辅助驾驶），再入 20 篇：个人信息 6、数据犯罪 2（含检例第36号）、算法/就业歧视 3（含指导案例185号）、AI 生成与服务责任 3、未成年人 2（含检例第141号）、数据权益 2、商业秘密 1、辅助驾驶 1；案例库累计 42 篇、专题文件夹 32 篇（CR-20261225-002） |
+| 案例库补全文 | 按案号（17 篇）与标题+gid（15 篇）匹配法宝结构化字段：8 篇补入含「本院认为/诉讼请求/裁判结果」的判决正文，5 篇补裁判要点+裁判结果，15 篇补裁判要点（法宝结构化字段）；4 篇法宝仅有题录保留原摘录；专题 32 篇中 28 篇已有结构化字段，原检索摘录全部保留在 `### 原检索摘录`（CR-20261225-003） |
+
 | 搜索框去黑边/去关键词/法域四字对齐/返回与目录对齐/Toast 45% | 搜索输入内联+全局 outline none；法条标题下关键词全部删除；法域渲染 法　　域 占 4 字，6 label 宽 48、value offset 60；返回知识库/返回 28px 与标签同 centerY 58，法条页改「返回」点击关闭当前标签回检索；目录与法域 heading top=101；成功 Toast top 45% centerY 362/804；tsc + 13 passed + Chrome 实测（CR-451） |
 
 | 公布/修正括注全量 + 头部线条间距 | law_originals 新增 promulgation_text（0089），377 原件原文库；标题下显示（YYYY年M月D日…通过/修正）括注，已关联原件用原文、2025 修正版等按法律名匹配、其余中文法规生成公布/施行括注、无资料占位；PIPL/网络安全法/个税法(484字)/网络数据条例实测；生成 DOCX 标题下同步；header 线下间距 9px、线下正文 32px；tsc + 13 passed（CR-452） |
@@ -518,6 +523,33 @@
 
 | 规则包扩充与 test-v10 | 规则 33 → 45 条：新增数据安全法 4 条（重要数据负责人、事件报告、风险评估、数据交易审核）、网络安全法 3 条（等保、实名、违法信息处置）、跨境 4 条（外国司法执法批准、重要数据出境评估、CII/国家机关境内存储）、自动化决策 1 条；11 个 YAML 版本升 2026.12.24；工作台显示「规则集 2026.12.24（45 条）」；新增 `eval/datasets/test-v10` 10 份与 `eval/reports/sealed-test-v10.md`，首跑 P/R/高风险/引用 1.000（159/159，语义 disabled）；补规则正反例（CR-465） |
 | README 规则数同步 | 根目录 README 两处「33 条 / 9 个义务域 / 3 部核心法律」改为「45 条 / 11 个义务域 / 4 部核心法律/条例」，与 CR-465 规则包一致；纯文档 PATCH（CR-466） |
+| 应用背景板 | 个性化→外观 / 账号设置的「应用背景板」：跟随主题 / 7 个预设 + 取色器 / 上传图片（压缩 ≤1.3MB）+ 图片遮罩 0–90%（浅色白/深色深自动）；主内容区 `#idca-page-root` 应用，侧栏顶栏保持中性；账号持久化（迁移 0091 四字段，PUT 校验/审计，旧 payload 兼容）；BOOT_SCRIPT 首屏前还原；新增 5 项偏好测试通过（CR-20261225-004） |
+| 桌面源文件归档 | 法律(2) 377 原件与 DB 逐字节一致（SHA-256+size+文件名 377/377）并移入 `var/archive/law-originals-source/法律(2)`；V5 原版归档 `docs/design/splash/`；mobius Logo 源文件与归档一致；桌面三项已清理；import_law_originals 默认源更改为归档路径；新增归档核对文档（CR-20261226-001） |
+| 代码审核（2026-12-27） | 用 Alibaba Open Code Review v1.14.14 扫描 377 文件（预算 4M，10m50s），113 条评论：high 9 / medium 68 / low 36；9 条 high 全部读码核验：桌面壳缺 will-navigate 与 IPC sender 校验、open-path 任意路径、RLS 超级用户绕过、scan-authed shell 注入、全局焦点移除、splash-wave 零视口、V5 动画永久 rAF、隐私测试哨兵失效；报告含 113 条索引，原始 JSON 不入库（CR-20261227-001） |
+| 代码审核 high 修复 | 9 条 high 全部处置（CR-20261227-002）：桌面壳补 `will-navigate`/`will-redirect` 同源白名单、IPC 校验 `senderFrame` 来源、`open-path` 限定桌面 + `projects/`/`recent/` + 用户选择/后端登记目录（realpath 前缀，跨会话持久化）、`did-fail-load` 主帧单飞上限 10；RLS 改为 `warn_if_rls_bypassed()` 启动校验角色并在 compose/`.env.example` 明确「默认连接是超级用户、RLS 非默认部署边界」（非超级用户运行待「事务级租户上下文」前置改造，否则审查 worker 读不到 documents/segments）；`scan-authed.mjs` 去 `shell:true` 改 argv（Windows 经 `cmd.exe` + 参数白名单）、`CDP_PORT`/`REVIEW_ID`/`BASE_URL` 校验；`splash-wave.html` 视口 0 下限保护；`globals.css` 恢复键盘 `:focus-visible` 焦点环；V5 动画 `p===1` 停帧 + `prefers-reduced-motion` 终帧；隐私测试在 `require` 前装 fetch/XHR/WebSocket/sendBeacon 哨兵（30/30 通过） |
+| 迁移完整性修复 | 审核 medium 迁移簇已修（CR-20261227-003）：新增迁移 0092 回填 `reviews.document_filename`（空串→`documents.filename`）、`segments` 加 `uq_segments_document_index` 唯一约束（重复数据先列清单并阻断升级）、去掉 `review_jobs.tenant_id` 的 `server_default=""`；`Segment` 模型同步唯一约束使 `alembic check` 无漂移；`0021` 统一 `batch_alter_table`；`env.py` 覆盖 `version_table_impl`，离线 `--sql` 的 `alembic_version.version_num` 也是 VARCHAR(255)；`tests/conftest.py` 固定 `IDCA_LLM_ENABLED=false`，消除本机 `.env` 开 LLM 导致的 `semantic_status` 假失败；全新 SQLite 迁移 + 降级往返 + 重复守卫 + 回填场景实测通过 |
+| 前端可访问性与布局修复 | 审核 medium 前端簇 6 条已修（CR-20261227-004）：浅色 `--sidebar-muted` `#8f8f8f`→`#666666`（对比度 2.99→5.32:1，hover 叠加 4.56:1）；`.chat-shell` 收起态改 `max(760px, min(880px, 100vw-220px))`，880–980px 不再收窄；`BOOT_SCRIPT` 加 3 秒 fail-open（水合失败则展开侧栏并恢复缓存宽度）；标准 `scrollbar-*` 收进 `@supports not selector(::-webkit-scrollbar)`，Chromium 恢复 5px 自定义滚动条、Firefox 保留 thin；拖拽区补 `select/textarea/[role=button]/[role=menuitem]/[contenteditable]` 豁免；助手正文链接恢复下划线；tsc + next build 通过，fail-open 双场景脚本实测 |
+| PowerShell 脚本健壮性 | 审核 medium 脚本簇 5 条已修（CR-20261227-005）：`launch_desktop.ps1` 的 `Add-Type` 移入 try/catch（失败只跳过窗口描边）、浏览器 `--user-data-dir` 显式加引号（含空格路径不再拆参数）；`setup_branch_protection.ps1` 默认 GET 现有保护并保留 `restrictions`（新增 `-ClearRestrictions` 才置空）、`Resolve-Token` 双流异步读取 + `WaitForExit(10000)` 超时防死锁、应用后校验 GET 失败只告警并返回 0；mock 场景（保留/清空/校验失败）实测通过 |
+| E2E 与 skill CLI 加固 | 审核 medium 5 条已修（CR-20261228-001）：`knowledge-hub-e2e` 的 `cleanupTestData` 只按 `createdBaseIds`/`createdBaseDirs` 清理并把删除/`rm`/IndexedDB 失败汇总进 `errors`（影响退出码），`nodeApi` 按目标主机过滤 `page.cookies()`；`fetch-codex-manual` 新增 `assertHttpUrl`（http/https）且 curl URL 前加 `--`，缓存/outline 改唯一临时文件 + rename 冲突重试；`resolve-latest-model-info` 的 fetch 加 15s 超时；本地 HTTP 服务实测首次抓取/缓存命中/`-K` 注入拒绝/`file://` 拒绝/curl `--` 全部通过 |
+| 截图与扫描脚本加固 | 审核 medium 9 / low 5 已修（CR-20261228-002）：`shoot.mjs` 改 Chrome 多路径探测 + `BASE_URL`、`--no-sandbox` 改 `IDCA_CHROME_NO_SANDBOX=1` 显式开启、溢出度量覆盖 `body` 且输出越界元素、四段视口循环收敛为 `captureViewports()`、登录失败带页面提示、补顶层 `catch` 与退出码；`scan-authed.mjs` 改异步 `execFile`（扫描期间不再阻塞 CDP）、`pickReviewId` 逐层判空并告警、`path/target` 合并为单一 `path`、`process.exitCode` 替代 `exit`、`CDP_PORT` 拒绝非整数；`knowledge-hub-e2e.mjs` 删除 `waitForTextGone`/`selectBaseById` 死代码、ask 响应先判空再取 `data`；三脚本 `node --check` 与错误路径（非法端口/缺账号）实测通过 |
+| 法规数据目录 | 盘点法规存储四层并补齐项目内总目录：`docs/法规数据目录.md`、`docs/data/law-catalog/法规数据目录.xlsx`（6 Sheet：1,023 笔记 / 654 源目录 / 待入库 11 / 分库统计）、2 CSV、源主目录 2026-12-27 四格式归档；`scripts/export_law_catalog.py` 只读刷新；确认应用入库 643 条（657 笔记 + 366 原件 = 1023），源新 11 条（US-056 + JP-006..015）待定（CR-20261229-001） |
+| 12-27 快照重建 | 更新导入器（日本全文 JSON 12 部）并按 654 条源目录重建 7 个源法条分库：675 篇（含 7 使用说明；668 法规 = 654 编号 + 14 分片）、7 库同步成功、22,783 分块；11 篇中国原件关联重新绑定 note_id（377/377 有效）；重新生成 1,034 篇法规目录，源目录 654/654 已入库、待入库 0；DB/旧分库 `.trash` 备份保留（CR-20261229-002） |
+| 网络安全法 2025 版 | 录入桌面 `中华人民共和国网络安全法_20251028.docx`（32,810 bytes，ORIG-367，原件库（二）「2025 版」）；2016 版原已入库（ORIG-266）且哈希一致；补两版历史沿革（2016 制定→2025 修正）与版本互跳；下载 sha 校验通过；原件 378 行 / 11,783,873 bytes；目录重生成 1,035 篇、含原件 378；DB 备份与补充归档（CR-20261229-003） |
+| 法规库 13 项 + 维护规范 | 短语检索/日期与状态色标/版本命名规范化（201 改名、17 已修改）/历史沿革仅版本+日期/上下步历史栈/检索滚动保留/A–Z/回顶渐显/下载提示下方/公布说明内嵌正文/外国法显示名统一；新增法规数据库维护规范与表单（453 待补版本、632 现行法原件、513 待补施行日期）；测试 19 passed + 旧检索通过；tsc/check_changelog 通过（CR-20261229-004） |
+| 检索单行 + 录入批次 17 版本 + 全量 MD 元数据 | 分组标题加粗放大（15px/700）+ 结果单行；录入 26 文件去重 9→新增 17 历史版本（原件 395、法规 MD 1052、全库 md 1101）；全部 1052 篇法规 MD 补齐 idca-law-md-v1（frontmatter 25 字段 + 表 5 行：版本/制定机关/效力状态/版本关系/历史版本）；审计 395/395、1052/1052；待补版本 436/高优先 95、施行 507；tsc + 19 passed + 2 legacy（CR-20261229-005） |
+| 录入2 + 尚未生效 | 13 文件去重 8、替换水法误标旧行（实为 2026 修订）/检察旧行、新增台湾2016/城市房地产2009/节约能源2016；原件 398 / 法规 MD 1055 / 全库 MD 1104；新增「尚未生效」琥珀状态 9 篇（水法/商标/农业/医疗/检察/注会等），旧版保持现行；待补版本 433（高 95/中 338）、待补施行 506；目录/维护表单/规范同步（CR-20261229-006） |
+| 检索列对齐 + 全人常 + 重开记忆 | 法规库检索结果改固定五列（列左坐标 481/896/1034/1172/1254、行高 37px）；显示层将全国人民代表大会常务委员会/全国人大常委会简写为全人常（不改 DB/MD/目录元数据；检索别名「全人常」命中 97 篇）；知识库/法规库页面状态持久化（子页、标签、检索词、筛选、滚动）+ Electron 最后路由；新增检索简称回归测试（CR-20261229-007） |
+| 录入3 地方法规批次 | 54 文件 → 51 个唯一原件（46 地方性法规、2 行政法规、2 全国人大决定、1 征求意见稿）；原件 398→449 / 14,540,370 bytes、原件库笔记 387→438、法规 MD 1,106、全库 MD 1,155；尚未生效 11；待补版本 435（184 部，高 95/中 340）、待补施行 512、待补现行原件 600；解析器支持换行公布说明/地方机关/Flat OPC `.doc`；地方沿革按公布日期对齐并保留待补；法规库同名去重覆盖单版本原件（CR-20261229-008） |
+| 版本标签统一 | 修订/修正合并为「修正」，次数改阿拉伯数字并按修改事件时间顺序连续编号（第1次修正、第2次修正…）；制定/征求意见稿不变；221 篇原件笔记改名、449 行 history_json 与 version_type 同步；原始公布说明原文/日期/施行区间/原件字节不改；目录、维护表单与前端去重正则同步（CR-20261229-009） |
+| 沿革主列表只显示已收录版本 | 著作权法 2 版（2010第2次修正/2020第3次修正）、水法 2 版（2016第3次修正/2026第4次修正）、吉林省 2 版；无原件的更早立法事件不再作为左侧版本条目显示，仅提示“另有 N 条…待补清单”；完整沿革仍保留在 history_json/frontmatter/待补名单，编号规则不变（CR-20261229-010） |
+| 结果元数据靠右对齐 | 检索结果固定五列列宽 116/116/70/112，结果容器右内边距 32→8px，法域·层级列右对齐；1446 视口元数据左边界 896/1034/1172/1254→970/1096/1222/1302，层级列右边界 1329→1414 贴近边线；五列对齐、行高37、标题列宽479保留（CR-20261229-011） |
+| 结果列贴近右边线 | 法律法规库根容器抵消 AppShell wide 右内边距（sm:-mr-3 lg:-mr-4），结果容器右内边距 8→0px；1446 视口末列文字右边界 1414→1438（距视口 32→8px），公布/施行/状态/层级列左边界 970/1096/1222/1302→994/1120/1246/1326，标题列宽 479→503；五列对齐、行高37、无横向滚动（CR-20261229-012） |
+| 施行日期 CSV 补全（2026-12-30） | 三份CSV审计：306已核验+200待人工核验精确覆盖506缺失事件；采用505（199待人工核验中1条皇岗口岸授权决定暂缓）+ 香港基本法冲突修正1997-07-01；待补施行日期 512→7（5个本地法规+1暂缓+1征求意见稿）；CSV来源日期在normalize中优先保留；原件449/法规1106/待补版本435/待补现行原件600不变（CR-20261230-001） |
+| 跨法规同条号规则关联修复（P0-1） | 规则显式 law_code/references（45条内置规则）；affected_rules_report 先法后条；PIPL29/DSL29/PIPL24 三组复现通过；区分 matched/no_match/unmapped，unresolved_rules列待核对；API schema+前端+CLI展示；tests/test_law_updates.py 33 passed（CR-20261230-002） |
+| 首页附件未读提示（P0-2a） | 首页选文件后显示“仅添加了文件名，尚未读取正文”（多文件逐项）；转入 /workbench 保留问题草稿和文件名，工作台只作草稿展示、不自动上传解析；Chrome登录态实测通过；完整附件读取/问答留 Phase 2（CR-20261230-003） |
+| 审查引用快照（P0-3） | Finding新增law_code/citation_snapshot（规则、文档sha256、法规名称/条号/条文原文/语料版本/施行日期/来源）；执行审查时捕获，Markdown/DOCX/PDF三模板只读快照；旧finding无快照明确提示；新增对比接口与审查详情侧栏（same/changed/snapshot_missing/current_unavailable）；迁移0093，新测试10项，后端相关135 passed、60 passed集成复跑、tsc/build、隔离Chrome 75 checks；生产库升级0093（CR-20261230-004） |
+| 首页附件真实上传与发起审查（P0-2b 最小闭环） | 首页选择文件后逐文件真实上传解析（uploadDocument），仅 status=parsed 显示已解析并可“发起完整审查”（createReview → /reviews/:id）；失败可重试/移除；问题保留；明确“对话暂不读取文件正文”；“转到文档审查”仅带 draft；真实 Chrome 实测有效 TXT（97 字）+损坏 PDF、新审查 15 finding（首条快照 captured）；测试后恢复 DB；tsc 通过（CR-20261230-005） |
+| 产品与功能完善计划 | 依据 2026-12-29 建议书制定 6 周分阶段计划：Phase 0 数据补全、Phase 1 P0 止血、后续 P0-3 引用快照/修订稿复查/法规影响通知/检索范围/试点等；详见 docs/产品与功能完善计划-20261229.md（已完成 Phase 0/1、P0-3 审查引用快照、P0-2b 首页真实上传/发起审查最小闭环；基于文件问答、QA/知识库引用快照等仍待续） |
 
 ## 3. 接口清单
 
@@ -547,11 +579,13 @@
 | POST | `/api/v1/reviews` | `review:write`，只落库入队并返回 `running`，结论由 worker 产出 |
 | POST | `/api/v1/reviews/batch` | `review:write`，`document_ids` 1–50 个去重入队，单条失败进 `skipped` |
 | GET | `/api/v1/reviews` | `review:read`，分页 `{items,total,limit,offset}`，不含 findings，含 `gap_count`、`error`、`job` |
-| GET | `/api/v1/reviews/stats` | `review:read`，租户内审查总数/进行中/排队中/已完成/失败/文档数 + 平均等待、近 1 小时完成数、队首等待秒数、近 24 小时导出次数与模板分布 + 近 7 天导出趋势（`report_exports_trend`）与导出量告警（`report_export_alert`） |
+| GET | `/api/v1/reviews/stats` | `review:read`，租户内审查总数/进行中/排队中/已完成/失败/文档数 + 平均等待、近 1 小时完成数、队首等待秒数、近 24 小时导出次数与模板分布 + 近 7 天导出趋势（`report_exports_trend`）与导出量告警（`report_export_alert`）+ 审查转出的整改任务 `remediation_total` / `remediation_open`（CR-468） |
 | GET | `/api/v1/reviews/archive-deliveries` | `review:read`，归档投递记录分页 `{items,total,limit,offset}`，按时间倒序，`status=success|failed` 可筛；每条含文件、目标 URL、后端（http/s3）、尝试次数、字节数与错误 |
-| GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`、`job`，每条 finding 带 `is_gap`；`status` 为 `running/completed/failed` |
+| GET | `/api/v1/reviews/{id}` | `review:read`，含 `gap_count`、`error`、`job`，每条 finding 带 `is_gap` 与整改回写字段；`status` 为 `running/completed/failed` |
 | POST | `/api/v1/reviews/{id}/retry` | `review:write`，仅 `failed` 可重试；清空错误、任务重新入队 |
-| GET | `/api/v1/reviews/{id}/findings` | `review:read` |
+| GET | `/api/v1/reviews/{id}/findings` | `review:read`，每条带 `is_gap`、`remediation_task_id` / `remediation_status`（未转整改为空串） |
+| POST | `/api/v1/reviews/{id}/findings/{finding_id}/remediation` | `review:decide`，把复核采纳的结论转整改任务；`owner_email` / `due_at` / `note` 可选；已有任务返回 `existing`（幂等）；驳回/未采纳 200 + `skipped` 原因；写审计 `remediation_task_created_from_review`（CR-468） |
+| POST | `/api/v1/reviews/{id}/findings/remediation-batch` | `review:decide`，批量转整改 `{finding_ids}`（1–100，服务端去重）+ 同上可选项；返回 `{requested,created,existing,skipped,items}`，逐条给 `result` 与原因；写同一条审计（含 task_ids）（CR-468） |
 | GET | `/api/v1/reviews/{id}/decisions` | `review:read`，复核历史分页 `{items,total,limit,offset}`，时间倒序；可选 `decision`（accepted/rejected，非法值 422，CR-243）、`actor`（精确邮箱，≤255）与 `since`/`until`（ISO 闭区间，倒置 422，CR-255）；每条含规则快照、结论、意见、操作者、时间与 `restored_from` |
 | POST | `/api/v1/reviews/{id}/decisions/{decision_id}/restore` | `review:decide`，按历史结论重写风险项并追加恢复记录（`restored_from` 指向原历史行），返回刷新后的审查详情；重跑重建风险项后历史已按 `rule_id` 重映射到新行（CR-281），只有该规则重跑后不再命中时才 400；写审计 `finding_decision_restored` |
 | POST | `/api/v1/reviews/{id}/decisions/restore-batch` | `review:decide`，批量恢复 `{decision_ids}`（1–100，服务端去重）：整批校验（未知/跨审查 404、任一目标风险项重跑后不再命中 400 且不落任何更改），通过后逐条重写并各追加恢复记录，返回刷新后的审查详情；重跑后的历史同样按 `rule_id` 重映射（CR-281）；写审计 `finding_decisions_restored_batch`（review_id、count）（CR-218） |
@@ -738,6 +772,8 @@
 
 - 知识库本地优先后续（CR-400）：已完成总知识库 / 分知识库、默认安装根 `knowledge/` 本地 `.md` 存储、每分库「同步云端」开关（本地为源镜像 / 关闭删云端副本 / 立即同步 / 从云端恢复）、旧云端库迁移、旧本地文件夹一次性导入；仍待：Docker / 软件版安装根与 `IDCA_KNOWLEDGE_ROOT` 持久卷配置确认、`.trash` 自动清理策略、同步按稳定映射保留云端 note id / 修订历史、本地历史版本 / 外部修改冲突检测 / 文件系统监听 / 缓存索引、本地摘录问答纳入评测、共享 / 协同、块级双链与附件（按需求排期）；真实模型评测仍缺 `IDCA_LLM_API_KEY`。
 
+- 代码审核余量（CR-20261227-001 / 002 / 003 / 004 / 005 / CR-20261228-001 / CR-20261228-002）：9 条 high 已处置，迁移完整性 5 条、前端可访问性 6 条、PowerShell 5 条、E2E 与 skill CLI 5 条、截图与扫描脚本 14 条（medium 9 / low 5）已修；RLS 完整启用需先把租户上下文改为事务级自动注入（引擎 `begin` 事件 + contextvar 或连接归还前 `RESET`），覆盖审查 worker 与 `commit()` 之后的分支，再切非超级用户并做 PG 全链路实测，同时把 `reviews/findings/evidences` 纳入 RLS；medium 余 38 / low 31 以低风险项为主（`test-knowledge-lib` 的 Fake IndexedDB 保真度、E2E 契约常量与形式化断言、内置 skill 参数校验与文档、零散注释与索引），按报告 §5 逐批处理。
+
 ## 5. 阻塞项 / 待确认
 
 | # | 事项 | 影响 | 状态 |
@@ -766,7 +802,7 @@ npm run dev
 浏览器打开 `http://127.0.0.1:3000`，用 `IDCA_BOOTSTRAP_EMAIL/PASSWORD` 创建的账号登录。
 
 ```powershell
-uv run pytest -q            # 950 passed + 6 skipped（8m04s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-400 收尾在迁移 0085 后复跑）
+uv run pytest -q            # 981 passed + 6 skipped（7m15s；6 项为 RLS/PG/MySQL 需外部数据库用例；CR-20261227-003 在迁移 0092 后复跑）
 uv run ruff check .         # 静态检查
 alembic check               # 迁移漂移检查
 uv run python scripts/full_sync_after_matrix.py --dry-run   # 切换矩阵后全量同步（预演）
@@ -825,7 +861,7 @@ docker compose up -d --build
 - 分级台账导出支持 CSV / Excel，上限 1 万条且静默截断；样例已掩码，但历史数据可用 `scripts/remask_field_samples.py` 一次性重掩码，且掩码为启发式、无按类型配置；批量确认同一批只能设同一级别/类别，无撤销与变更历史，选择不跨数据源/页。
 - 台账分页每页 20/50/100 可选（默认 20、`size` 入地址栏、非默认才写，CR-249），页码跳转已支持（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-268）；数据源/资产/分级筛选与页码已写入地址栏（非默认才写：首数据源不写 `source`、资产需与 `source` 同现、页码需有数据源；非法值回落、越界页钳到最后一页，CR-238），单独粘贴资产参数会被丢弃；地图内嵌字段可按字段名筛选（大小写不敏感、只覆盖快照前 2000 字段，CR-277）。
 - `POST /reviews` 返回的是创建时快照（`status=running`、`findings=[]`），依赖 POST 直接取结论的旧调用方会失效。
-- RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤。
+- RLS 仅在有 PostgreSQL 时生效，本机 SQLite 只有应用层过滤；且超级用户 / `BYPASSRLS` 连接会绕过 RLS——默认 compose 用的 `POSTGRES_USER` 即超级用户，启动时由 `warn_if_rls_bypassed()` 告警并已在 compose / `.env.example` 写明边界（CR-20261227-002）；切换非超级用户前必须先把租户上下文改为事务级自动注入（当前仅请求依赖与助手运行时设置，审查 worker 与 `commit()` 之后会失效）。
 - 审查记录默认每页 10、最近文档默认每页 20，均支持 10/20/50 页大小切换（审查记录 `size` 入 URL、非默认才写、切换重置页码；最近文档页大小为本地状态，CR-209），审查记录已支持页码跳转（「跳至 __ 页」按 1 起、越界钳到首/末页，CR-266），最近文档仍无页码跳转；审查记录已支持状态筛选（`status` 服务端过滤：pending/running/completed/failed）与「状态 + 页码」写入 URL（刷新与分享恢复、非法值回落、越界钳制，CR-189）；「最近文档」已支持文件名搜索与分页（每页 20、以多取一条探测下一页，无总量与页码跳转，CR-196；搜索/页码/页大小已入 URL，越界页回落第 1 页，CR-210），审查记录已支持按文档文件名搜索并写入 URL（`q` 参数、服务端过滤，CR-197），文档维度筛选 UI 已补（「文档」下拉来自最近文档当前页、`rdoc` 入地址栏、不在当前页时用记录文件名回显，CR-275），批量发起后回到第 1 页（CR-314：新审查排在顶部），单条重试保持当前页（排序位置不变）；文档与审查搜索均仅按文件名、不含正文。
 - Impeccable 门禁只覆盖登录页；工作台与审查详情需登录态，由 design 任务登录后经 CDP 扫描（CR-323 修复 shoot.mjs 崩溃与详情页扫描目标错位后，登录态扫描覆盖面才与宣称一致）。
 - 高风险召回已由 0.857 修复至 1.000（test-v4 定向验证）；依据是补「面部特征/刷脸」同义词与排除留存语境的「删除」，尚未在完整基准上复测。
@@ -837,6 +873,7 @@ docker compose up -d --build
 - 容器化未经本机构建验证（无 Docker）：镜像构建由 CI `images` 任务承担（首次推送后观察），compose 运行时（健康时序、卷挂载）仍无本机证据；`scripts/check_compose.py` 只查 context/dockerfile 存在、端口 vs EXPOSE、`service_healthy` 依赖、命名卷声明与 `NEXT_PUBLIC_*` 构建参数，不解析 RUN/COPY 合法性；API 容器启动即迁移，多副本并行启动会竞争迁移锁；前端镜像按同主机 8000 端口设计，跨域部署需另配 `NEXT_PUBLIC_API_BASE`（compose 已走 build.args，重建镜像才生效）与 Cookie 策略。
 - vLLM 私有化部署为「含脚本不含硬件」：叠加编排与自检脚本只经静态校验和单元测试，未在 GPU 真机与 Docker 上验证 `docker compose config` 合并渲染与端到端冒烟；镜像默认 `latest` 未固定版本；AWQ 自动识别依赖 vLLM 版本（旧版需手动 `--quantization awq`）；GPU 数为硬编码 `count: 1`，32B 双卡需手改并同步 TP；`VLLM_API_KEY` 默认是本地占位密钥；D2 私有化语义回归（dev / semantic-1 对齐云端基线）未执行，需 GPU 环境按 `deploy/vllm/README.md` §5 跑；Helm 与 30 分钟部署演练仍未做。
 - RLS 只覆盖 `documents` / `segments`，`reviews`、`findings`、`audit_logs` 仍只有应用层租户过滤；RLS 用例默认跳过，需设 `IDCA_TEST_POSTGRES_URL`；已在嵌入式 PostgreSQL 16.16.0 上实测通过（CR-146），CI `rls` 任务首次推送后确认。
+- `alembic upgrade head --sql` 的版本列已加宽到 VARCHAR(255)（CR-20261227-003），但 `0060_audit_log_trace_id` 等数据迁移在离线模式会因 `bind.execute(...).fetchall()` 返回 `None` 中断，完整离线脚本仍需逐个迁移做 `context.is_offline_mode()` 分支。
 - 登录态设计扫描依赖 GitHub 托管镜像预装 Chrome，审计页尚未纳入；截图只上传产物，无像素对比与阈值告警；`--cdp` 扫描按页面当前视口执行。
 - 报告模板内置三套、正文不可在线编辑；抬头与默认模板按租户生效（空值回落全局），管理层摘要不含中低风险明细；导出内容不受页面筛选影响；导出本身不写审计。
 - 预置角色权限在启动时对齐代码预设：自建角色不受影响，但若未来开放角色自定义，这套覆盖式同步需改为增量补权限。设置页对非管理员不显示入口，直接访问 URL 会看到 403 文案。
@@ -870,6 +907,8 @@ docker compose up -d --build
 
 ## 8. 下一步（按优先级）
 
+> 2026-12-30 产品与功能完善建议分阶段计划：已完成 Phase 0 数据补全、Phase 1 P0-1/P0-2a、P0-3 审查结论引用快照与 P0-2b 首页真实上传/发起审查最小闭环；仍待 P0-2b 基于文件问答、QA/知识库引用快照、完整报告冻结、P1 修订稿复查、法规变更定向通知、检索范围/按日查看、恢复演练与试点。详见 [产品与功能完善计划-20261229.md](../产品与功能完善计划-20261229.md)。
+
 1. 安排两名合规标注人员复标 test-v9，替换 AI pass 并重算人工 Kappa。
 2. 44-001 残余：d3-02 类「只给可携带/迁移路径」仍报 44-001，是否把迁移并入达标词需再补样本，并与 45-001 的可携带权口径分开。
 3. 来源监听补充：逐字 diff 已完成（CR-144，差异受条数/段数/字符数上限约束）；变化历史分页已完成（CR-145）；来源变化历史的款/项对齐已完成（CR-178，更新单侧为 CR-175；来源快照无换行，只按项标记断行）；后续可选：快照存储治理（历史见 CR-136，筛选见 CR-138，留存清理见 CR-137，批量确认与页面时间筛选见 CR-141，自动建单见 CR-134，退避抖动见 CR-139/140，多副本巡检错峰见 CR-142，跨来源合并与失败告警见 CR-143）。
@@ -887,7 +926,9 @@ docker compose up -d --build
 
 12. 对外文档与许可合规（CR-20261223-001 / CR-20261223-002）：根目录 README 完成对外化重写、事实核对与二次精简（8 节 / 148 行），补充贡献方式、许可证与第三方素材披露，克隆 / Issues 链接切到新仓库规范地址；后续 CR-403..439 已同步更新版本号、本地 projects / recent 目录说明、Logo 资产链接与规模统计。当前仍待作者 / 法务确认：是否附 `LICENSE`、外部 PR 与 CLA / DCO 条款、安全披露邮箱；第三方 Logo / 内置 skills / 参考图授权、依赖许可证清单 / SBOM 也待补齐。
 
-13. 阶段二 W3–W4（CR-20261224-465）：规则 33 → 45 条并新增 test-v10 首跑（P/R/高风险/引用 1.000，单人名合成 10 份）；下一步语义通道在新封存集做规则 vs 规则+语义 A/B（高风险召回 ≥0.95、引用可定位 100% 才考虑默认开启）、复核 → 报告 → 整改一键联动与状态回写、案例—法规双向关联。
+13. 阶段二 W3–W4（CR-20261224-465 / CR-20261224-468）：规则 33 → 45 条并新增 test-v10 首跑（P/R/高风险/引用 1.000，单人名合成 10 份）；复核 → 整改已打通（采纳结论一键/批量转任务、状态回写审查与工作台、报告附整改跟踪），报告三模板三格式同步；待做：语义通道在新封存集做规则 vs 规则+语义 A/B（高风险召回 ≥0.95、引用可定位 100% 才考虑默认开启）、案例—法规双向关联；演示脚本可走「审查 → 采纳 → 转整改 → 流转 → 报告」。
+
+14. 代码审核（CR-20261227-001 → 002 / 003 / 004 / 005 / CR-20261228-001 / CR-20261228-002）：9 条 high 已处置（桌面导航/IPC/open-path、RLS 启动校验与边界声明、scan-authed 去 shell、零视口、焦点环、V5 停帧、隐私哨兵）；迁移完整性 5 条（0092 回填 + segments 唯一约束 + 去租户默认、0021 batch、env.py 离线版本列、conftest 固定 LLM 关闭）、前端可访问性 6 条（侧栏对比度、对话列断点、侧栏 fail-open、滚动条分流、拖拽豁免、链接下划线）、PowerShell 5 条（Add-Type、引号、restrictions、stderr 死锁、校验失败退出码）、E2E 与 skill CLI 5 条（清理范围、Cookie 过滤、curl `--`、缓存竞态、fetch 超时）、截图与扫描脚本 14 条（Chrome 探测与 `BASE_URL`、sandbox 显式开关、溢出度量与越界元素、视口 helper、顶层 catch、异步 `execFile`、死代码清理）均已修。下一步：先做 RLS 前置改造（事务级租户上下文 + RLS 覆盖面 + PG 全链路实测），再按 medium 余 38 / low 31 清理低风险项，迁移尾部 6 个文件可单独补跑 OCR。
 
 ## 9. 关键文件索引
 

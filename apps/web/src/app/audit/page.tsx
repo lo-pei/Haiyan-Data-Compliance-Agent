@@ -490,7 +490,7 @@ export default function AuditPage() {
         </div>
       ) : (
         <>
-          <section className="mt-8 flex flex-wrap items-end gap-4 border border-line rounded-card shadow-card bg-surface px-5 py-4">
+          <section className="audit-filters mt-6 flex flex-wrap items-end gap-4 border border-line rounded-card shadow-card bg-surface px-5 py-4">
             <label className="flex flex-col gap-1 text-xs text-ink-muted">
               事件
               <select
@@ -582,7 +582,7 @@ export default function AuditPage() {
               <button
                 type="button"
                 onClick={applyFilters}
-                className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+                className="primary-action h-9 px-4"
               >
                 查询
               </button>
@@ -633,7 +633,7 @@ export default function AuditPage() {
             ) : (
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+                  <tr className="border-b border-line text-xs text-ink-muted">
                     <th className="hidden py-2 pr-4 font-normal lg:table-cell">时间</th>
                     <th className="py-2 pr-4 font-normal">事件</th>
                     <th className="py-2 pr-4 font-normal">操作者</th>

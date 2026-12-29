@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
 import {
   ApiError,
+  createFindingRemediation,
+  createFindingsRemediationBatch,
   decideFinding,
   decideFindings,
   downloadReport,
   getDocument,
+  getFindingCitation,
   getReview,
   getReportSettings,
   getSegments,
@@ -19,7 +22,22 @@ import {
   restoreFindingDecisionsBatch,
   retryReview,
 } from "@/lib/api";
+import {
+  citationChangeFieldLabel,
+  citationChangesNote,
+  citationCompareHint,
+  citationCompareStatusLabel,
+  citationDisplayValue,
+  citationEffectiveDateLabel,
+  citationSnapshotStatusLabel,
+  isSafeSourceUrl,
+  normalizeCitationChanges,
+  resolveCitationSnapshot,
+  resolveCitationSnapshotStatus,
+} from "@/lib/reviewCitation";
 import type {
+  CitationComparison,
+  CitationSnapshot,
   DocumentItem,
   Finding,
   FindingDecision,
@@ -58,8 +76,19 @@ type RestorePreviewState = {
   rows: RestorePreviewRow[];
 };
 
+type CitationComparePhase = "loading" | "success" | "error";
+
+type CitationCompareState = {
+  findingId: string;
+  phase: CitationComparePhase;
+  data: CitationComparison | null;
+  error: string;
+};
+
 const HISTORY_PAGE_SIZE = 10;
 const HISTORY_PAGE_SIZES = [10, 20, 50];
+/** 审查时条文超过该字数时折叠，常规条文直接展示，避免侧栏被超长条文淹没。 */
+const SNAPSHOT_ARTICLE_COLLAPSE_CHARS = 500;
 
 function formatHistoryTime(value: string): string {
   const date = new Date(value);
@@ -226,6 +255,334 @@ const SEMANTIC_LABEL: Record<string, string> = {
   failed: "调用失败，已降级",
 };
 
+/** 来源链接：仅 http/https 可点击，新窗口打开并阻断 opener；其余按纯文本展示。 */
+function CitationSource({ url }: { url?: string | null }) {
+  const value = (url ?? "").trim();
+  if (!value) return <span className="text-ink-muted">未记录来源链接</span>;
+  if (!isSafeSourceUrl(value)) {
+    return (
+      <span className="break-all text-ink-muted">
+        {value}（仅 http/https 链接可打开，此处不可点击）
+      </span>
+    );
+  }
+  return (
+    <a
+      href={value}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="在新窗口打开来源链接"
+      className="break-all text-ink underline underline-offset-4 hover:text-ink-muted"
+    >
+      {value}
+    </a>
+  );
+}
+
+/** 审查时保存的法条快照；空字段只显示待核/未记录，绝不以现行版补位。 */
+function CitationSnapshotBody({
+  snapshot,
+  finding,
+}: {
+  snapshot: CitationSnapshot;
+  finding: Finding;
+}) {
+  const law = snapshot.law;
+  const rule = snapshot.rule;
+  const doc = snapshot.document;
+  const status = resolveCitationSnapshotStatus(law);
+  const articleText = (law?.article_text ?? "").trim();
+  const collapseArticle = articleText.length > SNAPSHOT_ARTICLE_COLLAPSE_CHARS;
+  const capturedAt = snapshot.captured_at ? formatHistoryTime(snapshot.captured_at) : "";
+  return (
+    <div className="space-y-3 text-xs">
+      <div>
+        <p className="text-[11px] text-ink-muted">法规依据（审查时）</p>
+        <p className="mt-0.5 wrap-anywhere leading-6 text-ink">
+          {citationDisplayValue(law?.law_name, finding.law || "未知")} ·{" "}
+          {citationDisplayValue(law?.article_no, finding.article || "未知")}
+        </p>
+        <p className="mt-0.5 wrap-anywhere text-[11px] leading-5 text-ink-muted">
+          {law?.law_code ? (
+            <span className="font-mono">{law.law_code}</span>
+          ) : (
+            "法规编码未记录"
+          )}
+          {law?.topic ? ` · 主题 ${law.topic}` : ""}
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <dt className="text-[11px] text-ink-muted">施行日期</dt>
+          <dd className="mt-0.5 wrap-anywhere leading-6 text-ink">
+            {citationEffectiveDateLabel(law?.effective_date, law?.effective_date_status)}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-[11px] text-ink-muted">语料版本</dt>
+          <dd className="mt-0.5 break-all leading-6 text-ink">
+            {citationDisplayValue(law?.corpus_version)}
+          </dd>
+        </div>
+      </dl>
+      <div>
+        <p className="text-[11px] text-ink-muted">条文原文</p>
+        {status === "article_not_indexed" ? (
+          <p className="mt-0.5 leading-6 text-ink-muted">审查时未收录该条文原文快照</p>
+        ) : articleText ? (
+          collapseArticle ? (
+            <details className="mt-1 border-t border-line pt-2">
+              <summary className="cursor-pointer text-xs text-ink-muted hover:text-ink">
+                展开 / 收起条文原文（{articleText.length} 字）
+              </summary>
+              <p className="mt-2 whitespace-pre-wrap wrap-anywhere border-l-2 border-line pl-3 leading-6 text-ink">
+                {articleText}
+              </p>
+            </details>
+          ) : (
+            <p className="mt-0.5 whitespace-pre-wrap wrap-anywhere border-l-2 border-line pl-3 leading-6 text-ink">
+              {articleText}
+            </p>
+          )
+        ) : status === "law_code_missing" ? (
+          <p className="mt-0.5 leading-6 text-ink-muted">
+            审查时未确定法规编码，快照未包含条文原文。
+          </p>
+        ) : (
+          <p className="mt-0.5 leading-6 text-ink-muted">快照未包含条文原文。</p>
+        )}
+      </div>
+      <div>
+        <p className="text-[11px] text-ink-muted">来源链接</p>
+        <p className="mt-0.5 min-w-0 wrap-anywhere leading-6">
+          <CitationSource url={law?.source_url} />
+        </p>
+      </div>
+      <div>
+        <p className="text-[11px] text-ink-muted">快照状态</p>
+        <p className="mt-0.5 wrap-anywhere leading-6 text-ink">
+          {citationSnapshotStatusLabel(status)}
+          {status ? (
+            <span className="ml-1 font-mono text-[11px] text-ink-muted">{status}</span>
+          ) : null}
+        </p>
+      </div>
+      <details className="border-t border-line pt-2">
+        <summary className="cursor-pointer text-xs text-ink-muted hover:text-ink">
+          审查上下文（规则版本 / 文档版本）
+        </summary>
+        <div className="mt-2 space-y-1.5 wrap-anywhere text-[11px] leading-6 text-ink-muted">
+          <p>
+            规则：
+            <span className="text-ink">
+              {citationDisplayValue(rule?.rule_name, "未记录")}
+              {rule?.rule_id ? `（${rule.rule_id}）` : ""}
+            </span>
+            {" · "}规则集{" "}
+            <span className="text-ink">
+              {citationDisplayValue(rule?.rule_set_version, "未记录")}
+            </span>
+          </p>
+          <p>
+            文档：
+            <span className="text-ink">{citationDisplayValue(doc?.filename, "未记录")}</span>
+            {typeof doc?.page_count === "number" && doc.page_count > 0
+              ? ` · ${doc.page_count} 页`
+              : ""}
+            {doc?.document_id ? (
+              <span className="break-all font-mono"> · {doc.document_id}</span>
+            ) : null}
+          </p>
+          {doc?.sha256 ? <p className="break-all font-mono">SHA-256 {doc.sha256}</p> : null}
+          {capturedAt ? <p>快照保存时间：{capturedAt}</p> : null}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** 对比结果：区分四种 status；现行版不可用时只给提示，不用快照冒充现行版。 */
+function CitationCompareResult({ data }: { data: CitationComparison }) {
+  const status = data.status;
+  const current = data.current;
+  const changes = normalizeCitationChanges(data.changes);
+  const changedFields = new Set(status === "changed" ? changes : []);
+  const changedTag = (field: string) =>
+    changedFields.has(field) ? (
+      <span className="ml-1 text-[11px] text-warn">有变化</span>
+    ) : null;
+  const currentArticle = (current?.article_text ?? "").trim();
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="text-xs text-ink">{citationCompareStatusLabel(status)}</p>
+          <span className="font-mono text-[11px] text-ink-muted">{status}</span>
+        </div>
+        <p className="mt-1 wrap-anywhere leading-6 text-ink-muted">{citationCompareHint(data)}</p>
+      </div>
+      <div>
+        <p className="text-[11px] text-ink-muted">变化字段</p>
+        {changes.length > 0 ? (
+          <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="与审查时快照不同的字段">
+            {changes.map((field) => (
+              <li
+                key={field}
+                className="rounded-control border border-line px-1.5 py-0.5 text-[11px] leading-5 text-ink"
+              >
+                {citationChangeFieldLabel(field)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-0.5 wrap-anywhere leading-6 text-ink">
+            {citationChangesNote(status, changes)}
+          </p>
+        )}
+      </div>
+      <div className="border-t border-line pt-3">
+        <p className="text-[11px] text-ink-muted">
+          现行版（实时读取{current?.available ? "" : " · 不可用"}）
+        </p>
+        {current?.available ? (
+          <div className="mt-2 space-y-2.5">
+            <div>
+              <p className="text-[11px] text-ink-muted">法规依据</p>
+              <p className="mt-0.5 wrap-anywhere leading-6 text-ink">
+                {citationDisplayValue(current.law_name)} ·{" "}
+                {citationDisplayValue(current.article_no)}
+              </p>
+              <p className="mt-0.5 wrap-anywhere text-[11px] leading-5 text-ink-muted">
+                {current.law_code ? (
+                  <span className="font-mono">{current.law_code}</span>
+                ) : (
+                  "法规编码未记录"
+                )}
+              </p>
+            </div>
+            <dl className="grid grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <dt className="text-[11px] text-ink-muted">
+                  施行日期{changedTag("effective_date")}
+                </dt>
+                <dd className="mt-0.5 wrap-anywhere leading-6 text-ink">
+                  {citationEffectiveDateLabel(current.effective_date)}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] text-ink-muted">
+                  语料版本{changedTag("corpus_version")}
+                </dt>
+                <dd className="mt-0.5 break-all leading-6 text-ink">
+                  {citationDisplayValue(current.corpus_version)}
+                </dd>
+              </div>
+            </dl>
+            <div>
+              <p className="text-[11px] text-ink-muted">主题{changedTag("topic")}</p>
+              <p className="mt-0.5 wrap-anywhere leading-6 text-ink">
+                {citationDisplayValue(current.topic, "未记录")}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-ink-muted">条文原文{changedTag("article_text")}</p>
+              {currentArticle ? (
+                <p className="mt-1 whitespace-pre-wrap wrap-anywhere border-l-2 border-line pl-3 leading-6 text-ink">
+                  {current.article_text}
+                </p>
+              ) : (
+                <p className="mt-0.5 leading-6 text-ink-muted">现行版未返回条文原文。</p>
+              )}
+            </div>
+            <div>
+              <p className="text-[11px] text-ink-muted">来源链接{changedTag("source_url")}</p>
+              <p className="mt-0.5 min-w-0 wrap-anywhere leading-6">
+                <CitationSource url={current.source_url} />
+              </p>
+            </div>
+            {current.message ? (
+              <p className="wrap-anywhere border-l-2 border-line pl-3 leading-6 text-ink-muted">
+                {current.message}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-2 wrap-anywhere border-l-2 border-warn pl-3 leading-6 text-ink">
+            {citationDisplayValue(
+              current?.message,
+              "现行语料未收录该条文，暂无法查看现行版。",
+            )}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** “证据与依据”中的引用快照面板：始终显示快照或缺失说明，对比结果按需加载。 */
+function CitationSnapshotPanel({
+  finding,
+  compare,
+  onCompare,
+}: {
+  finding: Finding;
+  compare: CitationCompareState | null;
+  onCompare: () => void;
+}) {
+  const snapshot = resolveCitationSnapshot(finding.citation_snapshot);
+  const state = compare && compare.findingId === finding.id ? compare : null;
+  const comparing = state?.phase === "loading";
+  return (
+    <div className="min-w-0 rounded-control border border-line bg-surface">
+      <div className="px-3 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <p className="min-w-0 text-xs text-ink">审查时引用快照</p>
+          <button
+            type="button"
+            onClick={onCompare}
+            disabled={comparing}
+            aria-controls="citation-compare-result"
+            className="h-8 shrink-0 rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors hover:border-ink disabled:opacity-40"
+          >
+            {comparing ? "对比中…" : "与现行版对比"}
+          </button>
+        </div>
+      </div>
+      {state ? (
+        <div
+          id="citation-compare-result"
+          className="border-t border-line px-3 py-3 text-xs"
+          aria-live="polite"
+        >
+          {state.phase === "loading" ? (
+            <p role="status" className="wrap-anywhere leading-6 text-ink-muted">
+              正在读取现行版并对比…
+            </p>
+          ) : state.phase === "error" ? (
+            <div role="alert">
+              <p className="wrap-anywhere leading-6 text-danger">对比失败：{state.error}</p>
+              <p className="mt-1 leading-6 text-ink-muted">
+                不影响复核、恢复与整改操作，可稍后重新对比。
+              </p>
+            </div>
+          ) : state.data ? (
+            <CitationCompareResult data={state.data} />
+          ) : null}
+        </div>
+      ) : null}
+      <div className="border-t border-line px-3 py-3">
+        {snapshot ? (
+          <CitationSnapshotBody snapshot={snapshot} finding={finding} />
+        ) : (
+          <p className="text-xs leading-6 text-ink-muted">
+            未保存审查时法条快照（仅记录法规名称与条号）
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ReviewPage() {
   const params = useParams<{ id: string }>();
   const reviewId = params.id;
@@ -267,10 +624,16 @@ export default function ReviewPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [template, setTemplate] = useState("standard");
   const [busy, setBusy] = useState(false);
+  // 转整改的忙状态与结果提示：单条与批量分开，避免互相禁用错乱
+  const [remediationBusy, setRemediationBusy] = useState<"" | "single" | "batch">("");
+  const [remediationNotice, setRemediationNotice] = useState("");
   const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [viewRestored, setViewRestored] = useState(false);
+  // 引用对比：只保存当前选中风险项的按需对比结果，与 busy/error 等复核状态隔离
+  const [citationCompare, setCitationCompare] = useState<CitationCompareState | null>(null);
+  const citationCompareSeq = useRef(0);
 
   /** 首选选中的风险项：上次停留的（若仍存在）→ 首个证据类 → 首条。 */
   function preferredFinding(items: Finding[]): Finding | undefined {
@@ -723,6 +1086,15 @@ export default function ReviewPage() {
     [findings, selectedId],
   );
 
+  // 切换选中风险项或审查：清空对比状态并作废未返回的旧对比请求，不触碰复核/整改状态
+  useEffect(() => {
+    citationCompareSeq.current += 1;
+    setCitationCompare(null);
+    return () => {
+      citationCompareSeq.current += 1;
+    };
+  }, [reviewId, selected?.id]);
+
   const flaggedSegments = useMemo(() => {
     const map = new Map<number, Finding[]>();
     for (const finding of findings) {
@@ -822,6 +1194,86 @@ export default function ReviewPage() {
     }
   }
 
+  async function convertToRemediation() {
+    if (!selected) return;
+    setRemediationBusy("single");
+    setError("");
+    setRemediationNotice("");
+    try {
+      const result = await createFindingRemediation(reviewId, selected.id);
+      const refreshed = await getReview(reviewId);
+      setReview(refreshed);
+      const item = result.items[0];
+      setRemediationNotice(
+        item?.result === "existing"
+          ? "该结论已有整改任务，未重复创建"
+          : "已转整改任务，可在整改页跟踪处理与复验",
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "转整改失败");
+    } finally {
+      setRemediationBusy("");
+    }
+  }
+
+  async function convertBatchToRemediation() {
+    if (checkedIds.length === 0) return;
+    // 只有复核采纳的结论能转整改，未采纳项在后端逐条跳过并给出原因
+    const accepted = checkedIds.filter(
+      (id) => findings.find((item) => item.id === id)?.status === "accepted",
+    );
+    if (accepted.length === 0) {
+      setRemediationNotice("勾选项中没有已采纳的结论，请先采纳再转整改");
+      return;
+    }
+    setRemediationBusy("batch");
+    setError("");
+    setRemediationNotice("");
+    try {
+      const result = await createFindingsRemediationBatch(reviewId, accepted);
+      const refreshed = await getReview(reviewId);
+      setReview(refreshed);
+      setCheckedIds([]);
+      setRemediationNotice(
+        `已创建 ${result.created} 项，已有 ${result.existing} 项，跳过 ${result.skipped} 项`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "批量转整改失败");
+    } finally {
+      setRemediationBusy("");
+    }
+  }
+
+  /** 按需请求引用对比；失败只写入面板局部状态，不改页面级 error/busy。 */
+  async function compareCitation() {
+    if (!selected) return;
+    const findingId = selected.id;
+    const seq = citationCompareSeq.current + 1;
+    citationCompareSeq.current = seq;
+    setCitationCompare({ findingId, phase: "loading", data: null, error: "" });
+    try {
+      const data = await getFindingCitation(reviewId, findingId);
+      if (citationCompareSeq.current !== seq) return;
+      setCitationCompare({ findingId, phase: "success", data, error: "" });
+    } catch (err) {
+      if (citationCompareSeq.current !== seq) return;
+      setCitationCompare({
+        findingId,
+        phase: "error",
+        data: null,
+        error: err instanceof ApiError ? err.message : "读取现行条文失败，请稍后重试",
+      });
+    }
+  }
+
+  function remediationLabel(status: string): string {
+    return (
+      { open: "待处理", in_progress: "处理中", pending_review: "待复验", verified: "已复验", closed: "已关闭" }[
+        status
+      ] ?? status
+    );
+  }
+
   function renderFinding(finding: Finding) {
     const severity = SEVERITY[finding.severity] ?? SEVERITY.low;
     const status = STATUS[finding.status] ?? STATUS.pending;
@@ -859,6 +1311,11 @@ export default function ReviewPage() {
             <span>{finding.rule_id}</span>
             <span className="flex items-center gap-2">
               {finding.conflict ? <span className="text-warn">通道冲突</span> : null}
+              {finding.remediation_task_id ? (
+                <span className="text-ok">
+                  整改·{remediationLabel(finding.remediation_status)}
+                </span>
+              ) : null}
               <span style={{ color: status.color }}>{status.label}</span>
             </span>
           </div>
@@ -911,15 +1368,15 @@ export default function ReviewPage() {
             ）
           </p>
         </div>
-        <div className="flex items-end gap-6">
-          <div className="text-right">
+        <div className="flex w-full flex-wrap items-end gap-4 sm:w-auto sm:gap-6">
+          <div className="flex items-baseline gap-2 whitespace-nowrap sm:block sm:text-right">
             <p className="text-xs text-ink-muted">证据类风险</p>
             <p className="font-mono text-2xl text-ink">{evidenceCount ?? "—"}</p>
             <p className="font-mono text-xs text-ink-muted">
               {completed ? `另有缺口 ${review?.gap_count ?? 0} 项` : "审查尚未完成"}
             </p>
           </div>
-          <div className="flex items-end gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 whitespace-nowrap sm:flex sm:w-auto sm:flex-wrap">
             <select
               aria-label="报告模板"
               value={template}
@@ -967,6 +1424,12 @@ export default function ReviewPage() {
         </p>
       ) : null}
 
+      {remediationNotice ? (
+        <p role="status" className="mt-2 border-l-2 border-ok pl-3 text-xs text-ok">
+          {remediationNotice}
+        </p>
+      ) : null}
+
       {loading ? (
         <p className="py-16 text-xs text-ink-muted">正在加载审查结果…</p>
       ) : review && review.status !== "completed" ? (
@@ -985,7 +1448,7 @@ export default function ReviewPage() {
                   type="button"
                   onClick={() => void retryRun()}
                   disabled={busy}
-                  className="h-9 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="h-9 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                 >
                   {busy ? "提交中…" : "重试审查"}
                 </button>
@@ -1016,9 +1479,9 @@ export default function ReviewPage() {
         </section>
       ) : (
         <>
-        <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
           <section aria-label="原文条款">
-            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">原文</h2>
+            <h2 className="mb-3 text-base text-ink">原文</h2>
             <div className="max-h-[68vh] overflow-y-auto border-t border-line pr-2">
               {segments.map((segment) => {
                 const hits = flaggedSegments.get(segment.index) ?? [];
@@ -1056,10 +1519,10 @@ export default function ReviewPage() {
 
           <section
             aria-label="风险清单"
-            className="xl:max-h-[74vh] xl:overflow-y-auto xl:border-l xl:border-line xl:pl-8 xl:pr-2"
+            className="xl:max-h-[74vh] xl:overflow-y-auto xl:border-l xl:border-line xl:pl-6 xl:pr-2"
           >
             <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-xs uppercase tracking-wider text-ink-muted">风险清单</h2>
+              <h2 className="text-base text-ink">风险清单</h2>
               <span className="font-mono text-xs text-ink-muted">
                 待 {review?.pending_count ?? 0} · 采纳 {review?.accepted_count ?? 0} · 驳回{" "}
                 {review?.rejected_count ?? 0}
@@ -1067,7 +1530,7 @@ export default function ReviewPage() {
             </div>
 
             {findings.length > 0 ? (
-              <div className="mb-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
+              <div className="mb-3 grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-line pt-3 text-xs">
                 <label htmlFor="category-filter" className="text-ink-muted">
                   类别
                 </label>
@@ -1075,7 +1538,7 @@ export default function ReviewPage() {
                   id="category-filter"
                   value={category}
                   onChange={(event) => setCategory(event.target.value)}
-                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="col-span-3 min-w-0 h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="all">全部（{findings.length}）</option>
                   {categories.map(([name, count]) => (
@@ -1084,28 +1547,28 @@ export default function ReviewPage() {
                     </option>
                   ))}
                 </select>
-                <label htmlFor="severity-filter" className="ml-2 text-ink-muted">
+                <label htmlFor="severity-filter" className="text-ink-muted">
                   严重度
                 </label>
                 <select
                   id="severity-filter"
                   value={severityFilter}
                   onChange={(event) => setSeverityFilter(event.target.value)}
-                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="min-w-0 h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="all">全部</option>
                   <option value="high">高</option>
                   <option value="medium">中</option>
                   <option value="low">低</option>
                 </select>
-                <label htmlFor="status-filter" className="ml-2 text-ink-muted">
+                <label htmlFor="status-filter" className="text-ink-muted">
                   状态
                 </label>
                 <select
                   id="status-filter"
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value)}
-                  className="h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
+                  className="min-w-0 h-8 border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink"
                 >
                   <option value="all">全部</option>
                   <option value="pending">待复核</option>
@@ -1115,7 +1578,7 @@ export default function ReviewPage() {
                 <button
                   type="button"
                   onClick={toggleSelectAll}
-                  className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                  className="col-span-4 justify-self-start text-ink-muted underline underline-offset-4 hover:text-ink"
                 >
                   {allVisibleSelected ? "取消全选" : "全选当前"}
                 </button>
@@ -1139,9 +1602,17 @@ export default function ReviewPage() {
                   type="button"
                   onClick={() => void decideBatch("accepted")}
                   disabled={busy}
-                  className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="h-8 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                 >
                   批量采纳
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void convertBatchToRemediation()}
+                  disabled={remediationBusy !== ""}
+                  className="h-8 border border-line rounded-control px-3 text-xs text-ink hover:border-ink disabled:opacity-40"
+                >
+                  {remediationBusy === "batch" ? "转整改中…" : "批量转整改"}
                 </button>
                 <button
                   type="button"
@@ -1176,7 +1647,7 @@ export default function ReviewPage() {
               <div className="space-y-6">
                 <div>
                   <div className="flex items-baseline justify-between border-t border-line pt-2">
-                    <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+                    <h3 className="text-xs text-ink-muted">
                       证据类风险
                     </h3>
                     <span className="font-mono text-xs text-ink-muted">
@@ -1197,7 +1668,7 @@ export default function ReviewPage() {
                 {gapFindings.length > 0 ? (
                   <div>
                     <div className="flex items-baseline justify-between border-t border-line pt-2">
-                      <h3 className="text-xs uppercase tracking-wider text-ink-muted">
+                      <h3 className="text-xs text-ink-muted">
                         覆盖缺口
                       </h3>
                       <span className="font-mono text-xs text-ink-muted">
@@ -1220,9 +1691,9 @@ export default function ReviewPage() {
 
           <section
             aria-label="证据"
-            className="xl:max-h-[74vh] xl:overflow-y-auto xl:border-l xl:border-line xl:pl-8 xl:pr-2"
+            className="xl:max-h-[74vh] xl:overflow-y-auto xl:border-l xl:border-line xl:pl-6 xl:pr-2"
           >
-            <h2 className="mb-3 text-xs uppercase tracking-wider text-ink-muted">
+            <h2 className="mb-3 text-base text-ink">
               证据与依据
             </h2>
             {selected ? (
@@ -1254,6 +1725,13 @@ export default function ReviewPage() {
                     </>
                   )}
                 </div>
+
+                <CitationSnapshotPanel
+                  key={selected.id}
+                  finding={selected}
+                  compare={citationCompare}
+                  onCompare={() => void compareCitation()}
+                />
 
                 <div>
                   <p className="text-xs text-ink-muted">整改建议</p>
@@ -1306,12 +1784,12 @@ export default function ReviewPage() {
                     placeholder="可选，记录采纳或驳回的理由"
                     className="mt-1 w-full border border-line rounded-control bg-surface p-2 text-xs text-ink outline-none focus:border-ink"
                   />
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => void decide("accepted")}
                       disabled={busy}
-                      className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                      className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                     >
                       {busy ? "提交中…" : "采纳"}
                     </button>
@@ -1323,6 +1801,32 @@ export default function ReviewPage() {
                     >
                       驳回
                     </button>
+                    {selected.remediation_task_id ? (
+                      <span className="flex items-center gap-2 text-xs text-ok">
+                        整改任务：
+                        {remediationLabel(selected.remediation_status)}
+                        <Link
+                          href="/remediation"
+                          className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                        >
+                          去整改页
+                        </Link>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void convertToRemediation()}
+                        disabled={remediationBusy !== "" || selected.status !== "accepted"}
+                        title={
+                          selected.status === "accepted"
+                            ? "把本条结论转成整改任务"
+                            : "仅复核采纳的结论可转整改"
+                        }
+                        className="h-9 border border-line rounded-control px-4 text-xs text-ink hover:border-ink disabled:opacity-40"
+                      >
+                        {remediationBusy === "single" ? "转整改中…" : "转整改"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1333,7 +1837,7 @@ export default function ReviewPage() {
         </div>
         <section aria-label="复核记录" className="mt-10">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
-            <h2 className="text-xs uppercase tracking-wider text-ink-muted">复核记录</h2>
+            <h2 className="text-xs text-ink-muted">复核记录</h2>
             <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-ink-muted">
               {restorableHistory.length > 0 ? (
                 <button
@@ -1442,7 +1946,7 @@ export default function ReviewPage() {
             <button
               type="button"
               onClick={applyHistoryFilters}
-              className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper"
+              className="h-8 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak"
             >
               查询
             </button>

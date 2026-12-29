@@ -448,12 +448,12 @@ function SlidingSwitch({
       disabled={disabled}
       onClick={onChange}
       className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
-        checked ? "bg-[#12a37b]" : "bg-[#d6d3cd]"
+        checked ? "bg-accent" : "bg-ink-muted/40"
       }`}
     >
       <span
-        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-all duration-150 ${
-          checked ? "left-3.5" : "left-0.5"
+        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+          checked ? "translate-x-3" : "translate-x-0"
         }`}
       />
     </button>
@@ -1011,7 +1011,7 @@ export default function PluginsPage() {
               type="button"
               onClick={openAddDialog}
               aria-haspopup="dialog"
-              className="inline-flex h-10 w-[108px] shrink-0 items-center justify-center rounded-full bg-[#1f1f1f] px-4 text-xs leading-none text-white transition-opacity duration-150 hover:opacity-90"
+              className="inline-flex h-10 w-[108px] shrink-0 items-center justify-center rounded-control bg-accent px-4 text-sm leading-none text-on-accent transition-opacity duration-150 hover:opacity-90"
             >
               {tab === "connectors" ? "添加连接器" : tab === "skills" ? "添加技能" : "添加插件"}
             </button>
@@ -1025,7 +1025,7 @@ export default function PluginsPage() {
                 onChange={(event) => setQuery(event.target.value)}
                 aria-label={pluginSearchPlaceholder}
                 placeholder={pluginSearchPlaceholder}
-                className="h-10 w-full rounded-full border border-line bg-surface pl-9 pr-8 text-xs text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
+                className="h-10 w-full rounded-control border border-line bg-surface pl-9 pr-8 text-sm text-ink outline-none placeholder:text-ink-muted focus:border-ink/40"
               />
               {query ? (
                 <button
@@ -1057,7 +1057,7 @@ export default function PluginsPage() {
         ) : null}
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="拓展坞内容" className="inline-flex gap-1 rounded-full border border-line bg-[#f1f0ed] p-1">
+          <div role="tablist" aria-label="拓展坞内容" className="inline-flex w-full max-w-sm gap-1 rounded-xl border border-line bg-side p-1">
             {(
               [
                 ["connectors", `连接器 ${connectors.length}`],
@@ -1073,7 +1073,7 @@ export default function PluginsPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => switchTab(id)}
-                  className={`inline-flex h-8 w-[112px] items-center justify-center rounded-full px-4 text-center text-xs transition-colors duration-150 ${
+                  className={`inline-flex h-8 flex-1 items-center justify-center rounded-control px-1 text-center text-sm transition-colors duration-150 ${
                     active ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink"
                   }`}
                 >
@@ -1100,7 +1100,7 @@ export default function PluginsPage() {
           ) : (
             <div className="mt-6">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium text-ink">连接器</h2>
+                <h2 className="text-sm font-normal text-ink">连接器</h2>
               </div>
               <div className="mt-3 grid gap-2.5 md:grid-cols-3">
                 {filteredConnectors.map((item) => {
@@ -1126,7 +1126,7 @@ export default function PluginsPage() {
                           className="h-8 w-8 shrink-0 rounded-[9px] object-contain"
                         />
                       ) : (
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-weak text-sm font-medium text-accent">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-weak text-sm font-normal text-accent">
                           {(item.name || item.id).slice(0, 1)}
                         </span>
                       )}
@@ -1168,7 +1168,7 @@ export default function PluginsPage() {
         ) : tab === "skills" ? (
           <div className="mt-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-ink">技能</h2>
+              <h2 className="text-sm font-normal text-ink">技能</h2>
               <button
                 type="button"
                 onClick={() => void setAllSkillsEnabled(!allSkillsEnabled)}
@@ -1187,7 +1187,7 @@ export default function PluginsPage() {
                 {groupedSkills.map((group) => (
                   <section key={group.category}>
                     <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-medium text-ink">{group.category}</h3>
+                      <h3 className="text-sm font-normal text-ink">{group.category}</h3>
                       <span className="text-xs text-ink-muted">{group.items.length} 项</span>
                     </div>
                     <div className="mt-2 grid gap-3 md:grid-cols-2">
@@ -1202,11 +1202,11 @@ export default function PluginsPage() {
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <div className="text-sm text-ink">{item.name}</div>
-                                <span className="rounded-full bg-[#eef2f8] px-2 py-0.5 text-xs text-[#1b3555]">
+                                <span className="rounded-full bg-accent-weak px-2 py-0.5 text-xs text-accent">
                                   {item.builtin ? "内置" : item.cloud ? "云端" : "仅本机"}
                                 </span>
                                 {item.enabled ? (
-                                  <span className="text-xs text-[#1b3555]">AI 可自动选择</span>
+                                  <span className="text-xs text-accent">AI 可自动选择</span>
                                 ) : null}
                               </div>
                               <div className="mt-1 text-xs leading-relaxed text-ink-muted">
@@ -1237,7 +1237,7 @@ export default function PluginsPage() {
                                       type="button"
                                       disabled={skillBusyId === item.id}
                                       onClick={() => void uploadLocalSkill(item)}
-                                      className="text-[#1b3555] hover:underline disabled:opacity-40"
+                                      className="text-accent hover:underline disabled:opacity-40"
                                     >
                                       上传云端
                                     </button>
@@ -1265,7 +1265,7 @@ export default function PluginsPage() {
         ) : (
           <div className="mt-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-ink">插件</h2>
+              <h2 className="text-sm font-normal text-ink">插件</h2>
               <span className="text-xs text-ink-muted">
                 {filteredPlugins.length} 个插件
                 {customPlugins.length > 0
@@ -1290,7 +1290,7 @@ export default function PluginsPage() {
                             className={`rounded-full px-2 py-0.5 text-xs ${
                               item.custom
                                 ? "bg-[#f1f0ed] text-ink-muted"
-                                : "bg-[#eef2f8] text-[#1b3555]"
+                                : "bg-accent-weak text-accent"
                             }`}
                           >
                             {item.custom ? "自定义插件" : "内置插件"}
@@ -1408,7 +1408,7 @@ export default function PluginsPage() {
             </div>
 
             <details className="mt-4 rounded-card border border-line bg-paper px-4 py-3">
-              <summary className="cursor-pointer text-sm font-medium text-ink">
+              <summary className="cursor-pointer text-sm font-normal text-ink">
                 标准接入范式（Streamable HTTP MCP）
               </summary>
               <div className="mt-2 space-y-2 text-xs leading-relaxed text-ink-muted">

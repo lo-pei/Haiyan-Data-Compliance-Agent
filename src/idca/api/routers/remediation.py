@@ -174,6 +174,7 @@ async def create_task(
         title=payload.title,
         source=payload.source,
         source_id=payload.source_id,
+        finding_id=payload.finding_id,
         severity=payload.severity,
         owner_email=payload.owner_email,
         due_at=payload.due_at,

@@ -6,6 +6,7 @@ rules:
     category: 安全与留存
     severity: medium
     law: 中华人民共和国网络安全法
+    law_code: CSL
     article: 第二十一条
     suggestion: 按网络安全等级保护制度要求履行定级备案、测评与整改义务，并留存网络日志不少于六个月。
     detect:
@@ -18,6 +19,7 @@ rules:
     category: 平台治理
     severity: medium
     law: 中华人民共和国网络安全法
+    law_code: CSL
     article: 第二十四条
     suggestion: 为用户提供信息发布、即时通讯等服务时，要求用户提供真实身份信息；未提供不得提供相关服务。
     detect:
@@ -30,6 +32,7 @@ rules:
     category: 平台治理
     severity: medium
     law: 中华人民共和国网络安全法
+    law_code: CSL
     article: 第四十七条
     suggestion: 发现用户发布违法信息时立即停止传输、采取消除等处置措施、保存记录并向主管部门报告。
     detect:

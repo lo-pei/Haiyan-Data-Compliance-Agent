@@ -25,6 +25,10 @@ services:
     environment:
       # 本机一键启动默认 dev；生产改为 prod 并务必换 JWT 密钥
       IDCA_ENV: ${IDCA_ENV:-dev}
+      # 注意：POSTGRES_USER 是官方镜像创建的超级用户，FORCE RLS 对它不生效，
+      # 该默认连接下 RLS 不是租户边界（应用层过滤仍然生效），启动日志会告警（CR-20261227-002）。
+      # 要启用 RLS，需先把租户上下文改为事务级（当前仅在请求依赖与助手运行时设置），
+      # 再用非超级用户 / 无 BYPASSRLS 角色连接。
       IDCA_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-idca}:${POSTGRES_PASSWORD:-idca}@postgres:5432/${POSTGRES_DB:-idca}
       IDCA_STORAGE_ROOT: /data/storage
       IDCA_JWT_SECRET: ${IDCA_JWT_SECRET:?请复制 deploy/compose/.env.example 为 .env 并设置 IDCA_JWT_SECRET}

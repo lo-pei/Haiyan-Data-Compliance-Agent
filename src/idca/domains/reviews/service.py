@@ -8,6 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from idca.domains.documents.service import DocumentService
+from idca.domains.reviews.citations import (
+    citation_comparison,
+    load_rule_articles,
+    snapshot_for_rule,
+    utc_now_iso,
+)
 from idca.domains.reviews.report import TEMPLATES
 from idca.knowledge.profile import build_trait_terms, is_coverage_gap, profile_text
 from idca.llm.semantic import SemanticChannel, SemanticVerdict
@@ -20,6 +26,7 @@ from idca.platform.models import (
     Evidence,
     Finding,
     FindingDecision,
+    RemediationTask,
     Review,
     ReviewJob,
 )
@@ -282,6 +289,10 @@ class ReviewService:
             await self.session.commit()
 
         hits = await asyncio.to_thread(RuleEngine(rules).run, segments, profile.traits)
+        # 引用快照在规则执行后立刻、按当时法规语料状态捕获（语义通道调用前固化），
+        # 此后语料更新不改写历史依据。
+        captured_at = utc_now_iso()
+        articles_by_code = await load_rule_articles(self.session, rules)
         if job is not None:
             job.progress = 55
             await self.session.commit()
@@ -305,6 +316,13 @@ class ReviewService:
         merged = merge_channels(hits, verdicts, rules, segments)
         new_by_rule: dict[str, str] = {}
         for item in merged:
+            law_code, citation_snapshot = snapshot_for_rule(
+                item.rule,
+                document=document,
+                rule_set_version=version,
+                captured_at=captured_at,
+                articles_by_code=articles_by_code,
+            )
             finding = Finding(
                 tenant_id=tenant_id,
                 review_id=review.id,
@@ -314,6 +332,8 @@ class ReviewService:
                 severity=item.rule.severity,
                 law=item.rule.law,
                 article=item.rule.article,
+                law_code=law_code,
+                citation_snapshot=citation_snapshot,
                 source=item.source,
                 confidence=item.confidence,
                 suggestion=item.rule.suggestion,
@@ -368,6 +388,16 @@ class ReviewService:
     async def get(self, tenant_id: str, review_id: str) -> Review:
         return await self._load(tenant_id, review_id)
 
+    async def citation(
+        self, tenant_id: str, review_id: str, finding_id: str
+    ) -> dict:
+        """单条结论的新旧引用对比：快照只读落库值，current 实时读取现行 LawArticle。"""
+        review = await self._load(tenant_id, review_id)
+        finding = next((item for item in review.findings if item.id == finding_id), None)
+        if finding is None:
+            raise NotFoundError("审查结论不存在")
+        return await citation_comparison(self.session, finding)
+
     async def list_archive_deliveries(
         self,
         tenant_id: str,
@@ -408,6 +438,16 @@ class ReviewService:
             .select_from(ReviewJob)
             .where(ReviewJob.tenant_id == tenant_id, ReviewJob.status == "queued")
         )
+        # 整改回写：只统计由审查结论转出的任务（source=review），未关闭即视为进行中
+        remediation_rows = await self.session.execute(
+            select(RemediationTask.status, func.count())
+            .where(
+                RemediationTask.tenant_id == tenant_id,
+                RemediationTask.source == "review",
+            )
+            .group_by(RemediationTask.status)
+        )
+        remediation_counts = {status: int(count) for status, count in remediation_rows}
 
         now = datetime.now(UTC)
         oldest = await self.session.scalar(
@@ -501,6 +541,11 @@ class ReviewService:
             "avg_wait_seconds": avg_wait,
             "throughput_1h": int(finished or 0),
             "oldest_wait_seconds": oldest_wait,
+            "remediation_total": sum(remediation_counts.values()),
+            "remediation_open": sum(
+                remediation_counts.get(status, 0)
+                for status in ("open", "in_progress", "pending_review")
+            ),
             "report_exports_24h": exports_total,
             "report_exports_by_template": exports_by_template,
             "report_exports_trend": trend,

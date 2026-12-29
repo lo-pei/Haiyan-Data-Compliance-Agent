@@ -23,9 +23,17 @@ from collections.abc import AsyncIterator, Awaitable
 from dataclasses import dataclass, field
 from typing import Any
 
+from idca.domains.assistant.attachments import (
+    attachment_screening_note,
+    format_hit_reference,
+)
 from idca.domains.assistant.contracts import AssistantRunRequest
 from idca.domains.assistant.hooks import HookContext, dispatch_hooks
-from idca.domains.assistant.planner import Intent, match_intent
+from idca.domains.assistant.planner import (
+    Intent,
+    attached_documents_intent,
+    match_intent,
+)
 from idca.domains.assistant.preferences import (
     resolve_configured_llm_model_id,
     selectable_model_ids,
@@ -77,21 +85,27 @@ class RunContext:
     selected_skill: dict[str, Any] | None = None
     # 当前项目文件夹的文件清单与文本摘录（由 run_service 读取）。
     project_context: str = ""
+    # 本次运行附带的已解析文件（P0-2b）；非空时强制本地原文摘录式问答。
+    document_ids: tuple[str, ...] = ()
 
 
 def _normalize_context(
     payload: AssistantRunRequest, context: RunContext | None
 ) -> RunContext:
     context = context or RunContext()
-    if context.run_id and context.session_id:
+    updates: dict[str, Any] = {}
+    if not context.run_id:
+        updates["run_id"] = f"run_{uuid.uuid4().hex[:16]}"
+    if not context.session_id:
+        updates["session_id"] = (
+            payload.session_id or f"asst_{uuid.uuid4().hex[:16]}"
+        )
+    if not context.document_ids and payload.document_ids:
+        # 直接调用运行时的场景：未传 RunContext 附件时以已校验的请求字段为准。
+        updates["document_ids"] = tuple(payload.document_ids)
+    if not updates:
         return context
-    return dataclasses.replace(
-        context,
-        run_id=context.run_id or f"run_{uuid.uuid4().hex[:16]}",
-        session_id=context.session_id
-        or payload.session_id
-        or f"asst_{uuid.uuid4().hex[:16]}",
-    )
+    return dataclasses.replace(context, **updates)
 
 
 @dataclass(frozen=True)
@@ -113,6 +127,7 @@ class AgentPrincipal:
         model_client: Any = None,
         audit_context: Any = None,
         tool_content_guard: bool = True,
+        document_ids: tuple[str, ...] = (),
     ) -> ToolContext:
         return ToolContext(
             tenant_id=self.tenant_id,
@@ -126,6 +141,7 @@ class AgentPrincipal:
             model_client=model_client,
             audit_context=audit_context,
             tool_content_guard=tool_content_guard,
+            document_ids=tuple(document_ids or ()),
         )
 
 
@@ -283,8 +299,40 @@ async def _await_cancellable(awaitable: Awaitable[Any], cancel_event: Any) -> An
             waiter.cancel()
 
 
+def _attachment_reply(intent: Intent, outcome: ToolOutcome) -> dict[str, Any]:
+    """附带文件的回答：只整理本地原文摘录，不生成法律结论，也不给流程入口。"""
+    body = intent.body
+    if not outcome.ok:
+        body += f"\n\n未能完成本地原文检索（未调用生成模型）：{outcome.summary}"
+        return {"title": intent.title, "body": body, "actions": []}
+    data = outcome.data or {}
+    hits = data.get("hits") or []
+    total_documents = int(data.get("total_documents", 0) or 0)
+    if not hits:
+        body += (
+            f"\n\n未在已附带的 {total_documents} 份已解析文件中找到相关原文段落。"
+            "不会编造内容；可换用更贴近原文的关键词重试。"
+        )
+        return {"title": intent.title, "body": body, "actions": []}
+    matched = int(data.get("matched_segment_count", len(hits)) or 0)
+    body += (
+        f"\n\n在附带的 {total_documents} 份已解析文件中检索到 {matched} 个候选原文段落，"
+        f"按相关度展示 {len(hits)} 条："
+    )
+    for hit in hits:
+        body += "\n" + format_hit_reference(hit)
+    body += "\n\n" + attachment_screening_note(data)
+    body += (
+        "\n以上为本地原文摘录（未调用生成模型），未改写原文、未生成法律结论；"
+        "正式引用请核对原文件。"
+    )
+    return {"title": intent.title, "body": body, "actions": []}
+
+
 def build_reply(intent: Intent, outcome: ToolOutcome) -> dict[str, Any]:
     """把流程入口与真实工具结果拼成最终回复（不含模型生成内容）。"""
+    if intent.tool == "search_attached_documents":
+        return _attachment_reply(intent, outcome)
     body = intent.body
     if outcome.ok and intent.tool == "workspace_overview":
         data = outcome.data
@@ -336,6 +384,15 @@ def build_reply(intent: Intent, outcome: ToolOutcome) -> dict[str, Any]:
     }
 
 
+def _tool_names_for_context(context: RunContext) -> list[str]:
+    """普通无附件运行不暴露附件检索工具，保持原有工具清单不变。"""
+    return [
+        name
+        for name in TOOL_SPECS
+        if name != "search_attached_documents" or context.document_ids
+    ]
+
+
 async def _write_audit(
     principal: AgentPrincipal,
     context: AuditContext,
@@ -374,10 +431,15 @@ async def stream_local_assistant_run(
     messages = payload.messages or []
     text = messages[-1].text.strip()
     intent = match_intent(text)
+    if context.document_ids:
+        # 附带文件时固定走本地原文摘录意图，不按问题关键词路由到其它工具。
+        intent = attached_documents_intent()
     spec = TOOL_SPECS[intent.tool]
     tool_use_id = f"toolu_{uuid.uuid4().hex[:16]}"
     tool_input: dict[str, Any] = {}
     if intent.tool == "search_law_articles":
+        tool_input = {"query": text[:500], "limit": 3}
+    elif intent.tool == "search_attached_documents":
         tool_input = {"query": text[:500], "limit": 3}
 
     init_event = _init_event(
@@ -386,13 +448,17 @@ async def stream_local_assistant_run(
         model="idca-local-planner",
         provider="local",
         permission_profile=context.permission_profile,
-        tools=list(TOOL_SPECS),
+        tools=_tool_names_for_context(context),
     )
-    first_thought = (
-        "已识别为法规检索任务，正在检索相关法律条文…"
-        if intent.tool == "search_law_articles"
-        else "正在理解你的合规任务，查看当前工作区概览…"
-    )
+    if intent.tool == "search_law_articles":
+        first_thought = "已识别为法规检索任务，正在检索相关法律条文…"
+    elif intent.tool == "search_attached_documents":
+        first_thought = (
+            f"已附带 {len(context.document_ids)} 份已解析文件，"
+            "正在本地检索原文摘录（不调用生成模型）…"
+        )
+    else:
+        first_thought = "正在理解你的合规任务，查看当前工作区概览…"
     audit_detail: dict[str, Any] = {
         "run_id": run_id,
         "engine": "local",
@@ -402,6 +468,8 @@ async def stream_local_assistant_run(
         "message_count": len(messages),
         "permission_profile": context.permission_profile,
     }
+    if context.document_ids:
+        audit_detail["attachment_count"] = len(context.document_ids)
     result_written = False
     try:
         yield init_event
@@ -432,6 +500,7 @@ async def stream_local_assistant_run(
             hook_state=context.hook_state,
             audit_context=audit_ctx,
             tool_content_guard=context.tool_content_guard,
+            document_ids=context.document_ids,
         )
         async with get_session_factory()() as session:
             await set_tenant_context(session, principal.tenant_id)
@@ -439,13 +508,20 @@ async def stream_local_assistant_run(
         yield _user_tool_result(spec.name, spec.title, tool_use_id, outcome)
         await _sleep(_PHASE_PAUSE_SECONDS / 2, context.cancel_event)
         if outcome.ok:
-            second_thought = (
-                "已取得相关条文，正在整理引用与下一步入口。"
-                if intent.tool == "search_law_articles"
-                else "已取得工作区概览，正在整理结论与入口建议。"
-            )
+            if intent.tool == "search_law_articles":
+                second_thought = "已取得相关条文，正在整理引用与下一步入口。"
+            elif intent.tool == "search_attached_documents":
+                second_thought = (
+                    "已取得本地原文摘录，正在整理文件名、版本指纹与段落位置"
+                    "（未调用生成模型）。"
+                )
+            else:
+                second_thought = "已取得工作区概览，正在整理结论与入口建议。"
         else:
-            second_thought = "工具调用未成功，正在整理可用的入口建议。"
+            if intent.tool == "search_attached_documents":
+                second_thought = "本地原文检索未成功，正在说明原因（未调用生成模型）。"
+            else:
+                second_thought = "工具调用未成功，正在整理可用的入口建议。"
         yield _assistant_block({"type": "thinking", "thinking": second_thought})
         await _sleep(_PHASE_PAUSE_SECONDS / 2, context.cancel_event)
 
@@ -649,6 +725,13 @@ async def stream_model_assistant_run(
     """
     settings = get_settings()
     context = _normalize_context(payload, context)
+    if context.document_ids:
+        # 附带文件时强制本地摘录式通道：不创建/调用模型客户端，直接复用本地事件流。
+        async for chunk in stream_local_assistant_run(
+            payload, principal, audit_ctx, context=context
+        ):
+            yield chunk
+        return
     run_id = context.run_id
     session_id = context.session_id
     started = time.perf_counter()
@@ -664,9 +747,14 @@ async def stream_model_assistant_run(
         model_client=client,
         audit_context=audit_ctx,
         tool_content_guard=context.tool_content_guard,
+        document_ids=context.document_ids,
     )
 
-    registry: dict[str, Any] = dict(TOOL_SPECS)
+    registry: dict[str, Any] = {
+        name: spec
+        for name, spec in TOOL_SPECS.items()
+        if name != "search_attached_documents" or context.document_ids
+    }
     mcp_status: list[dict[str, Any]] = []
     tenant_mcp_servers: list[Any] = []
     if context.mcp_connectors and getattr(settings, "assistant_mcp_enabled", False):
@@ -990,7 +1078,8 @@ async def stream_assistant_run(
     context = _normalize_context(payload, context)
     messages = payload.messages or []
     prompt = messages[-1].text.strip() if messages else ""
-    selected_skill = select_skill(prompt, context.skills)
+    # 附带文件的本地摘录通道不套用技能提示（技能面向模型规划，不能改变摘录结果）。
+    selected_skill = None if context.document_ids else select_skill(prompt, context.skills)
     if selected_skill is not None:
         context = dataclasses.replace(context, selected_skill=selected_skill)
     prompt_decision = await dispatch_hooks(
@@ -1028,7 +1117,13 @@ async def stream_assistant_run(
             "permission_profile": context.permission_profile,
         }
         return
-    engine, client = _select_engine(context.model_id, settings, context.custom_model)
+    if context.document_ids:
+        # P0-2b：只要本次运行附带文件，就强制本地原文摘录通道，不选择也不调用 LLM。
+        engine, client = "local", None
+    else:
+        engine, client = _select_engine(
+            context.model_id, settings, context.custom_model
+        )
     final_result: dict[str, Any] | None = None
     if engine == "llm" and client is not None:
         async for event in stream_model_assistant_run(

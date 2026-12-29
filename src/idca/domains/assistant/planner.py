@@ -29,6 +29,18 @@ def _intent(
     return Intent(key=key, title=title, body=body, actions=tuple(actions), tool=tool)
 
 
+def attached_documents_intent() -> Intent:
+    """附带已解析文件时的固定意图：强制本地原文摘录，不进入生成模型通道。"""
+    return _intent(
+        "attached_documents",
+        "基于已解析文件回答",
+        "已附带已解析文件；以下为本地摘录式检索（不调用生成模型）的原文摘录结果，"
+        "仅引用原文，不生成法律结论。",
+        [],
+        tool="search_attached_documents",
+    )
+
+
 def match_intent(raw: str) -> Intent:
     """按既有前端 routeIntent 的优先级与措辞返回流程入口（只读工具由 key 决定）。"""
     text = raw.lower()

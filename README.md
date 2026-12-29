@@ -8,12 +8,12 @@
 
 面向企业法务、合规与数据治理团队的一体化合规作业台。
 
-[![Version](https://img.shields.io/badge/version-0.365.0-blue?style=flat-square)](docs/changelog/STATE.md)
+[![Version](https://img.shields.io/badge/version-0.383.0-blue?style=flat-square)](docs/changelog/STATE.md)
 [![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](src/idca)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=nextdotjs&logoColor=white)](apps/web)
-[![Rules](https://img.shields.io/badge/rules-33%20%C2%B7%209%20domains-informational?style=flat-square)](src/idca/rules)
-[![Data](https://img.shields.io/badge/laws-1023%20%C2%B7%2037%20jurisdictions-1b3555?style=flat-square)](docs/changelog/STATE.md)
+[![Rules](https://img.shields.io/badge/rules-45%20%C2%B7%2011%20domains-informational?style=flat-square)](src/idca/rules)
+[![Data](https://img.shields.io/badge/laws-1106%20%C2%B7%2039%20jurisdictions-1b3555?style=flat-square)](docs/changelog/STATE.md)
 [![License](https://img.shields.io/badge/license-not%20granted-red?style=flat-square)](#文档与许可)
 
 [项目简介](#项目简介) · [界面预览](#界面预览) · [核心能力](#核心能力) · [一条合规主线](#一条合规主线) · [当前数据](#当前数据) · [快速开始](#快速开始) · [文档与许可](#文档与许可)
@@ -39,7 +39,7 @@
 
 ![知识库首页](docs/assets/screenshots/01-knowledge-home.png)
 
-**法律法规库** — 1023 篇法规、37 个国家/地区；检索、级联筛选，目录 / 历史沿革 / 相关法规随法条切换，支持原件与标准 DOCX 下载。
+**法律法规库** — 1106 篇法规、39 个法域类目；检索、级联筛选，目录 / 历史沿革 / 相关法规随法条切换，支持原件与标准 DOCX 下载。
 
 ![法律法规库](docs/assets/screenshots/02-law-library.png)
 
@@ -59,9 +59,9 @@
 
 | 模块 | 能做什么 |
 | --- | --- |
-| 法律法规库 | 1023 篇法规；法域（A–Z）→ 效力层级 → 时效状态级联筛选；关键词搜索；目录、历史沿革版本时间线（可跳转入库版本）、相关法规；两行信息表；公布 / 修正说明入正文；原件优先下载 |
-| 案例数据库 | 10 篇案例；按案由、法院、年份检索；法域筛选；案情、争议焦点、裁判要旨阅读 |
-| 知识库与助手 | 12 个本地知识库、1040 篇笔记；本地 Markdown、分库可选云同步；本地优先检索与问答；可配置模型、技能与工具 |
+| 法律法规库 | 1106 篇法规；法域（A–Z）→ 效力层级 → 时效状态级联筛选；关键词搜索；目录、历史沿革版本时间线（可跳转入库版本）、相关法规；两行信息表；公布 / 修正说明入正文；原件优先下载 |
+| 案例数据库 | 42 篇案例（含 32 篇数据与人工智能专题；8 篇判决全文、20 篇裁判要点）；按案由、法院、年份检索；法域筛选；案情、争议焦点、裁判要旨阅读 |
+| 知识库与助手 | 12 个本地知识库、1155 篇笔记；本地 Markdown、分库可选云同步；本地优先检索与问答；可配置模型、技能与工具 |
 | 文档合规审查 | PDF / DOCX / TXT / Markdown 接入；条款切分、11 章完整性识别；规则 + 可选语义；风险项绑定规则、法条、引用与偏移；失败重试与队列 |
 | 人工复核与报告 | 逐条 / 批量采纳、驳回、恢复；标准 / 管理层摘要 / 监管举证三套模板；Markdown / DOCX / PDF 报告；整改、归档与催办 |
 | 合规流程 | 产品审查、跨境出境评估（R0–R7）、DPIA、安全事件（72h SLA）、整改五状态机与会签 |
@@ -76,19 +76,21 @@
 
 1. 上传文档、粘贴正文或提交产品 URL，系统切分条款并识别覆盖缺口。
 2. 规则引擎给出确定性结论，语义模型可选补充；冲突结论保留双方，交人工判断。
-3. 复核人逐条采纳 / 驳回并留下意见，批量处理最多 100 条。
-4. 按场景选择模板导出 Markdown / DOCX / PDF，并转入整改、DPIA、安全事件或归档。
+3. 复核人逐条采纳 / 驳回并留下意见，批量处理最多 100 条；采纳的结论可一键或批量转整改任务。
+4. 按场景选择模板导出 Markdown / DOCX / PDF（报告自动附整改跟踪），并转入整改、DPIA、安全事件或归档。
 
 ## 当前数据
 
 | 资产 | 规模 |
 | --- | --- |
-| 法规 | **1023 篇**，覆盖 **37 个国家 / 地区**；按 10 个法域分库组织 |
-| 法规原件 | **377 份**（DOCX / DOC），原名、原字节保存在数据库；下载优先返回原件 |
-| 案例 | **10 篇**（1 篇买卖合同纠纷教学案例全文 + 9 篇法律英语判例） |
-| 知识库 | **12 个 / 1040 篇笔记**（含默认库、10 个法域分库、1 个案例库） |
+| 法规 | **1106 篇**，覆盖 **39 个法域类目**（细分至国家/地区、联邦/州、国际组织与标准）；按 10 个法条分库（7 个法域分库 + 3 个法律原件库）组织 |
+| 法规原件 | **449 份**（DOCX 441 / DOC 8），原名、原字节保存在数据库；下载优先返回原件 |
+| 案例 | **42 篇**（与本地知识库「案例查询 · 典型案例」同步） |
+| 知识库 | **12 个 / 1155 篇笔记**（本地 Markdown：法规 1106、案例 42、使用说明 7；另有 7 个云端分库 / 675 篇笔记） |
 | 内置规则 | **45 条** YAML 规则，覆盖 11 个义务域、4 部核心法律/条例 |
 | 法规更新 | 支持原件导入、历史版本识别、动态生成标准 DOCX；法规与案例库可继续扩充 |
+
+> 统计口径（2026-12-30）：本地数据库与 `knowledge/` 目录（不含 `.trash`）；法规篇数按带 `idca-law-md-v1` 元数据的本地笔记计；39 个法域类目取 `jurisdiction` 顶层类别（细分标签 98 个）。
 
 ## 快速开始
 

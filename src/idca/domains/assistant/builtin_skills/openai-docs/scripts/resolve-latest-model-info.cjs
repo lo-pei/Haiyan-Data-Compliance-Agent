@@ -8,6 +8,14 @@ const path = require("node:path");
 const DEFAULT_URL =
   "https://developers.openai.com/api/docs/guides/latest-model.md";
 const DEFAULT_BASE_URL = "https://developers.openai.com";
+// 单次抓取超时：上游卡住时不再无限等待；每次重试都用新的 signal
+const FETCH_TIMEOUT_MS = 15000;
+
+const fetchSignal = () =>
+  typeof AbortSignal !== "undefined" &&
+  typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    : undefined;
 
 function parseArgs(argv) {
   const args = {
@@ -43,6 +51,7 @@ async function readSource(source) {
     try {
       const response = await fetch(source, {
         headers: { accept: "text/markdown,text/plain,*/*" },
+        signal: fetchSignal(),
       });
 
       if (response.ok) {

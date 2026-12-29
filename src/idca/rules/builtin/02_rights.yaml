@@ -6,6 +6,7 @@ rules:
     category: 个人权利
     severity: high
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第四十四条至第四十七条
     suggestion: 提供行使查阅、复制、更正、补充、删除权利的具体方式与入口。
     semantic: 文档是否提供了至少一种可执行的权利行使途径（查阅、复制、更正、删除等），或明确的权利申请渠道？写明任一途径即算满足；完全未提、只在留存条款写「到期后删除」、或只给外部链接「详见用户协议」才算未提供。
@@ -26,6 +27,7 @@ rules:
     category: 个人权利
     severity: low
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第四十五条
     suggestion: 说明在符合国家网信部门规定条件时，可请求将个人信息转移至指定处理者。
     detect:
@@ -55,6 +57,7 @@ rules:
     category: 个人权利
     severity: low
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第四十八条
     suggestion: 说明个人有权要求对个人信息处理规则作出解释说明，并给出申请入口。
     detect:
@@ -72,6 +75,7 @@ rules:
     category: 个人权利
     severity: medium
     law: 中华人民共和国个人信息保护法
+    law_code: PIPL
     article: 第五十条
     suggestion: 建立便捷的申请受理机制，明确响应时限（如十五个工作日内答复）。
     detect:

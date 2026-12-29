@@ -16,6 +16,40 @@ const require = createRequire(import.meta.url);
 const ts = require(path.join(webRoot, "node_modules", "typescript"));
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "idca-knowledge-lib-"));
 
+/* -------------------------------------------------------------------------- */
+/*              网络哨兵：必须在加载被测模块之前安装（CR-20261227-002）          */
+/* -------------------------------------------------------------------------- */
+// 本地适配层的“不联网”要覆盖模块加载期，且不能只看 fetch：
+// XHR / WebSocket / navigator.sendBeacon 同样拦截。哨兵全程保留，
+// 任何用例误触网络都会立刻抛错并记录。
+const networkSentinel = { calls: [] };
+function hitNetwork(name, detail) {
+  networkSentinel.calls.push(detail ? `${name} ${detail}` : name);
+  throw new Error(`本地模式不应发起网络请求（命中 ${name}）`);
+}
+globalThis.fetch = async () => hitNetwork("fetch");
+globalThis.XMLHttpRequest = class {
+  constructor() {
+    hitNetwork("XMLHttpRequest");
+  }
+};
+globalThis.WebSocket = class {
+  constructor(url) {
+    hitNetwork("WebSocket", String(url));
+  }
+};
+if (globalThis.navigator) {
+  try {
+    Object.defineProperty(globalThis.navigator, "sendBeacon", {
+      configurable: true,
+      writable: true,
+      value: (url) => hitNetwork("sendBeacon", String(url)),
+    });
+  } catch {
+    // navigator 只读时无法安装哨兵；fetch/XHR/WebSocket 仍受控
+  }
+}
+
 function compileToTmp(name) {
   const source = fs.readFileSync(path.join(webRoot, "src", "lib", `${name}.ts`), "utf8");
   const output = ts.transpileModule(source, {
@@ -1787,24 +1821,20 @@ test("searchLocalNotes / askLocalKnowledge：本地检索问答、quote 连续�
   await expectLocalError(L.askLocalKnowledge(USER_B, baseA.id, "数据安全"), "not_found");
 });
 
-test("本地数据仅在本机：不发起网络请求（fetch 未被调用）", async () => {
-  let fetchCalls = 0;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
-    fetchCalls += 1;
-    throw new Error("本地模式不应发起网络请求");
-  };
-  try {
-    await L.listLocalBases(USER_A);
-    await L.listLocalNotes(USER_A, baseA.id);
-    await L.searchLocalNotes(USER_A, baseA.id, "数据安全");
-    await L.askLocalKnowledge(USER_A, baseA.id, "数据安全要求");
-    await L.createLocalNote(USER_A, baseA.id, { title: "离线笔记", content: "离线写入" });
-    await L.deleteLocalNote(USER_A, baseA.id, "离线笔记.md");
-    assert.equal(fetchCalls, 0, "本地适配层不应调用 fetch");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test("本地数据仅在本机：模块加载与调用全程未命中网络哨兵", async () => {
+  // 哨兵在 require 被测模块之前安装，因此这里同时覆盖“加载期发起请求”的情况
+  assert.equal(
+    networkSentinel.calls.length,
+    0,
+    `模块加载阶段不应发起网络请求：${networkSentinel.calls.join("; ")}`,
+  );
+  await L.listLocalBases(USER_A);
+  await L.listLocalNotes(USER_A, baseA.id);
+  await L.searchLocalNotes(USER_A, baseA.id, "数据安全");
+  await L.askLocalKnowledge(USER_A, baseA.id, "数据安全要求");
+  await L.createLocalNote(USER_A, baseA.id, { title: "离线笔记", content: "离线写入" });
+  await L.deleteLocalNote(USER_A, baseA.id, "离线笔记.md");
+  assert.deepEqual(networkSentinel.calls, [], "本地适配层不应调用 fetch / XHR / WebSocket / sendBeacon");
 });
 
 test("updateLocalBase / deleteLocalBase / rebindLocalBase：只动登记不动文件", async () => {

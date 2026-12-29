@@ -1,6 +1,7 @@
 import asyncio
 
 import sqlalchemy as sa
+from alembic.ddl import impl as alembic_impl
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -16,6 +17,20 @@ target_metadata = Base.metadata
 # 会报 "value too long"。版本表按 Alembic 约定只需一个 version_num 字符串列，
 # 因此 PostgreSQL 上预建/加宽到 VARCHAR(255)，避免改写已应用的迁移历史。
 _VERSION_COLUMN_LENGTH = 255
+
+# --sql 离线模式不会走 _ensure_version_table（该逻辑只在联机模式调用），
+# Alembic 也没有配置版本列长度的选项；这里覆盖 1.14 起公开的 version_table_impl 钩子，
+# 让离线脚本生成的版本列同样是 VARCHAR(255)，避免在 33 字符 revision 处溢出。
+_default_version_table_impl = alembic_impl.DefaultImpl.version_table_impl
+
+
+def _widened_version_table_impl(self, **kwargs):
+    table = _default_version_table_impl(self, **kwargs)
+    table.c.version_num.type = sa.String(_VERSION_COLUMN_LENGTH)
+    return table
+
+
+alembic_impl.DefaultImpl.version_table_impl = _widened_version_table_impl
 
 
 def _database_url() -> str:

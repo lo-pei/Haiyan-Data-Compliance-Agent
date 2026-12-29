@@ -355,7 +355,7 @@ export default function DpiaPage() {
                 type="button"
                 onClick={() => void submit()}
                 disabled={submitting || !template}
-                className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                className="primary-action h-11 px-6 disabled:opacity-40"
               >
                 {submitting ? "正在生成…" : reevaluateOf ? "生成再评估" : "生成评估"}
               </button>

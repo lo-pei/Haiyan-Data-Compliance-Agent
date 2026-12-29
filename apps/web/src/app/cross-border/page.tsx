@@ -462,7 +462,7 @@ export default function CrossBorderPage() {
                 type="button"
                 onClick={() => void submit()}
                 disabled={busy}
-                className="h-11 border border-ink px-5 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                className="primary-action h-11 px-5 disabled:opacity-40"
               >
                 {busy ? "判定中…" : reevaluateOf ? "生成再评估" : "提交评估"}
               </button>
@@ -541,7 +541,7 @@ export default function CrossBorderPage() {
         ) : (
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+              <tr className="border-b border-line text-xs text-ink-muted">
                 <th className="py-2 pr-4 font-normal">标题</th>
                 <th className="hidden py-2 pr-4 font-normal sm:table-cell">判定路径</th>
                 <th className="py-2 pr-4 font-normal">状态</th>
@@ -806,7 +806,7 @@ export default function CrossBorderPage() {
           ) : null}
 
           <div className="mt-6">
-            <h3 className="text-xs uppercase tracking-wider text-ink-muted">义务清单</h3>
+            <h3 className="text-xs text-ink-muted">义务清单</h3>
             <table className="mt-2 w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-line text-xs text-ink-muted">
@@ -851,7 +851,7 @@ export default function CrossBorderPage() {
 
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div>
-              <h3 className="text-xs uppercase tracking-wider text-ink-muted">判定依据</h3>
+              <h3 className="text-xs text-ink-muted">判定依据</h3>
               <ul className="mt-2 space-y-1 text-xs leading-6 text-ink">
                 {selected.citations.map((citation) => (
                   <li key={citation.code}>
@@ -865,7 +865,7 @@ export default function CrossBorderPage() {
               </ul>
             </div>
             <div>
-              <h3 className="text-xs uppercase tracking-wider text-ink-muted">结论</h3>
+              <h3 className="text-xs text-ink-muted">结论</h3>
               <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-6 text-ink">
                 {selected.conclusion}
               </pre>

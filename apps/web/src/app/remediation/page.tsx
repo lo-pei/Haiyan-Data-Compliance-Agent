@@ -766,7 +766,7 @@ export default function RemediationPage() {
                 type="button"
                 onClick={() => void submit()}
                 disabled={submitting}
-                className="h-11 border border-ink px-6 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                className="primary-action h-11 px-6 disabled:opacity-40"
               >
                 {submitting ? "正在创建…" : "创建任务"}
               </button>
@@ -828,7 +828,7 @@ export default function RemediationPage() {
 
                 {selected.approvers.length > 0 ? (
                   <div className="mt-3 border-t border-line pt-3">
-                    <h3 className="text-xs tracking-wider text-ink-muted">会签进度</h3>
+                    <h3 className="text-xs text-ink-muted">会签进度</h3>
                     <ul className="mt-2 flex flex-col gap-1">
                       {selected.approvals.map((approval) => (
                         <li
@@ -858,7 +858,7 @@ export default function RemediationPage() {
 
                 {selected.pending_reopen_request ? (
                   <div className="mt-3 border-l-2 border-warn pl-3">
-                    <h3 className="text-xs tracking-wider text-warn">重开申请（待审批）</h3>
+                    <h3 className="text-xs text-warn">重开申请（待审批）</h3>
                     <p className="mt-1 text-xs text-ink">
                       <span className="font-mono">
                         {selected.pending_reopen_request.requested_by}
@@ -905,7 +905,7 @@ export default function RemediationPage() {
 
                 <div className="mt-4 border-t border-line pt-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-xs tracking-wider text-ink-muted">附件</h3>
+                    <h3 className="text-xs text-ink-muted">附件</h3>
                     <span className="text-xs text-ink-muted">
                       支持 pdf / doc / docx / txt / md / png / jpg / xlsx / zip
                     </span>
@@ -973,7 +973,7 @@ export default function RemediationPage() {
                       type="button"
                       onClick={() => void uploadAttachment()}
                       disabled={!attachmentFile || working}
-                      className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                      className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                     >
                       {working ? "处理中…" : "上传附件"}
                     </button>
@@ -1008,7 +1008,7 @@ export default function RemediationPage() {
                         type="button"
                         onClick={() => void act("start")}
                         disabled={working}
-                        className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                        className="primary-action h-11 px-4 disabled:opacity-40"
                       >
                         开始处理
                       </button>
@@ -1018,7 +1018,7 @@ export default function RemediationPage() {
                         type="button"
                         onClick={() => void act("submit")}
                         disabled={working}
-                        className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                        className="primary-action h-11 px-4 disabled:opacity-40"
                       >
                         提交复验
                       </button>
@@ -1029,7 +1029,7 @@ export default function RemediationPage() {
                           type="button"
                           onClick={() => void act("approve")}
                           disabled={working}
-                          className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                          className="primary-action h-11 px-4 disabled:opacity-40"
                         >
                           {selected.approvers.length > 0 ? "通过会签" : "复验通过"}
                         </button>
@@ -1048,7 +1048,7 @@ export default function RemediationPage() {
                         type="button"
                         onClick={() => void act("close")}
                         disabled={working}
-                        className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                        className="primary-action h-11 px-4 disabled:opacity-40"
                       >
                         关闭任务
                       </button>
@@ -1058,7 +1058,7 @@ export default function RemediationPage() {
                         type="button"
                         onClick={() => void act("reopen")}
                         disabled={working}
-                        className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                        className="primary-action h-11 px-4 disabled:opacity-40"
                       >
                         重开任务
                       </button>
@@ -1072,7 +1072,7 @@ export default function RemediationPage() {
                             working ||
                             selected.pending_reopen_request?.requested_by === selfEmail
                           }
-                          className="h-11 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                          className="primary-action h-11 px-4 disabled:opacity-40"
                         >
                           通过重开
                         </button>
@@ -1094,7 +1094,7 @@ export default function RemediationPage() {
 
                 <div className="mt-4 border-t border-line pt-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs tracking-wider text-ink-muted">通知记录</h3>
+                    <h3 className="text-xs text-ink-muted">通知记录</h3>
                     <Link
                       href={`/deliveries?related=${selected.id}`}
                       className="text-xs text-ink-muted underline underline-offset-4 hover:text-accent"
@@ -1164,7 +1164,7 @@ export default function RemediationPage() {
                 </div>
 
                 <div className="mt-4 border-t border-line pt-4">
-                  <h3 className="text-xs tracking-wider text-ink-muted">流转记录</h3>
+                  <h3 className="text-xs text-ink-muted">流转记录</h3>
                   <ul className="mt-2 flex flex-col gap-2">
                     {selected.events.map((event) => (
                       <li key={event.id} className="flex flex-wrap items-baseline gap-2 text-xs">
@@ -1274,7 +1274,7 @@ export default function RemediationPage() {
                   type="button"
                   onClick={() => void transferBatch()}
                   disabled={batchBusy || batchSelected.length === 0}
-                  className="h-9 border border-ink px-4 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                  className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
                 >
                   {batchBusy ? "转派中…" : "批量转派"}
                 </button>

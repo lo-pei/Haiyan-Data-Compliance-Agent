@@ -361,7 +361,9 @@ async def restore_knowledge_note_revision(
 
 
 @router.get(
-    "/bases/{kb_id}/search", response_model=ApiResponse[KnowledgeSearchRead]
+    "/bases/{kb_id}/search",
+    response_model=ApiResponse[KnowledgeSearchRead],
+    response_model_exclude_none=True,
 )
 async def search_knowledge_base(
     request: Request,

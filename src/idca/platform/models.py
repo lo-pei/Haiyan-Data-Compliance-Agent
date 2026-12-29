@@ -238,6 +238,10 @@ class Segment(Base):
     """
 
     __tablename__ = "segments"
+    # 序号在文档内唯一：证据回跳与条款排序都依赖该约束（迁移 0092）
+    __table_args__ = (
+        UniqueConstraint("document_id", "index", name="uq_segments_document_index"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
@@ -368,6 +372,10 @@ class Finding(Base):
     severity: Mapped[str] = mapped_column(String(10), default="medium")
     law: Mapped[str] = mapped_column(String(200), default="")
     article: Mapped[str] = mapped_column(String(100), default="")
+    # 显式法规代码（如 PIPL/DSL/CSL）：引用快照与法规变更影响按代码匹配
+    law_code: Mapped[str] = mapped_column(String(32), default="")
+    # 审查执行时捕获的法条引用快照（JSON）：后续法规语料更新不改历史依据
+    citation_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     # rule / llm / both
     source: Mapped[str] = mapped_column(String(10), default="rule")
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
@@ -1104,6 +1112,7 @@ class RemediationTask(Base):
     __table_args__ = (
         Index("ix_remediation_tasks_tenant_status", "tenant_id", "status"),
         Index("ix_remediation_tasks_tenant_due", "tenant_id", "due_at"),
+        Index("ix_remediation_tasks_tenant_finding", "tenant_id", "finding_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -1112,6 +1121,8 @@ class RemediationTask(Base):
     # 来源：manual / review / dpia / incident，可挂来源单号便于回溯
     source: Mapped[str] = mapped_column(String(20), default="manual")
     source_id: Mapped[str] = mapped_column(String(36), default="")
+    # 由审查结论生成时记录风险项 id；为空表示手工创建或其它来源
+    finding_id: Mapped[str] = mapped_column(String(36), default="")
     severity: Mapped[str] = mapped_column(String(10), default="medium")
     owner_email: Mapped[str] = mapped_column(String(255), default="")
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1702,6 +1713,13 @@ class UserUiPreferences(Base):
     link_open_mode: Mapped[str] = mapped_column(String(10), default="same")
     # 工具返回内容注入防护（运行时 execute_tool 实际生效）
     tool_content_guard: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 应用背景板（CR-20261225-465）：default 跟随主题 / color 纯色 / image 图片
+    background_mode: Mapped[str] = mapped_column(String(12), default="default")
+    background_color: Mapped[str] = mapped_column(String(20), default="#f5f7f9")
+    # 自定义背景图片（压缩后的 data:image/...;base64 URL；为空表示未设置）
+    background_image: Mapped[str] = mapped_column(Text, default="")
+    # 图片遮罩透明度（0–90，百分比）；越高文字越清晰
+    background_dim: Mapped[int] = mapped_column(Integer, default=55)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

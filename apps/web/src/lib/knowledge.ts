@@ -34,6 +34,8 @@ export type KnowledgeNoteSummary = {
   aliases: string[];
   excerpt: string;
   char_count: number;
+  publish_date?: string;
+  effective_date?: string;
   links: KnowledgeLink[];
   created_at: string;
   updated_at: string;
@@ -83,6 +85,7 @@ export type KnowledgeSearchItem = {
   tags: string[];
   snippet: string;
   score: number;
+  match_type?: "title" | "tag" | "body" | string;
 };
 
 export type KnowledgeSearchResult = {

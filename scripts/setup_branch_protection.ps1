@@ -19,6 +19,10 @@
 .EXAMPLE
     # 单人开发：不要求 approve，其余严格项保留
     .\scripts\setup_branch_protection.ps1 -Approvals 0
+
+.EXAMPLE
+    # 清空仓库现有的推送限制（默认会保留已有 restrictions）
+    .\scripts\setup_branch_protection.ps1 -ClearRestrictions
 #>
 param(
     [string]$Repo = "",
@@ -27,6 +31,8 @@ param(
     [string[]]$Contexts = @("变更日志校验"),
     [string]$Token = "",
     [switch]$NoEnforceAdmins,
+    # 默认保留仓库已有的推送限制；只有显式传入该开关才清空
+    [switch]$ClearRestrictions,
     [switch]$DryRun
 )
 
@@ -58,10 +64,17 @@ function Resolve-Token {
     $psi.CreateNoWindow = $true
 
     $proc = [System.Diagnostics.Process]::Start($psi)
+    # 两个输出流都要异步读走：任一管道写满缓冲区都会让 WaitForExit 死锁
+    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
     $proc.StandardInput.Write("protocol=https`nhost=github.com`n`n")
     $proc.StandardInput.Close()
-    $out = $proc.StandardOutput.ReadToEnd()
-    $proc.WaitForExit()
+    if (-not $proc.WaitForExit(10000)) {
+        try { $proc.Kill() } catch { }
+        throw "读取 Git 凭据超时（10 秒），请设置 GITHUB_TOKEN 或传入 -Token"
+    }
+    $out = $stdoutTask.Result
+    try { $null = $stderrTask.Result } catch { }
 
     $match = [regex]::Match($out, "(?m)^password=(.+)$")
     if (-not $match.Success) { throw "未取到令牌，请设置 GITHUB_TOKEN 或传入 -Token" }
@@ -71,29 +84,30 @@ function Resolve-Token {
 $repoPath = Resolve-Repo
 $apiBase = "https://api.github.com/repos/$repoPath/branches/$Branch/protection"
 
-$body = [ordered]@{
-    required_status_checks           = [ordered]@{
-        strict   = $true
-        contexts = @($Contexts)
+function New-ProtectionBody($Restrictions) {
+    return [ordered]@{
+        required_status_checks           = [ordered]@{
+            strict   = $true
+            contexts = @($Contexts)
+        }
+        enforce_admins                   = -not $NoEnforceAdmins
+        required_pull_request_reviews    = [ordered]@{
+            dismiss_stale_reviews           = $true
+            require_code_owner_reviews      = $false
+            required_approving_review_count = $Approvals
+            require_last_push_approval      = $false
+        }
+        # 默认保留仓库现有的推送限制；只有显式 -ClearRestrictions 才置 null
+        restrictions                     = $Restrictions
+        required_linear_history          = $false
+        allow_force_pushes               = $false
+        allow_deletions                  = $false
+        block_creations                  = $false
+        required_conversation_resolution = $true
+        lock_branch                      = $false
+        allow_fork_syncing               = $false
     }
-    enforce_admins                   = -not $NoEnforceAdmins
-    required_pull_request_reviews    = [ordered]@{
-        dismiss_stale_reviews           = $true
-        require_code_owner_reviews      = $false
-        required_approving_review_count = $Approvals
-        require_last_push_approval      = $false
-    }
-    restrictions                     = $null
-    required_linear_history          = $false
-    allow_force_pushes               = $false
-    allow_deletions                  = $false
-    block_creations                  = $false
-    required_conversation_resolution = $true
-    lock_branch                      = $false
-    allow_fork_syncing               = $false
 }
-
-$payload = $body | ConvertTo-Json -Depth 10
 
 Write-Host "仓库：$repoPath"
 Write-Host "分支：$Branch"
@@ -101,7 +115,8 @@ Write-Host "强度：评审人数 $Approvals；管理员受限 $(-not $NoEnforce
 
 if ($DryRun) {
     Write-Host "`n[DryRun] 将提交以下配置：" -ForegroundColor Yellow
-    Write-Host $payload
+    Write-Host ((New-ProtectionBody $null) | ConvertTo-Json -Depth 10)
+    Write-Host "提示：restrictions 实际执行时会沿用仓库现有推送限制；只有显式 -ClearRestrictions 才清空。" -ForegroundColor Yellow
     return
 }
 
@@ -112,6 +127,19 @@ $headers = @{
     "X-GitHub-Api-Version" = "2022-11-28"
     "User-Agent"         = "idca-branch-protection"
 }
+
+# 读取现有保护并沿用其中的推送限制（users / teams / apps）；读取失败按未配置处理
+$restrictions = $null
+if (-not $ClearRestrictions) {
+    try {
+        $current = Invoke-RestMethod -Method Get -Uri $apiBase -Headers $headers
+        $restrictions = $current.restrictions
+    } catch {
+        $restrictions = $null
+    }
+}
+
+$payload = (New-ProtectionBody $restrictions) | ConvertTo-Json -Depth 10
 $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
 
 try {
@@ -136,7 +164,14 @@ catch {
     exit 1
 }
 
-$check = Invoke-RestMethod -Method Get -Uri $apiBase -Headers $headers
+# 应用成功后的校验是附加动作：网络抖动不应把成功结果变成非零退出
+try {
+    $check = Invoke-RestMethod -Method Get -Uri $apiBase -Headers $headers
+} catch {
+    Write-Host "`n保护规则已应用，但校验读取失败：$($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "可稍后重跑本脚本（幂等）或到仓库 Settings → Branches 查看。" -ForegroundColor Yellow
+    return
+}
 Write-Host ""
 Write-Host "校验结果："
 Write-Host "  必过检查    ：$($check.required_status_checks.contexts -join ', ')（严格同步：$($check.required_status_checks.strict)）"

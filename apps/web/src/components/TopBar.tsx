@@ -286,7 +286,7 @@ export default function TopBar({
     <>
       <header
         ref={barRef}
-        className="app-drag-region relative z-40 hidden h-8 shrink-0 items-center bg-[#f5f5f4] px-2 text-xs text-ink-muted min-[880px]:flex"
+        className="app-drag-region relative z-40 hidden h-8 shrink-0 items-center border-b border-line bg-surface px-2 text-xs text-ink-muted min-[880px]:flex"
       >
         <div className="flex items-center gap-0.5">
           <button
@@ -339,7 +339,7 @@ export default function TopBar({
                       >
                         <span>{item.label}</span>
                         {item.shortcut ? (
-                          <span className="font-mono text-xs text-ink-muted">{item.shortcut}</span>
+                          <kbd className="font-mono text-xs text-ink-muted">{item.shortcut}</kbd>
                         ) : null}
                       </button>
                     ),

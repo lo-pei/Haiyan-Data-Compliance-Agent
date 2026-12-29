@@ -24,6 +24,8 @@ COPY alembic ./alembic
 COPY alembic.ini ./
 RUN uv sync --frozen --no-dev
 
-# 首启自动迁移到最新版本，再起服务
+# 首启自动迁移到最新版本，再起服务。
+# 注意：迁移与运行时使用同一连接；若改成非超级用户运行，需先把租户上下文改为事务级，
+# 否则 FORCE RLS 会让审查任务读不到 documents/segments（CR-20261227-002）。
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && uvicorn idca.api.main:app --host 0.0.0.0 --port 8000"]

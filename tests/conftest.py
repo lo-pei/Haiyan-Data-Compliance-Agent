@@ -14,6 +14,8 @@ os.environ["IDCA_STORAGE_ROOT"] = str(_TMP / "storage")
 os.environ["IDCA_PROJECTS_ROOT"] = str(_TMP / "projects")
 os.environ["IDCA_RECENT_ROOT"] = str(_TMP / "recent")
 os.environ["IDCA_ASSISTANT_AUTO_TITLE_ENABLED"] = "false"
+# 本机 .env 可能开启 LLM 语义通道；测试默认关闭，需要语义的用例自行 monkeypatch settings
+os.environ["IDCA_LLM_ENABLED"] = "false"
 # 测试里把 worker 轮询压到 100ms，避免每个审查用例空等 1 秒
 os.environ["IDCA_REVIEW_JOB_POLL_SECONDS"] = "0.1"
 # ASGITransport 的直连地址固定为 127.0.0.1；把它设为受信代理，便于验证 X-Forwarded-For

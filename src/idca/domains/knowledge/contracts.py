@@ -396,6 +396,9 @@ class KnowledgeNoteSummary(BaseModel):
     aliases: list[str] = Field(default_factory=list)
     excerpt: str = ""
     char_count: int = 0
+    # 法规笔记的公布 / 施行日期（从笔记元数据表解析；非法规笔记为空）
+    publish_date: str = ""
+    effective_date: str = ""
     links: list[WikiLinkRead] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -457,6 +460,8 @@ class KnowledgeSearchItem(BaseModel):
     tags: list[str] = Field(default_factory=list)
     snippet: str = ""
     score: float
+    # 法规库短语检索：title / tag / body；旧模糊检索不返回该字段（保持兼容）
+    match_type: str | None = None
 
 
 class KnowledgeSearchRead(BaseModel):

@@ -230,6 +230,9 @@ class FindingRead(BaseModel):
     severity: str
     law: str
     article: str
+    # 引用快照：法规代码与审查时捕获的法条引用（旧数据为空串 / 空对象）
+    law_code: str = ""
+    citation_snapshot: dict = Field(default_factory=dict)
     source: str
     confidence: float
     suggestion: str
@@ -243,7 +246,37 @@ class FindingRead(BaseModel):
     char_start: int
     char_end: int
     is_gap: bool = False
+    # 由本结论生成的整改任务（读时装配，未转整改时为空串）
+    remediation_task_id: str = ""
+    remediation_status: str = ""
     evidences: list[EvidenceRead]
+
+
+class FindingCitationCurrent(BaseModel):
+    """对比接口里的现行法条：available=False 时文本字段为空，message 说明原因。"""
+
+    available: bool = False
+    law_code: str = ""
+    law_name: str = ""
+    article_no: str = ""
+    article_text: str = ""
+    topic: str = ""
+    corpus_version: str = ""
+    effective_date: str = ""
+    source_url: str = ""
+    message: str = ""
+
+
+class FindingCitationRead(BaseModel):
+    """审查时快照与现行法条的对比结果。"""
+
+    snapshot: dict = Field(default_factory=dict)
+    current: FindingCitationCurrent
+    changed: bool | None = None
+    # 发生变化的字段名，固定顺序：article_text/topic/effective_date/corpus_version/source_url
+    changes: list[str] = Field(default_factory=list)
+    # same / changed / snapshot_missing / current_unavailable
+    status: str = "snapshot_missing"
 
 
 class FindingDecisionRead(BaseModel):
@@ -397,6 +430,9 @@ class ReviewStatsRead(BaseModel):
     report_exports_trend: list[ReportExportTrendPoint] = Field(default_factory=list)
     # 导出量告警：近 24 小时次数达到阈值即 triggered
     report_export_alert: ReportExportAlert = Field(default_factory=ReportExportAlert)
+    # 由审查结论转出的整改任务（source=review），用于工作台看板
+    remediation_total: int = 0
+    remediation_open: int = 0
 
 
 class BatchReviewCreate(BaseModel):
@@ -1427,12 +1463,23 @@ class LawCorpusDiffItem(BaseModel):
     structured_diff: dict = Field(default_factory=dict)
 
 
+class LawAffectedReferenceRead(BaseModel):
+    law_code: str = ""
+    law: str = ""
+    article: str = ""
+    changed_articles: list[str] = Field(default_factory=list)
+
+
 class LawAffectedRuleRead(BaseModel):
     rule_id: str
     name: str
     article: str
     severity: str
     changed_articles: list[str] = Field(default_factory=list)
+    # CR-20261230-002：按法规代码匹配后的可展开依据（同条多法不串联）
+    law: str = ""
+    law_code: str = ""
+    matched_references: list[LawAffectedReferenceRead] = Field(default_factory=list)
 
 
 class LawCorpusDiffRead(BaseModel):
@@ -1442,6 +1489,9 @@ class LawCorpusDiffRead(BaseModel):
     unchanged: int = 0
     # 删除条文仍被内置规则引用的清单：删除后这些规则失去条文依据
     removed_references: list[LawAffectedRuleRead] = Field(default_factory=list)
+    # 规则影响核对状态：matched / no_match / unmapped；旧更新单可能为空
+    affected_rules_status: str | None = None
+    removed_references_status: str | None = None
 
 
 class LawQaReferenceCheckRead(BaseModel):
@@ -1801,6 +1851,8 @@ class RemediationCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     source: Literal["manual", "review", "dpia", "incident"] = "manual"
     source_id: str = Field(default="", max_length=36)
+    # 由审查结论生成时传风险项 id，便于反查与幂等判重
+    finding_id: str = Field(default="", max_length=36)
     severity: Literal["high", "medium", "low"] = "medium"
     owner_email: str = Field(default="", max_length=255)
     due_at: datetime | None = None
@@ -1810,6 +1862,39 @@ class RemediationCreate(BaseModel):
     # 可选审批组：按名称整体带出会签人，与手填 approvers 互斥
     approver_group: str | None = Field(default=None, max_length=60)
     approval_threshold: int | None = Field(default=None, ge=1, le=10)
+
+
+class ReviewRemediationOptions(BaseModel):
+    """复核结论转整改的可选项：责任人、期限与附加说明，均可留空。"""
+
+    owner_email: str = Field(default="", max_length=255)
+    due_at: datetime | None = None
+    note: str = Field(default="", max_length=2000)
+
+
+class ReviewRemediationBatch(ReviewRemediationOptions):
+    """批量转整改：1–100 个风险项，服务端去重后逐条处理。"""
+
+    finding_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class ReviewRemediationItem(BaseModel):
+    finding_id: str
+    rule_id: str = ""
+    rule_name: str = ""
+    task_id: str = ""
+    status: str = ""
+    # created=新建；existing=已有任务（幂等）；skipped=未采纳/已驳回/不存在
+    result: Literal["created", "existing", "skipped"]
+    reason: str = ""
+
+
+class ReviewRemediationResult(BaseModel):
+    requested: int = 0
+    created: int = 0
+    existing: int = 0
+    skipped: int = 0
+    items: list[ReviewRemediationItem] = Field(default_factory=list)
 
 
 class RemediationTransition(BaseModel):
@@ -1999,6 +2084,7 @@ class RemediationRead(BaseModel):
     title: str
     source: str
     source_id: str = ""
+    finding_id: str = ""
     severity: str
     owner_email: str = ""
     due_at: datetime | None = None

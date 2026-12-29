@@ -26,10 +26,22 @@ from idca.platform.models import (
     LawCorpusUpdateApproval,
     LawQaRecord,
 )
+from idca.rules.dsl import Rule
 from idca.rules.engine import load_rules
 
-# 内置规则只覆盖《个人信息保护法》，其他法规暂不做规则影响提示
+# 未指定法规代码时的默认值：保持旧调用方口径（只核对《个人信息保护法》）
 RULE_LAW_CODE = "PIPL"
+# 规则库已覆盖的法规：代码用于匹配，名称仅用于展示与旧规则反查
+RULE_LAW_NAMES: dict[str, str] = {
+    "PIPL": "中华人民共和国个人信息保护法",
+    "DSL": "中华人民共和国数据安全法",
+    "CSL": "中华人民共和国网络安全法",
+    "NDSR": "网络数据安全管理条例",
+}
+# 规则影响核对结论：命中 / 已核对无关联规则 / 暂未建立映射（未知法规）
+RULE_IMPACT_MATCHED = "matched"
+RULE_IMPACT_NO_MATCH = "no_match"
+RULE_IMPACT_UNMAPPED = "unmapped"
 MAX_APPROVERS = 10
 # 租户级法规会签人按法规代码配置：特殊键 "*" 为未命中法规时使用的默认组
 LAW_APPROVER_DEFAULT_CODE = "*"
@@ -371,34 +383,219 @@ def diff_corpus(rows: list[dict], current_rows: list[LawArticle]) -> dict:
     }
 
 
-def affected_rules(changed_nos: list[str], law_code: str = RULE_LAW_CODE) -> list[dict]:
-    """列出条文变更会波及的规则：把规则的 article 文本展开成条文号后求交集。"""
-    if not changed_nos or law_code.strip().upper() != RULE_LAW_CODE:
-        return []
+# 法规主体名称（含简称）反查法规代码：仅用于兼容未写 law_code 的旧规则
+_LAW_NAME_ALIASES: dict[str, str] = {
+    "个人信息保护法": "PIPL",
+    "个保法": "PIPL",
+    "数据安全法": "DSL",
+    "数安法": "DSL",
+    "网络安全法": "CSL",
+    "网安法": "CSL",
+    "网络数据安全管理条例": "NDSR",
+}
+
+
+def normalize_law_code(law_code: str | None) -> str:
+    """法规代码统一去空白、转大写；空值返回空串。"""
+    return (law_code or "").strip().upper()
+
+
+def _law_name_key(law_name: str | None) -> str:
+    """法规主体名称规范化：去空白、书名号与「中华人民共和国」前缀。"""
+    value = re.sub(r"\s+", "", law_name or "")
+    value = value.strip("《》")
+    if value.startswith("中华人民共和国"):
+        value = value[len("中华人民共和国") :]
+    return value
+
+
+def law_code_from_name(law_name: str | None) -> str:
+    """法规主体名称 → 法规代码；无法识别时返回空串，由调用方列入待核对清单。"""
+    return _LAW_NAME_ALIASES.get(_law_name_key(law_name), "")
+
+
+def _wanted_numbers(article_nos: list[str]) -> dict[int, str]:
+    """把条文号文本解析成 {条号数字: 原始文本}。"""
     wanted: dict[int, str] = {}
-    for article_no in changed_nos:
+    for article_no in article_nos or []:
         value = article_number(article_no)
         if value:
             wanted[value] = article_no
-    if not wanted:
-        return []
+    return wanted
 
-    _, rules = load_rules()
-    result: list[dict] = []
-    for rule in rules:
-        hits = sorted(value for value in referenced_numbers(rule.article) if value in wanted)
-        if not hits:
+
+def _rule_law_refs(rule: Rule) -> tuple[list[dict], list[dict]]:
+    """拆出一条规则的法规引用，返回（可匹配引用, 无法映射的引用）。
+
+    - 显式写了 `references` 时逐项读取，每项优先按 `law_code` 匹配，缺代码时按法规主体
+      名称反查；此时不再回退到规则展示字段，避免展示字段误带其他法规；
+    - 否则用单法规字段 `law_code` + `article`，缺代码时同样按 `law` 名称反查；
+    - 无法映射的引用不归到任何法规，由调用方列入待核对清单。
+    """
+    if rule.references:
+        source = [(ref.law_code, ref.law, ref.article) for ref in rule.references]
+    else:
+        source = [(rule.law_code, rule.law, rule.article)]
+    resolved: list[dict] = []
+    unresolved: list[dict] = []
+    for raw_code, law_name, article in source:
+        code = normalize_law_code(raw_code)
+        if not code:
+            code = law_code_from_name(law_name)
+        if not code:
+            unresolved.append(
+                {
+                    "law_code": normalize_law_code(raw_code),
+                    "law": law_name or rule.law,
+                    "article": article or "",
+                }
+            )
             continue
-        result.append(
+        resolved.append(
             {
-                "rule_id": rule.id,
-                "name": rule.name,
-                "article": rule.article,
-                "severity": rule.severity,
-                "changed_articles": [wanted[value] for value in hits],
+                "law_code": code,
+                "law": law_name or RULE_LAW_NAMES.get(code) or rule.law,
+                "article": article or "",
+                "numbers": referenced_numbers(article or ""),
             }
         )
-    return result
+    return resolved, unresolved
+
+
+def _rules_with_refs(
+    rules: list[Rule],
+) -> tuple[list[tuple[Rule, list[dict]]], list[dict]]:
+    """解析全部规则的法规引用，并汇总无法映射的旧引用（待核对清单）。"""
+    entries: list[tuple[Rule, list[dict]]] = []
+    unresolved_rules: list[dict] = []
+    for rule in rules:
+        refs, unresolved = _rule_law_refs(rule)
+        entries.append((rule, refs))
+        if unresolved:
+            unresolved_rules.append(
+                {
+                    "rule_id": rule.id,
+                    "name": rule.name,
+                    "law": rule.law,
+                    "article": rule.article,
+                    "unresolved_references": unresolved,
+                }
+            )
+    return entries, unresolved_rules
+
+
+def _rule_hit(
+    rule: Rule,
+    law_code: str,
+    applied: list[tuple[dict, list[int]]],
+    numbers: list[int],
+    wanted: dict[int, str],
+) -> dict:
+    """构造一条命中结果；`applied` 是同一法规下命中的引用及条号数字。"""
+    matched_references = [
+        {
+            "law_code": law_code,
+            "law": ref["law"],
+            "article": ref["article"],
+            "changed_articles": [wanted[value] for value in ref_numbers if value in numbers],
+        }
+        for ref, ref_numbers in applied
+        if any(value in numbers for value in ref_numbers)
+    ]
+    return {
+        "rule_id": rule.id,
+        "name": rule.name,
+        "article": rule.article,
+        "severity": rule.severity,
+        "changed_articles": [wanted[value] for value in numbers],
+        "law": rule.law,
+        "law_code": law_code,
+        "matched_references": matched_references,
+    }
+
+
+def affected_rules_report(
+    changed_nos: list[str],
+    law_code: str = RULE_LAW_CODE,
+    *,
+    removed_nos: list[str] | None = None,
+) -> dict:
+    """核对条文变更会波及哪些内置规则，并给出可区分的核对状态。
+
+    先按法规代码过滤规则引用，再对同一部法规的条号（含范围、顿号列举）求交集；
+    同一条规则引用多部法规时逐项分别匹配，同一部法规内的多条规则逐条返回，
+    同条号的不同法规不会串到一起。
+
+    返回字典字段：
+      - `law_code`：规范化后的法规代码；
+      - `mapped`：该法规是否已建立规则映射（规则库登记过，或有规则显式引用它）；
+      - `status`：`matched` 有规则命中 / `no_match` 已核对无关联规则 /
+        `unmapped` 暂未建立映射（未知法规，不能据此认为零影响）；
+      - `rules`：命中的规则清单，含法规代码、展示名称、条号与规则名称；
+      - `removed_rules` / `removed_status`：只按 `removed_nos` 计算的删除条文提示，
+        与 `rules` 来自同一次匹配，供删除提示与更新预览共用；
+      - `unresolved_rules`：无法映射法规的引用清单，供人工核对（不冒充零影响）。
+    """
+    code = normalize_law_code(law_code)
+    _, rules = load_rules()
+    entries, unresolved_rules = _rules_with_refs(rules)
+    mapped_codes = set(RULE_LAW_NAMES)
+    for _rule, refs in entries:
+        mapped_codes.update(ref["law_code"] for ref in refs)
+    mapped = bool(code) and code in mapped_codes
+
+    changed = _wanted_numbers(changed_nos)
+    removed = _wanted_numbers(removed_nos or [])
+    report = {
+        "law_code": code,
+        "mapped": mapped,
+        "status": RULE_IMPACT_UNMAPPED if not mapped else RULE_IMPACT_NO_MATCH,
+        "rules": [],
+        "removed_status": RULE_IMPACT_UNMAPPED if not mapped else RULE_IMPACT_NO_MATCH,
+        "removed_rules": [],
+        "unresolved_rules": unresolved_rules,
+    }
+    if not mapped or (not changed and not removed):
+        return report
+
+    # 两个视角共用一次逐规则匹配：先按全部相关条号求命中，再拆成「全部变更」与「仅删除」
+    combined = dict(removed)
+    combined.update(changed)
+    hits: list[dict] = []
+    removed_hits: list[dict] = []
+    for rule, refs in entries:
+        applied: list[tuple[dict, list[int]]] = []
+        for ref in refs:
+            if ref["law_code"] != code:
+                continue
+            matched_numbers = sorted(value for value in ref["numbers"] if value in combined)
+            if matched_numbers:
+                applied.append((ref, matched_numbers))
+        if not applied:
+            continue
+        all_numbers = sorted({value for _, values in applied for value in values})
+        changed_numbers = [value for value in all_numbers if value in changed]
+        removed_numbers = [value for value in all_numbers if value in removed]
+        if changed_numbers:
+            hits.append(_rule_hit(rule, code, applied, changed_numbers, changed))
+        if removed_numbers:
+            removed_hits.append(_rule_hit(rule, code, applied, removed_numbers, removed))
+    report["rules"] = hits
+    report["status"] = RULE_IMPACT_MATCHED if hits else RULE_IMPACT_NO_MATCH
+    report["removed_rules"] = removed_hits
+    report["removed_status"] = (
+        RULE_IMPACT_MATCHED if removed_hits else RULE_IMPACT_NO_MATCH
+    )
+    return report
+
+
+def affected_rules(changed_nos: list[str], law_code: str = RULE_LAW_CODE) -> list[dict]:
+    """列出条文变更会波及的规则（兼容旧调用方：只返回规则清单）。
+
+    需要区分「已核对无关联规则」与「暂未建立映射」时，改用 `affected_rules_report`
+    读取 `status` / `mapped`。
+    """
+    return affected_rules_report(changed_nos, law_code)["rules"]
 
 
 def _changed_article_nos(diff: dict) -> list[str]:
@@ -412,7 +609,7 @@ def _changed_article_nos(diff: dict) -> list[str]:
 def removed_rule_refs(diff: dict, law_code: str) -> list[dict]:
     """删除条文仍被哪些内置规则引用；删除后这些规则会失去条文依据。"""
     removed_nos = [item["article_no"] for item in diff.get("removed", [])]
-    return affected_rules(removed_nos, law_code)
+    return affected_rules_report(removed_nos, law_code)["rules"]
 
 
 def _qa_article_numbers(result: object) -> set[int]:
@@ -494,7 +691,13 @@ async def preview_update(session: AsyncSession, payload: dict) -> dict:
 
     current = await _load_current(session, law_code)
     diff = diff_corpus(rows, list(current.values()))
-    diff["removed_references"] = removed_rule_refs(diff, law_code)
+    changed_nos = _changed_article_nos(diff)
+    removed_nos = [item["article_no"] for item in diff["removed"]]
+    # 影响规则与删除提示共用同一次核对结果，避免两个提示口径漂移
+    report = affected_rules_report(changed_nos, law_code, removed_nos=removed_nos)
+    diff["removed_references"] = report["removed_rules"]
+    diff["removed_references_status"] = report["removed_status"]
+    diff["affected_rules_status"] = report["status"]
     return {
         "law_code": law_code,
         "law_name": rows[0]["law_name"],
@@ -502,9 +705,11 @@ async def preview_update(session: AsyncSession, payload: dict) -> dict:
         "previous_version": max(
             (row.corpus_version for row in current.values()), default=""
         ),
-        "changed": bool(_changed_article_nos(diff)),
+        "changed": bool(changed_nos),
         "diff": diff,
-        "affected_rules": affected_rules(_changed_article_nos(diff), law_code),
+        "affected_rules": report["rules"],
+        "affected_rules_status": report["status"],
+        "unresolved_rules": report["unresolved_rules"],
     }
 
 
@@ -806,9 +1011,16 @@ async def apply_update(
         )
 
     # 差异与影响规则以应用时的库状态为准，覆盖提交时的快照
-    diff["removed_references"] = removed_rule_refs(diff, item.law_code)
+    report = affected_rules_report(
+        changed,
+        item.law_code,
+        removed_nos=[entry["article_no"] for entry in diff["removed"]],
+    )
+    diff["removed_references"] = report["removed_rules"]
+    diff["removed_references_status"] = report["removed_status"]
+    diff["affected_rules_status"] = report["status"]
     item.diff = diff
-    item.affected_rules = affected_rules(changed, item.law_code)
+    item.affected_rules = report["rules"]
     item.status = "applied"
     item.applied_by = actor_email
     item.applied_at = datetime.now(UTC)

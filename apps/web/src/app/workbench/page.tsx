@@ -21,6 +21,10 @@ const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 const DEFAULT_REVIEW_PAGE_SIZE = 10;
 // 「最近文档」默认每页条数；请求时多取一条用来判断是否还有下一页
 const DEFAULT_DOC_PAGE_SIZE = 20;
+// P0-2：首页「转到文档审查」经查询参数带入的问题草稿与仅文件名列表（不含文件本体）。
+const DRAFT_QUESTION_MAX_CHARS = 2000;
+const DRAFT_FILES_MAX = 20;
+const DRAFT_FILE_NAME_MAX_CHARS = 200;
 
 const REVIEW_STATUS_VALUES = ["pending", "running", "completed", "failed"];
 
@@ -83,6 +87,23 @@ function readDocListState(): { offset: number; query: string; size: number } {
     query: (params.get("dq") ?? "").trim().slice(0, 100),
     size,
   };
+}
+
+/** 从地址栏读取首页带入的问题草稿与文件名（仅文件名，未上传、未读取正文）。 */
+function readCarryOverDraft(): { question: string; files: string[] } {
+  if (typeof window === "undefined") return { question: "", files: [] };
+  const params = new URLSearchParams(window.location.search);
+  const question = (params.get("draft") ?? "").trim().slice(0, DRAFT_QUESTION_MAX_CHARS);
+  const files: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of params.getAll("file")) {
+    const name = raw.trim().slice(0, DRAFT_FILE_NAME_MAX_CHARS);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    files.push(name);
+    if (files.length >= DRAFT_FILES_MAX) break;
+  }
+  return { question, files };
 }
 
 const SCOPES = [
@@ -156,6 +177,10 @@ export default function WorkbenchPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
+  // P0-2：从首页草稿带入的问题与文件名，仅在页面展示 / 复制，不自动上传或提交。
+  const [draftQuestion, setDraftQuestion] = useState("");
+  const [draftFileNames, setDraftFileNames] = useState<string[]>([]);
+  const [draftCopyNotice, setDraftCopyNotice] = useState("");
 
   const refresh = useCallback(
     async (
@@ -227,6 +252,9 @@ export default function WorkbenchPage() {
     setDocQuery(docState.query);
     setDocKeyword(docState.query);
     setDocPageSize(docState.size);
+    const carryOver = readCarryOverDraft();
+    setDraftQuestion(carryOver.question);
+    setDraftFileNames(carryOver.files);
     setListRestored(true);
   }, []);
 
@@ -247,6 +275,9 @@ export default function WorkbenchPage() {
     if (docOffset > 0) {
       params.set("dpage", String(Math.floor(docOffset / docPageSize) + 1));
     }
+    // 保留首页带入的草稿参数，刷新后仍可看到同一份问题与文件名；清空后自动从地址栏移除。
+    if (draftQuestion) params.set("draft", draftQuestion);
+    for (const name of draftFileNames) params.append("file", name);
     const query = params.toString();
     window.history.replaceState(
       null,
@@ -263,6 +294,8 @@ export default function WorkbenchPage() {
     docQuery,
     docPageSize,
     docOffset,
+    draftQuestion,
+    draftFileNames,
   ]);
 
   useEffect(() => {
@@ -321,6 +354,23 @@ export default function WorkbenchPage() {
   function applyReviewSearch() {
     setReviewQuery(reviewKeywordInput.trim());
     setPageIndex(0);
+  }
+
+  function clearCarryOverDraft() {
+    setDraftQuestion("");
+    setDraftFileNames([]);
+    setDraftCopyNotice("");
+  }
+
+  async function copyDraftQuestion() {
+    if (!draftQuestion) return;
+    try {
+      await navigator.clipboard.writeText(draftQuestion);
+      setDraftCopyNotice("已复制问题");
+    } catch {
+      setDraftCopyNotice("复制失败，请手动选中文字复制");
+    }
+    window.setTimeout(() => setDraftCopyNotice(""), 2200);
   }
 
   async function runBatchReviews() {
@@ -422,17 +472,22 @@ export default function WorkbenchPage() {
         </div>
       </div>
 
-      <section className="mt-6 grid grid-cols-2 gap-px border border-line rounded-card shadow-card overflow-hidden bg-line sm:grid-cols-5">
+      <section className="mt-6 grid grid-cols-2 gap-px border border-line rounded-card shadow-card overflow-hidden bg-line sm:grid-cols-3 xl:grid-cols-6">
         {[
           { label: "审查进行中", value: stats?.running ?? 0, tone: "text-warn" },
           { label: "排队中", value: stats?.queued ?? 0, tone: "text-ink-muted" },
           { label: "已完成", value: stats?.completed ?? 0, tone: "text-ok" },
           { label: "失败", value: stats?.failed ?? 0, tone: "text-danger" },
           { label: "文档总数", value: stats?.documents ?? documents.length, tone: "text-ink" },
+          {
+            label: "待整改（来自审查）",
+            value: stats?.remediation_open ?? 0,
+            tone: "text-ink",
+          },
         ].map((item) => (
-          <div key={item.label} className="bg-surface px-4 py-3">
+          <div key={item.label} className="bg-surface p-4">
             <p className="text-xs text-ink-muted">{item.label}</p>
-            <p className={`mt-1 font-mono text-xl ${item.tone}`}>{item.value}</p>
+            <p className={`mt-2 font-mono text-2xl leading-none ${item.value ? item.tone : "text-ink"}`}>{item.value}</p>
           </div>
         ))}
       </section>
@@ -479,19 +534,85 @@ export default function WorkbenchPage() {
           const file = event.dataTransfer.files?.[0];
           if (file) void ingest(file);
         }}
-        className={`mt-8 rounded-card border border-dashed px-6 py-8 transition-colors duration-150 ${
+        className={`mt-6 rounded-card border border-dashed p-5 sm:p-6 transition-colors duration-150 ${
           dragging ? "border-accent bg-accent-weak" : "border-line bg-surface"
         }`}
       >
+        {draftQuestion || draftFileNames.length > 0 ? (
+          <div
+            data-home-draft="true"
+            className="mb-4 rounded-control border border-line bg-paper/60 px-3 py-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-2 font-medium text-ink">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
+                从首页带入的草稿
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                {draftCopyNotice ? (
+                  <span role="status" className="text-[11px] text-ink-muted">
+                    {draftCopyNotice}
+                  </span>
+                ) : null}
+                {draftQuestion ? (
+                  <button
+                    type="button"
+                    onClick={() => void copyDraftQuestion()}
+                    className="text-[11px] text-ink-muted underline underline-offset-4 transition-colors duration-150 hover:text-ink"
+                  >
+                    复制问题
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={clearCarryOverDraft}
+                  className="text-[11px] text-ink-muted underline underline-offset-4 transition-colors duration-150 hover:text-ink"
+                >
+                  清除带入内容
+                </button>
+              </div>
+            </div>
+            {draftFileNames.length > 0 ? (
+              <div className="mt-2">
+                <p className="text-[11px] leading-relaxed text-ink-muted">
+                  首页只添加了文件名，尚未上传或读取正文。请在下方重新选择这些文件；上传、解析与发起审查都在本页完成。
+                </p>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                  {draftFileNames.map((name) => (
+                    <li
+                      key={name}
+                      className="inline-flex max-w-full items-center gap-1 rounded-[4px] border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink"
+                    >
+                      <span className="max-w-[260px] truncate" title={name}>
+                        {name}
+                      </span>
+                      <span className="shrink-0 text-ink-muted">· 仅文件名</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {draftQuestion ? (
+              <div className="mt-2">
+                <p className="text-[11px] leading-relaxed text-ink-muted">
+                  从首页带入的问题（仅作草稿展示，不会自动提交给文档审查；当前审查不读取这段文字）
+                </p>
+                <p className="mt-1 cursor-text select-text whitespace-pre-wrap break-words rounded-control border border-line bg-surface px-2.5 py-2 leading-relaxed text-ink">
+                  {draftQuestion}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-sm text-ink">拖拽文件到此处，或选择本地文件</p>
+            <h2 className="text-lg text-ink">拖入文档或选择本地文件</h2>
             <p className="mt-1 text-xs text-ink-muted">
-              支持 PDF、DOCX、TXT、Markdown，单文件不超过 200 MB
+              支持 PDF、DOCX、TXT、Markdown，单文件上限 200 MB
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1" role="group" aria-label="文档类型">
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="文档类型">
               <span className="mr-1 text-xs text-ink-muted">文档类型</span>
               {SCOPES.map((option) => (
                 <button
@@ -501,7 +622,7 @@ export default function WorkbenchPage() {
                   aria-pressed={scope === option.value}
                   className={`h-8 rounded-control border px-2 text-xs transition-colors duration-150 ${
                     scope === option.value
-                      ? "border-ink bg-ink text-paper"
+                      ? "border-accent/30 bg-accent-weak text-accent"
                       : "border-line text-ink-muted hover:border-ink hover:text-ink"
                   }`}
                 >
@@ -513,7 +634,7 @@ export default function WorkbenchPage() {
               type="button"
               onClick={() => inputRef.current?.click()}
               disabled={Boolean(busy)}
-              className="h-9 border border-ink px-4 text-sm text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+              className="primary-action h-10 px-4 disabled:opacity-40"
             >
               {busy || "选择文件"}
             </button>
@@ -669,7 +790,7 @@ export default function WorkbenchPage() {
         ) : (
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+              <tr className="border-b border-line text-xs text-ink-muted">
                 <th className="py-2 pr-4 font-normal">文档</th>
                 <th className="py-2 pr-4 text-right font-normal">证据 / 缺口</th>
                 <th className="hidden py-2 pr-4 text-right font-normal sm:table-cell">待复核</th>
@@ -863,7 +984,7 @@ export default function WorkbenchPage() {
                 type="button"
                 onClick={() => void runBatchReviews()}
                 disabled={Boolean(busy)}
-                className="h-8 border border-ink px-3 text-xs text-ink transition-colors duration-150 hover:bg-ink hover:text-paper disabled:opacity-40"
+                className="h-8 rounded-control border border-line bg-surface px-3 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
               >
                 {busy ? "提交中…" : `批量发起审查（${selectedDocIds.length}）`}
               </button>
@@ -887,7 +1008,7 @@ export default function WorkbenchPage() {
         ) : (
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-line text-xs uppercase tracking-wider text-ink-muted">
+              <tr className="border-b border-line text-xs text-ink-muted">
                 <th className="w-8 py-2 pr-2 font-normal">
                   <input
                     type="checkbox"

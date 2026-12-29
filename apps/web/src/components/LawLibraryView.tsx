@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, UIEvent as ReactUIEvent } from "react";
 
 import LawBody, { extractLawOutline, type LawOutlineItem } from "@/components/LawBody";
 import TooltipHint from "@/components/TooltipHint";
@@ -15,6 +16,7 @@ import {
   type LawOriginalInfo,
   type LocalBaseRead,
 } from "@/lib/knowledgeWorkspaceApi";
+import { abbreviateLawTitle, normalizeForeignLawTitle, shortLawDate } from "@/lib/lawNaming";
 import {
   LAW_REGIONS,
   isLawLibraryBaseName,
@@ -25,6 +27,8 @@ import {
 
 const STATUS_ORDER = [
   "现行",
+  "已修改",
+  "尚未生效",
   "即将实施",
   "待生效",
   "征求意见稿",
@@ -72,15 +76,42 @@ const FEATURED_LAW_ORDER: Record<string, number> = {
   中华人民共和国网络安全法: 2,
 };
 const JUR_PRIORITY = ["中国", "中国香港", "中国澳门", "中国台湾", "欧盟", "美国", "韩国"];
-const FILTER_LABEL = "mb-2 block text-[13px] font-semibold leading-5 text-ink";
+const FILTER_LABEL = "mb-2 block text-[13px] leading-5 text-ink-muted";
 
 // 正文（含公布/修正说明括注）字体栈：数字/字母 Times New Roman，中文仿宋。
 const FANGSONG_FONT =
   '"Times New Roman", Times, "仿宋_GB2312", "FangSong_GB2312", "仿宋", "FangSong", "STFangsong", serif';
 
-/** CR-450：界面展示「现行有效」；数据标签仍保留「现行」以兼容全部已导入笔记。 */
+/** CR-450：界面展示「现行有效」；历史版本被后续修正/修订覆盖后标「已修改」。 */
 function statusLabel(status: string): string {
-  return status === "现行" ? "现行有效" : status;
+  if (status === "现行") return "现行有效";
+  return status;
+}
+
+/** 检索结果状态色标：现行绿、已修改灰、已废止红；其余保持中性。 */
+function statusTone(status: string): string {
+  if (status === "现行") return "bg-ok/10 text-ok";
+  if (status === "已修改") return "bg-accent-weak text-accent";
+  if (status === "已废止") return "bg-danger/10 text-danger";
+  if (status === "尚未生效" || status === "即将实施" || status === "待生效")
+    return "bg-warn/10 text-warn";
+  return "bg-side text-ink-muted";
+}
+
+const LAW_COLLATOR = new Intl.Collator("zh-CN", {
+  usage: "sort",
+  collation: "pinyin",
+  sensitivity: "base",
+  numeric: true,
+});
+const VERSION_SUFFIX_RE = /（\d{4}年(?:制定|修订|修正|第[0-9一二三四五六七八九十]+次(?:修正|修订))）$/;
+
+function lawBaseTitle(title: string): string {
+  return (title || "").replace(VERSION_SUFFIX_RE, "").trim();
+}
+
+function isOriginalVersion(doc: Pick<LawDoc, "kbName">): boolean {
+  return doc.kbName.includes("法律原件");
 }
 
 type LawDoc = {
@@ -98,8 +129,11 @@ type LawDoc = {
   topics: string[];
   hasFull: boolean;
   excerpt: string;
+  publishDate: string;
+  effectiveDate: string;
   order: number;
   score?: number;
+  matchType?: string;
 };
 
 type PanelPosition = {
@@ -142,11 +176,12 @@ function toLawDoc(note: KnowledgeNoteSummary, base: LocalBaseRead, order: number
       tag !== level &&
       !STATUS_SET.has(tag),
   );
+  const displayTitle = normalizeForeignLawTitle(note.title, rawJur);
   return {
     id: note.id,
     kbId: base.id,
     kbName: base.name,
-    title: note.title,
+    title: displayTitle,
     folder: note.folder,
     rawJur,
     jurKey,
@@ -156,6 +191,8 @@ function toLawDoc(note: KnowledgeNoteSummary, base: LocalBaseRead, order: number
     topics,
     hasFull: note.tags.includes("全文"),
     excerpt: note.excerpt || "",
+    publishDate: note.publish_date || "",
+    effectiveDate: note.effective_date || "",
     order,
   };
 }
@@ -206,6 +243,7 @@ type LawVersionItem = {
   date: string;
   label: string;
   detail: string;
+  title: string;
   current: boolean;
   target: LawDoc | null;
   unlisted: boolean;
@@ -383,7 +421,7 @@ type DesktopBridge = {
 function choiceClass(active: boolean): string {
   return `text-xs leading-5 transition-colors duration-150 ${
     active
-      ? "font-medium text-ink underline decoration-ink decoration-1 underline-offset-4"
+      ? "text-ink underline decoration-ink decoration-1 underline-offset-4"
       : "text-ink-muted hover:text-ink"
   }`;
 }
@@ -527,13 +565,13 @@ function LineSelect({
                 }}
                 className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs leading-5 transition-colors duration-150 ${
                   selected
-                    ? "bg-[#f1f0ed] font-medium text-ink"
-                    : "text-ink-muted hover:bg-[#f6f4f1] hover:text-ink"
+                    ? "bg-[#f1f0ed] text-ink"
+                    : "text-ink-muted hover:bg-paper hover:text-ink"
                 }`}
               >
                 <span className="truncate">{item.label}</span>
                 {selected ? (
-                  <span className="shrink-0 text-[10px] text-ink" aria-hidden="true">
+                  <span className="shrink-0 text-xs text-ink" aria-hidden="true">
                     ✓
                   </span>
                 ) : null}
@@ -577,8 +615,25 @@ async function fetchLawLibraryData(): Promise<LawLibraryData> {
       order += 1;
     }
   }
+  // 同名法规以原件版本为主：若原件库已有同一法律的版本，且最新原件日期 >= 同步主笔记公布日期，
+  // 则隐藏同步主笔记，避免「主笔记 + 各版本原件」重复；原件较旧（源已更新）或没有原件时保留主笔记。
+  const latestOriginalByBase = new Map<string, string>();
+  for (const doc of nextDocs) {
+    if (!isOriginalVersion(doc)) continue;
+    const base = lawBaseTitle(doc.title);
+    const prev = latestOriginalByBase.get(base) || "";
+    if ((doc.publishDate || "") > prev) latestOriginalByBase.set(base, doc.publishDate || "");
+  }
+  const filteredDocs = nextDocs.filter((doc) => {
+    if (isOriginalVersion(doc)) return true;
+    const latest = latestOriginalByBase.get(doc.title);
+    if (!latest) return true;
+    // 同步主笔记没有公布日期（源库多为「未知」）时，以已有原件为准，避免主笔记 + 原件重复。
+    if (!doc.publishDate) return false;
+    return latest < doc.publishDate;
+  });
   // 目录顺序：法域 → 效力层级（法律/行政法规/…优先）→ 核心法（个保法、数安法、网安法）→ 含全文优先 → 名称
-  nextDocs.sort((a, b) => {
+  filteredDocs.sort((a, b) => {
     const regionDiff = LAW_REGIONS.indexOf(a.region) - LAW_REGIONS.indexOf(b.region);
     if (regionDiff !== 0) return regionDiff;
     const levelDiff = levelRank(a.level) - levelRank(b.level);
@@ -590,7 +645,7 @@ async function fetchLawLibraryData(): Promise<LawLibraryData> {
     if (fullDiff !== 0) return fullDiff;
     return a.title.localeCompare(b.title, "zh-CN") || a.order - b.order;
   });
-  const data: LawLibraryData = { bases: lawBases, docs: nextDocs, loadedAt: Date.now() };
+  const data: LawLibraryData = { bases: lawBases, docs: filteredDocs, loadedAt: Date.now() };
   lawLibraryCache = data;
   return data;
 }
@@ -624,8 +679,6 @@ function LawDocSidebar({
   loading,
   outline,
   timeline,
-  amendmentCount,
-  hasOrigin,
   related,
   activeOutline,
   onSelectOutline,
@@ -636,8 +689,6 @@ function LawDocSidebar({
   loading: boolean;
   outline: LawOutlineItem[];
   timeline: LawVersionItem[];
-  amendmentCount: number;
-  hasOrigin: boolean;
   related: LawDoc[];
   activeOutline: number;
   onSelectOutline: (item: LawOutlineItem) => void;
@@ -645,7 +696,11 @@ function LawDocSidebar({
   onOpenRelated: (doc: LawDoc) => void;
   onBackToSearch: () => void;
 }) {
-  const SECTION_LABEL = "block text-[13px] font-semibold leading-5 text-ink";
+  const SECTION_LABEL = "block text-[13px] leading-5 text-ink-muted";
+  // CR-20261229-010：主版本列表只展示已收录原件的版本（与官网可读版本口径一致）；
+  // 未收录原件的早期立法事件仍保留在数据与待补清单中，不在这里当作版本条目展示。
+  const visibleTimeline = timeline.filter((event) => !event.unlisted || event.current);
+  const pendingCount = timeline.length - visibleTimeline.length;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-law-doc-sidebar="true">
       <div className="flex h-7 shrink-0 items-center">
@@ -685,7 +740,7 @@ function LawDocSidebar({
                     title={item.text}
                     style={{ paddingLeft: indent + 2 }}
                     className={`flex w-full items-center justify-between gap-2 border-b border-line/60 py-1.5 pr-1 text-left text-xs leading-5 transition-colors duration-150 ${
-                      active ? "font-medium text-ink" : "text-ink-muted hover:text-ink"
+                      active ? "text-ink" : "text-ink-muted hover:text-ink"
                     }`}
                   >
                     <span className="truncate">{item.text}</span>
@@ -702,54 +757,33 @@ function LawDocSidebar({
         </section>
 
         <section className="mt-5 border-t border-line pt-4" data-law-sidebar-section="history">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className={SECTION_LABEL}>历史沿革</span>
-            {hasOrigin ? (
-              <span className="text-[11px] leading-5 text-ink-muted" data-law-history-count="true">
-                {amendmentCount > 0 ? `共 ${amendmentCount} 次修改` : "未修改"}
-              </span>
-            ) : null}
-          </div>
+          <div className={SECTION_LABEL}>历史沿革</div>
           {loading ? (
             <p className="py-2 text-xs leading-5 text-ink-muted">加载中…</p>
-          ) : timeline.length > 0 ? (
-            <div className="relative ml-[3px] mt-2 flex flex-col gap-3.5 border-l border-line pl-3">
-              {timeline.map((event, index) => {
+          ) : visibleTimeline.length > 0 ? (
+            <>
+              <div className="relative ml-[3px] mt-2 flex flex-col gap-2.5 border-l border-line pl-3">
+              {visibleTimeline.map((event, index) => {
                 const targetDoc = event.target;
+                const clickable = Boolean(targetDoc) && !event.current;
                 const body = (
                   <>
                     <span className="block text-[11px] leading-5 text-ink-muted">
-                      {event.date || "—"}
+                      {event.date || "公布日期待补"}
                     </span>
-                    <span className="block text-xs leading-5">
-                      <span
-                        className={`font-medium ${
-                          targetDoc
-                            ? "text-ink underline decoration-line underline-offset-4 group-hover:decoration-ink"
-                            : event.current || event.unlisted
-                              ? "text-ink"
-                              : "text-ink-muted"
-                        }`}
-                      >
-                        {event.label}
-                      </span>
-                      {event.current ? (
-                        <span className="ml-1.5 rounded-[4px] bg-[#f0eee9] px-1.5 py-0.5 text-[10px] text-ink-muted">
-                          当前版本
-                        </span>
-                      ) : targetDoc ? (
-                        <span className="ml-1.5 text-[11px] text-ink-muted">查看该版本 →</span>
-                      ) : event.unlisted ? (
-                        <span className="ml-1.5 text-[11px] text-ink-muted">（未列入）</span>
-                      ) : null}
+                    <span
+                      className={`block text-xs leading-5 ${
+                        clickable
+                          ? "text-ink underline decoration-line underline-offset-4 group-hover:decoration-ink"
+                          : event.unlisted
+                            ? "text-ink-muted"
+                            : "text-ink"
+                      }`}
+                    >
+                      {abbreviateLawTitle(event.title)}
                     </span>
-                    {event.detail ? (
-                      <span
-                        className="mt-0.5 line-clamp-2 block text-[11px] leading-4 text-ink-muted"
-                        title={event.detail}
-                      >
-                        {event.detail}
-                      </span>
+                    {event.unlisted ? (
+                      <span className="mt-0.5 block text-xs leading-4 text-ink-muted">待补原件</span>
                     ) : null}
                   </>
                 );
@@ -759,11 +793,12 @@ function LawDocSidebar({
                       className="absolute -left-[15px] top-[7px] h-[5px] w-[5px] rounded-full bg-ink"
                       aria-hidden="true"
                     />
-                    {targetDoc ? (
+                    {clickable && targetDoc ? (
                       <button
                         type="button"
                         data-law-history-date={event.date}
                         data-law-history-state="version"
+                        data-law-history-title={abbreviateLawTitle(event.title)}
                         onClick={() => onOpenVersion(targetDoc)}
                         className="group block w-full text-left"
                       >
@@ -775,6 +810,7 @@ function LawDocSidebar({
                         data-law-history-state={
                           event.current ? "current" : event.unlisted ? "unlisted" : "event"
                         }
+                        data-law-history-title={abbreviateLawTitle(event.title)}
                       >
                         {body}
                       </div>
@@ -782,7 +818,16 @@ function LawDocSidebar({
                   </div>
                 );
               })}
-            </div>
+              </div>
+              {pendingCount > 0 ? (
+                <p
+                  className="mt-2 text-xs leading-4 text-ink-muted"
+                  data-law-history-pending-count={pendingCount}
+                >
+                  另有 {pendingCount} 条更早的版本记录尚无原件，已列入待补清单。
+                </p>
+              ) : null}
+            </>
           ) : (
             <p className="py-2 text-xs leading-5 text-ink-muted">暂无历史沿革信息</p>
           )}
@@ -798,11 +843,11 @@ function LawDocSidebar({
                   type="button"
                   data-law-related-id={item.id}
                   onClick={() => onOpenRelated(item)}
-                  title={item.title}
+                  title={abbreviateLawTitle(item.title)}
                   className="group flex w-full flex-col gap-0.5 border-b border-line/60 py-2 text-left"
                 >
                   <span className="block w-full truncate text-xs leading-5 text-ink underline-offset-4 group-hover:underline">
-                    {simplifyLawName(item.title)}
+                    {simplifyLawName(abbreviateLawTitle(item.title))}
                   </span>
                   <span className="block w-full truncate text-[11px] leading-4 text-ink-muted">
                     {item.jurKey || item.rawJur}
@@ -844,14 +889,21 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
   const [detailError, setDetailError] = useState("");
   const [detailReloadKey, setDetailReloadKey] = useState(0);
   const detailCacheRef = useRef<Map<string, KnowledgeNoteDetail>>(new Map());
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [docxBusy, setDocxBusy] = useState(false);
   const [docxNotice, setDocxNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const docxNoticeTimerRef = useRef<number | null>(null);
   const [activeOutline, setActiveOutline] = useState(-1);
   const [originInfo, setOriginInfo] = useState<LawOriginalInfo | null>(null);
-  const [sourcePromulgation, setSourcePromulgation] = useState("");
   const [originResolved, setOriginResolved] = useState(false);
+  const [showBackTop, setShowBackTop] = useState(false);
+  const scrollPosRef = useRef(0);
+  const scrollByViewRef = useRef<Record<string, number>>({});
+  const pendingScrollRef = useRef<number | null>(null);
+  const restoredNavRef = useRef(false);
+  const navPersistTimerRef = useRef<number | null>(null);
+  const LAW_NAV_STORAGE_KEY = "idca.lawView.v1";
 
   const trimmedQuery = query.trim();
 
@@ -949,7 +1001,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
       void (async () => {
         try {
           const results = await Promise.all(
-            bases.map((base) => searchWorkspaceNotes(base.id, trimmedQuery, 30)),
+            bases.map((base) => searchWorkspaceNotes(base.id, trimmedQuery, 30, "phrase")),
           );
           if (cancelled) return;
           const byId = new Map(docs.map((doc) => [doc.id, doc]));
@@ -965,6 +1017,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                 ...doc,
                 excerpt: hit.snippet || doc.excerpt,
                 score: hit.score,
+                matchType: hit.match_type || undefined,
               });
             }
           }
@@ -984,11 +1037,30 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
 
   const visibleDocs = useMemo(() => {
     const source = trimmedQuery ? (searchHits ?? []) : docs;
-    return source.filter((doc) => {
+    const filtered = source.filter((doc) => {
       if (jurisdiction !== "all" && doc.jurKey !== jurisdiction) return false;
       if (level !== "all" && doc.level !== level) return false;
       if (status !== "all" && doc.status !== status) return false;
       return true;
+    });
+    // 检索结果 A–Z（中文按拼音）；名称命中优先于正文提及；同法的版本相邻，现行/主笔记在前、版本日期新→旧。
+    const compareLaw = (a: LawDoc, b: LawDoc): number => {
+      const baseDiff = LAW_COLLATOR.compare(lawBaseTitle(a.title), lawBaseTitle(b.title));
+      if (baseDiff !== 0) return baseDiff;
+      const aMain = a.title === lawBaseTitle(a.title) ? 0 : 1;
+      const bMain = b.title === lawBaseTitle(b.title) ? 0 : 1;
+      if (aMain !== bMain) return aMain - bMain;
+      const dateDiff = (b.publishDate || "").localeCompare(a.publishDate || "");
+      if (dateDiff !== 0) return dateDiff;
+      return LAW_COLLATOR.compare(a.title, b.title) || a.order - b.order;
+    };
+    return [...filtered].sort((a, b) => {
+      if (trimmedQuery) {
+        const aBody = a.matchType === "body" ? 1 : 0;
+        const bBody = b.matchType === "body" ? 1 : 0;
+        if (aBody !== bBody) return aBody - bBody;
+      }
+      return compareLaw(a, b);
     });
   }, [trimmedQuery, searchHits, docs, jurisdiction, level, status]);
 
@@ -1006,14 +1078,219 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
   );
   const showingSearch = activeTab === "search" || !activeDoc;
 
+  // ---- 浏览器历史 / 上一步下一步 / 返回保留检索进度（CR-20261229-004） ----
+  type LawNavSnapshot = {
+    activeTab: string;
+    openedIds: string[];
+    query: string;
+    jurisdiction: string;
+    level: string;
+    status: string;
+    scrollTop: number;
+  };
+
+  function snapshotNav(overrides: Partial<LawNavSnapshot> = {}): LawNavSnapshot {
+    return {
+      activeTab,
+      openedIds,
+      query,
+      jurisdiction,
+      level,
+      status,
+      scrollTop: scrollPosRef.current,
+      ...overrides,
+    };
+  }
+
+  function writeCurrentNavState() {
+    try {
+      window.history.replaceState({ ...(window.history.state || {}), idcaLaw: snapshotNav() }, "");
+    } catch {
+      // 地址栏不可写不影响模块内运行
+    }
+  }
+
+  function rememberLawNav(state: LawNavSnapshot) {
+    try {
+      window.localStorage.setItem(LAW_NAV_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // localStorage 不可用/已满时忽略（history.state 仍可维持本窗口内返回）
+    }
+  }
+
+  function readSavedLawNav(): LawNavSnapshot | null {
+    try {
+      const raw = window.localStorage.getItem(LAW_NAV_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<LawNavSnapshot> | null;
+      if (!parsed || typeof parsed !== "object") return null;
+      return {
+        activeTab: typeof parsed.activeTab === "string" ? parsed.activeTab : "search",
+        openedIds: Array.isArray(parsed.openedIds) ? parsed.openedIds.filter((item) => typeof item === "string") : [],
+        query: typeof parsed.query === "string" ? parsed.query : "",
+        jurisdiction: typeof parsed.jurisdiction === "string" ? parsed.jurisdiction : "all",
+        level: typeof parsed.level === "string" ? parsed.level : "all",
+        status: typeof parsed.status === "string" ? parsed.status : "all",
+        scrollTop: typeof parsed.scrollTop === "number" ? parsed.scrollTop : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberLawNavSoon() {
+    if (navPersistTimerRef.current !== null) return;
+    navPersistTimerRef.current = window.setTimeout(() => {
+      navPersistTimerRef.current = null;
+      rememberLawNav(snapshotNav());
+    }, 160);
+  }
+
+  /** 把一次点击（打开法规 / 切换标签 / 关闭标签 / 查看版本 / 筛选）压入浏览器历史。
+   * 记录离开视图的滚动位置；上一步/下一步时 popstate 还原原视图与滚动进度。 */
+  function pushLawNav(overrides: Partial<LawNavSnapshot>, scrollTop?: number) {
+    const currentView = showingSearch ? "search" : activeTab;
+    if (typeof scrollPosRef.current === "number") {
+      scrollByViewRef.current[currentView] = scrollPosRef.current;
+    }
+    writeCurrentNavState();
+    const next = snapshotNav(overrides);
+    const targetTab = next.activeTab;
+    const targetView = targetTab === "search" ? "search" : targetTab;
+    const targetScroll = scrollTop ?? scrollByViewRef.current[targetView] ?? 0;
+    next.scrollTop = targetScroll;
+    try {
+      window.history.pushState({ ...(window.history.state || {}), idcaLaw: next }, "");
+    } catch {
+      // 忽略历史写入失败，仍完成页面内跳转
+    }
+    rememberLawNav(next);
+    setOpenedIds(next.openedIds);
+    setActiveTab(next.activeTab);
+    if (next.query !== query) setQuery(next.query);
+    if (next.jurisdiction !== jurisdiction) setJurisdiction(next.jurisdiction);
+    if (next.level !== level) setLevel(next.level);
+    if (next.status !== status) setStatus(next.status);
+    pendingScrollRef.current = targetScroll;
+    if (targetScroll <= 0) setShowBackTop(false);
+  }
+
+  /** 搜索框输入不产生历史条目：更新当前条目，滚回检索顶部。 */
+  function replaceSearchState(overrides: Partial<LawNavSnapshot>) {
+    scrollPosRef.current = 0;
+    scrollByViewRef.current["search"] = 0;
+    const next = snapshotNav({ activeTab: "search", scrollTop: 0, ...overrides });
+    try {
+      window.history.replaceState({ ...(window.history.state || {}), idcaLaw: next }, "");
+    } catch {
+      // ignore
+    }
+    rememberLawNav(next);
+    setActiveTab("search");
+    if (overrides.query !== undefined) setQuery(overrides.query);
+    if (overrides.jurisdiction !== undefined) setJurisdiction(overrides.jurisdiction);
+    if (overrides.level !== undefined) setLevel(overrides.level);
+    if (overrides.status !== undefined) setStatus(overrides.status);
+    contentRef.current?.scrollTo({ top: 0 });
+    setShowBackTop(false);
+  }
+
+  function handleContentScroll(event: ReactUIEvent<HTMLDivElement>) {
+    const top = event.currentTarget.scrollTop;
+    scrollPosRef.current = top;
+    scrollByViewRef.current[showingSearch ? "search" : activeTab] = top;
+    setShowBackTop(top > 220);
+    rememberLawNavSoon();
+  }
+
+  // 挂载时恢复历史状态（从知识库首页 Back 回到法规库 / 刷新页面）。
+  useEffect(() => {
+    if (restoredNavRef.current) return;
+    restoredNavRef.current = true;
+    const historySaved = (window.history.state || {}).idcaLaw as LawNavSnapshot | undefined;
+    const saved = historySaved && typeof historySaved === "object" ? historySaved : readSavedLawNav();
+    if (saved && typeof saved === "object") {
+      setOpenedIds(Array.isArray(saved.openedIds) ? saved.openedIds : []);
+      setActiveTab(typeof saved.activeTab === "string" ? saved.activeTab : "search");
+      setQuery(typeof saved.query === "string" ? saved.query : "");
+      setJurisdiction(typeof saved.jurisdiction === "string" ? saved.jurisdiction : "all");
+      setLevel(typeof saved.level === "string" ? saved.level : "all");
+      setStatus(typeof saved.status === "string" ? saved.status : "all");
+      pendingScrollRef.current = typeof saved.scrollTop === "number" ? saved.scrollTop : 0;
+      rememberLawNav(saved);
+      if (!historySaved) {
+        try {
+          window.history.replaceState({ ...(window.history.state || {}), idcaLaw: saved }, "");
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      try {
+        window.history.replaceState(
+          {
+            ...(window.history.state || {}),
+            idcaLaw: {
+              activeTab: "search",
+              openedIds: [],
+              query: "",
+              jurisdiction: "all",
+              level: "all",
+              status: "all",
+              scrollTop: 0,
+            },
+          },
+          "",
+        );
+      } catch {
+        // ignore
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 鼠标宏 / 浏览器「上一步 / 下一步」：还原上一个点击操作的完整视图状态。
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const state = (event.state || {}).idcaLaw as LawNavSnapshot | undefined;
+      if (!state || typeof state !== "object") return;
+      setOpenedIds(Array.isArray(state.openedIds) ? state.openedIds : []);
+      setActiveTab(typeof state.activeTab === "string" ? state.activeTab : "search");
+      setQuery(typeof state.query === "string" ? state.query : "");
+      setJurisdiction(typeof state.jurisdiction === "string" ? state.jurisdiction : "all");
+      setLevel(typeof state.level === "string" ? state.level : "all");
+      setStatus(typeof state.status === "string" ? state.status : "all");
+      pendingScrollRef.current = typeof state.scrollTop === "number" ? state.scrollTop : 0;
+      rememberLawNav(state);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (navPersistTimerRef.current !== null) {
+        window.clearTimeout(navPersistTimerRef.current);
+        navPersistTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
   function openLaw(doc: LawDoc) {
-    setOpenedIds((previous) => (previous.includes(doc.id) ? previous : [...previous, doc.id]));
-    setActiveTab(doc.id);
+    const nextOpened = openedIds.includes(doc.id) ? openedIds : [...openedIds, doc.id];
+    pushLawNav({ openedIds: nextOpened, activeTab: doc.id });
+  }
+
+  function switchTab(id: string) {
+    if (id === activeTab) return;
+    pushLawNav({ activeTab: id });
   }
 
   function closeTab(id: string) {
-    setOpenedIds((previous) => previous.filter((item) => item !== id));
-    if (activeTab === id) setActiveTab("search");
+    const nextOpened = openedIds.filter((item) => item !== id);
+    const nextActive = activeTab === id ? "search" : activeTab;
+    pushLawNav({ openedIds: nextOpened, activeTab: nextActive });
   }
 
   useEffect(() => {
@@ -1055,9 +1332,53 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     };
   }, [activeDoc, detailReloadKey]);
 
+  const parsed = useMemo(
+    () => (detail ? parseLawNoteContent(detail.content || "") : null),
+    [detail],
+  );
+
+  // 视图切换/Back/Forward 后，等对应正文或检索列表就绪再还原滚动位置。
   useEffect(() => {
-    contentRef.current?.scrollTo({ top: 0 });
-  }, [activeTab, trimmedQuery, jurisdiction, level, status]);
+    if (pendingScrollRef.current === null) return;
+    if (showingSearch) {
+      // 列表（或检索命中）尚未就绪时先保留待恢复值，避免空列表把 scrollTop 夹成 0 并提前清空。
+      if (loading) return;
+      if (trimmedQuery && (searchLoading || searchHits === null)) return;
+    } else if (
+      loading ||
+      !activeDoc ||
+      detailLoading ||
+      !detail ||
+      detail.id !== activeDoc.id ||
+      !parsed?.body
+    ) {
+      return;
+    }
+    const top = pendingScrollRef.current;
+    const frame = window.requestAnimationFrame(() => {
+      const el = contentRef.current;
+      if (!el) return;
+      el.scrollTo({ top });
+      scrollPosRef.current = top;
+      const viewKey = showingSearch ? "search" : activeTab;
+      scrollByViewRef.current[viewKey] = top;
+      setShowBackTop(top > 220);
+      pendingScrollRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    loading,
+    activeTab,
+    showingSearch,
+    trimmedQuery,
+    searchLoading,
+    searchHits,
+    detailLoading,
+    detail,
+    parsed?.body,
+    visibleDocs.length,
+    activeDoc,
+  ]);
 
   useEffect(
     () => () => {
@@ -1073,7 +1394,6 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     let cancelled = false;
     setOriginInfo(null);
-    setSourcePromulgation("");
     setOriginResolved(false);
     if (!activeDoc) {
       setOriginResolved(true);
@@ -1083,12 +1403,10 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
       .then((result) => {
         if (cancelled) return;
         setOriginInfo(result.original);
-        setSourcePromulgation(result.source_promulgation || "");
       })
       .catch(() => {
         if (!cancelled) {
           setOriginInfo(null);
-          setSourcePromulgation("");
         }
       })
       .finally(() => {
@@ -1099,32 +1417,21 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     };
   }, [activeDoc]);
 
-  const parsed = useMemo(
-    () => (detail ? parseLawNoteContent(detail.content || "") : null),
-    [detail],
-  );
-
   const lawOutline = useMemo<LawOutlineItem[]>(
     () => (parsed?.body ? extractLawOutline(parsed.body) : []),
     [parsed],
-  );
-  const lawHistory = useMemo<LawHistoryEntry[]>(
-    () =>
-      activeDoc && parsed
-        ? buildLawHistory(parsed.meta, activeDoc.title, detail?.content || "")
-        : [],
-    [activeDoc, parsed, detail],
   );
   const relatedDocs = useMemo<LawDoc[]>(
     () => (activeDoc ? relatedLawDocs(activeDoc, docs) : []),
     [activeDoc, docs],
   );
 
-  // 历史沿革 = 修改版本时间线：有原件时用后端解析出的「制定/第一次修正/…」；
-  // 同法其他版本若已入库则点击跳转，未入库的标注（未列入）；无原件的法条回退到旧版公布/施行/时效。
+  // 历史沿革：保留全部立法事件用于版本互跳；左侧主列表仅展示已收录原件的版本
+  // （CR-20261229-010），未收录原件的早期事件只在待补清单中体现。
   const versionTimeline = useMemo<LawVersionItem[]>(() => {
     if (!activeDoc || !originResolved) return [];
     if (originInfo && originInfo.history.length > 0) {
+      const baseTitle = originInfo.base_title || lawBaseTitle(activeDoc.title);
       return originInfo.history.map((event) => {
         const version = originInfo.versions.find((item) => item.date === event.date) ?? null;
         const targetDoc = version ? docs.find((doc) => doc.id === version.note_id) ?? null : null;
@@ -1132,30 +1439,31 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
           ? version.note_id === activeDoc.id
           : event.date === originInfo.doc_date;
         return {
-          date: event.date,
-          label: event.label,
-          detail: event.detail,
+          date: event.date || "",
+          label: event.label || "",
+          detail: "",
+          title: `${baseTitle}（${(event.date || "").slice(0, 4)}年${event.label || ""}）`,
           current,
-          target: current ? null : targetDoc,
-          unlisted: !current && !targetDoc,
+          target: targetDoc,
+          unlisted: !version,
         };
       });
     }
-    return lawHistory.map((entry) => ({
-      date: entry.date,
-      label: entry.label,
-      detail: entry.text,
-      current: false,
-      target: null,
-      unlisted: false,
-    }));
-  }, [activeDoc, originResolved, originInfo, docs, lawHistory]);
-
-  const amendmentCount = useMemo(
-    () =>
-      versionTimeline.filter((event) => /(?:修正|修订|修改)/.test(event.label)).length,
-    [versionTimeline],
-  );
+    // 无原件的历史沿革：仅当前法律 + 公布日期（不展示施行/时效等额外行）
+    const rawDate = parsed?.meta?.["公布日期"] || (parsed?.meta?.["公布 / 施行"] || "").split(" / ")[0] || "";
+    const publishDate = rawDate && rawDate !== "未知" ? rawDate : "";
+    return [
+      {
+        date: publishDate,
+        label: "制定",
+        detail: "",
+        title: activeDoc.title,
+        current: true,
+        target: null,
+        unlisted: false,
+      },
+    ];
+  }, [activeDoc, originResolved, originInfo, docs, parsed]);
 
   function selectOutline(item: LawOutlineItem) {
     setActiveOutline(item.index);
@@ -1185,35 +1493,6 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     ];
   }, [parsed, activeDoc]);
 
-  // 标题下的公布/修正说明括注：优先原件原文；2025 修正版等无直接原件的按法律名匹配；
-  // 其余未录入原件的用公布/施行/发布机关生成，完全没有资料的诚实标注暂未收录。
-  const promulgationDisplay = useMemo(() => {
-    if (!activeDoc) return "";
-    const exact =
-      (originInfo?.promulgation || "").trim() ||
-      (sourcePromulgation || "").trim();
-    if (exact) return exact;
-    if (!originResolved) return "";
-    const raw = parsed?.meta || {};
-    const dateParts = (raw["公布 / 施行"] || "").split(" / ");
-    const toCnDate = (value: string | undefined) => {
-      const match = /(\d{4})-(\d{1,2})-(\d{1,2})/.exec(value || "");
-      return match
-        ? `${Number(match[1])}年${Number(match[2])}月${Number(match[3])}日`
-        : "";
-    };
-    const published = toCnDate(raw["公布日期"] || dateParts[0]);
-    const effective = toCnDate(raw["施行日期"] || dateParts[1]);
-    const issuer = (raw["发布机关"] || "").trim();
-    const parts: string[] = [];
-    if (published) parts.push(`${published}公布`);
-    if (issuer && issuer !== "未知") parts.push(issuer);
-    if (effective) parts.push(`${effective}施行`);
-    return parts.length > 0
-      ? `（${parts.join("　")}）`
-      : "（公布及修订沿革暂未收录）";
-  }, [activeDoc, originResolved, originInfo, sourcePromulgation, parsed]);
-
   const hasFilters =
     Boolean(trimmedQuery) ||
     jurisdiction !== "all" ||
@@ -1221,17 +1500,31 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     status !== "all";
 
   function resetFilters() {
-    setQuery("");
-    setJurisdiction("all");
-    setLevel("all");
-    setStatus("all");
-    setActiveTab("search");
+    pushLawNav(
+      { query: "", jurisdiction: "all", level: "all", status: "all", activeTab: "search" },
+      0,
+    );
   }
 
-  /** 法条页左上「返回」：回到检索页面，并关闭当前法条标签页。 */
+  /** 法条页左上「返回」：回到检索页面并关闭当前法条标签；保留检索滚动进度，且可被上一步/下一步还原。 */
   function backToSearchFromDoc() {
     if (activeDoc) closeTab(activeDoc.id);
-    else setActiveTab("search");
+    else switchTab("search");
+  }
+
+  /** 返回知识库首页：先写入当前滚动进度，浏览器 Back 回到法规库时仍能恢复。 */
+  function leaveLawLibrary() {
+    writeCurrentNavState();
+    if (navPersistTimerRef.current !== null) {
+      window.clearTimeout(navPersistTimerRef.current);
+      navPersistTimerRef.current = null;
+    }
+    try {
+      window.localStorage.removeItem(LAW_NAV_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    onBack();
   }
 
   function showDocxNotice(kind: "ok" | "error", text: string, duration = 2600) {
@@ -1241,7 +1534,8 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
   }
 
   function scrollToTop() {
-    contentRef.current?.scrollTo({ top: 0 });
+    contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    setShowBackTop(false);
   }
 
   async function handleDownloadDocx() {
@@ -1300,7 +1594,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
           >
             重新加载
           </button>
-          <button type="button" onClick={onBack} className="text-ink-muted hover:text-ink">
+          <button type="button" onClick={leaveLawLibrary} className="text-ink-muted hover:text-ink">
             返回知识库
           </button>
         </div>
@@ -1312,10 +1606,81 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     return (
       <div className="flex h-[calc(100dvh-80px)] min-h-[520px] flex-col items-center justify-center gap-3 min-[880px]:h-[calc(100dvh-56px)]">
         <p className="text-sm text-ink">暂无法律法规库</p>
-        <button type="button" onClick={onBack} className="text-xs text-ink-muted hover:text-ink">
+        <button type="button" onClick={leaveLawLibrary} className="text-xs text-ink-muted hover:text-ink">
           返回知识库
         </button>
       </div>
+    );
+  }
+
+  const nameMatches = trimmedQuery
+    ? visibleDocs.filter((doc) => doc.matchType !== "body")
+    : visibleDocs;
+  const bodyMatches = trimmedQuery
+    ? visibleDocs.filter((doc) => doc.matchType === "body")
+    : [];
+
+  function navigateResults(event: ReactKeyboardEvent<HTMLInputElement | HTMLButtonElement>) {
+    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const fromSearch = event.currentTarget === searchInputRef.current;
+    if (fromSearch && event.key !== "ArrowDown") return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      searchInputRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const rows = contentRef.current?.querySelectorAll<HTMLButtonElement>("[data-law-result-id]");
+    if (!rows?.length) return;
+    const index = fromSearch ? -1 : Array.prototype.indexOf.call(rows, event.currentTarget);
+    const next = index + (event.key === "ArrowDown" ? 1 : -1);
+    event.preventDefault();
+    if (next < 0) searchInputRef.current?.focus();
+    else rows[next]?.focus();
+  }
+
+  function renderLawResult(doc: LawDoc) {
+    const shownTitle = abbreviateLawTitle(doc.title);
+    const region = [doc.jurKey || doc.rawJur, doc.level].filter(Boolean).join("\u00a0· ");
+    return (
+      <button
+        key={doc.id}
+        type="button"
+        onKeyDown={navigateResults}
+        data-law-result-id={doc.id}
+        data-law-result-status={doc.status}
+        title={`${shownTitle} ｜ 公布日期：${doc.publishDate || "—"} ｜ 施行日期：${doc.effectiveDate || "待补"} ｜ ${region}${doc.status ? ` · ${statusLabel(doc.status)}` : ""}`}
+        onClick={() => openLaw(doc)}
+        className="law-result group grid w-full items-center gap-x-2 rounded-none border-b border-line/70 py-2 text-left transition-colors duration-100 hover:bg-accent-weak/60 focus-visible:bg-accent-weak focus-visible:-outline-offset-2"
+      >
+        <span className="law-result-title min-w-0 truncate text-[13px] leading-5 text-ink decoration-line underline-offset-4 group-hover:underline">
+          {shownTitle}
+        </span>
+        <span
+          data-law-result-date="publish"
+          className="whitespace-nowrap text-[11px] leading-4 text-ink-muted"
+        >
+          公布日期：{shortLawDate(doc.publishDate)}
+        </span>
+        <span
+          data-law-result-date="effective"
+          title={doc.effectiveDate || "待补"}
+          className="truncate whitespace-nowrap text-[11px] leading-4 text-ink-muted"
+        >
+          施行日期：{shortLawDate(doc.effectiveDate, "待补")}
+        </span>
+        <span className="law-result-status flex items-center whitespace-nowrap">
+          {doc.status ? (
+            <span
+              data-law-status-badge={doc.status}
+              className={`inline-flex shrink-0 items-center rounded-[4px] px-1.5 py-0.5 text-xs font-normal leading-4 ${statusTone(doc.status)}`}
+            >
+              {statusLabel(doc.status)}
+            </span>
+          ) : null}
+        </span>
+        <span className="law-result-region min-w-0 text-xs leading-4 text-ink-muted">{region}</span>
+      </button>
     );
   }
 
@@ -1328,7 +1693,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
           <div className="flex h-7 items-center">
             <button
               type="button"
-              onClick={onBack}
+              onClick={leaveLawLibrary}
               className="inline-flex h-7 items-center gap-1 text-xs text-ink-muted transition-colors hover:text-ink"
             >
               <BackIcon />
@@ -1342,10 +1707,9 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
               <div className="flex flex-wrap gap-x-3 gap-y-1.5" data-law-jurisdictions="true">
                 <button
                   type="button"
-                  onClick={() => {
-                    setJurisdiction("all");
-                    setActiveTab("search");
-                  }}
+                  onClick={() =>
+                    pushLawNav({ jurisdiction: "all", activeTab: "search" }, 0)
+                  }
                   aria-pressed={jurisdiction === "all"}
                   className={choiceClass(jurisdiction === "all")}
                 >
@@ -1355,10 +1719,9 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                   <button
                     key={item}
                     type="button"
-                    onClick={() => {
-                      setJurisdiction(item);
-                      setActiveTab("search");
-                    }}
+                    onClick={() =>
+                      pushLawNav({ jurisdiction: item, activeTab: "search" }, 0)
+                    }
                     aria-pressed={jurisdiction === item}
                     className={choiceClass(jurisdiction === item)}
                   >
@@ -1373,10 +1736,9 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
               value={level}
               options={levelOptions}
               allLabel="全部"
-              onChange={(value) => {
-                setLevel(value);
-                setActiveTab("search");
-              }}
+              onChange={(value) =>
+                pushLawNav({ level: value, activeTab: "search" }, 0)
+              }
             />
             <LineSelect
               label="时效状态"
@@ -1384,10 +1746,9 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
               options={statusOptions}
               allLabel="全部"
               formatLabel={statusLabel}
-              onChange={(value) => {
-                setStatus(value);
-                setActiveTab("search");
-              }}
+              onChange={(value) =>
+                pushLawNav({ status: value, activeTab: "search" }, 0)
+              }
             />
 
             {hasFilters ? (
@@ -1408,8 +1769,6 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
             loading={detailLoading && !parsed}
             outline={lawOutline}
             timeline={versionTimeline}
-            amendmentCount={amendmentCount}
-            hasOrigin={Boolean(originInfo?.history?.length)}
             related={relatedDocs}
             activeOutline={activeOutline}
             onSelectOutline={selectOutline}
@@ -1429,12 +1788,12 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             data-law-tab="search"
-            onClick={() => setActiveTab("search")}
+            onClick={() => switchTab("search")}
             aria-current={showingSearch ? "page" : undefined}
             className={`shrink-0 rounded-[7px] px-3 py-1 text-xs leading-5 transition-colors duration-150 ${
               showingSearch
-                ? "bg-ink font-medium text-paper"
-                : "bg-[#f0eee9] text-ink-muted hover:bg-[#e8e5df] hover:text-ink"
+                ? "bg-ink text-paper"
+                : "bg-side text-ink-muted hover:bg-side-active hover:text-ink"
             }`}
           >
             检索
@@ -1447,21 +1806,21 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                 className={`inline-flex shrink-0 items-center rounded-[7px] transition-colors duration-150 ${
                   active
                     ? "bg-ink text-paper"
-                    : "bg-[#f0eee9] text-ink-muted hover:bg-[#e8e5df] hover:text-ink"
+                    : "bg-side text-ink-muted hover:bg-side-active hover:text-ink"
                 }`}
                 data-law-opened-tab={doc.id}
               >
                 <button
                   type="button"
                   data-law-tab={doc.id}
-                  onClick={() => setActiveTab(doc.id)}
+                  onClick={() => switchTab(doc.id)}
                   aria-current={active ? "page" : undefined}
-                  title={doc.title}
+                  title={abbreviateLawTitle(doc.title)}
                   className={`max-w-[210px] truncate py-1 pl-3 pr-1 text-xs leading-5 transition-colors duration-150 ${
-                    active ? "font-medium text-paper" : ""
+                    active ? "text-paper" : ""
                   }`}
                 >
-                  {simplifyLawName(doc.title)}
+                  {simplifyLawName(abbreviateLawTitle(doc.title))}
                 </button>
                 <button
                   type="button"
@@ -1481,16 +1840,15 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
           })}
         </nav>
         {showingSearch ? (
-          <div className="law-search-box mb-3 flex h-10 w-full shrink-0 items-center gap-2.5 rounded-[10px] bg-surface px-3 text-ink shadow-[0_1px_2px_rgba(20,27,36,0.06),0_8px_22px_rgba(20,27,36,0.06)] transition-shadow duration-150 focus-within:shadow-[0_1px_2px_rgba(20,27,36,0.08),0_10px_26px_rgba(20,27,36,0.10)]">
+          <div className="law-search-box mb-3 flex h-10 w-full shrink-0 items-center gap-2 rounded-control border border-line bg-surface px-3 text-ink shadow-card">
             <span className="text-ink-muted">
               <SearchIcon />
             </span>
             <input
+              ref={searchInputRef}
+              onKeyDown={navigateResults}
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setActiveTab("search");
-              }}
+              onChange={(event) => replaceSearchState({ query: event.target.value })}
               aria-label="搜索法规"
               placeholder="搜索法规"
               autoComplete="off"
@@ -1500,10 +1858,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
             {query ? (
               <button
                 type="button"
-                onClick={() => {
-                  setQuery("");
-                  setActiveTab("search");
-                }}
+                onClick={() => replaceSearchState({ query: "" })}
                 aria-label="清空搜索"
                 className="px-1 text-sm leading-none text-ink-muted transition-colors hover:text-ink"
               >
@@ -1515,10 +1870,11 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
 
         <div
           ref={contentRef}
+          onScroll={handleContentScroll}
           className="law-scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain pb-12"
         >
           {showingSearch ? (
-            <div className="w-full pr-6 min-[880px]:pr-8" data-law-results="true">
+            <div className="w-full" data-law-results="true">
               <div className="flex items-baseline justify-between gap-3 border-b border-line pb-2 text-[11px] leading-5 text-ink-muted">
                 <span className="truncate">
                   {trimmedQuery ? `“${trimmedQuery}”` : "检索"}
@@ -1550,27 +1906,33 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                   )}
                 </div>
               ) : (
-                <div role="list" aria-label="法规列表">
-                  {visibleDocs.map((doc) => (
-                    <button
-                      key={doc.id}
-                      type="button"
-                      role="listitem"
-                      data-law-result-id={doc.id}
-                      title={doc.title}
-                      onClick={() => openLaw(doc)}
-                      className="group flex w-full items-center justify-between gap-4 border-b border-line/70 py-2 text-left"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-ink decoration-line underline-offset-4 group-hover:underline">
-                        {doc.title}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-ink-muted">
-                        {doc.jurKey || doc.rawJur}
-                        {doc.level ? ` · ${doc.level}` : ""}
-                        {doc.status ? ` · ${statusLabel(doc.status)}` : ""}
-                      </span>
-                    </button>
-                  ))}
+                <div role="group" aria-label="法规列表">
+                  {nameMatches.length > 0 ? (
+                    <>
+                      {trimmedQuery && bodyMatches.length > 0 ? (
+                        <div
+                          className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1.5 pt-4"
+                          data-law-result-group="name"
+                        >
+                          <span className="text-[15px] leading-6 text-ink">名称匹配</span>
+                          <span className="font-mono text-[11px] leading-4 text-ink-muted">{nameMatches.length} 条</span>
+                        </div>
+                      ) : null}
+                      {nameMatches.map(renderLawResult)}
+                    </>
+                  ) : null}
+                  {bodyMatches.length > 0 ? (
+                    <>
+                      <div
+                        className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1.5 pt-4"
+                        data-law-result-group="body"
+                      >
+                        <span className="text-[15px] leading-6 text-ink">正文提及</span>
+                        <span className="font-mono text-[11px] leading-4 text-ink-muted">{bodyMatches.length} 条</span>
+                      </div>
+                      {bodyMatches.map(renderLawResult)}
+                    </>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -1578,7 +1940,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
             <div className="w-full pr-14" data-law-content="true">
               <header className="border-b border-line pb-2">
                 <h2 className="break-words font-serif text-[27px] leading-[1.4] tracking-[-0.01em] text-ink">
-                  {activeDoc.title}
+                  {abbreviateLawTitle(activeDoc.title)}
                 </h2>
                 <table
                   className="mt-4 w-full max-w-[800px] table-fixed border-collapse text-xs"
@@ -1623,18 +1985,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                     </button>
                   </div>
                 ) : parsed?.body ? (
-                  <>
-                    {promulgationDisplay ? (
-                      <p
-                        className="law-promulgation mb-5 break-words text-[16px] leading-[2] text-ink"
-                        data-law-promulgation="true"
-                        style={{ fontFamily: FANGSONG_FONT, textIndent: "2em", textAlign: "justify" }}
-                      >
-                        {promulgationDisplay}
-                      </p>
-                    ) : null}
-                    <LawBody content={parsed.body} />
-                  </>
+                  <LawBody content={parsed.body} />
                 ) : (
                   <p className="text-xs text-ink-muted">暂无全文</p>
                 )}
@@ -1644,12 +1995,20 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
         </div>
 
         {activeDoc ? (
-          <div className="pointer-events-none absolute bottom-1.5 right-1.5 z-40 flex flex-col items-end">
+          <div className="pointer-events-none absolute bottom-14 right-2.5 z-40 flex flex-col items-end">
             <button
               type="button"
               onClick={scrollToTop}
               aria-label="回到最上面"
-              className="group pointer-events-auto relative flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper shadow-[0_6px_18px_rgba(20,27,36,0.22)] transition-transform duration-150 hover:-translate-y-0.5"
+              aria-hidden={!showBackTop}
+              tabIndex={showBackTop ? 0 : -1}
+              data-law-backtop="true"
+              data-law-backtop-visible={showBackTop ? "true" : "false"}
+              className={`group pointer-events-auto relative flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper shadow-card transition-colors hover:bg-accent ${
+                showBackTop
+                  ? "translate-y-0 opacity-100"
+                  : "pointer-events-none translate-y-2 opacity-0"
+              }`}
             >
               <ArrowUpIcon />
               <TooltipHint label="回到最上面" />
@@ -1659,14 +2018,14 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
               onClick={() => void handleDownloadDocx()}
               disabled={docxBusy}
               aria-label="下载文件"
-              className="group pointer-events-auto relative mt-2 flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper shadow-[0_6px_18px_rgba(20,27,36,0.22)] transition-transform duration-150 hover:-translate-y-0.5 disabled:opacity-50"
+              className="group pointer-events-auto relative mt-2 flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper shadow-card transition-colors hover:bg-accent disabled:opacity-50"
             >
               {docxBusy ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-paper/35 border-t-paper" aria-hidden="true" />
               ) : (
                 <DownloadIcon />
               )}
-              <TooltipHint label="下载文件" />
+              <TooltipHint label="下载文件" placement="bottom" />
             </button>
           </div>
         ) : null}
@@ -1678,11 +2037,11 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
           data-law-download-toast={docxNotice.kind}
           className={`pointer-events-none fixed left-1/2 top-[45%] z-[140] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-xs leading-5 shadow-[0_10px_30px_rgba(20,27,36,0.16)] ${
             docxNotice.kind === "ok"
-              ? "bg-[#e9f6ed] text-[#1f7a3d]"
-              : "bg-[#fdeceb] text-danger"
+              ? "bg-surface text-ok"
+              : "bg-surface text-danger"
           }`}
         >
-          {docxNotice.kind === "ok" ? <SuccessCheckIcon /> : <span className="font-medium">!</span>}
+          {docxNotice.kind === "ok" ? <SuccessCheckIcon /> : <span className="font-normal">!</span>}
           <span>{docxNotice.text}</span>
         </div>
       ) : null}

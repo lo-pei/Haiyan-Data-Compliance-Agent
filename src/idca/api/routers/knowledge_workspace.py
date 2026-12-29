@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response
@@ -418,7 +418,9 @@ async def delete_local_note(
 
 
 @router.get(
-    "/bases/{base_id}/search", response_model=ApiResponse[KnowledgeSearchRead]
+    "/bases/{base_id}/search",
+    response_model=ApiResponse[KnowledgeSearchRead],
+    response_model_exclude_none=True,
 )
 async def search_local_notes(
     request: Request,
@@ -427,9 +429,10 @@ async def search_local_notes(
     base_id: str,
     q: str = Query(..., description="关键词（1–200 字）"),
     limit: int = Query(default=12, ge=1, le=MAX_SEARCH_LIMIT),
+    mode: Literal["fuzzy", "phrase"] = Query(default="fuzzy"),
 ) -> ApiResponse[KnowledgeSearchRead]:
     data = await local_store.search_local_notes(
-        session, user=user, base_id=base_id, query=q, limit=limit
+        session, user=user, base_id=base_id, query=q, limit=limit, mode=mode
     )
     return ApiResponse(data=data, trace_id=_trace(request))
 
