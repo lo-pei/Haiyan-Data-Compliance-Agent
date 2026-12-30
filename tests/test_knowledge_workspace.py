@@ -32,6 +32,7 @@ from idca.platform.models import (
     KnowledgeLocalBase,
     KnowledgeNote,
     KnowledgeNoteRevision,
+    KnowledgeQaRecord,
     User,
 )
 
@@ -70,6 +71,7 @@ async def _reset_knowledge_state() -> None:
     await init_db()
     async with get_session_factory()() as db:
         for model in (
+            KnowledgeQaRecord,
             KnowledgeChunk,
             KnowledgeNoteRevision,
             KnowledgeNote,
@@ -2321,7 +2323,8 @@ async def test_limits_validation_and_external_oversize(ws_root, client, tokens):
 
 
 async def test_law_phrase_search_dates_and_phrase_mode(ws_root, client, tokens):
-    """CR-20261229-004：法规库短语检索（不把「网络安全法」拆成网络/安全 OR 召回）；摘要带公布/施行日期。"""
+    """CR-20261229-004：法规库短语检索（不把「网络安全法」拆成网络/安全 OR 召回）；
+    摘要带公布/施行日期。"""
     token = tokens["reviewer"]
     base = await _create_base(client, token, name=_uniq("法规短语检索"))
     base_id = base["id"]

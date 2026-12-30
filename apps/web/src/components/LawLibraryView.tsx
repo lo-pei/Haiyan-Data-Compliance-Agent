@@ -584,9 +584,17 @@ function LineSelect({
   );
 }
 
+type LawBaseFailure = {
+  baseId: string;
+  baseName: string;
+  message: string;
+};
+
 type LawLibraryData = {
   bases: LocalBaseRead[];
   docs: LawDoc[];
+  /** 加载失败的法规分库；仅部分成功时非空（该结果不写入模块级缓存，便于重试）。 */
+  failures: LawBaseFailure[];
   loadedAt: number;
 };
 
@@ -597,12 +605,38 @@ let lawLibraryInFlight: Promise<LawLibraryData> | null = null;
 async function fetchLawLibraryData(): Promise<LawLibraryData> {
   const workspace = await listWorkspaceBases();
   const lawBases = workspace.items.filter((item) => isLawLibraryBaseName(item.name));
-  const results = await Promise.all(
-    lawBases.map(async (base) => ({
-      base,
-      notes: (await listWorkspaceNotes(base.id)).items,
-    })),
+  if (lawBases.length === 0) {
+    // 没有任何法规分库可读：按加载异常处理，展示整页错误并允许重新加载。
+    throw new Error("未找到法律法规分库，请检查知识库配置后重试");
+  }
+  // 单分库失败不拖垮整页：逐库收集，成功的分库保留其笔记，失败的分库记录用于非阻塞警告。
+  const settled = await Promise.allSettled(
+    lawBases.map((base) => listWorkspaceNotes(base.id)),
   );
+  const failures: LawBaseFailure[] = [];
+  const results: { base: LocalBaseRead; notes: KnowledgeNoteSummary[] }[] = [];
+  settled.forEach((outcome, index) => {
+    const base = lawBases[index];
+    if (outcome.status === "fulfilled") {
+      results.push({ base, notes: outcome.value.items });
+    } else {
+      failures.push({
+        baseId: base.id,
+        baseName: base.name,
+        message: errorText(outcome.reason),
+      });
+    }
+  });
+  if (results.length === 0) {
+    // 全部法规分库均失败：按整页错误处理（沿用既有错误页面与「重新加载」）。
+    throw new Error(
+      failures.length > 1
+        ? `全部 ${failures.length} 个法规分库加载失败（${failures
+            .map((item) => item.baseName)
+            .join("、")}）：${failures[0].message}`
+        : failures[0].message,
+    );
+  }
   const nextDocs: LawDoc[] = [];
   let order = 0;
   for (const { base, notes } of results) {
@@ -645,8 +679,19 @@ async function fetchLawLibraryData(): Promise<LawLibraryData> {
     if (fullDiff !== 0) return fullDiff;
     return a.title.localeCompare(b.title, "zh-CN") || a.order - b.order;
   });
-  const data: LawLibraryData = { bases: lawBases, docs: filteredDocs, loadedAt: Date.now() };
-  lawLibraryCache = data;
+  const data: LawLibraryData = {
+    bases: lawBases,
+    docs: filteredDocs,
+    failures,
+    loadedAt: Date.now(),
+  };
+  // 仅全部分库成功才写入模块级缓存；部分失败不缓存（并清掉任何旧缓存），
+  // 保证后续进入/重试会真正重新请求失败分库。
+  if (failures.length === 0) {
+    lawLibraryCache = data;
+  } else {
+    lawLibraryCache = null;
+  }
   return data;
 }
 
@@ -868,6 +913,9 @@ function LawDocSidebar({
 export default function LawLibraryView({ onBack }: { onBack: () => void }) {
   const [bases, setBases] = useState<LocalBaseRead[]>(() => lawLibraryCache?.bases ?? []);
   const [docs, setDocs] = useState<LawDoc[]>(() => lawLibraryCache?.docs ?? []);
+  const [failures, setFailures] = useState<LawBaseFailure[]>(
+    () => lawLibraryCache?.failures ?? [],
+  );
   const [loading, setLoading] = useState(() => !lawLibraryCache);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -880,6 +928,8 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
   const [searchHits, setSearchHits] = useState<LawDoc[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [searchFailures, setSearchFailures] = useState<LawBaseFailure[]>([]);
+  const [searchRetryKey, setSearchRetryKey] = useState(0);
 
   const [openedIds, setOpenedIds] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<string>("search");
@@ -914,17 +964,21 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     if (cached && reloadKey === 0 && Date.now() - cached.loadedAt < LAW_LIBRARY_CACHE_TTL_MS) {
       setBases(cached.bases);
       setDocs(cached.docs);
+      // 只有全部分库成功的完整结果才会进入缓存，命中缓存时不存在失败分库。
+      setFailures([]);
       setLoading(false);
       setError("");
       return;
     }
     setLoading(true);
     setError("");
+    setFailures([]);
     void getLawLibraryData(reloadKey > 0)
       .then((data) => {
         if (cancelled) return;
         setBases(data.bases);
         setDocs(data.docs);
+        setFailures(data.failures);
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -991,24 +1045,37 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
       setSearchHits(null);
       setSearchLoading(false);
       setSearchError("");
+      setSearchFailures([]);
       return;
     }
     let cancelled = false;
     setSearchHits(null);
     setSearchLoading(true);
     setSearchError("");
+    setSearchFailures([]);
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const results = await Promise.all(
+          // 逐库检索：部分分库失败时合并其余分库结果，并记录失败分库用于非阻塞警告。
+          const settled = await Promise.allSettled(
             bases.map((base) => searchWorkspaceNotes(base.id, trimmedQuery, 30, "phrase")),
           );
           if (cancelled) return;
           const byId = new Map(docs.map((doc) => [doc.id, doc]));
           const ordered: LawDoc[] = [];
           const seen = new Set<string>();
-          for (const result of results) {
-            for (const hit of result.items) {
+          const failedBases: LawBaseFailure[] = [];
+          settled.forEach((outcome, index) => {
+            const base = bases[index];
+            if (outcome.status === "rejected") {
+              failedBases.push({
+                baseId: base.id,
+                baseName: base.name,
+                message: errorText(outcome.reason),
+              });
+              return;
+            }
+            for (const hit of outcome.value.items) {
               if (seen.has(hit.note_id)) continue;
               seen.add(hit.note_id);
               const doc = byId.get(hit.note_id);
@@ -1020,10 +1087,19 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                 matchType: hit.match_type || undefined,
               });
             }
+          });
+          setSearchFailures(failedBases);
+          if (bases.length > 0 && failedBases.length === bases.length) {
+            // 全部参与检索的分库都失败：沿用既有「检索失败，请重试」错误提示。
+            if (!cancelled) setSearchError(failedBases[0].message);
+            return;
           }
           setSearchHits(ordered);
         } catch (err) {
-          if (!cancelled) setSearchError(errorText(err));
+          if (!cancelled) {
+            setSearchFailures([]);
+            setSearchError(errorText(err));
+          }
         } finally {
           if (!cancelled) setSearchLoading(false);
         }
@@ -1033,7 +1109,7 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [trimmedQuery, bases, docs]);
+  }, [trimmedQuery, bases, docs, searchRetryKey]);
 
   const visibleDocs = useMemo(() => {
     const source = trimmedQuery ? (searchHits ?? []) : docs;
@@ -1606,9 +1682,34 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
     return (
       <div className="flex h-[calc(100dvh-80px)] min-h-[520px] flex-col items-center justify-center gap-3 min-[880px]:h-[calc(100dvh-56px)]">
         <p className="text-sm text-ink">暂无法律法规库</p>
-        <button type="button" onClick={leaveLawLibrary} className="text-xs text-ink-muted hover:text-ink">
-          返回知识库
-        </button>
+        {failures.length > 0 ? (
+          <p
+            role="status"
+            data-law-load-warning="true"
+            data-law-load-failure-count={failures.length}
+            data-law-load-failure-bases={failures.map((item) => item.baseName).join("、")}
+            className="max-w-md text-center text-xs leading-6 text-warn"
+          >
+            {failures.length} 个法规分库加载失败（
+            {failures.map((item) => `${item.baseName}：${item.message}`).join("；")}
+            ），其余已成功加载的分库暂无可显示的法规。
+          </p>
+        ) : null}
+        <div className="flex items-center gap-4 text-xs">
+          {failures.length > 0 ? (
+            <button
+              type="button"
+              data-law-load-retry="true"
+              onClick={() => setReloadKey((value) => value + 1)}
+              className="text-ink underline decoration-line underline-offset-4 hover:decoration-ink"
+            >
+              重试
+            </button>
+          ) : null}
+          <button type="button" onClick={leaveLawLibrary} className="text-ink-muted hover:text-ink">
+            返回知识库
+          </button>
+        </div>
       </div>
     );
   }
@@ -1839,6 +1940,29 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
             );
           })}
         </nav>
+        {failures.length > 0 ? (
+          <div
+            role="status"
+            data-law-load-warning="true"
+            data-law-load-failure-count={failures.length}
+            data-law-load-failure-bases={failures.map((item) => item.baseName).join("、")}
+            className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-control border border-warn/25 bg-warn/5 px-3 py-2 text-xs leading-5 text-warn"
+          >
+            <span className="min-w-0 break-words">
+              {failures.length} 个法规分库加载失败（
+              {failures.map((item) => `${item.baseName}：${item.message}`).join("；")}
+              ），当前仅显示其余分库的法规。
+            </span>
+            <button
+              type="button"
+              data-law-load-retry="true"
+              onClick={() => setReloadKey((value) => value + 1)}
+              className="shrink-0 text-ink underline decoration-line underline-offset-4 hover:decoration-ink"
+            >
+              重试
+            </button>
+          </div>
+        ) : null}
         {showingSearch ? (
           <div className="law-search-box mb-3 flex h-10 w-full shrink-0 items-center gap-2 rounded-control border border-line bg-surface px-3 text-ink shadow-card">
             <span className="text-ink-muted">
@@ -1884,7 +2008,40 @@ export default function LawLibraryView({ onBack }: { onBack: () => void }) {
                 </span>
               </div>
               {searchError ? (
-                <p className="py-3 text-xs leading-5 text-danger">检索失败，请重试</p>
+                <div className="flex items-center gap-3 py-3 text-xs leading-5" data-law-search-error="true">
+                  <span className="text-danger">检索失败，请重试</span>
+                  <button
+                    type="button"
+                    data-law-search-retry="true"
+                    onClick={() => setSearchRetryKey((value) => value + 1)}
+                    className="text-ink underline decoration-line underline-offset-4 hover:decoration-ink"
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : null}
+              {searchFailures.length > 0 && !searchError ? (
+                <div
+                  role="status"
+                  data-law-search-warning="true"
+                  data-law-search-failure-count={searchFailures.length}
+                  data-law-search-failure-bases={searchFailures.map((item) => item.baseName).join("、")}
+                  className="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-control border border-warn/25 bg-warn/5 px-3 py-2 text-xs leading-5 text-warn"
+                >
+                  <span className="min-w-0 break-words">
+                    {searchFailures.length} 个法规分库检索失败（
+                    {searchFailures.map((item) => `${item.baseName}：${item.message}`).join("；")}
+                    ），结果可能不完整。
+                  </span>
+                  <button
+                    type="button"
+                    data-law-search-retry="true"
+                    onClick={() => setSearchRetryKey((value) => value + 1)}
+                    className="shrink-0 text-ink underline decoration-line underline-offset-4 hover:decoration-ink"
+                  >
+                    重试
+                  </button>
+                </div>
               ) : null}
               {visibleDocs.length === 0 ? (
                 <div className="py-8 text-xs leading-6 text-ink-muted">

@@ -10,7 +10,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -491,6 +491,8 @@ class KnowledgeAskRead(BaseModel):
     citations: list[KnowledgeCitationRead] = Field(default_factory=list)
     retrieved_count: int = 0
     degraded_reason: str = ""
+    # 本地知识库问答记录 id（云端 / 旧问答保持空串）
+    record_id: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -578,3 +580,76 @@ class LocalPullRead(BaseModel):
     overwritten: int = 0
     # 本地独有（云端没有）→ 保留的笔记数
     kept_local: int = 0
+
+
+# ---------------------------------------------------------------------------
+# 本地知识库问答记录 / 引用快照对比（迁移 0098）
+# ---------------------------------------------------------------------------
+
+
+class KnowledgeQaCitationCurrentRead(BaseModel):
+    """引用对应的当前笔记（同一 base 按 note_id 实时扫描）。"""
+
+    available: bool
+    note_title: str = ""
+    folder: str = ""
+    note_sha256: str = ""
+    note_char_count: int = 0
+    # 保存的 quote.strip() 是否仍在当前笔记正文中；quote 为空时为 None
+    quote_present: bool | None = None
+    message: str = ""
+
+
+class KnowledgeQaCitationSnapshotRead(BaseModel):
+    """问答时的引用快照 + 与当前笔记的逐项对比。"""
+
+    index: int
+    note_id: str
+    note_title: str
+    folder: str = ""
+    heading: str = ""
+    quote: str
+    score: float = 0
+    chunk_index: int = 0
+    note_sha256: str = ""
+    note_char_count: int = 0
+    # same / changed / note_missing / base_missing
+    status: Literal["same", "changed", "note_missing", "base_missing"] = "same"
+    # 发生变化的字段名，固定顺序：content/title/folder/heading/quote
+    changes: list[str] = Field(default_factory=list)
+    current: KnowledgeQaCitationCurrentRead
+
+
+class KnowledgeQaRecordSummaryRead(BaseModel):
+    """问答记录摘要（列表用，不含回答与引用快照原文）。"""
+
+    id: str
+    base_id: str
+    base_name: str = ""
+    question: str = ""
+    status: str = "answered"
+    engine: str = ""
+    model: str = ""
+    prompt_version: str = ""
+    degraded_reason: str = ""
+    retrieved_count: int = 0
+    top_k: int = 0
+    citation_count: int = 0
+    created_at: datetime
+
+
+class KnowledgeQaRecordDetailRead(KnowledgeQaRecordSummaryRead):
+    """问答记录详情（含回答与逐条引用快照对比）。"""
+
+    answer: str = ""
+    citations: list[KnowledgeQaCitationSnapshotRead] = Field(default_factory=list)
+    changed_count: int = 0
+    missing_count: int = 0
+    # same / changed / no_citations
+    comparison_status: Literal["same", "changed", "no_citations"] = "no_citations"
+    comparison_message: str = ""
+
+
+class KnowledgeQaRecordListRead(BaseModel):
+    items: list[KnowledgeQaRecordSummaryRead] = Field(default_factory=list)
+    total: int = 0

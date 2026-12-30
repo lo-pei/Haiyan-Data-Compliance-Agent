@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import LawImpactNoticeInbox from "@/components/LawImpactNoticeInbox";
+import WorkbenchContinuePanel from "@/components/WorkbenchContinuePanel";
 import {
   ApiError,
   batchCreateReviews,
@@ -471,6 +473,10 @@ export default function WorkbenchPage() {
             : ""}
         </div>
       </div>
+
+      <WorkbenchContinuePanel />
+
+      <LawImpactNoticeInbox />
 
       <section className="mt-6 grid grid-cols-2 gap-px border border-line rounded-card shadow-card overflow-hidden bg-line sm:grid-cols-3 xl:grid-cols-6">
         {[

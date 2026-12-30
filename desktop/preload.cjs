@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 // 注意：不要在这里修改 <html> 的 data 属性。Next SSR 无法看到该修改，
 // 会触发 React hydration mismatch（Next 开发浮层显示 Issue）。窗口标记已由
 // Electron 主进程写入 idca_electron cookie，由 RootLayout 在服务端渲染到 html。
+// minimize / close / quit 使用 send（单向、无返回值）：最小化/隐藏到托盘/退出
+// 可能立即销毁渲染进程，不需要也无法可靠接收回复；需要返回值的操作统一用 invoke。
 contextBridge.exposeInMainWorld("idcaDesktop", {
   minimize: () => ipcRenderer.send("idca:window-minimize"),
   toggleMaximize: () => ipcRenderer.invoke("idca:window-toggle-maximize"),

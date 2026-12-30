@@ -325,6 +325,24 @@ export type ReviewStats = {
   remediation_open: number;
 };
 
+/** 工作台「继续处理」条目的来源：待我复核 / 临近到期整改 / 上次中断的助手会话。 */
+export type WorkbenchContinueKind = "review" | "remediation" | "assistant";
+
+export type WorkbenchContinueItem = {
+  kind: WorkbenchContinueKind;
+  target_id: string;
+  title: string;
+  detail: string;
+  href: string;
+  badge: string;
+  /** UTC ISO 时间（审查时间 / 到期时间 / 中断时间）；无对应时间时为 null。 */
+  timestamp: string | null;
+};
+
+export type WorkbenchContinue = {
+  items: WorkbenchContinueItem[];
+};
+
 export type ReviewRemediationItem = {
   finding_id: string;
   rule_id: string;
@@ -387,6 +405,39 @@ export type ReportSettings = {
   template_branding: Record<string, TemplateBranding>;
   updated_by: string;
   updated_at: string | null;
+};
+
+/** 冻结报告的格式与模板；与 POST /reviews/{id}/report-snapshots 的请求契约一致。 */
+export type ReportFormat = "md" | "docx" | "pdf";
+export type ReportTemplate = "standard" | "executive" | "audit";
+
+/**
+ * 冻结保存的完整报告文件（原始字节）的元数据。
+ * 已冻结版本不随之后的复核决策、模板、法规或整改变化而改写。
+ */
+export type ReportSnapshot = {
+  id: string;
+  review_id: string;
+  version: number;
+  format: ReportFormat;
+  template: ReportTemplate;
+  /** 服务端给出的模板中文名（标准报告 / 管理层摘要 / 监管举证） */
+  template_label: string;
+  /** 冻结时保存的文件名，下载时优先采用服务端返回的文件名 */
+  filename: string;
+  media_type: string;
+  sha256: string;
+  size_bytes: number;
+  created_by: string;
+  created_at: string;
+};
+
+/** GET /reviews/{id}/report-snapshots 的 data；items 按 version 降序。 */
+export type ReportSnapshotPage = {
+  items: ReportSnapshot[];
+  total: number;
+  limit: number;
+  offset: number;
 };
 
 export type AttachmentLimits = {
@@ -932,6 +983,75 @@ export type LawQaFeedbackStats = {
   by_reason: LawQaFeedbackReasonStat[];
 };
 
+/** 问答时保存的条文快照（来自 result.retrieved 的 LawArticleRead 形状）。 */
+export type LawQaCitationArticle = {
+  article_id: string;
+  law_code: string;
+  law_name: string;
+  article_no: string;
+  topic: string;
+  content: string;
+  corpus_version: string;
+  effective_date: string;
+  source_url: string;
+};
+
+/** 现行语料中的同名条文；available=false 时 message 说明不可用原因。 */
+export type LawQaCitationCurrent = {
+  available: boolean;
+  article_id: string;
+  content: string;
+  topic: string;
+  corpus_version: string;
+  effective_date: string;
+  source_url: string;
+  message: string;
+};
+
+export type LawQaCitationDiffStatus = "same" | "changed" | "current_unavailable";
+
+export type LawQaCitationDiffItem = {
+  law_code: string;
+  law_name: string;
+  article_no: string;
+  snapshot: LawQaCitationArticle;
+  current: LawQaCitationCurrent;
+  changed: boolean | null;
+  status: LawQaCitationDiffStatus;
+  /** 值发生变化的字段名列表，固定顺序：content / topic / corpus_version / effective_date / source_url */
+  changes: string[];
+};
+
+/** basis 原句核验：只依据问答时 retrieved 快照判定，失败（false）或未知（null）不得当作通过。 */
+export type LawQaBasisCitationCheck = {
+  article_no: string;
+  law_name: string;
+  article_id: string;
+  quote: string;
+  reason: string;
+  snapshot_found: boolean;
+  snapshot_article_no: string;
+  quote_verified: boolean | null;
+  note: string;
+};
+
+export type LawQaCitationSnapshotStatus = "same" | "changed" | "snapshot_missing";
+
+/** GET /api/v1/law/qa-records/{record_id}/citations 的 data。 */
+export type LawQaCitationSnapshot = {
+  record_id: string;
+  snapshot_available: boolean;
+  status: LawQaCitationSnapshotStatus;
+  total: number;
+  /** 仅 status=changed 的条文数 */
+  changed_count: number;
+  /** 仅 current_unavailable 的条文数 */
+  unavailable_count: number;
+  items: LawQaCitationDiffItem[];
+  basis: LawQaBasisCitationCheck[];
+  message: string;
+};
+
 export type LawCorpusDiffUnit = {
   kind: "paragraph" | "item";
   label: string;
@@ -1062,6 +1182,178 @@ export type LawCorpusRollbackResult = {
   result: Record<string, string | number>;
   // 需要会签：true 表示回滚已登记为申请，等会签达到阈值后自动执行
   pending: boolean;
+};
+
+/** 受影响历史工作：审查结论引用快照的收录状态（旧记录可能缺省）。 */
+export type LawUpdateImpactSnapshotStatus =
+  | "captured"
+  | "article_not_indexed"
+  | "law_code_missing"
+  | (string & {});
+
+/** 法规更新单影响面中命中的审查结论（只读）。 */
+export type LawUpdateImpactFinding = {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  severity: string;
+  law: string;
+  article: string;
+  /** 复核状态：pending / accepted / rejected */
+  decision_status: string;
+  decision_note: string;
+  /** 审查时保存的引用条文号；未保存时为空串 */
+  snapshot_article_no: string;
+  snapshot_status: LawUpdateImpactSnapshotStatus;
+};
+
+/** 受影响的审查（仅按已保存引用快照精确匹配）。 */
+export type LawUpdateImpactReview = {
+  review_id: string;
+  document_filename: string;
+  /** 审查状态：pending / running / completed / failed 等 */
+  review_status: string;
+  created_at: string;
+  /** 该审查精确命中的结论总数（matched_findings 可能被展示上限截断） */
+  matched_finding_count: number;
+  matched_findings: LawUpdateImpactFinding[];
+};
+
+/** 受影响的整改任务（只读；可经 /remediation?task=<task_id> 打开对应任务）。 */
+export type LawUpdateImpactTask = {
+  task_id: string;
+  title: string;
+  /** 整改状态：open / in_progress / pending_review / verified / closed */
+  status: string;
+  owner_email: string;
+  due_at: string | null;
+  finding_id: string;
+  review_id: string;
+  rule_id: string;
+  rule_name: string;
+};
+
+/** 影响摘要：仅统计已保存引用快照的精确匹配结果。 */
+export type LawUpdateImpactSummary = {
+  changed_articles: string[];
+  affected_review_count: number;
+  affected_finding_count: number;
+  affected_task_count: number;
+  active_task_count: number;
+};
+
+/** 「可能相关」折叠区的匹配依据：法规+条号线索 / 规则映射线索。 */
+export type LawUpdateImpactPossibleReason =
+  | "law_article"
+  | "rule_mapping"
+  | (string & {});
+
+/** 「可能相关」折叠区的一条旧结论（仅线索、未核实）。 */
+export type LawUpdateImpactPossibleFinding = {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  severity: string;
+  law: string;
+  article: string;
+  decision_status: string;
+  decision_note: string;
+  match_reason: LawUpdateImpactPossibleReason;
+  match_detail: string;
+  matched_articles: string[];
+};
+
+/** 「可能相关」折叠区按审查分组的候选。 */
+export type LawUpdateImpactPossibleReview = {
+  review_id: string;
+  document_filename: string;
+  review_status: string;
+  created_at: string;
+  candidates: LawUpdateImpactPossibleFinding[];
+};
+
+/** 只读「可能相关」折叠区：不进入精确计数、不生成复查提示。 */
+export type LawUpdateImpactPossibleRelated = {
+  note: string;
+  review_count: number;
+  finding_count: number;
+  truncated: boolean;
+  reviews: LawUpdateImpactPossibleReview[];
+};
+
+/** GET /api/v1/law/updates/{update_id}/impact 的 data（只读）。 */
+export type LawUpdateImpact = {
+  update_id: string;
+  law_code: string;
+  law_name: string;
+  update_status: string;
+  summary: LawUpdateImpactSummary;
+  reviews: LawUpdateImpactReview[];
+  tasks: LawUpdateImpactTask[];
+  possible_related: LawUpdateImpactPossibleRelated;
+  notes: string[];
+};
+
+/** 法规变更复查提示的状态：open / review_scheduled / no_action / snoozed / withdrawn。 */
+export type LawImpactNoticeStatus =
+  | "open"
+  | "review_scheduled"
+  | "no_action"
+  | "snoozed"
+  | "withdrawn";
+
+/** 复查提示中命中的规则摘要（来自审查时的引用快照）。 */
+export type LawImpactNoticeRule = {
+  rule_id: string;
+  rule_name: string;
+  article: string;
+};
+
+/** 一条按“更新单 + 项目（审查）”合并、去重后的法规变更复查提示。 */
+export type LawImpactNotice = {
+  id: string;
+  update_id: string;
+  law_code: string;
+  law_name: string;
+  corpus_version: string;
+  previous_version: string;
+  update_status: string;
+  review_id: string;
+  document_filename: string;
+  finding_ids: string[];
+  task_ids: string[];
+  rule_summaries: LawImpactNoticeRule[];
+  assignee_emails: string[];
+  status: LawImpactNoticeStatus;
+  note: string;
+  acted_by: string;
+  acted_at: string | null;
+  remind_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LawImpactNoticeList = {
+  items: LawImpactNotice[];
+  total: number;
+};
+
+export type LawImpactNoticeGenerateResult = {
+  update_id: string;
+  created: number;
+  refreshed: number;
+  unchanged: number;
+  skipped: number;
+  notices: LawImpactNotice[];
+};
+
+export type LawImpactNoticeAction = "schedule_review" | "no_action" | "snooze";
+
+export type LawImpactNoticeActionPayload = {
+  action: LawImpactNoticeAction;
+  note?: string;
+  remind_at?: string | null;
 };
 
 export type LawSource = {
@@ -1711,6 +2003,150 @@ export type RemediationStats = {
   reopen_total: number;
   reopen_pending: number;
   by_source: Record<string, number>;
+};
+
+/** 修订稿复查中引用的审查摘要（原审查 / 修订稿审查）。 */
+export type RevisionReviewInfo = {
+  id: string;
+  document_filename: string;
+  status: string;
+  rule_set_version: string;
+};
+
+/** 修订稿审查中的一条命中（用于 matched 与 new_findings 的证据展示）。 */
+export type RevisionEvidenceFinding = {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  category: string;
+  severity: string;
+  law: string;
+  article: string;
+  evidence_quote: string;
+  segment_index: number | null;
+};
+
+/** 原审查中的一条问题；status 为原结论的复核状态。 */
+export type RevisionOriginalFinding = {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  category: string;
+  severity: string;
+  law: string;
+  article: string;
+  law_code: string;
+  status: "pending" | "accepted" | "rejected";
+  decision_note: string;
+  evidence_quote: string;
+  segment_index: number | null;
+  /** 是否就是本整改任务对应的 finding */
+  is_task_finding: boolean;
+};
+
+export type RevisionOldFindingOutcome =
+  | "still_present"
+  | "possibly_resolved"
+  | "rule_unavailable";
+
+/** 原问题在新稿中的比较结果；matched 仅当新稿再次命中时非空。 */
+export type RevisionOldFindingResult = {
+  original: RevisionOriginalFinding;
+  outcome: RevisionOldFindingOutcome;
+  outcome_label: string;
+  note: string;
+  matched: RevisionEvidenceFinding | null;
+};
+
+export type RevisionComparisonSummary = {
+  original_total: number;
+  still_present: number;
+  possibly_resolved: number;
+  rule_unavailable: number;
+  new_total: number;
+};
+
+/** 只有新审查 completed 时后端才计算比较结果。 */
+export type RevisionComparison = {
+  rule_set_changed: boolean;
+  rule_set_warning: string;
+  summary: RevisionComparisonSummary;
+  old_findings: RevisionOldFindingResult[];
+  new_findings: RevisionEvidenceFinding[];
+  disclaimer: string;
+};
+
+export type RevisionCheckStatus = "pending" | "ready" | "new_review_failed";
+
+/** 人工确认的复查结论；与后端 Literal 保持一致。 */
+export type RevisionConfirmationDecision =
+  | "resolved"
+  | "still_open"
+  | "insufficient";
+
+/**
+ * 复查记录的人工确认（一次性保存，不可再次编辑）。
+ * 仅记录结论并写入之后的审查报告，不改变整改任务状态、验收字段或原结论。
+ */
+export type RevisionCheckConfirmation = {
+  decision: RevisionConfirmationDecision;
+  decision_label: string;
+  note: string;
+  confirmed_by: string;
+  confirmed_at: string;
+};
+
+/** 逐项人工处置的结论；与整单确认共用同一枚举（resolved / still_open / insufficient）。 */
+export type RevisionDispositionDecision = RevisionConfirmationDecision;
+
+/**
+ * 单个旧问题的人工处置（仅保存过的项由后端返回，按原问题顺序）。
+ * 仅记录复查结论，不改变整改任务状态、验收字段、原 finding 决策或整单 confirmation。
+ */
+export type RevisionFindingDisposition = {
+  finding_id: string;
+  decision: RevisionDispositionDecision;
+  decision_label: string;
+  note: string;
+  decided_by: string;
+  decided_at: string;
+};
+
+/** 逐项处置汇总：total=旧问题总数，undisposed=未逐项处置数量，已处置=total-undisposed。 */
+export type RevisionDispositionSummary = {
+  total: number;
+  resolved: number;
+  still_open: number;
+  insufficient: number;
+  undisposed: number;
+};
+
+/**
+ * 修订稿复查记录（只读比较，不自动改变整改任务状态）。
+ * 后端 schema 名为 RevisionCheckRead，这里沿用前端命名 RevisionCheck。
+ */
+export type RevisionCheck = {
+  id: string;
+  task_id: string;
+  task_finding_id: string;
+  original_review: RevisionReviewInfo;
+  new_review: RevisionReviewInfo;
+  created_by: string;
+  created_at: string;
+  status: RevisionCheckStatus;
+  message: string;
+  comparison: RevisionComparison | null;
+  /** 人工确认记录；未确认为 null。 */
+  confirmation: RevisionCheckConfirmation | null;
+  /** 逐项人工处置（仅已保存项，按原问题顺序）；不改变任务状态或整单 confirmation。 */
+  dispositions: RevisionFindingDisposition[];
+  /** 逐项处置汇总；已逐项处置数量 = total - undisposed。 */
+  disposition_summary: RevisionDispositionSummary;
+};
+
+export type RevisionCheckPage = {
+  items: RevisionCheck[];
+  total: number;
 };
 
 /** 账号级助手偏好：优化提示词时参考的通用人设 / 个性 / 常用行为风格（CR-352）。 */

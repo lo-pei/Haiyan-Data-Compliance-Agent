@@ -12,6 +12,7 @@ from idca.domains.law.updates import (
     affected_rules,
     affected_rules_report,
     apply_update,
+    article_keys,
     article_number,
     chinese_number,
     create_update,
@@ -128,6 +129,23 @@ def test_chinese_number_and_article_parsing():
     assert referenced_numbers("第四十五条") == {45}
 
 
+def test_article_keys_separates_base_and_suffix_articles():
+    """基本条与「之一/之二」是不同条文；区间只展开基本条（CR-20261230-023）。"""
+    assert article_keys("第四十五条") == {(45, 0)}
+    assert article_keys("第四十五条之一") == {(45, 1)}
+    assert article_keys("第四十五条之二") == {(45, 2)}
+    assert article_keys("第四十五条之十") == {(45, 10)}
+    assert article_keys("第四十五条、第四十五条之一") == {(45, 0), (45, 1)}
+    assert article_keys("第四十四条至第四十七条") == {
+        (44, 0),
+        (45, 0),
+        (46, 0),
+        (47, 0),
+    }
+    assert article_keys("附件一") == set()
+    assert article_keys("") == set()
+
+
 async def test_diff_corpus_reports_three_states(session):
     from sqlalchemy import select
 
@@ -239,6 +257,22 @@ def test_affected_rules_respects_article_ranges_within_same_law():
     # 范围规则属于 PIPL，不能带到 DSL 的同条号上
     assert affected_rules(["第四十五条"], "DSL") == []
     assert affected_rules_report(["第四十五条"], "DSL")["status"] == RULE_IMPACT_NO_MATCH
+
+
+def test_affected_rules_does_not_mix_suffixed_articles():
+    """「第X条之一」与基本条是不同条文，规则关联不能混匹配（CR-20261230-023）。"""
+    assert affected_rules(["第二十九条之一"], "PIPL") == []
+    assert (
+        affected_rules_report(["第二十九条之一"], "PIPL")["status"]
+        == RULE_IMPACT_NO_MATCH
+    )
+    removed = affected_rules_report(
+        ["第二十九条之一"], "PIPL", removed_nos=["第二十九条之一"]
+    )
+    assert removed["removed_rules"] == []
+    assert removed["removed_status"] == RULE_IMPACT_NO_MATCH
+    # 基本条变更仍正常命中，不因新增后缀解析而漏报
+    assert _rule_ids(affected_rules(["第二十九条"], "PIPL")) == ["CN-PIPL-29-001"]
 
 
 def test_returns_every_rule_on_same_article():
@@ -946,6 +980,33 @@ async def test_qa_reference_check_is_tenant_scoped(session):
             "scanned": 0,
             "truncated": False,
         }
+        # 删除「第四十五条之一」不应命中引用基本条「第四十五条」的记录（CR-20261230-023）
+        suffix_check = await qa_reference_check(
+            session, TENANT_A, "PIPL", ["第四十五条之一"]
+        )
+        assert suffix_check["qa_records"] == 0
+        assert suffix_check["article_nos"] == []
+
+        # 引用后缀条的记录：删除同一后缀条能命中，删除基本条不命中
+        record_suffix = await save_record(
+            session,
+            tenant_id=TENANT_A,
+            created_by="reviewer@idca.local",
+            question="增补条文如何适用",
+            law_code="PIPL",
+            result={"status": "answered", "basis": [{"article_no": "第四十五条之一"}]},
+        )
+        try:
+            suffix_hit = await qa_reference_check(
+                session, TENANT_A, "PIPL", ["第四十五条之一"]
+            )
+            assert suffix_hit["qa_records"] == 1
+            assert suffix_hit["article_nos"] == ["第四十五条之一"]
+            base_check = await qa_reference_check(session, TENANT_A, "PIPL", ["第四十五条"])
+            assert "第四十五条之一" not in base_check["article_nos"]
+        finally:
+            await session.delete(record_suffix)
+            await session.commit()
     finally:
         await session.delete(record_a)
         await session.delete(record_b)
@@ -1239,3 +1300,193 @@ async def test_preview_and_create_mark_unmapped_law_instead_of_zero_impact(sessi
             delete(LawArticle).where(LawArticle.law_code == "TESTUNMAPPED")
         )
         await session.commit()
+
+
+async def test_impact_notices_share_changed_articles_and_rule_scope_with_update(session):
+    """跨一致性：更新单影响规则与影响清单/提示使用同一条号解析与变更集合。
+
+    - 影响规则（规则库口径）核对「变化 + 删除 + 新增」条文；影响清单/提示
+      （历史审查口径）只看「变化 + 删除」，新增条文不命中历史快照；
+    - 用影响清单的 changed_articles 重算 affected_rules_report，结果应是更新单
+      影响规则中「变化 + 删除」命中的子集且逐条 changed_articles 一致；
+    - 提示的规则摘要只来自精确命中的审查结论，与更新单「影响规则」数量不一一对应。
+    """
+    import uuid
+
+    from sqlalchemy import delete, select
+
+    from idca.domains.law.impact import build_impact
+    from idca.domains.law.impact_notices import generate_notices
+    from idca.platform.models import (
+        Finding,
+        LawCorpusUpdate,
+        LawImpactNotice,
+        Review,
+    )
+
+    snapshot = await _snapshot_law(session, "PIPL")
+    update_id = ""
+    review_id = ""
+    try:
+        await import_corpus(
+            session,
+            _corpus(
+                "PIPL",
+                "test-consistency-1",
+                [
+                    ("第二十四条", "自动化决策", "第二十四条原文。"),
+                    ("第二十九条", "敏感信息", "第二十九条原文。"),
+                    ("第四十五条", "查阅复制", "第四十五条原文。"),
+                ],
+            ),
+        )
+        incoming = _corpus(
+            "PIPL",
+            "test-consistency-2",
+            [
+                ("第二十四条", "自动化决策", "第二十四条修订后的内容。"),
+                ("第三十一条", "新增条文", "第三十一条新增原文。"),
+                ("第四十五条", "查阅复制", "第四十五条原文。"),
+            ],
+        )
+        preview = await preview_update(session, incoming)
+        assert preview["changed"] is True
+        assert [i["article_no"] for i in preview["diff"]["updated"]] == ["第二十四条"]
+        assert [i["article_no"] for i in preview["diff"]["removed"]] == ["第二十九条"]
+        assert [i["article_no"] for i in preview["diff"]["added"]] == ["第三十一条"]
+
+        item = await create_update(session, incoming, note="口径一致性")
+        update_id = item.id
+        assert item.affected_rules == preview["affected_rules"]
+
+        # 规则库口径：变化（第二十四条）、删除（第二十九条）与新增（第三十一条）均参与核对
+        stored_rules = {entry["rule_id"]: entry for entry in item.affected_rules}
+        assert "CN-PIPL-24-001" in stored_rules
+        assert "CN-PIPL-29-001" in stored_rules
+        assert "CN-PIPL-31-001" in stored_rules
+        assert stored_rules["CN-PIPL-31-001"]["changed_articles"] == ["第三十一条"]
+
+        review = Review(
+            tenant_id=TENANT_A,
+            document_id=f"doc-{uuid.uuid4().hex[:12]}",
+            document_filename="口径一致性.txt",
+            status="completed",
+            rule_set_version="2026.12.30",
+            findings_count=0,
+        )
+        session.add(review)
+        await session.flush()
+        review_id = review.id
+
+        def snapshot_of(article_no: str) -> dict:
+            return {
+                "schema": "idca-review-citation-v1",
+                "captured_at": "2026-12-20T08:00:00+00:00",
+                "law": {
+                    "law_code": "PIPL",
+                    "law_name": "中华人民共和国个人信息保护法",
+                    "article_no": article_no,
+                    "article_text": "审查时条文",
+                },
+            }
+
+        # 精确命中变化条文（第二十四条）与只引用新增条文（第三十一条）的结论
+        finding_updated = Finding(
+            tenant_id=TENANT_A,
+            review_id=review.id,
+            rule_id="CN-PIPL-24-001",
+            rule_name="自动化决策告知规则",
+            category="测试",
+            severity="high",
+            law="中华人民共和国个人信息保护法",
+            article="第二十四条",
+            law_code="PIPL",
+            citation_snapshot=snapshot_of("第二十四条"),
+            source="rule",
+            confidence=0.99,
+            suggestion="整改",
+            status="pending",
+        )
+        finding_added = Finding(
+            tenant_id=TENANT_A,
+            review_id=review.id,
+            rule_id="CN-PIPL-31-001",
+            rule_name="新增条文规则",
+            category="测试",
+            severity="high",
+            law="中华人民共和国个人信息保护法",
+            article="第三十一条",
+            law_code="PIPL",
+            citation_snapshot=snapshot_of("第三十一条"),
+            source="rule",
+            confidence=0.99,
+            suggestion="整改",
+            status="pending",
+        )
+        session.add_all([finding_updated, finding_added])
+        await session.commit()
+        finding_updated_id = finding_updated.id
+
+        impact = await build_impact(session, item, TENANT_A)
+        impact_changed = impact["summary"]["changed_articles"]
+        # 影响清单/提示口径：仅变化 + 删除（updated → removed 顺序），不含新增
+        assert impact_changed == ["第二十四条", "第二十九条"]
+        exact_ids = [
+            f["finding_id"]
+            for r in impact["reviews"]
+            for f in r["matched_findings"]
+        ]
+        assert exact_ids == [finding_updated_id]
+        assert impact["summary"]["affected_finding_count"] == 1
+
+        # 用影响清单的变更条号重算规则映射：等于更新单影响规则中「变化+删除」命中的子集
+        rule_scope = affected_rules_report(impact_changed, "PIPL")
+        rule_scope_by_id = {entry["rule_id"]: entry for entry in rule_scope["rules"]}
+        assert set(rule_scope_by_id) == {
+            "CN-PIPL-24-001",
+            "CN-PIPL-24-002",
+            "CN-PIPL-24-003",
+            "CN-PIPL-24-004",
+            "CN-PIPL-29-001",
+        }
+        assert set(rule_scope_by_id) <= set(stored_rules)
+        for rule_id, entry in rule_scope_by_id.items():
+            assert entry["changed_articles"] == stored_rules[rule_id]["changed_articles"]
+        # 仅由新增条文命中的规则不会出现在影响清单的规则范围里
+        assert "CN-PIPL-31-001" not in rule_scope_by_id
+        # 删除条文提示与规则清单同一结果
+        assert _rule_ids(item.diff["removed_references"]) == ["CN-PIPL-29-001"]
+
+        # 生成复查提示：仅精确命中（第二十四条）的审查生成提示，新增条文结论不生成
+        result = await generate_notices(
+            session, item, tenant_id=TENANT_A, actor_email="reviewer@idca.local"
+        )
+        assert result["created"] == 1
+        notices = list(
+            await session.scalars(
+                select(LawImpactNotice).where(
+                    LawImpactNotice.update_id == update_id,
+                    LawImpactNotice.tenant_id == TENANT_A,
+                )
+            )
+        )
+        assert [notice.review_id for notice in notices] == [review.id]
+        notice = notices[0]
+        # 提示规则摘要只来自精确命中结论，不是更新单全部影响规则
+        assert notice.finding_ids == [finding_updated_id]
+        assert len(notice.rule_summaries) == 1
+        assert notice.rule_summaries[0]["rule_id"] == "CN-PIPL-24-001"
+        assert len(stored_rules) > len(notice.rule_summaries)
+    finally:
+        if update_id:
+            await session.execute(
+                delete(LawImpactNotice).where(LawImpactNotice.update_id == update_id)
+            )
+            await session.execute(
+                delete(LawCorpusUpdate).where(LawCorpusUpdate.id == update_id)
+            )
+        if review_id:
+            await session.execute(delete(Finding).where(Finding.review_id == review_id))
+            await session.execute(delete(Review).where(Review.id == review_id))
+        await session.commit()
+        await _restore_law(session, "PIPL", snapshot)

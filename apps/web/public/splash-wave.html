@@ -16,7 +16,10 @@ const ctx = c.getContext('2d');
 let W, H;
 
 const DURATION = 5.0;
-const start = performance.now();
+// 减少动态偏好：不逐帧播放，直接渲染终帧（静态）
+const REDUCE_MOTION = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const start = performance.now() - (REDUCE_MOTION ? DURATION * 1000 : 0);
+const isFinished = () => (performance.now() - start) / 1000 >= DURATION;
 
 // 字符网格：小而密
 // 像素点网格：点距与点径
@@ -158,6 +161,7 @@ function draw(){
   // 2) 生成亮度/颜色遮罩
   const d = maskData.data;
   let k = 0;
+  let fk = 0;
   for (let j = 0; j < rows; j++){
     const y = j * PITCH;
     for (let i = 0; i < cols; i++){
@@ -217,10 +221,10 @@ function draw(){
 
       // 柔光层只取浓密的泡沫，避免整片发灰
       const glowV = smoothstep(0.45, 0.95, foam);
-      foamData.data[k - 4] = fr * glowV;
-      foamData.data[k - 3] = fg * glowV;
-      foamData.data[k - 2] = fb * glowV;
-      foamData.data[k - 1] = 255;
+      foamData.data[fk++] = fr * glowV;
+      foamData.data[fk++] = fg * glowV;
+      foamData.data[fk++] = fb * glowV;
+      foamData.data[fk++] = 255;
     }
   }
   maskCtx.putImageData(maskData, 0, 0);
@@ -248,10 +252,15 @@ function draw(){
     ctx.fillRect(0, 0, W, H);
   }
 
-  requestAnimationFrame(draw);
+  // 播完即停：p===1 后不再调度 rAF，避免长期占用 CPU/GPU 重算整张网格
+  if (p < 1) requestAnimationFrame(draw);
 }
 
-addEventListener('resize', resize);
+addEventListener('resize', () => {
+  resize();
+  // 已停止调度时补一帧终帧，否则 resize 清空画布后不再重绘
+  if (isFinished()) draw();
+});
 resize();
 draw();
 </script>

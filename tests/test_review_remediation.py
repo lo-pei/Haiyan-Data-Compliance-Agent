@@ -61,6 +61,10 @@ async def _finding_ids(session, review_id: str) -> list[str]:
 async def test_create_task_from_accepted_finding(client, tokens, session):
     review = await _seed_review(session, [{}])
     [finding_id] = await _finding_ids(session, review.id)
+    # 测试库在整轮 pytest 中共享；只断言本次操作新增一条，避免被其它用例的同类事件影响。
+    _, audit_total_before = await list_audit_logs(
+        session, TENANT_A, event="remediation_task_created_from_review", limit=1
+    )
 
     response = await client.post(
         SUMMARY.format(review_id=review.id, finding_id=finding_id),
@@ -97,7 +101,7 @@ async def test_create_task_from_accepted_finding(client, tokens, session):
     rows, total = await list_audit_logs(
         session, TENANT_A, event="remediation_task_created_from_review", limit=5
     )
-    assert total == 1
+    assert total == audit_total_before + 1
     assert rows[0].detail["finding_id"] == finding_id
 
 

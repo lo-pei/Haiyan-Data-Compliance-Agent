@@ -517,7 +517,7 @@ async def test_citation_current_unavailable_when_article_missing(
         await session.commit()
 
 
-def test_migration_head_is_review_citation_snapshot():
+def test_migration_head_is_knowledge_qa_records():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -525,10 +525,30 @@ def test_migration_head_is_review_citation_snapshot():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0093_review_citation_snapshot"]
-    revision = script.get_revision("0093_review_citation_snapshot")
+    assert script.get_heads() == ["0099_revision_finding_dispositions"]
+    revision = script.get_revision("0099_revision_finding_dispositions")
     assert revision is not None
-    assert revision.down_revision == "0092_data_integrity"
+    assert revision.down_revision == "0098_knowledge_qa_records"
+    qa_feature = script.get_revision("0098_knowledge_qa_records")
+    assert qa_feature is not None
+    assert qa_feature.down_revision == "0097_law_impact_notices"
+    notice_feature = script.get_revision("0097_law_impact_notices")
+    # 0098 / 0097 / 0096 / 0095 / 0094 / 0093 仍在迁移链上：逐项处置、问答记录、
+    # 复查提示、修订稿复查确认、复用复查关联、报告冻结与结论引用快照可依次升级
+    assert notice_feature is not None
+    assert notice_feature.down_revision == "0096_revision_confirmations"
+    parent = script.get_revision("0096_revision_confirmations")
+    assert parent is not None
+    assert parent.down_revision == "0095_revision_checks"
+    grandparent = script.get_revision("0095_revision_checks")
+    assert grandparent is not None
+    assert grandparent.down_revision == "0094_report_snapshots"
+    great_grandparent = script.get_revision("0094_report_snapshots")
+    assert great_grandparent is not None
+    assert great_grandparent.down_revision == "0093_review_citation_snapshot"
+    oldest = script.get_revision("0093_review_citation_snapshot")
+    assert oldest is not None
+    assert oldest.down_revision == "0092_data_integrity"
 
 
 def test_snapshot_builder_missing_date_and_law_code():

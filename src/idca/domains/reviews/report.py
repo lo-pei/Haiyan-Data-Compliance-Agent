@@ -23,6 +23,12 @@ from idca.domains.reviews.citations import (
     citation_snapshot_status,
     has_citation_snapshot,
 )
+from idca.domains.reviews.revision_report import (
+    next_section_index,
+    render_docx_section,
+    render_markdown_section,
+    render_pdf_section,
+)
 from idca.knowledge.profile import is_coverage_gap
 from idca.platform.models import Review
 
@@ -392,16 +398,18 @@ def build_markdown(
     template: str = "standard",
     branding: ReportBranding | None = None,
     remediation_tasks: list | None = None,
+    revision_checks: list | None = None,
 ) -> str:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
     tasks = remediation_tasks or []
+    checks = revision_checks or []
     if template == "executive":
-        return _markdown_executive(review, brand, tasks)
+        return _markdown_executive(review, brand, tasks, checks)
     if template == "audit":
-        return _markdown_audit(review, brand, tasks)
-    return _markdown_standard(review, brand, tasks)
+        return _markdown_audit(review, brand, tasks, checks)
+    return _markdown_standard(review, brand, tasks, checks)
 
 
 def _markdown_remediation(tasks: list, index: str) -> list[str]:
@@ -418,7 +426,10 @@ def _markdown_remediation(tasks: list, index: str) -> list[str]:
 
 
 def _markdown_standard(
-    review: Review, brand: ReportBranding, tasks: list
+    review: Review,
+    brand: ReportBranding,
+    tasks: list,
+    checks: list | None = None,
 ) -> str:
     data = summarize(review)
     evidence, gaps = split_findings(review)
@@ -502,7 +513,12 @@ def _markdown_standard(
 
     rem_index = note_index
     lines += _markdown_remediation(tasks, rem_index)
-    note_index = {"四": "五", "五": "六"}.get(note_index, "六")
+    if checks:
+        revision_index = next_section_index(rem_index)
+        lines += render_markdown_section(checks, revision_index)
+        note_index = next_section_index(revision_index)
+    else:
+        note_index = {"四": "五", "五": "六"}.get(note_index, "六")
 
     lines += [
         f"## {note_index}、说明",
@@ -517,7 +533,10 @@ def _markdown_standard(
 
 
 def _markdown_executive(
-    review: Review, brand: ReportBranding, tasks: list
+    review: Review,
+    brand: ReportBranding,
+    tasks: list,
+    checks: list | None = None,
 ) -> str:
     data = summarize(review)
     evidence, _ = split_findings(review)
@@ -571,9 +590,14 @@ def _markdown_executive(
         lines.append("无需优先整改的高风险项，按常规节奏处理中低风险即可。")
 
     lines += _markdown_remediation(tasks, "五")
+    if checks:
+        lines += render_markdown_section(checks, "六")
+        note_index = "七"
+    else:
+        lines += [""]
+        note_index = "六"
     lines += [
-        "",
-        "## 六、说明",
+        f"## {note_index}、说明",
         "",
         "本摘要由规则引擎自动生成，完整证据与逐条依据见标准报告或监管举证报告。",
         "",
@@ -584,7 +608,10 @@ def _markdown_executive(
 
 
 def _markdown_audit(
-    review: Review, brand: ReportBranding, tasks: list
+    review: Review,
+    brand: ReportBranding,
+    tasks: list,
+    checks: list | None = None,
 ) -> str:
     data = summarize(review)
     evidence, gaps = split_findings(review)
@@ -653,7 +680,12 @@ def _markdown_audit(
 
     rem_index = "五" if gaps else "四"
     lines += _markdown_remediation(tasks, rem_index)
-    trace_index = "六" if gaps else "五"
+    if checks:
+        revision_index = next_section_index(rem_index)
+        lines += render_markdown_section(checks, revision_index)
+        trace_index = next_section_index(revision_index)
+    else:
+        trace_index = "六" if gaps else "五"
     lines += [
         f"## {trace_index}、追溯与声明",
         "",
@@ -676,17 +708,19 @@ def build_docx(
     branding: ReportBranding | None = None,
     layout: str = "classic",
     remediation_tasks: list | None = None,
+    revision_checks: list | None = None,
 ) -> bytes:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
     style = word_layout(layout)
     tasks = remediation_tasks or []
+    checks = revision_checks or []
     if template == "executive":
-        return _docx_executive(review, brand, style, tasks)
+        return _docx_executive(review, brand, style, tasks, checks)
     if template == "audit":
-        return _docx_audit(review, brand, style, tasks)
-    return _docx_standard(review, brand, style, tasks)
+        return _docx_audit(review, brand, style, tasks, checks)
+    return _docx_standard(review, brand, style, tasks, checks)
 
 
 def add_docx_page_footer(paragraph, brand: ReportBranding) -> None:
@@ -795,6 +829,7 @@ def _docx_standard(
     brand: ReportBranding,
     layout: WordLayout | None = None,
     tasks: list | None = None,
+    checks: list | None = None,
 ) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
@@ -861,9 +896,16 @@ def _docx_standard(
                 style="List Bullet",
             )
 
-    _docx_remediation(document, tasks or [], "五" if gaps else "四")
+    rem_index = "五" if gaps else "四"
+    _docx_remediation(document, tasks or [], rem_index)
+    if checks:
+        revision_index = next_section_index(rem_index)
+        render_docx_section(document, checks, revision_index)
+        note_index = next_section_index(revision_index)
+    else:
+        note_index = "六" if gaps else "五"
 
-    document.add_heading("六、说明" if gaps else "五、说明", level=2)
+    document.add_heading(f"{note_index}、说明", level=2)
     document.add_paragraph(
         "本报告基于确定性规则集自动生成，仅覆盖规则集内的检查项，不等同于完整合规评估。"
         "未命中的条款不代表不存在风险；人工复核结论以复核状态为准。"
@@ -880,6 +922,7 @@ def _docx_executive(
     brand: ReportBranding,
     layout: WordLayout | None = None,
     tasks: list | None = None,
+    checks: list | None = None,
 ) -> bytes:
     data = summarize(review)
     evidence, _ = split_findings(review)
@@ -931,8 +974,13 @@ def _docx_executive(
         document.add_paragraph("无需优先整改的高风险项。")
 
     _docx_remediation(document, tasks or [], "五")
+    if checks:
+        render_docx_section(document, checks, "六")
+        note_index = "七"
+    else:
+        note_index = "六"
 
-    document.add_heading("六、说明", level=2)
+    document.add_heading(f"{note_index}、说明", level=2)
     document.add_paragraph("本摘要由规则引擎自动生成，完整证据见标准报告或监管举证报告。")
     _docx_footer(document, brand)
 
@@ -946,6 +994,7 @@ def _docx_audit(
     brand: ReportBranding,
     layout: WordLayout | None = None,
     tasks: list | None = None,
+    checks: list | None = None,
 ) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
@@ -1006,9 +1055,16 @@ def _docx_audit(
                 style="List Bullet",
             )
 
-    _docx_remediation(document, tasks or [], "五" if gaps else "四")
+    rem_index = "五" if gaps else "四"
+    _docx_remediation(document, tasks or [], rem_index)
+    if checks:
+        revision_index = next_section_index(rem_index)
+        render_docx_section(document, checks, revision_index)
+        trace_index = next_section_index(revision_index)
+    else:
+        trace_index = "六" if gaps else "五"
 
-    document.add_heading("六、追溯与声明" if gaps else "五、追溯与声明", level=2)
+    document.add_heading(f"{trace_index}、追溯与声明", level=2)
     document.add_paragraph(
         f"审查编号：{review.id}；规则集版本：{review.rule_set_version}；"
         f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}。"
@@ -1030,16 +1086,18 @@ def build_pdf(
     template: str = "standard",
     branding: ReportBranding | None = None,
     remediation_tasks: list | None = None,
+    revision_checks: list | None = None,
 ) -> bytes:
     if template not in TEMPLATES:
         raise ValueError(f"未知报告模板：{template}")
     brand = branding or branding_from_settings()
     tasks = remediation_tasks or []
+    checks = revision_checks or []
     if template == "executive":
-        return _pdf_executive(review, brand, tasks)
+        return _pdf_executive(review, brand, tasks, checks)
     if template == "audit":
-        return _pdf_audit(review, brand, tasks)
-    return _pdf_standard(review, brand, tasks)
+        return _pdf_audit(review, brand, tasks, checks)
+    return _pdf_standard(review, brand, tasks, checks)
 
 
 def _pdf_new(review: Review, brand: ReportBranding, *, title: str | None = None):
@@ -1131,7 +1189,12 @@ def _pdf_remediation(pdf, tasks: list, index: str) -> None:
     pdf.ln(2)
 
 
-def _pdf_standard(review: Review, brand: ReportBranding, tasks: list) -> bytes:
+def _pdf_standard(
+    review: Review,
+    brand: ReportBranding,
+    tasks: list,
+    checks: list | None = None,
+) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
     pdf = _pdf_new(review, brand)
@@ -1181,7 +1244,12 @@ def _pdf_standard(review: Review, brand: ReportBranding, tasks: list) -> bytes:
         note_index = _pdf_gap_section(pdf, review, data, gaps)
 
     _pdf_remediation(pdf, tasks, note_index)
-    note_index = {"四": "五", "五": "六"}.get(note_index, "六")
+    if checks:
+        revision_index = next_section_index(note_index)
+        render_pdf_section(pdf, checks, revision_index)
+        note_index = next_section_index(revision_index)
+    else:
+        note_index = {"四": "五", "五": "六"}.get(note_index, "六")
 
     _pdf_heading(pdf, f"{note_index}、说明")
     _pdf_text(
@@ -1194,7 +1262,12 @@ def _pdf_standard(review: Review, brand: ReportBranding, tasks: list) -> bytes:
     return bytes(pdf.output())
 
 
-def _pdf_executive(review: Review, brand: ReportBranding, tasks: list) -> bytes:
+def _pdf_executive(
+    review: Review,
+    brand: ReportBranding,
+    tasks: list,
+    checks: list | None = None,
+) -> bytes:
     data = summarize(review)
     evidence, _ = split_findings(review)
     high = [item for item in evidence if item.severity == "high"]
@@ -1252,15 +1325,25 @@ def _pdf_executive(review: Review, brand: ReportBranding, tasks: list) -> bytes:
         _pdf_text(pdf, "无需优先整改的高风险项，按常规节奏处理中低风险即可。")
 
     _pdf_remediation(pdf, tasks, "五")
+    if checks:
+        render_pdf_section(pdf, checks, "六")
+        note_index = "七"
+    else:
+        note_index = "六"
 
-    _pdf_heading(pdf, "六、说明")
+    _pdf_heading(pdf, f"{note_index}、说明")
     _pdf_text(pdf, "本摘要由规则引擎自动生成，完整证据与逐条依据见标准报告或监管举证报告。")
     _pdf_text(pdf, brand.footer)
 
     return bytes(pdf.output())
 
 
-def _pdf_audit(review: Review, brand: ReportBranding, tasks: list) -> bytes:
+def _pdf_audit(
+    review: Review,
+    brand: ReportBranding,
+    tasks: list,
+    checks: list | None = None,
+) -> bytes:
     data = summarize(review)
     evidence, gaps = split_findings(review)
     title = f"{brand.title}（监管举证）"
@@ -1308,9 +1391,16 @@ def _pdf_audit(review: Review, brand: ReportBranding, tasks: list) -> bytes:
     if gaps:
         _pdf_gap_section(pdf, review, data, gaps)
 
-    _pdf_remediation(pdf, tasks, "五" if gaps else "四")
+    rem_index = "五" if gaps else "四"
+    _pdf_remediation(pdf, tasks, rem_index)
+    if checks:
+        revision_index = next_section_index(rem_index)
+        render_pdf_section(pdf, checks, revision_index)
+        trace_index = next_section_index(revision_index)
+    else:
+        trace_index = "六" if gaps else "五"
 
-    _pdf_heading(pdf, "六、追溯与声明" if gaps else "五、追溯与声明")
+    _pdf_heading(pdf, f"{trace_index}、追溯与声明")
     _pdf_text(
         pdf,
         f"审查编号：{review.id}；规则集版本：{review.rule_set_version}；"

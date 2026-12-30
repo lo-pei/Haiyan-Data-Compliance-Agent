@@ -29,7 +29,7 @@
   /* CR-449：整个项目的数字、字母统一使用 Times New Roman；中文仍回退到原有字体。 */
   --font-serif: "Times New Roman", Times, "Noto Serif SC", "Songti SC", "SimSun", serif;
   --font-sans: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Times New Roman", Times, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", monospace;
 
   /* 12px 元数据、13px 紧凑正文、14px 主导航与表单、26px 页标题。 */
   --text-xs: 12px;
@@ -322,22 +322,7 @@ html[data-sidebar-boot-collapsed="0"]:not([data-sidebar-ready="true"]) aside[dat
 /* 关闭程序（CR-395）：仅由「退出程序」事件触发。
    #idca-page-root 是 layout 包裹真实页面的容器（min-height:100dvh + paper 底），
    整页（背景+内容）向中心凝缩，内容压暗，随后以 68px 黑点 + 闪光收尾。 */
-#idca-page-root {
-  min-height: 100dvh;
-  background-color: var(--app-bg-color, var(--paper));
-  background-image:
-    linear-gradient(
-      rgba(var(--app-bg-veil, 255, 255, 255), var(--app-bg-dim, 0)),
-      rgba(var(--app-bg-veil, 255, 255, 255), var(--app-bg-dim, 0))
-    ),
-    var(--app-bg-image, none);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
-}
-
-/* 设置页里的背景板小预览：与主内容区使用同一组 CSS 变量。 */
+#idca-page-root,
 .app-bg-preview {
   background-color: var(--app-bg-color, var(--paper));
   background-image:
@@ -350,6 +335,13 @@ html[data-sidebar-boot-collapsed="0"]:not([data-sidebar-ready="true"]) aside[dat
   background-position: center;
   background-repeat: no-repeat;
 }
+
+#idca-page-root {
+  min-height: 100dvh;
+  background-attachment: fixed;
+}
+
+/* 设置页里的背景板小预览与主内容区共用上方背景变量，不固定背景以便在卡片内随内容定位。 */
 
 html[data-program-closing="true"] {
   overflow: hidden;

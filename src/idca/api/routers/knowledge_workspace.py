@@ -30,6 +30,8 @@ from idca.domains.knowledge.contracts import (
     KnowledgeNoteImportRequest,
     KnowledgeNoteListRead,
     KnowledgeNoteUpdate,
+    KnowledgeQaRecordDetailRead,
+    KnowledgeQaRecordListRead,
     KnowledgeSearchRead,
     LocalBaseCreate,
     LocalBaseRead,
@@ -452,6 +454,16 @@ async def ask_local_base(
     result = await local_store.ask_base(
         session, user=user, base_id=base_id, question=question, top_k=payload.top_k
     )
+    # 问答成功后自动保存记录与引用快照（answered / insufficient 都保存；无引用也保存）
+    record_id = await local_store.save_qa_record(
+        session,
+        user=user,
+        base_id=base_id,
+        question=question,
+        result=result,
+        top_k=payload.top_k,
+    )
+    result = result.model_copy(update={"record_id": record_id})
     await _audit(
         session,
         request,
@@ -460,6 +472,7 @@ async def ask_local_base(
         detail={
             "local": True,
             "base_id": base_id,
+            "record_id": record_id,
             "question_chars": len(question),
             "top_k": payload.top_k,
             "retrieved": result.retrieved_count,
@@ -471,3 +484,68 @@ async def ask_local_base(
         },
     )
     return ApiResponse(data=result, trace_id=_trace(request))
+
+
+# ---------------------------------------------------------------------------
+# 问答记录：历史列表 / 详情（实时引用对比）/ 删除
+# ---------------------------------------------------------------------------
+
+
+@router.get("/qa-records", response_model=ApiResponse[KnowledgeQaRecordListRead])
+async def list_local_qa_records(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    base_id: str | None = Query(
+        default=None, description="按分知识库 id 过滤（不传 / 空串为全部）"
+    ),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+) -> ApiResponse[KnowledgeQaRecordListRead]:
+    """本人问答记录分页（created_at desc, id desc）；不校验分知识库是否仍存在。"""
+
+    data = await local_store.list_qa_records(
+        session, user=user, base_id=base_id, limit=limit, offset=offset
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.get(
+    "/qa-records/{record_id}",
+    response_model=ApiResponse[KnowledgeQaRecordDetailRead],
+)
+async def get_local_qa_record(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    record_id: str,
+) -> ApiResponse[KnowledgeQaRecordDetailRead]:
+    """本人问答记录详情：读取时实时与当前本地笔记对比（只读，不写审计）。"""
+
+    data = await local_store.get_qa_record_detail(
+        session, user=user, record_id=record_id
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
+@router.delete("/qa-records/{record_id}", response_model=ApiResponse[dict])
+async def delete_local_qa_record(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    record_id: str,
+) -> ApiResponse[dict]:
+    """本人问答记录硬删除；审计只记 id / base_id / 引用数，不含问答原文。"""
+
+    actor = _actor(user)
+    data, detail = await local_store.delete_qa_record(
+        session, user=user, record_id=record_id
+    )
+    await _audit(
+        session,
+        request,
+        actor=actor,
+        event="knowledge_qa_record_deleted",
+        detail=detail,
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))

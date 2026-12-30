@@ -1,0 +1,2684 @@
+{
+  "schema": "idca-loading-baseline/1",
+  "status": "ok",
+  "generated_at": "2026-12-30T13:15:18Z",
+  "base_url": "http://127.0.0.1:8000",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "os": "Windows 11",
+    "os_version": "10.0.26300",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+    "cpu_logical": 8,
+    "python_version": "3.12.13",
+    "python_implementation": "CPython",
+    "captured_at": "2026-12-30T13:15:18Z"
+  },
+  "service_health": {
+    "status": "ok",
+    "version": "0.396.0",
+    "env": "dev",
+    "edition": "single"
+  },
+  "params": {
+    "runs": 10,
+    "warmup": 0,
+    "timeout_s": 120.0,
+    "search_query": "个人信息",
+    "search_limit": 30,
+    "search_mode": "phrase",
+    "p95_method": "nearest-rank",
+    "p95_rule": "sorted_ms[ceil(0.95*n)-1]（0 起下标）",
+    "ms_digits": 3,
+    "caveat": "P95 nearest-rank；本机实测不代表通用性能"
+  },
+  "dataset": {
+    "all_base_count": 12,
+    "law_base_count": 10,
+    "law_base_names": [
+      "法条查询 · 法律原件（一）",
+      "法条查询 · 法律原件（二）",
+      "法条查询 · 法律原件（三）",
+      "法条查询 · 中国",
+      "法条查询 · 欧盟数据与数字规则",
+      "法条查询 · 欧盟人工智能与网络安全",
+      "法条查询 · 美国联邦与行业规则",
+      "法条查询 · 美国各州隐私与AI法",
+      "法条查询 · 韩国",
+      "法条查询 · 其他国际"
+    ],
+    "law_base_ids": [
+      "1adef833-7443-4780-8304-bee3d6937e71",
+      "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+      "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+      "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+      "21524b6c-db59-43a3-9718-7a1e1474a399",
+      "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+      "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+      "a573f583-8f25-43c4-9a25-0292cafe9963",
+      "82150384-acc7-4860-bf58-142bf9cca9e7",
+      "e7a51fc2-710e-43f7-ab09-e96322c05a18"
+    ],
+    "law_base_note_count_sum": 1113,
+    "law_notes_actual_total": 1113,
+    "law_notes_extra_vs_note_count": 0,
+    "notes_note": "notes 实际数为 notes 接口返回条数合计；note_count 为 /bases 上报值；差额可能为使用说明等非法规笔记，仅记录，不判错。",
+    "note_detail": {
+      "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+      "base_name": "法条查询 · 中国",
+      "note_id": "local:df36ba6a-d180-4448-a38a-fa2b105aecc4:5Lit5Zu9L-WPuOazleino-mHii_mnIDpq5jkurrmsJHms5XpmaLjgIHmnIDpq5jkurrmsJHmo4Dlr5_pmaLlhbPkuo7lip7nkIbkvrXniq_lhazmsJHkuKrkurrkv6Hmga_liJHkuovmoYjku7bpgILnlKjms5Xlvovoi6XlubLpl67popjnmoTop6Pph4o",
+      "title": "最高人民法院、最高人民检察院关于办理侵犯公民个人信息刑事案件适用法律若干问题的解释",
+      "selection": "取 `法条查询 · 中国` 分库 notes 第一个笔记；若该库不存在或无笔记，则取第一个有笔记的法规分库。"
+    },
+    "search": {
+      "query": "个人信息",
+      "limit": 30,
+      "mode": "phrase",
+      "base_count": 10
+    },
+    "single_endpoint_keys": [
+      "healthz",
+      "law_laws",
+      "law_articles",
+      "law_articles_search",
+      "workbench_continue",
+      "law_impact_notices",
+      "law_updates",
+      "law_sources",
+      "law_qa_records",
+      "workspace_bases"
+    ],
+    "single_endpoint_specs": [
+      {
+        "key": "healthz",
+        "path": "/healthz",
+        "params": null,
+        "auth": false
+      },
+      {
+        "key": "law_laws",
+        "path": "/api/v1/law/laws",
+        "params": null,
+        "auth": true
+      },
+      {
+        "key": "law_articles",
+        "path": "/api/v1/law/articles",
+        "params": {
+          "limit": 20,
+          "offset": 0
+        },
+        "auth": true
+      },
+      {
+        "key": "law_articles_search",
+        "path": "/api/v1/law/articles",
+        "params": {
+          "q": "个人信息",
+          "limit": 20,
+          "offset": 0
+        },
+        "auth": true
+      },
+      {
+        "key": "workbench_continue",
+        "path": "/api/v1/workbench/continue",
+        "params": null,
+        "auth": true
+      },
+      {
+        "key": "law_impact_notices",
+        "path": "/api/v1/law/impact-notices",
+        "params": {
+          "scope": "active",
+          "limit": 20
+        },
+        "auth": true
+      },
+      {
+        "key": "law_updates",
+        "path": "/api/v1/law/updates",
+        "params": {
+          "limit": 5
+        },
+        "auth": true
+      },
+      {
+        "key": "law_sources",
+        "path": "/api/v1/law/sources",
+        "params": {
+          "limit": 20
+        },
+        "auth": true
+      },
+      {
+        "key": "law_qa_records",
+        "path": "/api/v1/law/qa-records",
+        "params": {
+          "limit": 20,
+          "offset": 0
+        },
+        "auth": true
+      },
+      {
+        "key": "workspace_bases",
+        "path": "/api/v1/knowledge/workspace/bases",
+        "params": null,
+        "auth": true
+      }
+    ]
+  },
+  "measurements": {
+    "law_library_load": {
+      "status": "ok",
+      "n": 10,
+      "samples_ms": [
+        11475.543,
+        11366.584,
+        11141.24,
+        10959.193,
+        10953.358,
+        10931.363,
+        10846.855,
+        10921.925,
+        10845.555,
+        10930.649
+      ],
+      "first_ms": 11475.543,
+      "summary": {
+        "n": 10,
+        "min": 10845.555,
+        "median": 10942.36,
+        "p95": 11475.543,
+        "max": 11475.543,
+        "p95_index": 9
+      },
+      "bytes": 1046761,
+      "bytes_samples": [
+        1046761,
+        1046761,
+        1046761,
+        1046761,
+        1046761,
+        1046761,
+        1046761,
+        1046761,
+        1046761,
+        1046761
+      ],
+      "first": {
+        "total_ms": 11475.543,
+        "bytes": 1046761,
+        "bases_ms": 4175.934,
+        "notes_parallel_ms": 7299.546,
+        "base_count": 10,
+        "notes_actual_total": 1113,
+        "note_count_reported_sum": 1113,
+        "bases": [
+          {
+            "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+            "name": "法条查询 · 法律原件（一）",
+            "ms": 1356.269,
+            "bytes": 180053,
+            "notes_actual": 199,
+            "note_count_reported": 199
+          },
+          {
+            "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+            "name": "法条查询 · 法律原件（二）",
+            "ms": 2681.14,
+            "bytes": 162293,
+            "notes_actual": 174,
+            "note_count_reported": 174
+          },
+          {
+            "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+            "name": "法条查询 · 法律原件（三）",
+            "ms": 3246.579,
+            "bytes": 61338,
+            "notes_actual": 65,
+            "note_count_reported": 65
+          },
+          {
+            "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+            "name": "法条查询 · 中国",
+            "ms": 7294.71,
+            "bytes": 425452,
+            "notes_actual": 449,
+            "note_count_reported": 449
+          },
+          {
+            "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+            "name": "法条查询 · 欧盟数据与数字规则",
+            "ms": 7287.901,
+            "bytes": 22053,
+            "notes_actual": 22,
+            "note_count_reported": 22
+          },
+          {
+            "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+            "name": "法条查询 · 欧盟人工智能与网络安全",
+            "ms": 7281.688,
+            "bytes": 15480,
+            "notes_actual": 16,
+            "note_count_reported": 16
+          },
+          {
+            "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+            "name": "法条查询 · 美国联邦与行业规则",
+            "ms": 7283.717,
+            "bytes": 41294,
+            "notes_actual": 43,
+            "note_count_reported": 43
+          },
+          {
+            "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+            "name": "法条查询 · 美国各州隐私与AI法",
+            "ms": 2829.659,
+            "bytes": 17229,
+            "notes_actual": 18,
+            "note_count_reported": 18
+          },
+          {
+            "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+            "name": "法条查询 · 韩国",
+            "ms": 4115.004,
+            "bytes": 16295,
+            "notes_actual": 17,
+            "note_count_reported": 17
+          },
+          {
+            "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+            "name": "法条查询 · 其他国际",
+            "ms": 3858.839,
+            "bytes": 99107,
+            "notes_actual": 110,
+            "note_count_reported": 110
+          }
+        ]
+      },
+      "runs": [
+        {
+          "total_ms": 11475.543,
+          "bytes": 1046761,
+          "bases_ms": 4175.934,
+          "notes_parallel_ms": 7299.546,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1356.269,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2681.14,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 3246.579,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 7294.71,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 7287.901,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 7281.688,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 7283.717,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2829.659,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4115.004,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 3858.839,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 11366.584,
+          "bytes": 1046761,
+          "bases_ms": 4224.564,
+          "notes_parallel_ms": 7141.958,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1425.586,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2742.252,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 7131.267,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 5106.083,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 5100.211,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 7128.86,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 7129.468,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2912.16,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 7128.131,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 5703.844,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 11141.24,
+          "bytes": 1046761,
+          "bases_ms": 4167.744,
+          "notes_parallel_ms": 6973.434,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1456.206,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2693.627,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 6966.216,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4930.713,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3167.876,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 5229.632,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 6956.34,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3317.639,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 6957.495,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 6958.04,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10959.193,
+          "bytes": 1046761,
+          "bases_ms": 4069.961,
+          "notes_parallel_ms": 6889.163,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1377.522,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2634.562,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 5507.53,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4843.922,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3096.895,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 5504.758,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 6874.937,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 4832.793,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 6874.095,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 6874.796,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10953.358,
+          "bytes": 1046761,
+          "bases_ms": 3977.253,
+          "notes_parallel_ms": 6976.046,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1367.504,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2583.35,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 6966.931,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 6970.828,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3815.271,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 6961.15,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4332.373,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2745.309,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 6953.438,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 3339.089,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10931.363,
+          "bytes": 1046761,
+          "bases_ms": 3964.568,
+          "notes_parallel_ms": 6966.738,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1373.136,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2599.699,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 6037.337,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 5645.535,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3080.121,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 3394.013,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 6955.675,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 6955.093,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 6949.75,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 5638.003,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10846.855,
+          "bytes": 1046761,
+          "bases_ms": 3978.005,
+          "notes_parallel_ms": 6868.797,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1364.187,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2587.009,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 3427.109,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 5196.144,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3063.279,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 6859.039,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 6320.148,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3576.444,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 6856.381,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 6312.796,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10921.925,
+          "bytes": 1046761,
+          "bases_ms": 4027.947,
+          "notes_parallel_ms": 6893.773,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1372.4,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2598.934,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 6883.583,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 6888.861,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3229.597,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 5286.661,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 5283.949,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3226.161,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 5277.576,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 3860.602,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10845.555,
+          "bytes": 1046761,
+          "bases_ms": 3960.046,
+          "notes_parallel_ms": 6885.455,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1367.238,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2592.967,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 6279.292,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4873.003,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3216.827,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 5672.975,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 5669.606,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3217.075,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 5911.157,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 6871.41,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        },
+        {
+          "total_ms": 10930.649,
+          "bytes": 1046761,
+          "bases_ms": 4047.697,
+          "notes_parallel_ms": 6882.881,
+          "base_count": 10,
+          "notes_actual_total": 1113,
+          "note_count_reported_sum": 1113,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1363.401,
+              "bytes": 180053,
+              "notes_actual": 199,
+              "note_count_reported": 199
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 2630.726,
+              "bytes": 162293,
+              "notes_actual": 174,
+              "note_count_reported": 174
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 6877.21,
+              "bytes": 61338,
+              "notes_actual": 65,
+              "note_count_reported": 65
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4852.984,
+              "bytes": 425452,
+              "notes_actual": 449,
+              "note_count_reported": 449
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3248.88,
+              "bytes": 22053,
+              "notes_actual": 22,
+              "note_count_reported": 22
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 6870.242,
+              "bytes": 15480,
+              "notes_actual": 16,
+              "note_count_reported": 16
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 5622.168,
+              "bytes": 41294,
+              "notes_actual": 43,
+              "note_count_reported": 43
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3242.265,
+              "bytes": 17229,
+              "notes_actual": 18,
+              "note_count_reported": 18
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 5618.158,
+              "bytes": 16295,
+              "notes_actual": 17,
+              "note_count_reported": 17
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 6868.353,
+              "bytes": 99107,
+              "notes_actual": 110,
+              "note_count_reported": 110
+            }
+          ]
+        }
+      ]
+    },
+    "law_library_search": {
+      "status": "ok",
+      "n": 10,
+      "samples_ms": [
+        4746.19,
+        4721.818,
+        4649.368,
+        4822.605,
+        4659.878,
+        4775.215,
+        4651.5,
+        4723.69,
+        4665.932,
+        4770.166
+      ],
+      "first_ms": 4746.19,
+      "summary": {
+        "n": 10,
+        "min": 4649.368,
+        "median": 4722.754,
+        "p95": 4822.605,
+        "max": 4822.605,
+        "p95_index": 9
+      },
+      "bytes": 98730,
+      "bytes_samples": [
+        98730,
+        98730,
+        98730,
+        98730,
+        98730,
+        98730,
+        98730,
+        98730,
+        98730,
+        98730
+      ],
+      "first": {
+        "total_ms": 4746.19,
+        "bytes": 98730,
+        "base_count": 10,
+        "returned_items_total": 166,
+        "reported_total_sum": 307,
+        "bases": [
+          {
+            "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+            "name": "法条查询 · 法律原件（一）",
+            "ms": 1057.666,
+            "bytes": 21210,
+            "returned_items": 30,
+            "reported_total": 38
+          },
+          {
+            "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+            "name": "法条查询 · 法律原件（二）",
+            "ms": 1898.333,
+            "bytes": 18659,
+            "returned_items": 27,
+            "reported_total": 27
+          },
+          {
+            "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+            "name": "法条查询 · 法律原件（三）",
+            "ms": 4740.6,
+            "bytes": 21314,
+            "returned_items": 30,
+            "reported_total": 41
+          },
+          {
+            "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+            "name": "法条查询 · 中国",
+            "ms": 4740.746,
+            "bytes": 14711,
+            "returned_items": 30,
+            "reported_total": 145
+          },
+          {
+            "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+            "name": "法条查询 · 欧盟数据与数字规则",
+            "ms": 2088.934,
+            "bytes": 2592,
+            "returned_items": 5,
+            "reported_total": 5
+          },
+          {
+            "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+            "name": "法条查询 · 欧盟人工智能与网络安全",
+            "ms": 2330.08,
+            "bytes": 841,
+            "returned_items": 1,
+            "reported_total": 1
+          },
+          {
+            "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+            "name": "法条查询 · 美国联邦与行业规则",
+            "ms": 4727.404,
+            "bytes": 3126,
+            "returned_items": 6,
+            "reported_total": 6
+          },
+          {
+            "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+            "name": "法条查询 · 美国各州隐私与AI法",
+            "ms": 2188.828,
+            "bytes": 1238,
+            "returned_items": 2,
+            "reported_total": 2
+          },
+          {
+            "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+            "name": "法条查询 · 韩国",
+            "ms": 4730.839,
+            "bytes": 2291,
+            "returned_items": 5,
+            "reported_total": 5
+          },
+          {
+            "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+            "name": "法条查询 · 其他国际",
+            "ms": 4727.331,
+            "bytes": 12748,
+            "returned_items": 30,
+            "reported_total": 37
+          }
+        ]
+      },
+      "runs": [
+        {
+          "total_ms": 4746.19,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1057.666,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1898.333,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 4740.6,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4740.746,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 2088.934,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 2330.08,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4727.404,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2188.828,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4730.839,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4727.331,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4721.818,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 975.507,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1816.42,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 4103.452,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 3329.009,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3508.097,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 3727.78,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4709.819,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3722.132,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4703.476,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4705.857,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4649.368,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 977.496,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1829.698,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 4642.335,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 3529.112,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3522.871,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 4640.475,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4133.575,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3520.069,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4634.719,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 3898.444,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4822.605,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 981.551,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1827.896,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 4816.059,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 3634.178,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3628.492,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 4428.784,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4426.256,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3625.508,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4425.446,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4806.756,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4659.878,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 982.7,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1820.516,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 3815.18,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 3267.307,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 3446.743,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 4651.444,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4644.703,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 3804.525,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4644.199,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4414.409,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4775.215,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 981.311,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1826.663,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 4770.812,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4766.622,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 2244.403,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 2244.678,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4760.317,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2109.769,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 2365.891,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4759.48,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4651.5,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 985.567,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1820.422,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 2397.777,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4163.605,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 2102.233,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 4163.956,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4161.431,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2099.026,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4637.685,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4532.601,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4723.69,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 1022.259,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1857.642,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 2420.539,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4332.647,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 2044.741,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 4713.305,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4713.414,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2141.236,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 2515.85,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 2888.744,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4665.932,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 987.473,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1842.625,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 2502.192,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4425.176,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 2036.008,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 4041.624,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4655.108,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2122.938,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 2494.171,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4648.06,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        },
+        {
+          "total_ms": 4770.166,
+          "bytes": 98730,
+          "base_count": 10,
+          "returned_items_total": 166,
+          "reported_total_sum": 307,
+          "bases": [
+            {
+              "base_id": "1adef833-7443-4780-8304-bee3d6937e71",
+              "name": "法条查询 · 法律原件（一）",
+              "ms": 996.473,
+              "bytes": 21210,
+              "returned_items": 30,
+              "reported_total": 38
+            },
+            {
+              "base_id": "f4e550a9-41a4-4a85-a75d-58a01f94eaa3",
+              "name": "法条查询 · 法律原件（二）",
+              "ms": 1858.131,
+              "bytes": 18659,
+              "returned_items": 27,
+              "reported_total": 27
+            },
+            {
+              "base_id": "dbf7b03c-3e75-4788-9c4e-8836fa785319",
+              "name": "法条查询 · 法律原件（三）",
+              "ms": 4762.627,
+              "bytes": 21314,
+              "returned_items": 30,
+              "reported_total": 41
+            },
+            {
+              "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+              "name": "法条查询 · 中国",
+              "ms": 4762.094,
+              "bytes": 14711,
+              "returned_items": 30,
+              "reported_total": 145
+            },
+            {
+              "base_id": "21524b6c-db59-43a3-9718-7a1e1474a399",
+              "name": "法条查询 · 欧盟数据与数字规则",
+              "ms": 2050.514,
+              "bytes": 2592,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e25f67e7-92b2-4f7f-aedc-275a86cce353",
+              "name": "法条查询 · 欧盟人工智能与网络安全",
+              "ms": 2287.179,
+              "bytes": 841,
+              "returned_items": 1,
+              "reported_total": 1
+            },
+            {
+              "base_id": "fd1916fa-a09e-40cf-a0d7-75abaf245065",
+              "name": "法条查询 · 美国联邦与行业规则",
+              "ms": 4759.517,
+              "bytes": 3126,
+              "returned_items": 6,
+              "reported_total": 6
+            },
+            {
+              "base_id": "a573f583-8f25-43c4-9a25-0292cafe9963",
+              "name": "法条查询 · 美国各州隐私与AI法",
+              "ms": 2282.96,
+              "bytes": 1238,
+              "returned_items": 2,
+              "reported_total": 2
+            },
+            {
+              "base_id": "82150384-acc7-4860-bf58-142bf9cca9e7",
+              "name": "法条查询 · 韩国",
+              "ms": 4746.561,
+              "bytes": 2291,
+              "returned_items": 5,
+              "reported_total": 5
+            },
+            {
+              "base_id": "e7a51fc2-710e-43f7-ab09-e96322c05a18",
+              "name": "法条查询 · 其他国际",
+              "ms": 4753.438,
+              "bytes": 12748,
+              "returned_items": 30,
+              "reported_total": 37
+            }
+          ]
+        }
+      ]
+    },
+    "law_note_detail": {
+      "status": "ok",
+      "http_status": 200,
+      "n": 10,
+      "samples_ms": [
+        1486.733,
+        1482.357,
+        1535.47,
+        1498.752,
+        1458.053,
+        1462.739,
+        1467.272,
+        1456.981,
+        1466.588,
+        1460.954
+      ],
+      "first_ms": 1486.733,
+      "summary": {
+        "n": 10,
+        "min": 1456.981,
+        "median": 1466.93,
+        "p95": 1535.47,
+        "max": 1535.47,
+        "p95_index": 9
+      },
+      "bytes": 3532,
+      "bytes_samples": [
+        3532,
+        3532,
+        3532,
+        3532,
+        3532,
+        3532,
+        3532,
+        3532,
+        3532,
+        3532
+      ],
+      "base_id": "df36ba6a-d180-4448-a38a-fa2b105aecc4",
+      "base_name": "法条查询 · 中国",
+      "note_id": "local:df36ba6a-d180-4448-a38a-fa2b105aecc4:5Lit5Zu9L-WPuOazleino-mHii_mnIDpq5jkurrmsJHms5XpmaLjgIHmnIDpq5jkurrmsJHmo4Dlr5_pmaLlhbPkuo7lip7nkIbkvrXniq_lhazmsJHkuKrkurrkv6Hmga_liJHkuovmoYjku7bpgILnlKjms5Xlvovoi6XlubLpl67popjnmoTop6Pph4o",
+      "title": "最高人民法院、最高人民检察院关于办理侵犯公民个人信息刑事案件适用法律若干问题的解释"
+    },
+    "single_endpoints": {
+      "healthz": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          4.528,
+          4.436,
+          4.69,
+          5.129,
+          4.469,
+          4.554,
+          5.503,
+          4.704,
+          4.264,
+          4.956
+        ],
+        "first_ms": 4.528,
+        "summary": {
+          "n": 10,
+          "min": 4.264,
+          "median": 4.622,
+          "p95": 5.503,
+          "max": 5.503,
+          "p95_index": 9
+        },
+        "bytes": 145,
+        "bytes_samples": [
+          145,
+          145,
+          145,
+          145,
+          145,
+          145,
+          145,
+          145,
+          145,
+          145
+        ]
+      },
+      "law_laws": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          102.951,
+          9.575,
+          10.992,
+          9.276,
+          10.133,
+          9.965,
+          9.062,
+          10.003,
+          9.084,
+          9.986
+        ],
+        "first_ms": 102.951,
+        "summary": {
+          "n": 10,
+          "min": 9.062,
+          "median": 9.976,
+          "p95": 102.951,
+          "max": 102.951,
+          "p95_index": 9
+        },
+        "bytes": 718,
+        "bytes_samples": [
+          718,
+          718,
+          718,
+          718,
+          718,
+          718,
+          718,
+          718,
+          718,
+          718
+        ],
+        "items": 3
+      },
+      "law_articles": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          12.931,
+          11.792,
+          12.114,
+          12.358,
+          11.904,
+          11.673,
+          12.129,
+          12.191,
+          11.597,
+          11.752
+        ],
+        "first_ms": 12.931,
+        "summary": {
+          "n": 10,
+          "min": 11.597,
+          "median": 12.009,
+          "p95": 12.931,
+          "max": 12.931,
+          "p95_index": 9
+        },
+        "bytes": 12624,
+        "bytes_samples": [
+          12624,
+          12624,
+          12624,
+          12624,
+          12624,
+          12624,
+          12624,
+          12624,
+          12624,
+          12624
+        ],
+        "items": 20,
+        "total": 210
+      },
+      "law_articles_search": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          12.669,
+          12.157,
+          11.145,
+          11.794,
+          11.881,
+          10.97,
+          11.495,
+          11.991,
+          10.941,
+          11.213
+        ],
+        "first_ms": 12.669,
+        "summary": {
+          "n": 10,
+          "min": 10.941,
+          "median": 11.645,
+          "p95": 12.669,
+          "max": 12.669,
+          "p95_index": 9
+        },
+        "bytes": 16650,
+        "bytes_samples": [
+          16650,
+          16650,
+          16650,
+          16650,
+          16650,
+          16650,
+          16650,
+          16650,
+          16650,
+          16650
+        ],
+        "items": 20,
+        "total": 86
+      },
+      "workbench_continue": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          131.953,
+          21.881,
+          21.564,
+          20.702,
+          21.527,
+          19.58,
+          20.414,
+          21.937,
+          21.878,
+          21.365
+        ],
+        "first_ms": 131.953,
+        "summary": {
+          "n": 10,
+          "min": 19.58,
+          "median": 21.546,
+          "p95": 131.953,
+          "max": 131.953,
+          "p95_index": 9
+        },
+        "bytes": 356,
+        "bytes_samples": [
+          356,
+          356,
+          356,
+          356,
+          356,
+          356,
+          356,
+          356,
+          356,
+          356
+        ],
+        "items": 1
+      },
+      "law_impact_notices": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          13.652,
+          11.104,
+          12.01,
+          11.362,
+          11.528,
+          11.613,
+          10.577,
+          11.26,
+          11.824,
+          10.65
+        ],
+        "first_ms": 13.652,
+        "summary": {
+          "n": 10,
+          "min": 10.577,
+          "median": 11.445,
+          "p95": 13.652,
+          "max": 13.652,
+          "p95_index": 9
+        },
+        "bytes": 101,
+        "bytes_samples": [
+          101,
+          101,
+          101,
+          101,
+          101,
+          101,
+          101,
+          101,
+          101,
+          101
+        ],
+        "items": 0,
+        "total": 0
+      },
+      "law_updates": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          13.376,
+          11.596,
+          11.15,
+          10.638,
+          11.032,
+          10.786,
+          10.344,
+          11.765,
+          10.354,
+          10.415
+        ],
+        "first_ms": 13.376,
+        "summary": {
+          "n": 10,
+          "min": 10.344,
+          "median": 10.909,
+          "p95": 13.376,
+          "max": 13.376,
+          "p95_index": 9
+        },
+        "bytes": 122,
+        "bytes_samples": [
+          122,
+          122,
+          122,
+          122,
+          122,
+          122,
+          122,
+          122,
+          122,
+          122
+        ],
+        "items": 0,
+        "total": 0
+      },
+      "law_sources": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          12.944,
+          10.702,
+          10.358,
+          11.297,
+          10.15,
+          10.585,
+          11.056,
+          10.246,
+          10.904,
+          10.969
+        ],
+        "first_ms": 12.944,
+        "summary": {
+          "n": 10,
+          "min": 10.15,
+          "median": 10.803,
+          "p95": 12.944,
+          "max": 12.944,
+          "p95_index": 9
+        },
+        "bytes": 123,
+        "bytes_samples": [
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123
+        ],
+        "items": 0,
+        "total": 0
+      },
+      "law_qa_records": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          12.574,
+          10.908,
+          11.609,
+          10.471,
+          10.867,
+          11.162,
+          10.331,
+          10.697,
+          11.913,
+          10.423
+        ],
+        "first_ms": 12.574,
+        "summary": {
+          "n": 10,
+          "min": 10.331,
+          "median": 10.887,
+          "p95": 12.574,
+          "max": 12.574,
+          "p95_index": 9
+        },
+        "bytes": 123,
+        "bytes_samples": [
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123,
+          123
+        ],
+        "items": 0,
+        "total": 0
+      },
+      "workspace_bases": {
+        "status": "ok",
+        "http_status": 200,
+        "n": 10,
+        "samples_ms": [
+          3990.76,
+          4088.98,
+          3961.904,
+          4421.639,
+          4272.346,
+          4034.324,
+          4134.868,
+          3986.857,
+          3982.433,
+          3989.514
+        ],
+        "first_ms": 3990.76,
+        "summary": {
+          "n": 10,
+          "min": 3961.904,
+          "median": 4012.542,
+          "p95": 4421.639,
+          "max": 4421.639,
+          "p95_index": 9
+        },
+        "bytes": 6167,
+        "bytes_samples": [
+          6167,
+          6167,
+          6167,
+          6167,
+          6167,
+          6167,
+          6167,
+          6167,
+          6167,
+          6167
+        ],
+        "items": 12,
+        "law_base_count": 10
+      }
+    }
+  }
+}

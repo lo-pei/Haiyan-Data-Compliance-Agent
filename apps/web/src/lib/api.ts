@@ -58,6 +58,11 @@ import type {
   LawCorpusRollbackResult,
   LawCorpusUpdate,
   LawCorpusUpdatePage,
+  LawImpactNotice,
+  LawImpactNoticeActionPayload,
+  LawImpactNoticeGenerateResult,
+  LawImpactNoticeList,
+  LawQaCitationSnapshot,
   LawQaFeedbackStats,
   LawQaRecord,
   LawQaRecordPage,
@@ -68,6 +73,7 @@ import type {
   LawSourceChangePage,
   LawSourceCheckResult,
   LawSourcePage,
+  LawUpdateImpact,
   OpenApiMeta,
   OpenApiRequestLogPage,
   ProductReviewDetail,
@@ -81,7 +87,10 @@ import type {
   ReviewRemediationResult,
   ReviewStats,
   ReportCoverSettings,
+  ReportFormat,
   ReportSettings,
+  ReportSnapshot,
+  ReportSnapshotPage,
   ReportWordLayoutSettings,
   RemediationAlertRecipients,
   RemediationApprovers,
@@ -96,6 +105,10 @@ import type {
   RemediationReopenRequest,
   RemediationStats,
   RemediationTask,
+  RevisionCheck,
+  RevisionCheckPage,
+  RevisionConfirmationDecision,
+  RevisionDispositionDecision,
   Segment,
   SourceSyncPage,
   SyncAlert,
@@ -103,6 +116,7 @@ import type {
   AdminUser,
   AdminUserPage,
   RoleOption,
+  WorkbenchContinue,
 } from "@/lib/types";
 
 const CONFIGURED_BASE = process.env.NEXT_PUBLIC_API_BASE;
@@ -1038,6 +1052,11 @@ export function getReviewStats(): Promise<ReviewStats> {
   return request<ReviewStats>("/api/v1/reviews/stats");
 }
 
+/** 工作台「继续处理」：后端已按 review → remediation → assistant 筛选并最多 3 项。 */
+export function getWorkbenchContinue(): Promise<WorkbenchContinue> {
+  return request<WorkbenchContinue>("/api/v1/workbench/continue");
+}
+
 export function listFindingDecisions(
   reviewId: string,
   limit = 10,
@@ -1512,6 +1531,113 @@ export async function downloadReport(
   URL.revokeObjectURL(objectUrl);
 }
 
+/** 读取 Content-Disposition 中的文件名：优先 RFC 5987 的 filename*，其次普通 filename。 */
+function filenameFromContentDisposition(header: string | null): string {
+  if (!header) return "";
+  const extended = /filename\*\s*=\s*(?:"([^"]*)"|([^;]*))/i.exec(header);
+  if (extended) {
+    const raw = (extended[1] ?? extended[2] ?? "").trim();
+    const match = /^([^']*)'[^']*'(.*)$/.exec(raw);
+    const charset = (match?.[1] ?? "utf-8").trim().toLowerCase();
+    const encoded = match ? match[2] : raw;
+    if (charset && charset !== "utf-8" && charset !== "utf8") return encoded;
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return encoded;
+    }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:\\.|[^"])*)"|([^;]*))/i.exec(header);
+  if (!plain) return "";
+  return (plain[1] ?? plain[2] ?? "").trim().replace(/\\(.)/g, "$1");
+}
+
+/** 只保留文件名本身，去掉路径分隔符与控制字符。 */
+function safeDownloadFilename(value: string): string {
+  const leaf = value.replace(/\\/g, "/").split("/").pop() ?? "";
+  return leaf.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+}
+
+/** 从失败响应中解析可读错误；非 JSON 或缺少 message 时回落通用文案。 */
+async function downloadResponseError(response: Response, fallback: string): Promise<ApiError> {
+  const payload = (await response.json().catch(() => null)) as Envelope<unknown> | null;
+  const message =
+    payload && typeof payload.message === "string" && payload.message.trim()
+      ? payload.message
+      : fallback;
+  const code = payload && typeof payload.code === "number" ? payload.code : response.status;
+  return new ApiError(code, message, response.status);
+}
+
+/** 将当前模板与当前状态冻结为报告版本；template 取页面当前模板（standard/executive/audit）。 */
+export function createReportSnapshot(
+  reviewId: string,
+  format: ReportFormat,
+  template: string,
+): Promise<ReportSnapshot> {
+  return request<ReportSnapshot>(
+    `/api/v1/reviews/${encodeURIComponent(reviewId)}/report-snapshots`,
+    {
+      method: "POST",
+      body: JSON.stringify({ format, template }),
+    },
+  );
+}
+
+/** 读取该审查已冻结的报告版本（version 降序，分页）。 */
+export function listReportSnapshots(
+  reviewId: string,
+  limit = 20,
+  offset = 0,
+): Promise<ReportSnapshotPage> {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return request<ReportSnapshotPage>(
+    `/api/v1/reviews/${encodeURIComponent(reviewId)}/report-snapshots?${query.toString()}`,
+  );
+}
+
+/**
+ * 下载已冻结版本的原始字节（不重新渲染）。
+ * 优先使用响应 Content-Disposition 中的服务端保存文件名，缺失时回退到元数据 filename，
+ * 最后使用通用文件名；返回实际用于下载的文件名。支持 401 刷新后重试一次。
+ */
+export async function downloadReportSnapshot(
+  reviewId: string,
+  snapshotId: string,
+  fallbackFilename = "",
+): Promise<string> {
+  const url = `${baseUrl()}/api/v1/reviews/${encodeURIComponent(reviewId)}/report-snapshots/${encodeURIComponent(snapshotId)}/download`;
+  let response = await fetch(url, { credentials: "include" });
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetch(url, { credentials: "include" });
+  }
+  if (!response.ok) {
+    throw await downloadResponseError(response, "下载报告版本失败，请稍后重试");
+  }
+
+  const filename =
+    safeDownloadFilename(filenameFromContentDisposition(response.headers.get("Content-Disposition"))) ||
+    safeDownloadFilename(fallbackFilename) ||
+    `报告版本-${safeDownloadFilename(snapshotId).slice(0, 8) || "download"}`;
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+  return filename;
+}
+
 export function getAssetStats(): Promise<AssetStats> {
   return request<AssetStats>("/api/v1/assets/stats");
 }
@@ -1887,6 +2013,13 @@ export function getLawQaSession(sessionId: string): Promise<LawQaSession> {
   );
 }
 
+/** 读取问答记录的引用快照、与现行语料的对比结果及 basis 原句核验。 */
+export function getLawQaCitations(recordId: string): Promise<LawQaCitationSnapshot> {
+  return request<LawQaCitationSnapshot>(
+    `/api/v1/law/qa-records/${encodeURIComponent(recordId)}/citations`,
+  );
+}
+
 export function listLawQaSessions(
   params: { limit?: number; offset?: number } = {},
 ): Promise<LawQaSessionPage> {
@@ -2003,6 +2136,98 @@ export function createLawCorpusUpdate(payload: {
 
 export function getLawCorpusUpdate(updateId: string): Promise<LawCorpusUpdate> {
   return request<LawCorpusUpdate>(`/api/v1/law/updates/${updateId}`);
+}
+
+/** 读取法规更新单的受影响历史工作（只读；仅按已保存的引用快照精确匹配）。 */
+export function getLawUpdateImpact(
+  updateId: string,
+  params: {
+    reviewLimit?: number;
+    reviewOffset?: number;
+    taskLimit?: number;
+    taskOffset?: number;
+    possibleLimit?: number;
+    possibleOffset?: number;
+    findingLimit?: number;
+  } = {},
+): Promise<LawUpdateImpact> {
+  const search = new URLSearchParams();
+  if (params.reviewLimit !== undefined) {
+    search.set("review_limit", String(params.reviewLimit));
+  }
+  if (params.reviewOffset !== undefined) {
+    search.set("review_offset", String(params.reviewOffset));
+  }
+  if (params.taskLimit !== undefined) {
+    search.set("task_limit", String(params.taskLimit));
+  }
+  if (params.taskOffset !== undefined) {
+    search.set("task_offset", String(params.taskOffset));
+  }
+  if (params.possibleLimit !== undefined) {
+    search.set("possible_limit", String(params.possibleLimit));
+  }
+  if (params.possibleOffset !== undefined) {
+    search.set("possible_offset", String(params.possibleOffset));
+  }
+  if (params.findingLimit !== undefined) {
+    search.set("finding_limit", String(params.findingLimit));
+  }
+  const query = search.toString();
+  return request<LawUpdateImpact>(
+    `/api/v1/law/updates/${encodeURIComponent(updateId)}/impact${query ? `?${query}` : ""}`,
+  );
+}
+
+/**
+ * 读取法规变更复查提示。
+ * `scope=active` 只返回待处理或已到提醒时间的稍后提醒；`scope=all` 含全部状态。
+ */
+export function listLawImpactNotices(
+  params: {
+    updateId?: string;
+    scope?: "active" | "all";
+    limit?: number;
+    offset?: number;
+  } = {},
+): Promise<LawImpactNoticeList> {
+  const search = new URLSearchParams();
+  if (params.updateId) search.set("update_id", params.updateId);
+  if (params.scope) search.set("scope", params.scope);
+  if (params.limit !== undefined) search.set("limit", String(params.limit));
+  if (params.offset !== undefined) search.set("offset", String(params.offset));
+  const query = search.toString();
+  return request<LawImpactNoticeList>(
+    `/api/v1/law/impact-notices${query ? `?${query}` : ""}`,
+  );
+}
+
+/** 按更新单为当前租户生成/刷新复查提示（同一更新单 + 项目去重，需法规维护权限）。 */
+export function generateLawImpactNotices(
+  updateId: string,
+): Promise<LawImpactNoticeGenerateResult> {
+  return request<LawImpactNoticeGenerateResult>(
+    `/api/v1/law/updates/${encodeURIComponent(updateId)}/impact-notices`,
+    { method: "POST" },
+  );
+}
+
+/** 负责人对复查提示做一次性处理：安排复查 / 无需处理（需理由）/ 稍后提醒。 */
+export function actLawImpactNotice(
+  noticeId: string,
+  payload: LawImpactNoticeActionPayload,
+): Promise<LawImpactNotice> {
+  return request<LawImpactNotice>(
+    `/api/v1/law/impact-notices/${encodeURIComponent(noticeId)}/action`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        action: payload.action,
+        note: payload.note ?? "",
+        remind_at: payload.remind_at ?? null,
+      }),
+    },
+  );
 }
 
 export function applyLawCorpusUpdate(updateId: string): Promise<LawCorpusApplyResult> {
@@ -2608,6 +2833,84 @@ export function getRemediationStats(): Promise<RemediationStats> {
 
 export function getRemediationTask(taskId: string): Promise<RemediationTask> {
   return request<RemediationTask>(`/api/v1/remediation/tasks/${taskId}`);
+}
+
+/** 用修订稿的新审查发起复查；任务须由审查结论生成（source=review 且 source_id 非空）。 */
+export function createRevisionCheck(
+  taskId: string,
+  newReviewId: string,
+): Promise<RevisionCheck> {
+  return request<RevisionCheck>(
+    `/api/v1/remediation/tasks/${encodeURIComponent(taskId)}/revision-checks`,
+    { method: "POST", body: JSON.stringify({ new_review_id: newReviewId }) },
+  );
+}
+
+/** 读取某整改任务最近的复查记录（新→旧，默认只取 1 条）。 */
+export function listRevisionChecks(
+  taskId: string,
+  limit = 1,
+): Promise<RevisionCheckPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  return request<RevisionCheckPage>(
+    `/api/v1/remediation/tasks/${encodeURIComponent(taskId)}/revision-checks?${query.toString()}`,
+  );
+}
+
+/** 查询单条复查记录；pending 时由调用方轮询至 ready / new_review_failed。 */
+export function getRevisionCheck(checkId: string): Promise<RevisionCheck> {
+  return request<RevisionCheck>(
+    `/api/v1/remediation/revision-checks/${encodeURIComponent(checkId)}`,
+  );
+}
+
+/**
+ * 保存复查记录的人工确认（一次性）：仅记录结论与意见，供之后的审查报告引用；
+ * 不会流转整改任务状态、验收字段或原结论。需要 review:write + workflow:write。
+ */
+export function confirmRevisionCheck(
+  checkId: string,
+  decision: RevisionConfirmationDecision,
+  note: string,
+): Promise<RevisionCheck> {
+  return request<RevisionCheck>(
+    `/api/v1/remediation/revision-checks/${encodeURIComponent(checkId)}/confirm`,
+    { method: "POST", body: JSON.stringify({ decision, note }) },
+  );
+}
+
+/**
+ * 保存或更新单个旧问题的人工处置（upsert）：仅 ready 且整单尚未确认时可写；
+ * 只记录复查结论与可选备注，不会更改整改任务状态、验收或原 finding 决策。
+ */
+export function saveRevisionDisposition(
+  checkId: string,
+  findingId: string,
+  decision: RevisionDispositionDecision,
+  note = "",
+): Promise<RevisionCheck> {
+  return request<RevisionCheck>(
+    `/api/v1/remediation/revision-checks/${encodeURIComponent(
+      checkId,
+    )}/dispositions/${encodeURIComponent(findingId)}`,
+    { method: "PUT", body: JSON.stringify({ decision, note }) },
+  );
+}
+
+/**
+ * 清除单个旧问题的人工处置；幂等，返回最新 RevisionCheck。
+ * 已整单确认或非 ready 时由后端按 409 语义拒绝。
+ */
+export function clearRevisionDisposition(
+  checkId: string,
+  findingId: string,
+): Promise<RevisionCheck> {
+  return request<RevisionCheck>(
+    `/api/v1/remediation/revision-checks/${encodeURIComponent(
+      checkId,
+    )}/dispositions/${encodeURIComponent(findingId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function createRemediationTask(payload: {

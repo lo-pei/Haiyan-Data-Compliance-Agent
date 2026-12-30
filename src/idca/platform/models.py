@@ -1884,6 +1884,53 @@ class KnowledgeLocalBase(Base):
     )
 
 
+class KnowledgeQaRecord(Base):
+    """本地知识库问答记录：问答时的回答与引用快照落库，历史可回看与对比。
+
+    - 只按 ``tenant_id + user_id`` 隔离；``base_id`` 是本地分知识库 id，不建外键：
+      总知识库不是数据库记录，分知识库删除后历史仍可查看（对比返回 base_missing）。
+    - ``citations`` 存问答时的引用快照（index / note_id / note_title / folder /
+      heading / quote / score / chunk_index / note_sha256 / note_char_count），
+      读取详情时只与当前笔记实时对比，绝不用当前笔记覆盖快照。
+    """
+
+    __tablename__ = "knowledge_qa_records"
+    __table_args__ = (
+        Index(
+            "ix_knowledge_qa_records_owner_created",
+            "tenant_id",
+            "user_id",
+            "created_at",
+        ),
+        Index(
+            "ix_knowledge_qa_records_owner_base_created",
+            "tenant_id",
+            "user_id",
+            "base_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    base_id: Mapped[str] = mapped_column(String(36), index=True)
+    base_name: Mapped[str] = mapped_column(String(120), default="")
+    question: Mapped[str] = mapped_column(Text, default="")
+    answer: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="answered")
+    engine: Mapped[str] = mapped_column(String(40), default="")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    prompt_version: Mapped[str] = mapped_column(String(40), default="")
+    degraded_reason: Mapped[str] = mapped_column(Text, default="")
+    top_k: Mapped[int] = mapped_column(Integer, default=5)
+    retrieved_count: Mapped[int] = mapped_column(Integer, default=0)
+    citations: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class AssistantSkill(Base):
     """用户级对话技能（CR-382）：自定义云端技能与内置技能启停覆盖。
 
@@ -1985,4 +2032,208 @@ class LawOriginal(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ReportSnapshot(Base):
+    """审查报告冻结快照：保存生成当时的完整文件字节，后续审查状态变化不改写历史版本。
+
+    版本号在同一 (tenant_id, review_id) 内从 1 递增，唯一约束兜底并发写入；
+    列表只读元数据，下载才读取 `content` 原始字节。
+    """
+
+    __tablename__ = "report_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "review_id",
+            "version",
+            name="uq_report_snapshots_tenant_review_version",
+        ),
+        Index(
+            "ix_report_snapshots_tenant_review_created",
+            "tenant_id",
+            "review_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    # md / docx / pdf
+    format: Mapped[str] = mapped_column(String(8))
+    # standard / executive / audit（创建时解析后的实际模板，不是空串）
+    template: Mapped[str] = mapped_column(String(16))
+    filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(128))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    # 完整原始字节：Markdown UTF-8 / DOCX / PDF，不做二次渲染或转码
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class RevisionCheck(Base):
+    """修订稿复查关联：整改任务 × 原审查 × 修订稿的新审查。
+
+    只保存关联关系，比较结果按新审查实时状态读时派生、不落库；创建或查询
+    都不会改写整改任务、原风险项 / 决策或审查状态。同一
+    (tenant_id, task_id, new_review_id) 唯一，重复提交幂等返回已有记录。
+    任务或任一审查被删除时关联行随之清理，避免留下孤儿记录。
+    人工确认（第二阶段）只在本行追加确认结论，仍不改写整改任务或原审查。
+    """
+
+    __tablename__ = "revision_checks"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "task_id",
+            "new_review_id",
+            name="uq_revision_checks_tenant_task_new_review",
+        ),
+        # 任务复查记录按新→旧列出，与列表查询的过滤/排序口径一致
+        Index(
+            "ix_revision_checks_tenant_task_created",
+            "tenant_id",
+            "task_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("remediation_tasks.id", ondelete="CASCADE"), index=True
+    )
+    original_review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    new_review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # 人工确认结果：确认时一次性写入，仅允许 ready 的复查确认一次
+    # 取值 resolved / still_open / insufficient；空串表示尚未确认
+    confirmed_decision: Mapped[str] = mapped_column(
+        String(16), default="", server_default=""
+    )
+    confirmed_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    confirmed_by: Mapped[str] = mapped_column(
+        String(255), default="", server_default=""
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class RevisionFindingDisposition(Base):
+    """修订稿复查的逐项人工处置：只针对原审查的风险项。
+
+    与整单人工确认相互独立但受其锁定：同一 (revision_check_id, finding_id)
+    只保留一条，重复保存为更新；整单确认后只能读取。处置只写本表的结论、
+    说明与处置人，不改写原 finding 决策、整改任务、审查状态或复查关联。
+    """
+
+    __tablename__ = "revision_finding_dispositions"
+    __table_args__ = (
+        UniqueConstraint(
+            "revision_check_id",
+            "finding_id",
+            name="uq_revision_finding_dispositions_check_finding",
+        ),
+        # 读取某条复查的全部逐项处置，与按租户过滤口径一致
+        Index(
+            "ix_revision_finding_dispositions_tenant_check",
+            "tenant_id",
+            "revision_check_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    revision_check_id: Mapped[str] = mapped_column(
+        ForeignKey("revision_checks.id", ondelete="CASCADE"), index=True
+    )
+    # 原审查 finding id；不设外键，由服务校验必须属于该复查的原审查
+    finding_id: Mapped[str] = mapped_column(String(36))
+    # resolved / still_open / insufficient
+    decision: Mapped[str] = mapped_column(
+        String(16), default="", server_default=""
+    )
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    decided_by: Mapped[str] = mapped_column(
+        String(255), default="", server_default=""
+    )
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class LawImpactNotice(Base):
+    """法规更新复查提示：按「更新单 + 项目（审查）」合并、去重的一条精确影响提示。
+
+    同一租户、同一更新单、同一审查只保留一条（``uq_law_impact_notices_update_review``）；
+    更新单与审查删除时随外键级联清理。提示只记录审查时的精确引用匹配结果，
+    不修改审查、结论或整改任务。
+    """
+
+    __tablename__ = "law_impact_notices"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "update_id",
+            "review_id",
+            name="uq_law_impact_notices_update_review",
+        ),
+        Index("ix_law_impact_notices_tenant_status", "tenant_id", "status"),
+        Index("ix_law_impact_notices_tenant_update", "tenant_id", "update_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    update_id: Mapped[str] = mapped_column(
+        ForeignKey("law_corpus_updates.id", ondelete="CASCADE"), index=True
+    )
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    law_code: Mapped[str] = mapped_column(String(32), default="")
+    document_filename: Mapped[str] = mapped_column(String(255), default="")
+    # 匹配的 finding / 关联任务 id 列表；保持影响清单的匹配/排序顺序
+    finding_ids: Mapped[list] = mapped_column(JSON, default=list)
+    task_ids: Mapped[list] = mapped_column(JSON, default=list)
+    # 规则摘要：[{rule_id, rule_name, article}]；按 finding 顺序去重
+    rule_summaries: Mapped[list] = mapped_column(JSON, default=list)
+    # 关联任务 owner_email 非空唯一值；保持任务顺序
+    assignee_emails: Mapped[list] = mapped_column(JSON, default=list)
+    # open / review_scheduled / no_action / snoozed / withdrawn
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    note: Mapped[str] = mapped_column(Text, default="")
+    acted_by: Mapped[str] = mapped_column(String(255), default="")
+    acted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    remind_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

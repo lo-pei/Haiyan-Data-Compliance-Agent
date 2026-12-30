@@ -2,6 +2,8 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正在关闭海晏</title>
 <style>
   html, body {
     margin: 0;
@@ -115,6 +117,28 @@
     74% { opacity: 0; transform: scale(2.8); }
     100% { opacity: 0; transform: scale(2.8); }
   }
+  /* 减少动态偏好：不播放无限动画，保留静态页面画面 */
+  @media (prefers-reduced-motion: reduce) {
+    .page, .veil, .ring, .spark {
+      animation: none;
+    }
+    .page {
+      opacity: 1;
+      transform: none;
+      filter: none;
+      border-radius: 6px;
+    }
+    .veil, .ring, .spark {
+      opacity: 0;
+    }
+  }
+  /* 预览滚出视口或标签页隐藏时暂停动画，避免常驻 iframe 空转 */
+  .preview-paused .page,
+  .preview-paused .veil,
+  .preview-paused .ring,
+  .preview-paused .spark {
+    animation-play-state: paused;
+  }
 </style>
 </head>
 <body>
@@ -128,5 +152,38 @@
     <div class="ring"></div>
     <div class="spark"></div>
   </div>
+  <script>
+    // 常驻预览 iframe 性能：标签页隐藏或预览滚出设置面板可视区时暂停动画，恢复可见后继续。
+    (function () {
+      var root = document.documentElement;
+      var inView = true;
+
+      function sync() {
+        root.classList.toggle("preview-paused", document.hidden || !inView);
+      }
+
+      document.addEventListener("visibilitychange", sync);
+
+      function observe(ObserverCtor, target) {
+        if (!ObserverCtor || !target) return;
+        new ObserverCtor(function (entries) {
+          inView = entries[0].isIntersecting;
+          sync();
+        }).observe(target);
+      }
+
+      try {
+        if (window.frameElement && window.parent && window.parent !== window) {
+          // 同源嵌入：观察父页面中的 iframe 元素本身，滚出可视区即暂停
+          observe(window.parent.IntersectionObserver, window.frameElement);
+        } else {
+          observe(window.IntersectionObserver, document.querySelector(".stage"));
+        }
+      } catch (e) {
+        // 嵌入环境受限时仅按页面可见性暂停
+      }
+      sync();
+    })();
+  </script>
 </body>
 </html>

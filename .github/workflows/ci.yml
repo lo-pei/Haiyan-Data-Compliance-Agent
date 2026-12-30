@@ -69,6 +69,9 @@ jobs:
       - name: 编排静态校验（vLLM 叠加文件）
         run: uv run python scripts/check_compose.py deploy/vllm/docker-compose.vllm.yml
 
+      - name: 核心路径业务回归
+        run: uv run pytest -q tests/test_core_business_regression.py
+
       - name: 单元与集成测试
         run: uv run pytest -q
 

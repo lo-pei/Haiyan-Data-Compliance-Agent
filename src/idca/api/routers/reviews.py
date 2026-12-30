@@ -1,7 +1,5 @@
-from datetime import datetime
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response, status
 from sqlalchemy import select
@@ -29,6 +27,9 @@ from idca.api.schemas import (
     FindingDecisionRead,
     FindingDecisionRestoreBatch,
     FindingRead,
+    ReportSnapshotCreate,
+    ReportSnapshotPage,
+    ReportSnapshotRead,
     ReviewCreate,
     ReviewPage,
     ReviewRead,
@@ -39,12 +40,16 @@ from idca.api.schemas import (
     ReviewSummary,
 )
 from idca.domains.reviews import remediation_link
-from idca.domains.reviews.report import TEMPLATES, build_docx, build_markdown, build_pdf
+from idca.domains.reviews.report_render import (
+    TEMPLATE_LABELS,
+    content_disposition,
+    render_report,
+)
+from idca.domains.reviews.report_snapshots import ReportSnapshotService
 from idca.domains.reviews.service import ReviewService
-from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
-from idca.platform.errors import AppError, InvalidPayloadError
-from idca.platform.models import RemediationTask
+from idca.platform.errors import InvalidPayloadError
+from idca.platform.models import RemediationTask, ReportSnapshot
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
@@ -522,66 +527,23 @@ async def download_report(
     template: str | None = None,
 ) -> Response:
     review = await ReviewService(session).get(user.tenant_id, review_id)
-    stem = Path(review.document_filename or "report").stem
-    settings_service = SettingsService(session)
-    # 未指定模板时用租户默认模板，抬头与保密声明同样取租户生效值
-    template = template or await settings_service.default_template(user.tenant_id)
-    if template not in TEMPLATES:
-        raise AppError(f"不支持的报告模板：{template}，可选 standard / executive / audit")
-    branding = await settings_service.branding(user.tenant_id, template)
-    # 报告附「整改跟踪」：只取由本审查结论生成的整改任务，按创建时间正序
-    remediation_tasks = list(
-        await session.scalars(
-            select(RemediationTask)
-            .where(
-                RemediationTask.tenant_id == user.tenant_id,
-                RemediationTask.source == "review",
-                RemediationTask.source_id == review.id,
-            )
-            .order_by(RemediationTask.created_at)
-        )
+    # 实时导出与冻结快照共用同一渲染路径，保证同状态下载与冻结同源
+    rendered = await render_report(
+        session,
+        user.tenant_id,
+        review,
+        format=format,
+        template=template,
     )
 
-    # Word 版式只作用于 DOCX；md / pdf 不受影响
-    word_layout_key = ""
-    if format == "md":
-        content = build_markdown(
-            review,
-            template=template,
-            branding=branding,
-            remediation_tasks=remediation_tasks,
-        ).encode("utf-8")
-        media_type = "text/markdown; charset=utf-8"
-        suffix = "md"
-    elif format == "docx":
-        _, word_layout_key = await settings_service.report_word_layout(user.tenant_id)
-        content = build_docx(
-            review,
-            template=template,
-            branding=branding,
-            layout=word_layout_key,
-            remediation_tasks=remediation_tasks,
-        )
-        media_type = (
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        )
-        suffix = "docx"
-    elif format == "pdf":
-        content = build_pdf(
-            review,
-            template=template,
-            branding=branding,
-            remediation_tasks=remediation_tasks,
-        )
-        media_type = "application/pdf"
-        suffix = "pdf"
-    else:
-        raise AppError("不支持的报告格式，可选 md、docx 或 pdf")
-
-    detail = {"review_id": review.id, "format": format, "template": template}
-    if word_layout_key:
+    detail = {
+        "review_id": review.id,
+        "format": rendered.format,
+        "template": rendered.template,
+    }
+    if rendered.word_layout:
         # 记录本次导出实际使用的 Word 版式，便于追溯
-        detail["word_layout"] = word_layout_key
+        detail["word_layout"] = rendered.word_layout
     await record_audit(
         session,
         event="report_exported",
@@ -592,9 +554,147 @@ async def download_report(
         detail=detail,
     )
 
-    filename = quote(f"{stem}-{TEMPLATES[template]}.{suffix}")
+    return Response(
+        content=rendered.content,
+        media_type=rendered.media_type,
+        headers={"Content-Disposition": rendered.content_disposition},
+    )
+
+
+def _snapshot_read(snapshot: ReportSnapshot) -> ReportSnapshotRead:
+    """快照 ORM 行 → 读模型（template_label 为派生短标签）。"""
+    # SQLite 的 DateTime(timezone=True) 取出来是 naive UTC；补上时区，避免前端
+    # 把它当成本地时间显示（PostgreSQL 取出的 aware 时间保持原样）。
+    created_at = snapshot.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    return ReportSnapshotRead(
+        id=snapshot.id,
+        review_id=snapshot.review_id,
+        version=snapshot.version,
+        format=snapshot.format,
+        template=snapshot.template,
+        template_label=TEMPLATE_LABELS.get(snapshot.template, snapshot.template),
+        filename=snapshot.filename,
+        media_type=snapshot.media_type,
+        sha256=snapshot.sha256,
+        size_bytes=snapshot.size_bytes,
+        created_by=snapshot.created_by,
+        created_at=created_at,
+    )
+
+
+@router.post(
+    "/{review_id}/report-snapshots",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[ReportSnapshotRead],
+)
+async def create_report_snapshot(
+    request: Request,
+    session: SessionDep,
+    user: ReviewWriteUser,
+    review_id: str,
+    payload: ReportSnapshotCreate | None = None,
+) -> ApiResponse[ReportSnapshotRead]:
+    """冻结当前状态的完整报告字节；版本按审查从 1 递增，历史版本不可改写。"""
+    options = payload or ReportSnapshotCreate()
+    # 并发冲突重试会回滚会话并过期 ORM 对象；先把操作者标量取出来，
+    # 避免审计与响应阶段再访问 user 触发同步懒加载。
+    tenant_id = user.tenant_id
+    actor_id = user.id
+    actor_email = user.email
+    snapshot = await ReportSnapshotService(session).create(
+        tenant_id=tenant_id,
+        review_id=review_id,
+        created_by=actor_email,
+        format=options.format,
+        template=options.template,
+    )
+    # 审计写入失败会回滚会话并过期 ORM 对象；先固定响应数据与审计元数据
+    read = _snapshot_read(snapshot)
+    detail = {
+        "review_id": snapshot.review_id,
+        "snapshot_id": snapshot.id,
+        "version": snapshot.version,
+        "format": snapshot.format,
+        "template": snapshot.template,
+        "sha256": snapshot.sha256,
+        "size": snapshot.size_bytes,
+    }
+    await record_audit(
+        session,
+        event="report_snapshot_created",
+        context=audit_context(request),
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_email=actor_email,
+        detail=detail,
+    )
+    return ApiResponse(data=read, trace_id=_trace(request))
+
+
+@router.get(
+    "/{review_id}/report-snapshots",
+    response_model=ApiResponse[ReportSnapshotPage],
+)
+async def list_report_snapshots(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    review_id: str,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[ReportSnapshotPage]:
+    """报告冻结版本列表：按 version 降序，只返回元数据，不含正文字节。"""
+    items, total = await ReportSnapshotService(session).list(
+        user.tenant_id, review_id, limit=limit, offset=offset
+    )
+    return ApiResponse(
+        data=ReportSnapshotPage(
+            items=[_snapshot_read(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        ),
+        trace_id=_trace(request),
+    )
+
+
+@router.get("/{review_id}/report-snapshots/{snapshot_id}/download")
+async def download_report_snapshot(
+    request: Request,
+    session: SessionDep,
+    user: ReviewReadUser,
+    review_id: str,
+    snapshot_id: str,
+) -> Response:
+    """下载冻结版本：返回落库原始字节与保存的 media_type / 文件名，不重新渲染。"""
+    snapshot = await ReportSnapshotService(session).get(
+        user.tenant_id, review_id, snapshot_id
+    )
+    content = snapshot.content
+    media_type = snapshot.media_type
+    disposition = content_disposition(snapshot.filename)
+    detail = {
+        "review_id": snapshot.review_id,
+        "snapshot_id": snapshot.id,
+        "version": snapshot.version,
+        "format": snapshot.format,
+        "template": snapshot.template,
+        "sha256": snapshot.sha256,
+        "size": snapshot.size_bytes,
+    }
+    await record_audit(
+        session,
+        event="report_snapshot_downloaded",
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail=detail,
+    )
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+        headers={"Content-Disposition": disposition},
     )

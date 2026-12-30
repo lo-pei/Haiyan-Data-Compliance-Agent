@@ -6,7 +6,8 @@
 
 更新单只删除已终结（applied / discarded / rolled_back）且超过保留期的记录；
 待审（pending）一律保留；仍被来源监听 `draft_update_id` 引用的更新单跳过，
-避免悬空引用。会签与回滚会签行随更新单显式删除（兼容未开启外键级联的 SQLite）。
+避免悬空引用。会签、回滚会签与复查提示行随更新单显式删除（兼容未开启
+外键级联的 SQLite；PostgreSQL 下与 CASCADE 等价）。
 
 两者均全租户共享（与来源监听一致），清理是平台级运维动作，不按租户拆分。
 """
@@ -20,6 +21,7 @@ from idca.platform.models import (
     LawCorpusRollbackApproval,
     LawCorpusUpdate,
     LawCorpusUpdateApproval,
+    LawImpactNotice,
     LawSourceChange,
     LawSourceWatch,
 )
@@ -71,8 +73,8 @@ async def purge_corpus_updates(
 ) -> int:
     """删除超过留存期且已终结的更新单，返回删除（或 dry-run 命中）条数。
 
-    保留按 `created_at` 计算；`dry_run` 只统计不删除；保留天数必须为正。
-    仍被来源监听 `draft_update_id` 引用的更新单跳过，会签与回滚会签行一并删除。
+    保留按 `created_at` 计算；`dry_run` 只统计不删除（也不删提示）；保留天数必须为正。
+    仍被来源监听 `draft_update_id` 引用的更新单跳过，会签、回滚会签与复查提示行一并删除。
     """
     if days <= 0:
         raise ValueError("保留天数必须大于 0")
@@ -101,6 +103,12 @@ async def purge_corpus_updates(
     await session.execute(
         delete(LawCorpusRollbackApproval)
         .where(LawCorpusRollbackApproval.update_id.in_(ids))
+        .execution_options(synchronize_session=False)
+    )
+    # SQLite 默认不开外键级联：删除更新单前显式清理复查提示，避免孤儿行
+    await session.execute(
+        delete(LawImpactNotice)
+        .where(LawImpactNotice.update_id.in_(ids))
         .execution_options(synchronize_session=False)
     )
     result = await session.execute(

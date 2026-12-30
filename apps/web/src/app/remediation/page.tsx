@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import RevisionCheckPanel from "@/components/RevisionCheckPanel";
 import {
   ApiError,
   approveRemediationReopenRequest,
@@ -128,13 +129,14 @@ function isoToLocalInput(value: string | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-/** 从地址栏读取筛选、页码与页大小；非法值回落默认，保证分享/刷新后列表可还原。 */
+/** 从地址栏读取筛选、页码、页大小与任务深链；非法值回落默认，保证分享/刷新后列表可还原。 */
 function readRemediationListState(): {
   status: string;
   overdueOnly: boolean;
   reopenPendingOnly: boolean;
   pageIndex: number;
   pageSize: number;
+  taskId: string;
 } {
   if (typeof window === "undefined") {
     return {
@@ -143,6 +145,7 @@ function readRemediationListState(): {
       reopenPendingOnly: false,
       pageIndex: 0,
       pageSize: PAGE_SIZE,
+      taskId: "",
     };
   }
   const params = new URLSearchParams(window.location.search);
@@ -156,6 +159,7 @@ function readRemediationListState(): {
     reopenPendingOnly: params.get("reopen") === "1",
     pageIndex: page,
     pageSize: PAGE_SIZES.includes(rawSize) ? rawSize : PAGE_SIZE,
+    taskId: (params.get("task") ?? "").trim().slice(0, 128),
   };
 }
 
@@ -175,6 +179,8 @@ export default function RemediationPage() {
   const [loading, setLoading] = useState(true);
   // 地址栏恢复完成前不发列表请求，避免先按默认条件查一次
   const [listRestored, setListRestored] = useState(false);
+  // 首次列表请求结束（无论成败）后才处理 ?task= 深链，避免列表刷新清掉深链失败提示
+  const [listSettled, setListSettled] = useState(false);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState<"" | "csv" | "xlsx">("");
 
@@ -190,6 +196,10 @@ export default function RemediationPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [selected, setSelected] = useState<RemediationTask | null>(null);
+  // 地址栏 ?task= 待打开的深链 id；打开成功或失败后清空，由 selected 接管地址栏同步
+  const [deepLinkTaskId, setDeepLinkTaskId] = useState("");
+  const deepLinkAttemptRef = useRef("");
+  const detailRequestRef = useRef(0);
   const [note, setNote] = useState("");
   const [working, setWorking] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
@@ -279,6 +289,7 @@ export default function RemediationPage() {
       setError(err instanceof ApiError ? err.message : "加载整改任务失败");
     } finally {
       setLoading(false);
+      setListSettled(true);
     }
   }, [status, overdueOnly, reopenPendingOnly, pageIndex, pageSize]);
 
@@ -290,12 +301,28 @@ export default function RemediationPage() {
     setReopenPendingOnly(state.reopenPendingOnly);
     setPageIndex(state.pageIndex);
     setPageSize(state.pageSize);
+    setDeepLinkTaskId(state.taskId);
     setListRestored(true);
   }, []);
 
   useEffect(() => {
     if (allowed && listRestored) void refresh();
   }, [allowed, listRestored, refresh]);
+
+  // ?task= 深链：权限与首次列表请求就绪后自动打开一次详情；
+  // 打开成功/失败后都清空待打开 id（失败走现有错误提示，地址栏同步移除无效 task）。
+  useEffect(() => {
+    if (!allowed || !listRestored || !listSettled || !deepLinkTaskId) return;
+    if (selected) {
+      // 用户已主动打开或新建任务：放弃待打开深链，并作废可能仍在途的深链响应
+      setDeepLinkTaskId("");
+      detailRequestRef.current += 1;
+      return;
+    }
+    if (deepLinkAttemptRef.current === deepLinkTaskId) return;
+    deepLinkAttemptRef.current = deepLinkTaskId;
+    void openDetail(deepLinkTaskId, true);
+  }, [allowed, listRestored, listSettled, deepLinkTaskId, selected]);
 
   // 筛选与页码非默认才写入地址栏，replaceState 不产生历史栈
   useEffect(() => {
@@ -306,13 +333,25 @@ export default function RemediationPage() {
     if (reopenPendingOnly) params.set("reopen", "1");
     if (pageSize !== PAGE_SIZE) params.set("size", String(pageSize));
     if (pageIndex > 0) params.set("page", String(pageIndex + 1));
+    // 任务深链与当前详情同步：已打开任务优先，其次是待打开的深链；关闭详情后自动移除
+    const activeTaskId = selected?.id || deepLinkTaskId;
+    if (activeTaskId) params.set("task", activeTaskId);
     const query = params.toString();
     window.history.replaceState(
       null,
       "",
       `${window.location.pathname}${query ? `?${query}` : ""}`,
     );
-  }, [listRestored, status, overdueOnly, reopenPendingOnly, pageIndex, pageSize]);
+  }, [
+    listRestored,
+    status,
+    overdueOnly,
+    reopenPendingOnly,
+    pageIndex,
+    pageSize,
+    selected,
+    deepLinkTaskId,
+  ]);
 
   // 翻页或切换筛选后，本页勾选不再对应可见任务，直接清空
   useEffect(() => {
@@ -369,17 +408,32 @@ export default function RemediationPage() {
     }
   }
 
-  async function openDetail(taskId: string) {
+  /**
+   * 打开任务详情。来自 ?task= 深链时（fromDeepLink）等权限与列表就绪后自动调用一次；
+   * 用户主动打开其他任务时放弃尚未完成的深链。较新的打开请求会忽略较旧的响应。
+   */
+  async function openDetail(taskId: string, fromDeepLink = false) {
+    const requestId = ++detailRequestRef.current;
+    if (!fromDeepLink) {
+      deepLinkAttemptRef.current = "";
+      setDeepLinkTaskId("");
+    }
     try {
       const item = await getRemediationTask(taskId);
+      if (requestId !== detailRequestRef.current) return;
       setSelected(item);
       setNote("");
       setAttachmentFile(null);
       setAttachmentError("");
       setOwnerDraft(item.owner_email ?? "");
       setDueDraft(isoToLocalInput(item.due_at));
+      setDeepLinkTaskId((current) => (current === taskId ? "" : current));
     } catch (err) {
+      if (requestId !== detailRequestRef.current) return;
       setError(err instanceof ApiError ? err.message : "加载任务详情失败");
+      // 无效深链不保留在地址栏，也不自动重试；错误沿用现有提示区域
+      setDeepLinkTaskId((current) => (current === taskId ? "" : current));
+      if (fromDeepLink) deepLinkAttemptRef.current = "";
     }
   }
 
@@ -1091,6 +1145,13 @@ export default function RemediationPage() {
                     ) : null}
                   </div>
                 </div>
+
+                <RevisionCheckPanel
+                  key={selected.id}
+                  taskId={selected.id}
+                  source={selected.source}
+                  sourceId={selected.source_id ?? ""}
+                />
 
                 <div className="mt-4 border-t border-line pt-4">
                   <div className="flex items-center justify-between gap-2">

@@ -32,6 +32,7 @@ from idca.api.routers import (
     rules,
     ui_preferences,
     users,
+    workbench,
 )
 from idca.api.routers import settings as settings_router
 from idca.domains.assets.scheduler import AssetSyncWorker
@@ -181,6 +182,7 @@ def create_app() -> FastAPI:
     app.include_router(settings_router.router, prefix="/api/v1")
     app.include_router(api_keys.router, prefix="/api/v1")
     app.include_router(users.router, prefix="/api/v1")
+    app.include_router(workbench.router, prefix="/api/v1")
     # 对外开放接口：独立版本化前缀 + 受限 API Key 鉴权（M2 试点）
     app.include_router(open_api.router, prefix="/open/v1")
     return app

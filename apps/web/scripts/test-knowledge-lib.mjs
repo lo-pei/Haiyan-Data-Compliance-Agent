@@ -50,6 +50,42 @@ if (globalThis.navigator) {
   }
 }
 
+function typeCheckSources() {
+  const tsconfigPath = path.join(webRoot, "tsconfig.json");
+  const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+  if (configFile.error) {
+    throw new Error(ts.flattenDiagnosticMessageText(configFile.error.messageText, "\n"));
+  }
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, webRoot);
+  if (parsed.errors.length > 0) {
+    const detail = parsed.errors
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+      .join("\n");
+    throw new Error(`读取 tsconfig.json 失败：\n${detail}`);
+  }
+  const rootNames = ["knowledge.ts", "knowledgeLocal.ts"].map((file) =>
+    path.join(webRoot, "src", "lib", file),
+  );
+  const program = ts.createProgram(rootNames, {
+    ...parsed.options,
+    noEmit: true,
+    incremental: false,
+  });
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  if (diagnostics.length === 0) return;
+  const detail = diagnostics
+    .map((diagnostic) => {
+      const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
+      if (diagnostic.file && diagnostic.start !== undefined) {
+        const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
+        return `${path.relative(webRoot, diagnostic.file.fileName)}:${line + 1}:${character + 1} ${message}`;
+      }
+      return message;
+    })
+    .join("\n");
+  throw new Error(`knowledge.ts / knowledgeLocal.ts 类型检查失败：\n${detail}`);
+}
+
 function compileToTmp(name) {
   const source = fs.readFileSync(path.join(webRoot, "src", "lib", `${name}.ts`), "utf8");
   const output = ts.transpileModule(source, {
@@ -64,6 +100,8 @@ function compileToTmp(name) {
   fs.writeFileSync(path.join(tmpDir, `${name}.js`), output.outputText, "utf8");
 }
 
+// 先做类型检查（transpileModule + isolatedModules 只转译不检查类型，无法发现类型回归）
+typeCheckSources();
 compileToTmp("knowledge");
 compileToTmp("knowledgeLocal");
 const K = require(path.join(tmpDir, "knowledge.js"));
@@ -124,7 +162,17 @@ function createFakeFs(clockStart = 1700000000000) {
       let closed = false;
       return {
         write: async (data) => {
-          buffer += typeof data === "string" ? data : String(data);
+          if (typeof data === "string") {
+            buffer += data;
+          } else if (data instanceof Blob) {
+            buffer += await data.text();
+          } else if (data instanceof ArrayBuffer) {
+            buffer += Buffer.from(data).toString("utf8");
+          } else if (ArrayBuffer.isView(data)) {
+            buffer += Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
+          } else {
+            throw new TypeError(`Fake FileSystemWritableFileStream.write 不支持的数据类型：${typeof data}`);
+          }
         },
         close: async () => {
           if (closed) return;
@@ -239,18 +287,39 @@ function createFakeFs(clockStart = 1700000000000) {
 
 function createFakeIndexedDB() {
   const databases = new Map();
-  const stats = { opens: 0, closes: 0 };
+
+  // 模拟 IndexedDB 的结构化克隆：数组/普通对象深拷贝，FileSystemHandle 等宿主对象按引用保留
+  function cloneRecord(value, seen = new WeakMap()) {
+    if (value === null || typeof value !== "object") return value;
+    if (seen.has(value)) return seen.get(value);
+    if (Array.isArray(value)) {
+      const copy = [];
+      seen.set(value, copy);
+      for (const item of value) copy.push(cloneRecord(item, seen));
+      return copy;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const copy = {};
+    seen.set(value, copy);
+    for (const [key, nested] of Object.entries(value)) copy[key] = cloneRecord(nested, seen);
+    return copy;
+  }
 
   function makeRequest(exec) {
     const request = { result: undefined, error: null, onsuccess: null, onerror: null };
     queueMicrotask(() => {
+      let result;
       try {
-        request.result = exec();
-        if (typeof request.onsuccess === "function") request.onsuccess({ target: request });
+        result = exec();
       } catch (error) {
         request.error = error;
         if (typeof request.onerror === "function") request.onerror({ target: request });
+        return;
       }
+      request.result = result;
+      // onsuccess 属于被测代码回调，异常不转成请求失败，直接暴露为未捕获错误
+      if (typeof request.onsuccess === "function") request.onsuccess({ target: request });
     });
     return request;
   }
@@ -260,15 +329,15 @@ function createFakeIndexedDB() {
       get(key) {
         return makeRequest(() => {
           const value = store.data.get(key);
-          return value === undefined ? undefined : { ...value };
+          return value === undefined ? undefined : cloneRecord(value);
         });
       },
       getAll() {
-        return makeRequest(() => Array.from(store.data.values()).map((value) => ({ ...value })));
+        return makeRequest(() => Array.from(store.data.values()).map((value) => cloneRecord(value)));
       },
       put(value) {
         return makeRequest(() => {
-          store.data.set(value[store.keyPath], { ...value });
+          store.data.set(value[store.keyPath], cloneRecord(value));
           return value[store.keyPath];
         });
       },
@@ -287,11 +356,13 @@ function createFakeIndexedDB() {
       this.version = version;
       this._stores = new Map();
       this.onversionchange = null;
+      const stores = this._stores;
       this.objectStoreNames = {
-        contains: (storeName) => this._stores.has(storeName),
+        contains: (storeName) => stores.has(storeName),
         get length() {
-          return 0;
+          return stores.size;
         },
+        item: (index) => Array.from(stores.keys())[index] ?? null,
       };
     }
     createObjectStore(name, options = {}) {
@@ -300,7 +371,7 @@ function createFakeIndexedDB() {
       return store;
     }
     close() {
-      stats.closes += 1;
+      // 关闭语义由测试调用方自行断言，这里无需记录计数
     }
     transaction(storeName, mode) {
       const store = this._stores.get(storeName);
@@ -317,7 +388,6 @@ function createFakeIndexedDB() {
 
   const idb = {
     open(name, version = 1) {
-      stats.opens += 1;
       const request = {
         result: undefined,
         error: null,
@@ -328,25 +398,31 @@ function createFakeIndexedDB() {
       };
       queueMicrotask(() => {
         let db = databases.get(name);
+        const oldVersion = db ? db.version : 0;
+        if (db && version < db.version) {
+          request.error = domError("VersionError", `版本 ${version} 低于当前版本 ${db.version}`);
+          if (typeof request.onerror === "function") request.onerror({ target: request });
+          return;
+        }
         let upgrade = false;
         if (!db) {
           db = new FakeDb(name, version);
           databases.set(name, db);
           upgrade = true;
+        } else if (version > db.version) {
+          db.version = version;
+          upgrade = true;
         }
         request.result = db;
-        try {
-          if (upgrade && typeof request.onupgradeneeded === "function") request.onupgradeneeded({ target: request });
-          if (typeof request.onsuccess === "function") request.onsuccess({ target: request });
-        } catch (error) {
-          request.error = error;
-          if (typeof request.onerror === "function") request.onerror({ target: request });
+        if (upgrade && typeof request.onupgradeneeded === "function") {
+          request.onupgradeneeded({ target: request, oldVersion, newVersion: version });
         }
+        if (typeof request.onsuccess === "function") request.onsuccess({ target: request });
       });
       return request;
     },
   };
-  return { idb, databases, stats };
+  return { idb, databases };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1216,6 +1292,80 @@ test("buildKnowledgeGraph / layoutKnowledgeGraph：节点 / 边 / degree / group
   assert.deepEqual(K.layoutKnowledgeGraph([], [], 400, 300), []);
 });
 
+test("Fake IndexedDB / File System 保真度：深拷贝、store 数量、版本升级与写入类型", async () => {
+  const fake = createFakeIndexedDB();
+  const upgrades = [];
+  const openDb = (version) =>
+    new Promise((resolve, reject) => {
+      const request = fake.idb.open("fidelity", version);
+      request.onupgradeneeded = (event) => {
+        upgrades.push([event.oldVersion, event.newVersion]);
+        const db = request.result;
+        if (!db.objectStoreNames.contains("records")) db.createObjectStore("records", { keyPath: "id" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+  const db1 = await openDb(1);
+  assert.equal(db1.objectStoreNames.length, 1);
+  assert.equal(db1.objectStoreNames.contains("records"), true);
+  assert.equal(db1.objectStoreNames.item(0), "records");
+
+  // put/get/getAll 均为结构化克隆：嵌套数组不被共享引用污染
+  const tx = db1.transaction("records", "readwrite");
+  const store = tx.objectStore("records");
+  const original = { id: "a", tags: ["数据安全"], links: [{ title: "链接" }] };
+  await new Promise((resolve, reject) => {
+    const req = store.put(original);
+    req.onsuccess = resolve;
+    req.onerror = () => reject(req.error);
+  });
+  original.tags.push("被修改");
+  const fetched = await new Promise((resolve, reject) => {
+    const req = store.get("a");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  assert.deepEqual(fetched.tags, ["数据安全"]);
+  fetched.links[0].title = "被修改";
+  const fetchedAgain = await new Promise((resolve, reject) => {
+    const req = store.get("a");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  assert.equal(fetchedAgain.links[0].title, "链接");
+  const all = await new Promise((resolve, reject) => {
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  assert.equal(all.length, 1);
+  assert.equal(all[0].id, "a");
+
+  // 更高版本重新打开应触发升级；更低版本应报 VersionError
+  db1.close();
+  const db2 = await openDb(2);
+  assert.deepEqual(upgrades, [[0, 1], [1, 2]]);
+  assert.equal(db2.version, 2);
+  assert.equal(db2.objectStoreNames.length, 1);
+  await assert.rejects(openDb(1), (error) => error && error.name === "VersionError");
+
+  // Fake FS 写入支持字符串/二进制，未知类型明确报错而不是静默 String()
+  const fsFake = createFakeFs();
+  const root = fsFake.createRoot("保真度");
+  const file = await root.getFileHandle("bin.txt", { create: true });
+  const writable = await file.createWritable();
+  await writable.write("A");
+  await writable.write(new TextEncoder().encode("B"));
+  await writable.write(new Blob(["C"]));
+  await writable.close();
+  assert.equal(fsFake.read(root, "bin.txt"), "ABC");
+  const badFile = await root.getFileHandle("bad.txt", { create: true });
+  const badWritable = await badFile.createWritable();
+  await assert.rejects(badWritable.write({ nope: true }), TypeError);
+});
+
 /* ========================================================================== */
 /*                              knowledgeLocal.ts 测试                         */
 /* ========================================================================== */
@@ -1309,7 +1459,6 @@ test("createLocalBase：先 picker、校验名称、登记、扫描、权限状�
   pickerState.root = vaultRoot;
   const before = pickerState.calls.length;
   baseA = await L.createLocalBase(USER_A, "  我的合规知识库  ", "本地文件夹模式测试");
-  rootA = vaultRoot;
   assert.equal(pickerState.calls.length, before + 1, "createLocalBase 必须先调用 picker");
   assert.equal(baseA.name, "我的合规知识库");
   assert.equal(baseA.description, "本地文件夹模式测试");

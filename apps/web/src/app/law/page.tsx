@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import QaCitationSnapshotPanel from "@/components/QaCitationSnapshotPanel";
 import {
   ApiError,
   acknowledgeLawSource,
@@ -23,13 +25,16 @@ import {
   discardLawCorpusUpdate,
   downloadLawQaReport,
   downloadLawQaSessionReport,
+  generateLawImpactNotices,
   getApprovalGroups,
   getLawCorpusUpdate,
   getLawQaFeedbackStats,
   getLawQaSession,
+  getLawUpdateImpact,
   getUser,
   listLawArticles,
   listLawCorpusUpdates,
+  listLawImpactNotices,
   listLawQaRecords,
   listLawQaSessions,
   listLawSourceChanges,
@@ -47,6 +52,8 @@ import type {
   LawCorpusStructuredDiff,
   LawCorpusUpdate,
   LawCorpusUpdateApproval,
+  LawImpactNotice,
+  LawImpactNoticeGenerateResult,
   LawQaFeedbackStats,
   LawQaRecord,
   LawQaReferenceCheck,
@@ -55,6 +62,7 @@ import type {
   LawSource,
   LawSourceChange,
   LawSourceChangeDiff,
+  LawUpdateImpact,
 } from "@/lib/types";
 
 const PAGE_SIZE = 10;
@@ -118,6 +126,91 @@ function approvedRollbackCount(item: LawCorpusUpdate): number {
 function canApply(item: LawCorpusUpdate): boolean {
   return item.approvers.length === 0 || approvedCount(item) >= item.approval_threshold;
 }
+// 受影响历史工作面板：审查状态与工作台标签一致
+const REVIEW_STATUS_LABELS: Record<string, string> = {
+  pending: "排队中",
+  running: "审查中",
+  completed: "已完成",
+  failed: "失败",
+};
+// 复核状态与审查详情页标签一致
+const FINDING_DECISION_LABELS: Record<string, string> = {
+  pending: "待复核",
+  accepted: "已采纳",
+  rejected: "已驳回",
+};
+const FINDING_DECISION_COLORS: Record<string, string> = {
+  pending: "text-ink-muted",
+  accepted: "text-ok",
+  rejected: "text-ink-muted",
+};
+// 严重度与整改闭环页标签一致
+const SEVERITY_LABELS: Record<string, string> = { high: "高", medium: "中", low: "低" };
+const SEVERITY_COLORS: Record<string, string> = {
+  high: "text-danger",
+  medium: "text-warn",
+  low: "text-ink-muted",
+};
+// 影响面板「可能相关」线索类型（只读折叠区）
+const POSSIBLE_REASON_LABELS: Record<string, string> = {
+  law_article: "法规/条号线索",
+  rule_mapping: "规则映射线索",
+};
+// 整改任务状态沿用整改闭环页标签
+const TASK_STATUS_LABELS: Record<string, string> = {
+  open: "待处理",
+  in_progress: "整改中",
+  pending_review: "待复验",
+  verified: "已复验",
+  closed: "已关闭",
+};
+const TASK_STATUS_COLORS: Record<string, string> = {
+  open: "text-warn",
+  in_progress: "text-ink",
+  pending_review: "text-accent",
+  verified: "text-ok",
+  closed: "text-ink-muted",
+};
+// 复查提示状态标签与颜色：与后端 law_impact_notices.status 及工作台收件箱一致
+const NOTICE_STATUS_LABELS: Record<string, string> = {
+  open: "待处理",
+  review_scheduled: "已安排复查",
+  no_action: "无需处理",
+  snoozed: "稍后提醒",
+  withdrawn: "已撤回",
+};
+const NOTICE_STATUS_COLORS: Record<string, string> = {
+  open: "text-warn",
+  review_scheduled: "text-accent",
+  no_action: "text-ok",
+  snoozed: "text-ink",
+  withdrawn: "text-ink-muted",
+};
+// 法规页按更新单查看提示：每页 50 条（scope=all 含已处理与已撤回）
+const NOTICE_LIST_LIMIT = 50;
+// 影响清单每页展示上限：与后端 IMPACT_REVIEW_LIST_LIMIT / IMPACT_TASK_LIST_LIMIT 一致
+const REVIEW_LIST_LIMIT = 50;
+const TASK_LIST_LIMIT = 200;
+// 「可能相关」折叠区每页审查数：与后端 POSSIBLE_RELATED_REVIEW_LIMIT 一致
+const POSSIBLE_REVIEW_LIMIT = 20;
+// 单个审查展示的命中结论上限：与后端 IMPACT_FINDINGS_PER_REVIEW_LIMIT 一致
+const FINDINGS_PER_REVIEW_LIMIT = 100;
+// 引用快照收录状态说明：取值与后端审查引用快照一致（captured 无需额外说明）
+const SNAPSHOT_STATUS_NOTES: Record<string, string> = {
+  article_not_indexed:
+    "审查时语料未收录该条文原文：法规代码可识别，但当时无法保存条文原文，不能直接比对原文差异。",
+  law_code_missing:
+    "规则未写法规代码且无法按法规名称反查：审查时未定位到具体法规语料，快照无法保留条文原文与版本。",
+};
+
+function snapshotStatusNote(status: string): string {
+  if (status === "captured") return "";
+  if (SNAPSHOT_STATUS_NOTES[status]) return SNAPSHOT_STATUS_NOTES[status];
+  return status
+    ? `引用快照收录状态为 ${status}：未确认审查时已收录条文原文。`
+    : "未记录引用快照收录状态：旧记录可能未保存条文原文，请以审查快照为准。";
+}
+
 const SOURCE_STATUS_LABELS: Record<string, string> = {
   ok: "正常",
   changed: "有变化",
@@ -353,6 +446,21 @@ function formatTime(value: string | null): string {
   return new Date(value).toLocaleString("zh-CN", { hour12: false });
 }
 
+/** 复查提示生成反馈：created/refreshed/unchanged/skipped 的中文摘要；重复生成明确提示已存在。 */
+function noticeGenerationFeedback(result: LawImpactNoticeGenerateResult): string {
+  const counts = `新建 ${result.created} · 更新 ${result.refreshed} · 已存在 ${result.unchanged} · 已处理跳过 ${result.skipped}`;
+  if (result.created > 0 || result.refreshed > 0) {
+    return `已生成复查提示：${counts}。`;
+  }
+  if (result.unchanged > 0) {
+    return `复查提示已存在，未重复创建：${counts}。`;
+  }
+  if (result.skipped > 0) {
+    return `相关提示已处理，本次全部跳过：${counts}。`;
+  }
+  return `本次没有新建或更新的复查提示：${counts}。`;
+}
+
 /** 日期选择转接口时间窗：起始日含 00:00，截止日含 23:59:59（按浏览器本地时区）。 */
 function dateWindow(sinceDate: string, untilDate: string) {
   return {
@@ -431,6 +539,1113 @@ function readQaListState(): {
   };
 }
 
+/**
+ * 受影响历史工作面板：每个更新单各自持有状态，点击后才读取影响面；
+ * 失败只在本条目内提示并允许重试，不影响其它更新单、检索与问答。
+ * 复查提示独立加载、独立报错：具备法规维护权限且更新单待审/已应用、
+ * 存在精确受影响审查时可手动生成；提示动作留给工作台收件箱。
+ */
+function LawUpdateImpactPanel({
+  updateId,
+  canWrite,
+}: {
+  updateId: string;
+  canWrite: boolean;
+}) {
+  const panelId = useId();
+  const requestSeq = useRef(0);
+  const noticeSeq = useRef(0);
+  const generateSeq = useRef(0);
+  const generatingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const [expanded, setExpanded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [impact, setImpact] = useState<LawUpdateImpact | null>(null);
+  const [reviewOffset, setReviewOffset] = useState(0);
+  const [taskOffset, setTaskOffset] = useState(0);
+  const [possibleOffset, setPossibleOffset] = useState(0);
+  const reviewOffsetRef = useRef(0);
+  const taskOffsetRef = useRef(0);
+  const possibleOffsetRef = useRef(0);
+  // 复查提示：null 表示尚未加载成功（加载中/失败），空数组表示已加载且无提示
+  const [notices, setNotices] = useState<LawImpactNotice[] | null>(null);
+  const [noticeTotal, setNoticeTotal] = useState(0);
+  const [noticeOffset, setNoticeOffset] = useState(0);
+  const noticeOffsetRef = useRef(0);
+  const [noticesLoading, setNoticesLoading] = useState(false);
+  const [noticesError, setNoticesError] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState("");
+  const [generateMessage, setGenerateMessage] = useState("");
+
+  // 卸载或切换更新单后忽略在途响应，避免把旧结果写回当前条目
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestSeq.current += 1;
+      noticeSeq.current += 1;
+      generateSeq.current += 1;
+    };
+  }, []);
+
+  async function loadImpact(
+    targetReviewOffset: number,
+    targetTaskOffset: number,
+    targetPossibleOffset: number,
+  ) {
+    const seq = requestSeq.current + 1;
+    requestSeq.current = seq;
+    setLoading(true);
+    setError("");
+    setImpact(null);
+    try {
+      let rOffset = Math.max(0, targetReviewOffset);
+      let tOffset = Math.max(0, targetTaskOffset);
+      let pOffset = Math.max(0, targetPossibleOffset);
+      let data: LawUpdateImpact | null = null;
+      // 数据变化导致当前页变空时，自动回退到最后一个有数据的页（最多两次请求）
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await getLawUpdateImpact(updateId, {
+          reviewLimit: REVIEW_LIST_LIMIT,
+          reviewOffset: rOffset,
+          taskLimit: TASK_LIST_LIMIT,
+          taskOffset: tOffset,
+          possibleLimit: POSSIBLE_REVIEW_LIMIT,
+          possibleOffset: pOffset,
+          findingLimit: FINDINGS_PER_REVIEW_LIMIT,
+        });
+        if (requestSeq.current !== seq) return;
+        data = result;
+        let retry = false;
+        if (
+          result.reviews.length === 0 &&
+          result.summary.affected_review_count > 0 &&
+          rOffset > 0
+        ) {
+          const lastOffset = Math.max(
+            0,
+            Math.floor(
+              (result.summary.affected_review_count - 1) / REVIEW_LIST_LIMIT,
+            ) * REVIEW_LIST_LIMIT,
+          );
+          if (lastOffset !== rOffset) {
+            rOffset = lastOffset;
+            retry = true;
+          }
+        }
+        if (
+          result.tasks.length === 0 &&
+          result.summary.affected_task_count > 0 &&
+          tOffset > 0
+        ) {
+          const lastOffset = Math.max(
+            0,
+            Math.floor(
+              (result.summary.affected_task_count - 1) / TASK_LIST_LIMIT,
+            ) * TASK_LIST_LIMIT,
+          );
+          if (lastOffset !== tOffset) {
+            tOffset = lastOffset;
+            retry = true;
+          }
+        }
+        if (
+          result.possible_related.reviews.length === 0 &&
+          result.possible_related.review_count > 0 &&
+          pOffset > 0
+        ) {
+          const lastOffset = Math.max(
+            0,
+            Math.floor(
+              (result.possible_related.review_count - 1) / POSSIBLE_REVIEW_LIMIT,
+            ) * POSSIBLE_REVIEW_LIMIT,
+          );
+          if (lastOffset !== pOffset) {
+            pOffset = lastOffset;
+            retry = true;
+          }
+        }
+        if (!retry) break;
+      }
+      if (requestSeq.current !== seq || data === null) return;
+      const nextReviewOffset =
+        data.summary.affected_review_count === 0 ? 0 : rOffset;
+      const nextTaskOffset = data.summary.affected_task_count === 0 ? 0 : tOffset;
+      const nextPossibleOffset =
+        data.possible_related.review_count === 0 ? 0 : pOffset;
+      reviewOffsetRef.current = nextReviewOffset;
+      setReviewOffset(nextReviewOffset);
+      taskOffsetRef.current = nextTaskOffset;
+      setTaskOffset(nextTaskOffset);
+      possibleOffsetRef.current = nextPossibleOffset;
+      setPossibleOffset(nextPossibleOffset);
+      setImpact(data);
+    } catch (err) {
+      if (requestSeq.current === seq) {
+        setError(
+          err instanceof ApiError ? err.message : "读取受影响历史工作失败，请稍后重试",
+        );
+      }
+    } finally {
+      if (requestSeq.current === seq) setLoading(false);
+    }
+  }
+
+  // 提示列表与影响清单分开请求、分开报错：任一失败都不阻断另一块
+  async function loadNotices(targetOffset = 0) {
+    const seq = noticeSeq.current + 1;
+    noticeSeq.current = seq;
+    setNoticesLoading(true);
+    setNoticesError("");
+    setNotices(null);
+    setNoticeTotal(0);
+    try {
+      let requestOffset = Math.max(0, targetOffset);
+      let nextItems: LawImpactNotice[] = [];
+      let nextTotal = 0;
+      // 提示被撤回/页面变空时自动回退到最后一个有数据的页
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const data = await listLawImpactNotices({
+          updateId,
+          scope: "all",
+          limit: NOTICE_LIST_LIMIT,
+          offset: requestOffset,
+        });
+        if (noticeSeq.current !== seq) return;
+        nextItems = Array.isArray(data?.items) ? data.items : [];
+        nextTotal = typeof data?.total === "number" ? data.total : nextItems.length;
+        if (nextItems.length === 0 && nextTotal > 0 && requestOffset > 0) {
+          const lastOffset = Math.max(
+            0,
+            Math.floor((nextTotal - 1) / NOTICE_LIST_LIMIT) * NOTICE_LIST_LIMIT,
+          );
+          if (lastOffset !== requestOffset) {
+            requestOffset = lastOffset;
+            continue;
+          }
+        }
+        break;
+      }
+      const normalizedOffset = nextTotal === 0 ? 0 : requestOffset;
+      noticeOffsetRef.current = normalizedOffset;
+      setNoticeOffset(normalizedOffset);
+      setNotices(nextItems);
+      setNoticeTotal(nextTotal);
+    } catch (err) {
+      if (noticeSeq.current === seq) {
+        setNoticesError(
+          err instanceof ApiError ? err.message : "读取复查提示失败，请稍后重试",
+        );
+      }
+    } finally {
+      if (noticeSeq.current === seq) setNoticesLoading(false);
+    }
+  }
+
+  function toggleImpact() {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    setExpanded(true);
+    void loadImpact(0, 0, 0);
+    void loadNotices(0);
+  }
+
+  // 影响清单错误态重试：只重载影响清单，不打断已加载的提示；保持当前页
+  function refreshImpact() {
+    if (loading) return;
+    void loadImpact(
+      reviewOffsetRef.current,
+      taskOffsetRef.current,
+      possibleOffsetRef.current,
+    );
+  }
+
+  // 顶部“刷新”：影响清单与复查提示一起同步，各自独立报错；提示保持当前页
+  function refreshAll() {
+    if (loading) return;
+    void loadImpact(
+      reviewOffsetRef.current,
+      taskOffsetRef.current,
+      possibleOffsetRef.current,
+    );
+    void loadNotices(noticeOffsetRef.current);
+  }
+
+  function refreshNotices() {
+    if (noticesLoading) return;
+    void loadNotices(noticeOffsetRef.current);
+  }
+
+  const updateStatus = impact?.update_status ?? "";
+  const updateAllowsGenerate = updateStatus === "pending" || updateStatus === "applied";
+  const canGenerate =
+    canWrite &&
+    impact !== null &&
+    updateAllowsGenerate &&
+    impact.summary.affected_review_count > 0;
+
+  // 生成复查提示：成功后用返回的全部提示更新本地列表，并使更早发出的列表请求失效
+  async function generateNotices() {
+    if (generatingRef.current || !canGenerate) return;
+    generatingRef.current = true;
+    const seq = generateSeq.current + 1;
+    generateSeq.current = seq;
+    setGenerating(true);
+    setGenerateError("");
+    setGenerateMessage("");
+    try {
+      const result = await generateLawImpactNotices(updateId);
+      if (!mountedRef.current || generateSeq.current !== seq) return;
+      noticeSeq.current += 1;
+      // 生成接口返回该更新单全部提示：本地先展示第一页，超出部分用分页继续读取
+      noticeOffsetRef.current = 0;
+      setNoticeOffset(0);
+      setNotices(result.notices.slice(0, NOTICE_LIST_LIMIT));
+      setNoticeTotal(result.notices.length);
+      setNoticesLoading(false);
+      setNoticesError("");
+      setGenerateMessage(noticeGenerationFeedback(result));
+    } catch (err) {
+      if (!mountedRef.current || generateSeq.current !== seq) return;
+      setGenerateError(
+        err instanceof ApiError ? err.message : "生成复查提示失败，请稍后重试",
+      );
+    } finally {
+      if (generateSeq.current === seq) {
+        generatingRef.current = false;
+        if (mountedRef.current) setGenerating(false);
+      }
+    }
+  }
+
+  const changedArticles = impact?.summary.changed_articles ?? [];
+  const updateStatusLabel =
+    UPDATE_STATUS_LABELS[updateStatus] ?? (updateStatus || "未记录");
+  // canWrite 但没有可生成项目时给出准确原因；非 canWrite 不显示生成按钮
+  let generateHint = "";
+  if (canWrite && !canGenerate) {
+    if (impact === null) {
+      generateHint = error
+        ? "影响清单读取失败，暂不能生成复查提示；可先重试读取影响清单。"
+        : "待影响清单读取完成后可生成复查提示。";
+    } else if (!updateAllowsGenerate) {
+      generateHint = `更新单${updateStatusLabel}，不能再生成复查提示；已有提示保留可查看。`;
+    } else {
+      generateHint = "当前没有精确受影响项目，无需生成复查提示";
+    }
+  }
+
+  const noticeTotalPages = Math.max(1, Math.ceil(noticeTotal / NOTICE_LIST_LIMIT));
+  const noticePage = Math.min(
+    noticeTotalPages,
+    Math.floor(noticeOffset / NOTICE_LIST_LIMIT) + 1,
+  );
+  const noticeHasPrev = noticeOffset > 0;
+  const noticeHasNext =
+    notices !== null && noticeOffset + notices.length < noticeTotal;
+
+  const reviewTotalCount = impact?.summary.affected_review_count ?? 0;
+  const reviewTotalPages = Math.max(
+    1,
+    Math.ceil(reviewTotalCount / REVIEW_LIST_LIMIT),
+  );
+  const reviewPage = Math.min(
+    reviewTotalPages,
+    Math.floor(reviewOffset / REVIEW_LIST_LIMIT) + 1,
+  );
+  const reviewHasPrev = reviewOffset > 0;
+  const reviewHasNext =
+    impact !== null && reviewOffset + impact.reviews.length < reviewTotalCount;
+  const taskTotalCount = impact?.summary.affected_task_count ?? 0;
+  const taskTotalPages = Math.max(1, Math.ceil(taskTotalCount / TASK_LIST_LIMIT));
+  const taskPage = Math.min(
+    taskTotalPages,
+    Math.floor(taskOffset / TASK_LIST_LIMIT) + 1,
+  );
+  const taskHasPrev = taskOffset > 0;
+  const taskHasNext =
+    impact !== null && taskOffset + impact.tasks.length < taskTotalCount;
+
+  const possibleReviewCount = impact?.possible_related?.review_count ?? 0;
+  const possibleTotalPages = Math.max(
+    1,
+    Math.ceil(possibleReviewCount / POSSIBLE_REVIEW_LIMIT),
+  );
+  const possiblePage = Math.min(
+    possibleTotalPages,
+    Math.floor(possibleOffset / POSSIBLE_REVIEW_LIMIT) + 1,
+  );
+  const possibleHasPrev = possibleOffset > 0;
+  const possibleHasNext =
+    impact !== null &&
+    possibleOffset + impact.possible_related.reviews.length < possibleReviewCount;
+
+  return (
+    <div className="mt-2 min-w-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          type="button"
+          onClick={toggleImpact}
+          disabled={loading}
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          aria-busy={loading}
+          className="text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+        >
+          {loading ? "检查中…" : expanded ? "收起受影响历史工作" : "受影响历史工作"}
+        </button>
+        <span className="text-xs text-ink-muted">
+          影响清单只读 · 生成后形成租户内复查提示
+        </span>
+      </div>
+      {expanded ? (
+        <div
+          id={panelId}
+          role="region"
+          aria-label="受影响历史工作与复查提示"
+          aria-busy={loading}
+          className="mt-2 min-w-0 border border-line rounded-control bg-paper px-3 py-2.5 text-xs text-ink"
+        >
+          {loading ? (
+            <p role="status" className="leading-5 text-ink-muted">
+              正在读取受影响历史工作…
+            </p>
+          ) : null}
+          {error ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-danger pl-2 text-danger"
+            >
+              <span className="wrap-anywhere leading-5">读取受影响历史工作失败：{error}</span>
+              <button
+                type="button"
+                onClick={refreshImpact}
+                disabled={loading}
+                className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-xs text-ink hover:border-ink disabled:opacity-40"
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
+          {impact ? (
+            <div className="flex min-w-0 flex-col gap-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <p className="min-w-0 wrap-anywhere leading-5 text-ink-muted">
+                  <span className="font-mono text-ink">
+                    {impact.law_code || "未记录法规代号"}
+                  </span>
+                  {impact.law_name ? ` ${impact.law_name}` : ""}
+                  {" · 更新单状态："}
+                  {UPDATE_STATUS_LABELS[impact.update_status] ??
+                    (impact.update_status || "未记录")}
+                </p>
+                <button
+                  type="button"
+                  onClick={refreshAll}
+                  disabled={loading}
+                  className="shrink-0 text-xs text-ink underline underline-offset-4 hover:text-accent disabled:opacity-40"
+                >
+                  刷新
+                </button>
+              </div>
+
+              <div className="min-w-0 border border-line rounded-control bg-surface px-3 py-2">
+                <p className="font-mono text-ink">影响摘要</p>
+                <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 leading-5">
+                  <span>
+                    受影响审查：
+                    <span className="font-mono text-ink">
+                      {impact.summary.affected_review_count}
+                    </span>
+                  </span>
+                  <span>
+                    受影响结论：
+                    <span className="font-mono text-ink">
+                      {impact.summary.affected_finding_count}
+                    </span>
+                  </span>
+                  <span>
+                    整改任务：
+                    <span className="font-mono text-ink">
+                      {impact.summary.affected_task_count}
+                    </span>
+                    （未关闭{" "}
+                    <span className="font-mono text-ink">
+                      {impact.summary.active_task_count}
+                    </span>
+                    ）
+                  </span>
+                </div>
+                <p className="mt-1 wrap-anywhere leading-5 text-ink-muted">
+                  变更条文（{changedArticles.length}）：
+                  {changedArticles.length > 0 ? changedArticles.join("、") : "未记录"}
+                </p>
+                <p className="mt-1 leading-5 text-ink-muted">
+                  仅按已保存的引用快照精确匹配受影响历史审查与整改任务；旧记录若仅有法规/条号或规则映射线索，列在下方“可能相关”折叠区，不进入精确统计，也不会生成复查提示。本摘要按历史审查引用快照统计，与更新单“影响规则”的规则库口径不同，数量不一一对应。影响清单只读，不会修改审查或整改数据；复查提示需手动生成，仅记录提示状态。
+                </p>
+              </div>
+
+              <section aria-label="受影响审查" className="min-w-0">
+                <p className="text-ink-muted">
+                  受影响审查（{impact.summary.affected_review_count}）
+                </p>
+                {impact.reviews.length === 0 ? (
+                  <p className="mt-1 border-l-2 border-line pl-2 leading-5 text-ink-muted">
+                    未发现已保存引用快照的受影响审查或整改。
+                  </p>
+                ) : (
+                  <ul className="mt-1 flex flex-col gap-2">
+                    {impact.reviews.map((review) => (
+                      <li
+                        key={review.review_id}
+                        className="min-w-0 border-l-2 border-line pl-2"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-5">
+                          <Link
+                            href={`/reviews/${encodeURIComponent(review.review_id)}`}
+                            className="wrap-anywhere text-ink underline underline-offset-4 hover:text-accent"
+                          >
+                            {review.document_filename ||
+                              `审查 ${review.review_id.slice(0, 8)}`}
+                          </Link>
+                          <span className="text-ink-muted">
+                            {REVIEW_STATUS_LABELS[review.review_status] ??
+                              (review.review_status || "未记录状态")}
+                          </span>
+                          <span className="font-mono text-ink-muted">
+                            {formatTime(review.created_at)}
+                          </span>
+                        </div>
+                        {review.matched_findings.length === 0 ? (
+                          <p className="mt-1 leading-5 text-ink-muted">
+                            未记录命中的审查结论。
+                          </p>
+                        ) : (
+                          <ul className="mt-1 flex flex-col gap-1.5">
+                            {review.matched_findings.map((finding) => {
+                              const snapshotNote = snapshotStatusNote(finding.snapshot_status);
+                              const citedArticle =
+                                [finding.law, finding.article].filter(Boolean).join(" ") ||
+                                "未记录";
+                              return (
+                                <li
+                                  key={finding.finding_id}
+                                  className="min-w-0 border-l border-line pl-2"
+                                >
+                                  <p className="wrap-anywhere leading-5 text-ink">
+                                    <span className="font-mono">
+                                      {finding.rule_id || "未记录规则编号"}
+                                    </span>
+                                    {finding.rule_name ? ` ${finding.rule_name}` : ""}
+                                  </p>
+                                  <p className="wrap-anywhere leading-5 text-ink-muted">
+                                    {"严重度："}
+                                    <span
+                                      className={
+                                        SEVERITY_COLORS[finding.severity] ?? "text-ink-muted"
+                                      }
+                                    >
+                                      {SEVERITY_LABELS[finding.severity] ??
+                                        (finding.severity || "未标注")}
+                                    </span>
+                                    {" · 结论引用："}
+                                    {citedArticle}
+                                    {" · 快照条文："}
+                                    <span className="font-mono">
+                                      {finding.snapshot_article_no || "—"}
+                                    </span>
+                                    {" · 复核状态："}
+                                    <span
+                                      className={
+                                        FINDING_DECISION_COLORS[finding.decision_status] ??
+                                        "text-ink-muted"
+                                      }
+                                    >
+                                      {FINDING_DECISION_LABELS[finding.decision_status] ??
+                                        (finding.decision_status || "未标注")}
+                                    </span>
+                                  </p>
+                                  {finding.decision_note ? (
+                                    <p className="wrap-anywhere leading-5 text-ink-muted">
+                                      复核备注：{finding.decision_note}
+                                    </p>
+                                  ) : null}
+                                  {snapshotNote ? (
+                                    <p className="wrap-anywhere leading-5 text-warn">
+                                      快照说明：{snapshotNote}
+                                    </p>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                        {review.matched_finding_count > review.matched_findings.length ? (
+                          <p className="mt-1 wrap-anywhere leading-5 text-warn">
+                            共 {review.matched_finding_count} 条命中结论，仅显示前{" "}
+                            {review.matched_findings.length} 条（按严重度、规则编号排序）；其余请打开原审查查看。
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {impact.reviews.length > 0 && reviewTotalCount > REVIEW_LIST_LIMIT ? (
+                  <nav
+                    aria-label="受影响审查分页"
+                    aria-busy={loading}
+                    className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadImpact(
+                          Math.max(0, reviewOffset - REVIEW_LIST_LIMIT),
+                          taskOffsetRef.current,
+                          possibleOffsetRef.current,
+                        )
+                      }
+                      disabled={loading || !reviewHasPrev}
+                      className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      上一页
+                    </button>
+                    <span className="font-mono text-ink-muted">
+                      第 {reviewPage} / {reviewTotalPages} 页 · 共 {reviewTotalCount} 个审查
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadImpact(
+                          reviewOffset + REVIEW_LIST_LIMIT,
+                          taskOffsetRef.current,
+                          possibleOffsetRef.current,
+                        )
+                      }
+                      disabled={loading || !reviewHasNext}
+                      className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      下一页
+                    </button>
+                  </nav>
+                ) : null}
+              </section>
+
+              <section aria-label="受影响整改任务" className="min-w-0">
+                <p className="text-ink-muted">
+                  受影响整改任务（{impact.summary.affected_task_count}）
+                </p>
+                {impact.tasks.length === 0 ? (
+                  <p className="mt-1 border-l-2 border-line pl-2 leading-5 text-ink-muted">
+                    未发现受这些条文变更影响的整改任务。
+                  </p>
+                ) : (
+                  <ul className="mt-1 flex flex-col gap-1.5">
+                    {impact.tasks.map((task) => (
+                      <li
+                        key={task.task_id}
+                        className="min-w-0 border-l-2 border-line pl-2"
+                      >
+                        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-5">
+                          <Link
+                            href={`/remediation?task=${encodeURIComponent(task.task_id)}`}
+                            className="wrap-anywhere text-ink underline underline-offset-4 hover:text-accent"
+                          >
+                            {task.title || "未命名整改任务"}
+                          </Link>
+                          <span
+                            className={TASK_STATUS_COLORS[task.status] ?? "text-ink-muted"}
+                          >
+                            {TASK_STATUS_LABELS[task.status] ??
+                              (task.status || "未记录状态")}
+                          </span>
+                        </p>
+                        <p className="wrap-anywhere leading-5 text-ink-muted">
+                          责任人：{task.owner_email || "未指派"}
+                          {" · 到期日："}
+                          <span className="font-mono">{formatTime(task.due_at)}</span>
+                          {" · 规则："}
+                          <span className="font-mono">
+                            {task.rule_id || "未记录规则编号"}
+                          </span>
+                          {task.rule_name ? ` ${task.rule_name}` : ""}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {impact.tasks.length > 0 && taskTotalCount > TASK_LIST_LIMIT ? (
+                  <nav
+                    aria-label="受影响整改任务分页"
+                    aria-busy={loading}
+                    className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadImpact(
+                          reviewOffsetRef.current,
+                          Math.max(0, taskOffset - TASK_LIST_LIMIT),
+                          possibleOffsetRef.current,
+                        )
+                      }
+                      disabled={loading || !taskHasPrev}
+                      className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      上一页
+                    </button>
+                    <span className="font-mono text-ink-muted">
+                      第 {taskPage} / {taskTotalPages} 页 · 共 {taskTotalCount} 个任务
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadImpact(
+                          reviewOffsetRef.current,
+                          taskOffset + TASK_LIST_LIMIT,
+                          possibleOffsetRef.current,
+                        )
+                      }
+                      disabled={loading || !taskHasNext}
+                      className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      下一页
+                    </button>
+                  </nav>
+                ) : null}
+                <p className="mt-1 leading-5 text-ink-muted">
+                  点击任务标题可在{" "}
+                  <Link
+                    href="/remediation"
+                    className="text-ink underline underline-offset-4 hover:text-accent"
+                  >
+                    整改闭环
+                  </Link>{" "}
+                  打开对应任务；本面板只读，不修改任务。
+                </p>
+              </section>
+
+              {impact.possible_related ? (
+                <details className="min-w-0 border border-line rounded-control bg-surface px-3 py-2">
+                  <summary className="cursor-pointer select-none leading-5 text-ink">
+                    可能相关（仅线索，未核实）
+                    <span className="ml-1 font-mono text-ink-muted">
+                      {impact.possible_related.finding_count} 条结论 /{" "}
+                      {impact.possible_related.review_count} 个审查
+                    </span>
+                  </summary>
+                  <p className="mt-1 wrap-anywhere leading-5 text-ink-muted">
+                    {impact.possible_related.note}
+                  </p>
+                  {impact.possible_related.reviews.length === 0 ? (
+                    <p className="mt-1 border-l-2 border-line pl-2 leading-5 text-ink-muted">
+                      未发现无有效引用快照、但有法规/条号或规则映射线索的旧结论。
+                    </p>
+                  ) : (
+                    <ul className="mt-2 flex flex-col gap-2">
+                      {impact.possible_related.reviews.map((review) => (
+                        <li
+                          key={review.review_id}
+                          className="min-w-0 border-l-2 border-line pl-2"
+                        >
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-5">
+                            <Link
+                              href={`/reviews/${encodeURIComponent(review.review_id)}`}
+                              className="wrap-anywhere text-ink underline underline-offset-4 hover:text-accent"
+                            >
+                              {review.document_filename ||
+                                `审查 ${review.review_id.slice(0, 8)}`}
+                            </Link>
+                            <span className="text-ink-muted">
+                              {REVIEW_STATUS_LABELS[review.review_status] ??
+                                (review.review_status || "未记录状态")}
+                            </span>
+                            <span className="font-mono text-ink-muted">
+                              {formatTime(review.created_at)}
+                            </span>
+                          </div>
+                          <ul className="mt-1 flex flex-col gap-1.5">
+                            {review.candidates.map((candidate) => (
+                              <li
+                                key={candidate.finding_id}
+                                className="min-w-0 border-l border-line pl-2"
+                              >
+                                <p className="wrap-anywhere leading-5 text-ink">
+                                  <span className="font-mono">
+                                    {candidate.rule_id || "未记录规则编号"}
+                                  </span>
+                                  {candidate.rule_name ? ` ${candidate.rule_name}` : ""}
+                                </p>
+                                <p className="wrap-anywhere leading-5 text-ink-muted">
+                                  {"严重度："}
+                                  <span
+                                    className={
+                                      SEVERITY_COLORS[candidate.severity] ?? "text-ink-muted"
+                                    }
+                                  >
+                                    {SEVERITY_LABELS[candidate.severity] ??
+                                      (candidate.severity || "未标注")}
+                                  </span>
+                                  {" · 记录法规："}
+                                  {[candidate.law, candidate.article].filter(Boolean).join(" ") ||
+                                    "未记录"}
+                                  {" · 线索："}
+                                  {POSSIBLE_REASON_LABELS[candidate.match_reason] ??
+                                    (candidate.match_reason || "未标注")}
+                                  {" · 复核状态："}
+                                  <span
+                                    className={
+                                      FINDING_DECISION_COLORS[candidate.decision_status] ??
+                                      "text-ink-muted"
+                                    }
+                                  >
+                                    {FINDING_DECISION_LABELS[candidate.decision_status] ??
+                                      (candidate.decision_status || "未标注")}
+                                  </span>
+                                </p>
+                                <p className="wrap-anywhere leading-5 text-ink-muted">
+                                  {candidate.match_detail}
+                                </p>
+                                {candidate.decision_note ? (
+                                  <p className="wrap-anywhere leading-5 text-ink-muted">
+                                    复核备注：{candidate.decision_note}
+                                  </p>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {impact.possible_related.reviews.length > 0 &&
+                  possibleReviewCount > POSSIBLE_REVIEW_LIMIT ? (
+                    <nav
+                      aria-label="可能相关分页"
+                      aria-busy={loading}
+                      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 text-xs leading-5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void loadImpact(
+                            reviewOffsetRef.current,
+                            taskOffsetRef.current,
+                            Math.max(0, possibleOffset - POSSIBLE_REVIEW_LIMIT),
+                          )
+                        }
+                        disabled={loading || !possibleHasPrev}
+                        className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        上一页
+                      </button>
+                      <span className="font-mono text-ink-muted">
+                        第 {possiblePage} / {possibleTotalPages} 页 · 共 {possibleReviewCount}{" "}
+                        个审查（{impact.possible_related.finding_count} 条结论）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void loadImpact(
+                            reviewOffsetRef.current,
+                            taskOffsetRef.current,
+                            possibleOffset + POSSIBLE_REVIEW_LIMIT,
+                          )
+                        }
+                        disabled={loading || !possibleHasNext}
+                        className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        下一页
+                      </button>
+                    </nav>
+                  ) : null}
+                </details>
+              ) : null}
+
+              {impact.notes.length > 0 ? (
+                <section aria-label="说明与边界" className="min-w-0">
+                  <p className="text-ink-muted">说明与边界</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-5 text-ink-muted">
+                    {impact.notes.map((note, index) => (
+                      <li key={index} className="wrap-anywhere">
+                        {note}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+
+          <section
+            aria-label="复查提示"
+            aria-busy={noticesLoading || generating}
+            className="mt-2.5 min-w-0 border-t border-line pt-2.5"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <p className="text-ink-muted">
+                复查提示
+                {notices !== null
+                  ? `（本页 ${notices.length} 条${
+                      noticeTotal > notices.length ? ` · 共 ${noticeTotal} 条` : ""
+                    }）`
+                  : ""}
+              </p>
+              {notices !== null && noticeTotal > NOTICE_LIST_LIMIT ? (
+                <span className="font-mono text-ink-muted">
+                  第 {noticePage} / {noticeTotalPages} 页
+                </span>
+              ) : null}
+            </div>
+
+            {canWrite ? (
+              canGenerate ? (
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <button
+                    type="button"
+                    onClick={() => void generateNotices()}
+                    disabled={generating}
+                    aria-busy={generating}
+                    className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-xs text-ink hover:border-ink disabled:opacity-40"
+                  >
+                    {generating ? "生成中…" : "生成复查提示"}
+                  </button>
+                  <span className="wrap-anywhere text-ink-muted">
+                    按精确受影响审查生成或刷新提示；重复生成不会重复创建，已处理的提示不会重开。
+                  </span>
+                </div>
+              ) : generateHint ? (
+                <p className="mt-1 leading-5 text-ink-muted">{generateHint}</p>
+              ) : null
+            ) : (
+              <p className="mt-1 leading-5 text-ink-muted">
+                当前账号无生成权限，仅可查看已有复查提示；生成复查提示需具备法规维护权限。
+              </p>
+            )}
+
+            {generateMessage ? (
+              <p
+                role="status"
+                aria-live="polite"
+                className="mt-1.5 wrap-anywhere border-l-2 border-ok pl-2 leading-5 text-ok"
+              >
+                {generateMessage}
+              </p>
+            ) : null}
+            {generateError ? (
+              <div
+                role="alert"
+                className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-danger pl-2 text-danger"
+              >
+                <span className="wrap-anywhere leading-5">
+                  生成复查提示失败：{generateError}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void generateNotices()}
+                  disabled={generating || !canGenerate}
+                  className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-xs text-ink hover:border-ink disabled:opacity-40"
+                >
+                  重试
+                </button>
+              </div>
+            ) : null}
+
+            {noticesLoading ? (
+              <p role="status" className="mt-1.5 leading-5 text-ink-muted">
+                正在读取复查提示…
+              </p>
+            ) : null}
+            {noticesError ? (
+              <div
+                role="alert"
+                className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-danger pl-2 text-danger"
+              >
+                <span className="wrap-anywhere leading-5">
+                  读取复查提示失败：{noticesError}
+                </span>
+                <button
+                  type="button"
+                  onClick={refreshNotices}
+                  disabled={noticesLoading}
+                  className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-xs text-ink hover:border-ink disabled:opacity-40"
+                >
+                  重试
+                </button>
+              </div>
+            ) : null}
+
+            {notices !== null ? (
+              notices.length === 0 ? (
+                <p className="mt-1.5 border-l-2 border-line pl-2 leading-5 text-ink-muted">
+                  {canWrite
+                    ? "该更新单尚未生成复查提示。"
+                    : "该更新单暂无复查提示。"}
+                </p>
+              ) : (
+                <ul className="mt-1.5 flex flex-col gap-2">
+                  {notices.map((notice) => {
+                    const ruleText =
+                      notice.rule_summaries.length > 0
+                        ? notice.rule_summaries
+                            .map((rule) => {
+                              const name =
+                                rule.rule_name || rule.rule_id || "未记录规则";
+                              return rule.article ? `${name}（${rule.article}）` : name;
+                            })
+                            .join("；")
+                        : "未记录命中规则";
+                    const acted = Boolean(notice.acted_by || notice.acted_at);
+                    return (
+                      <li
+                        key={notice.id}
+                        className="min-w-0 border-l-2 border-line pl-2"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-5">
+                          <span
+                            className={`shrink-0 ${
+                              NOTICE_STATUS_COLORS[notice.status] ?? "text-ink-muted"
+                            }`}
+                          >
+                            {NOTICE_STATUS_LABELS[notice.status] ??
+                              (notice.status || "未记录状态")}
+                          </span>
+                          <span className="min-w-0 wrap-anywhere text-ink">
+                            <span className="font-mono">
+                              {notice.law_code || "未记录法规代号"}
+                            </span>
+                            {notice.law_name ? ` ${notice.law_name}` : ""}
+                          </span>
+                          <span className="font-mono text-ink-muted">
+                            {notice.previous_version || "未入库"} →{" "}
+                            {notice.corpus_version || "未记录版本"}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 wrap-anywhere leading-5">
+                          <span className="text-ink-muted">审查：</span>
+                          {notice.review_id ? (
+                            <Link
+                              href={`/reviews/${encodeURIComponent(notice.review_id)}`}
+                              className="text-ink underline underline-offset-4 hover:text-accent"
+                            >
+                              {notice.document_filename ||
+                                `审查 ${notice.review_id.slice(0, 8)}`}
+                            </Link>
+                          ) : (
+                            <span className="text-ink">
+                              {notice.document_filename || "未记录审查"}
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 wrap-anywhere leading-5 text-ink-muted">
+                          规则：{ruleText}
+                        </p>
+                        {notice.task_ids.length > 0 ? (
+                          <p className="mt-0.5 wrap-anywhere leading-5 text-ink-muted">
+                            关联整改任务：
+                            {notice.task_ids.map((taskId, index) => (
+                              <span key={taskId}>
+                                {index > 0 ? "、" : ""}
+                                <Link
+                                  href={`/remediation?task=${encodeURIComponent(taskId)}`}
+                                  className="font-mono text-ink underline underline-offset-4 hover:text-accent"
+                                >
+                                  任务 {taskId.slice(0, 8)}
+                                </Link>
+                              </span>
+                            ))}
+                          </p>
+                        ) : null}
+                        <p className="mt-0.5 wrap-anywhere leading-5 text-ink-muted">
+                          负责人：
+                          {notice.assignee_emails.length > 0
+                            ? notice.assignee_emails.join("、")
+                            : "未指定负责人"}
+                        </p>
+                        <p className="mt-0.5 wrap-anywhere leading-5 text-ink-muted">
+                          {acted ? (
+                            <>
+                              处理人：{notice.acted_by || "未记录"}
+                              {" · 处理时间："}
+                              <span className="font-mono">
+                                {formatTime(notice.acted_at)}
+                              </span>
+                            </>
+                          ) : (
+                            "处理：尚未处理"
+                          )}
+                        </p>
+                        {notice.remind_at ? (
+                          <p className="mt-0.5 wrap-anywhere leading-5 text-ink-muted">
+                            稍后提醒时间：
+                            <span className="font-mono">
+                              {formatTime(notice.remind_at)}
+                            </span>
+                          </p>
+                        ) : null}
+                        {notice.note && notice.note.trim() ? (
+                          <p className="mt-0.5 whitespace-pre-wrap wrap-anywhere leading-5 text-ink-muted">
+                            备注：{notice.note}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            ) : null}
+
+            {notices !== null && notices.length > 0 && noticeTotal > NOTICE_LIST_LIMIT ? (
+              <nav
+                aria-label="复查提示分页"
+                aria-busy={noticesLoading}
+                className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    void loadNotices(Math.max(0, noticeOffset - NOTICE_LIST_LIMIT))
+                  }
+                  disabled={noticesLoading || !noticeHasPrev}
+                  className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <span className="font-mono text-ink-muted">
+                  第 {noticePage} / {noticeTotalPages} 页 · 共 {noticeTotal} 条
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void loadNotices(noticeOffset + NOTICE_LIST_LIMIT)}
+                  disabled={noticesLoading || !noticeHasNext}
+                  className="shrink-0 border border-line rounded-control bg-surface px-2.5 py-1 text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </nav>
+            ) : null}
+
+            <p className="mt-1.5 leading-5 text-ink-muted">
+              复查提示的“安排复查 / 无需处理 / 稍后提醒”请在{" "}
+              <Link
+                href="/new"
+                className="text-ink underline underline-offset-4 hover:text-accent"
+              >
+                工作台
+              </Link>{" "}
+              的“法规变更复查提示”中处理；本页不提供动作按钮，也不会修改审查、结论或整改任务。
+            </p>
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function LawPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [laws, setLaws] = useState<LawCatalogItem[]>([]);
@@ -442,7 +1657,9 @@ export default function LawPage() {
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<LawAskResult | null>(null);
   // 多轮问答：首轮由后端生成会话编号，后续追问携带该编号；空串表示未开始会话
-  const [initialAskSession] = useState(() => readQaListState().session);
+  // 地址栏会话号只能在挂载后读取：若在首次渲染（含 SSR 水合）读取，
+  // 服务端拿不到 window，带 qaSession 的直达链接会出现水合不一致。
+  const [initialAskSession, setInitialAskSession] = useState("");
   const [askSessionId, setAskSessionId] = useState(initialAskSession);
   const [askTurns, setAskTurns] = useState<
     { question: string; result: LawAskResult }[]
@@ -535,10 +1752,17 @@ export default function LawPage() {
   const applyAskSession = useCallback((data: LawQaSession) => {
     const turns = data.items
       .filter((item) => Boolean(item.result?.status))
-      .map((item) => ({
-        question: item.question,
-        result: item.result,
-      }));
+      .map((item) => {
+        const result = item.result;
+        // 旧会话的 result.record_id 可能为空（保存后才赋值）；用记录 id 防御性回填，
+        // 其它字段原样保留，确保恢复历史会话后仍能读取问答引用快照。
+        const recordId =
+          typeof result.record_id === "string" ? result.record_id.trim() : "";
+        return {
+          question: item.question,
+          result: recordId ? result : { ...result, record_id: item.id },
+        };
+      });
     setAskSessionId(data.session_id);
     setAskTurns(turns);
     setAnswer(turns.length > 0 ? turns[turns.length - 1].result : null);
@@ -547,7 +1771,14 @@ export default function LawPage() {
 
   // 地址栏带会话编号时，挂载后恢复整段会话；编号失效则清空并提示
   useEffect(() => {
-    if (!initialAskSession) return;
+    if (!initialAskSession) {
+      const session = readQaListState().session;
+      if (session) {
+        setInitialAskSession(session);
+        setAskSessionId(session);
+      }
+      return;
+    }
     let active = true;
     setResumingSessionId(initialAskSession);
     void getLawQaSession(initialAskSession)
@@ -1717,6 +2948,11 @@ export default function LawPage() {
                     ) : null}
                   </div>
                 )}
+
+                <QaCitationSnapshotPanel
+                  key={(answer.record_id ?? "").trim() || "no-record"}
+                  recordId={answer.record_id ?? ""}
+                />
               </div>
             ) : null}
           </section>
@@ -2453,6 +3689,9 @@ export default function LawPage() {
                   <h3 className="text-xs text-ink-muted">最近更新单</h3>
                   <span className="font-mono text-xs text-ink-muted">{updates.length} 条</span>
                 </div>
+                <p className="mt-1.5 max-w-[78ch] text-xs leading-5 text-ink-muted">
+                  “影响规则”来自规则库的条文引用映射（按新增、变化、删除条文核对）；历史审查与整改的受影响情况、复查提示在对应更新单的“受影响历史工作”中按审查时引用快照匹配。两者口径不同、数量不一一对应。
+                </p>
                 {updates.length === 0 ? (
                   <p className="py-6 text-xs text-ink-muted">暂无更新单。</p>
                 ) : (
@@ -2543,6 +3782,9 @@ export default function LawPage() {
                               )
                             ) : null}
                           </div>
+                        ) : null}
+                        {item.diff.updated.length > 0 || item.diff.removed.length > 0 ? (
+                          <LawUpdateImpactPanel updateId={item.id} canWrite={canWrite} />
                         ) : null}
                         {item.note ? (
                           <p className="mt-1 text-xs leading-5 text-ink-muted">

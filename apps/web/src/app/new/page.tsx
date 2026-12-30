@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import LawImpactNoticeInbox from "@/components/LawImpactNoticeInbox";
+import WorkbenchContinuePanel from "@/components/WorkbenchContinuePanel";
 import { getUser } from "@/lib/api";
 import type { User } from "@/lib/types";
 
@@ -130,6 +132,10 @@ export default function WorkbenchPage() {
   return (
     <AppShell active="new">
       <h1 className="font-serif text-2xl text-ink">工作台</h1>
+
+      <WorkbenchContinuePanel />
+
+      <LawImpactNoticeInbox />
 
       <div className="mt-6 grid gap-4 @container">
         <Link

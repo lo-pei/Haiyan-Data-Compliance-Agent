@@ -115,7 +115,77 @@ export type KnowledgeAskResult = {
   citations: KnowledgeCitation[];
   retrieved_count: number;
   degraded_reason: string;
+  /** 每次成功问答自动保存到当前账号的问答记录 id；旧响应 / mock 可能不带。 */
+  record_id?: string;
 };
+
+/* ------------------------------ 问答历史与引用快照 ------------------------------ */
+
+/** 详情总体对比状态：全部引用一致 / 有变化或缺失 / 无引用可对比。 */
+export type KnowledgeQaComparisonStatus = "same" | "changed" | "no_citations";
+
+/** 单条引用快照与当前笔记的对比状态。 */
+export type KnowledgeQaCitationStatus = "same" | "changed" | "note_missing" | "base_missing";
+
+/** `changes` 键：正文 / 标题 / 目录 / 标题层级 / 原句未在当前笔记中逐字出现。 */
+export type KnowledgeQaCitationChange = "content" | "title" | "folder" | "heading" | "quote";
+
+/** 引用对应的当前笔记侧信息（由后端对比得出；缺失 / 不可用时 `available=false`）。 */
+export type KnowledgeQaCitationCurrent = {
+  available: boolean;
+  note_title: string;
+  folder: string;
+  note_sha256: string;
+  note_char_count: number;
+  quote_present: boolean | null;
+  message: string;
+};
+
+/**
+ * 保存的引用快照：`note_title/folder/heading/quote/note_sha256` 始终是问答时的值，
+ * 不会被当前笔记覆盖；`status/changes/current` 才是与当前笔记的对比结果。
+ */
+export type KnowledgeQaCitation = KnowledgeCitation & {
+  note_sha256: string;
+  note_char_count: number;
+  status: KnowledgeQaCitationStatus;
+  changes: KnowledgeQaCitationChange[];
+  current: KnowledgeQaCitationCurrent;
+};
+
+/** GET /knowledge/workspace/qa-records 的列表项（仅当前账号；created_at desc）。 */
+export type KnowledgeQaRecordSummary = {
+  id: string;
+  base_id: string;
+  base_name: string;
+  question: string;
+  status: "answered" | "insufficient";
+  engine: string;
+  model: string;
+  prompt_version: string;
+  degraded_reason: string;
+  retrieved_count: number;
+  top_k: number;
+  citation_count: number;
+  created_at: string;
+};
+
+/** GET /knowledge/workspace/qa-records/{record_id} 的详情：保存的问答 + 引用快照对比。 */
+export type KnowledgeQaRecordDetail = KnowledgeQaRecordSummary & {
+  answer: string;
+  citations: KnowledgeQaCitation[];
+  changed_count: number;
+  missing_count: number;
+  comparison_status: KnowledgeQaComparisonStatus;
+  comparison_message: string;
+};
+
+export type KnowledgeQaRecordList = {
+  items: KnowledgeQaRecordSummary[];
+  total: number;
+};
+
+export type KnowledgeQaDeleteResult = { deleted: boolean; record_id: string };
 
 export type KnowledgeMeta = {
   llm_configured: boolean;

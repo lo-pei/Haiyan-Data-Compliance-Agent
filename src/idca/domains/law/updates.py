@@ -19,6 +19,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law.service import normalize_corpus
+from idca.platform.audit import AuditContext
 from idca.platform.models import (
     LawArticle,
     LawCorpusRollbackApproval,
@@ -83,6 +84,10 @@ _CN_DIGITS = {
 _CN_UNITS = {"十": 10, "百": 100, "千": 1000}
 
 _ARTICLE_REF = re.compile(r"第([零〇一二两三四五六七八九十百千]+)条")
+# 条号后缀（之一/之二…）：与基本条是不同条文，匹配时不能混用（CR-20261230-023）
+_ARTICLE_WITH_SUFFIX = re.compile(
+    r"第([零〇一二两三四五六七八九十百千]+)条(?:之([零〇一二两三四五六七八九十]+))?"
+)
 _ARTICLE_RANGE = re.compile(
     r"第([零〇一二两三四五六七八九十百千]+)条\s*(?:至|到|—|－|-|~|～)\s*第?"
     r"([零〇一二两三四五六七八九十百千]+)条"
@@ -145,6 +150,27 @@ def referenced_numbers(article_text: str) -> set[int]:
         if value:
             numbers.add(value)
     return numbers
+
+
+def article_keys(article_text: str) -> set[tuple[int, int]]:
+    """把条号引用解析为 ``(条号, 后缀序号)`` 集合；基本条后缀为 0。
+
+    「第四十五条」→ ``{(45, 0)}``；「第四十五条之一」→ ``{(45, 1)}``；
+    顿号列举逐条解析；「第四十四条至第四十七条」只展开基本条 44~47。
+    基本条与「之一/之二」是不同条文：更新基本条不会命中后缀条引用，反之亦然。
+    """
+    keys: set[tuple[int, int]] = set()
+    for start, end in _ARTICLE_RANGE.findall(article_text):
+        first, last = chinese_number(start), chinese_number(end)
+        if first and last and first <= last and last - first <= 200:
+            keys.update((number, 0) for number in range(first, last + 1))
+    for number_text, suffix_text in _ARTICLE_WITH_SUFFIX.findall(article_text):
+        number = chinese_number(number_text)
+        if not number:
+            continue
+        suffix = chinese_number(suffix_text) if suffix_text else 0
+        keys.add((number, suffix))
+    return keys
 
 
 def _email(value: str) -> str:
@@ -400,7 +426,7 @@ def normalize_law_code(law_code: str | None) -> str:
     return (law_code or "").strip().upper()
 
 
-def _law_name_key(law_name: str | None) -> str:
+def law_name_key(law_name: str | None) -> str:
     """法规主体名称规范化：去空白、书名号与「中华人民共和国」前缀。"""
     value = re.sub(r"\s+", "", law_name or "")
     value = value.strip("《》")
@@ -411,17 +437,26 @@ def _law_name_key(law_name: str | None) -> str:
 
 def law_code_from_name(law_name: str | None) -> str:
     """法规主体名称 → 法规代码；无法识别时返回空串，由调用方列入待核对清单。"""
-    return _LAW_NAME_ALIASES.get(_law_name_key(law_name), "")
+    return _LAW_NAME_ALIASES.get(law_name_key(law_name), "")
 
 
-def _wanted_numbers(article_nos: list[str]) -> dict[int, str]:
-    """把条文号文本解析成 {条号数字: 原始文本}。"""
-    wanted: dict[int, str] = {}
+def _wanted_keys(article_nos: list[str]) -> dict[tuple[int, int], str]:
+    """把条文号文本解析成 {(条号, 后缀序号): 原始文本}；无法解析的条号跳过。"""
+    wanted: dict[tuple[int, int], str] = {}
     for article_no in article_nos or []:
-        value = article_number(article_no)
-        if value:
-            wanted[value] = article_no
+        for key in sorted(article_keys(article_no)):
+            wanted.setdefault(key, article_no)
     return wanted
+
+
+def _labels(keys: list[tuple[int, int]], wanted: dict[tuple[int, int], str]) -> list[str]:
+    """把命中的条号键还原为原始条号文本，保持顺序并去重。"""
+    labels: list[str] = []
+    for key in keys:
+        label = wanted[key]
+        if label not in labels:
+            labels.append(label)
+    return labels
 
 
 def _rule_law_refs(rule: Rule) -> tuple[list[dict], list[dict]]:
@@ -456,7 +491,7 @@ def _rule_law_refs(rule: Rule) -> tuple[list[dict], list[dict]]:
                 "law_code": code,
                 "law": law_name or RULE_LAW_NAMES.get(code) or rule.law,
                 "article": article or "",
-                "numbers": referenced_numbers(article or ""),
+                "keys": article_keys(article or ""),
             }
         )
     return resolved, unresolved
@@ -487,27 +522,29 @@ def _rules_with_refs(
 def _rule_hit(
     rule: Rule,
     law_code: str,
-    applied: list[tuple[dict, list[int]]],
-    numbers: list[int],
-    wanted: dict[int, str],
+    applied: list[tuple[dict, list[tuple[int, int]]]],
+    keys: list[tuple[int, int]],
+    wanted: dict[tuple[int, int], str],
 ) -> dict:
-    """构造一条命中结果；`applied` 是同一法规下命中的引用及条号数字。"""
+    """构造一条命中结果；`applied` 是同一法规下命中的引用及条号键。"""
     matched_references = [
         {
             "law_code": law_code,
             "law": ref["law"],
             "article": ref["article"],
-            "changed_articles": [wanted[value] for value in ref_numbers if value in numbers],
+            "changed_articles": _labels(
+                [value for value in ref_keys if value in keys], wanted
+            ),
         }
-        for ref, ref_numbers in applied
-        if any(value in numbers for value in ref_numbers)
+        for ref, ref_keys in applied
+        if any(value in keys for value in ref_keys)
     ]
     return {
         "rule_id": rule.id,
         "name": rule.name,
         "article": rule.article,
         "severity": rule.severity,
-        "changed_articles": [wanted[value] for value in numbers],
+        "changed_articles": _labels(keys, wanted),
         "law": rule.law,
         "law_code": law_code,
         "matched_references": matched_references,
@@ -522,7 +559,8 @@ def affected_rules_report(
 ) -> dict:
     """核对条文变更会波及哪些内置规则，并给出可区分的核对状态。
 
-    先按法规代码过滤规则引用，再对同一部法规的条号（含范围、顿号列举）求交集；
+    先按法规代码过滤规则引用，再对同一部法规的条号（含范围、顿号列举与
+    「之一/之二」后缀，基本条与后缀条视为不同条文）求交集；
     同一条规则引用多部法规时逐项分别匹配，同一部法规内的多条规则逐条返回，
     同条号的不同法规不会串到一起。
 
@@ -544,8 +582,8 @@ def affected_rules_report(
         mapped_codes.update(ref["law_code"] for ref in refs)
     mapped = bool(code) and code in mapped_codes
 
-    changed = _wanted_numbers(changed_nos)
-    removed = _wanted_numbers(removed_nos or [])
+    changed = _wanted_keys(changed_nos)
+    removed = _wanted_keys(removed_nos or [])
     report = {
         "law_code": code,
         "mapped": mapped,
@@ -564,22 +602,22 @@ def affected_rules_report(
     hits: list[dict] = []
     removed_hits: list[dict] = []
     for rule, refs in entries:
-        applied: list[tuple[dict, list[int]]] = []
+        applied: list[tuple[dict, list[tuple[int, int]]]] = []
         for ref in refs:
             if ref["law_code"] != code:
                 continue
-            matched_numbers = sorted(value for value in ref["numbers"] if value in combined)
-            if matched_numbers:
-                applied.append((ref, matched_numbers))
+            matched_keys = sorted(value for value in ref["keys"] if value in combined)
+            if matched_keys:
+                applied.append((ref, matched_keys))
         if not applied:
             continue
-        all_numbers = sorted({value for _, values in applied for value in values})
-        changed_numbers = [value for value in all_numbers if value in changed]
-        removed_numbers = [value for value in all_numbers if value in removed]
-        if changed_numbers:
-            hits.append(_rule_hit(rule, code, applied, changed_numbers, changed))
-        if removed_numbers:
-            removed_hits.append(_rule_hit(rule, code, applied, removed_numbers, removed))
+        all_keys = sorted({value for _, values in applied for value in values})
+        changed_keys = [value for value in all_keys if value in changed]
+        removed_keys = [value for value in all_keys if value in removed]
+        if changed_keys:
+            hits.append(_rule_hit(rule, code, applied, changed_keys, changed))
+        if removed_keys:
+            removed_hits.append(_rule_hit(rule, code, applied, removed_keys, removed))
     report["rules"] = hits
     report["status"] = RULE_IMPACT_MATCHED if hits else RULE_IMPACT_NO_MATCH
     report["removed_rules"] = removed_hits
@@ -612,19 +650,17 @@ def removed_rule_refs(diff: dict, law_code: str) -> list[dict]:
     return affected_rules_report(removed_nos, law_code)["rules"]
 
 
-def _qa_article_numbers(result: object) -> set[int]:
-    """从问答结果的 `retrieved` 与 `basis` 里取出条文号数字。"""
+def _qa_article_keys(result: object) -> set[tuple[int, int]]:
+    """从问答结果的 `retrieved` 与 `basis` 里取出条文键（条号 + 后缀）。"""
+    keys: set[tuple[int, int]] = set()
     if not isinstance(result, dict):
-        return set()
-    numbers: set[int] = set()
+        return keys
     for key in ("retrieved", "basis"):
         for entry in result.get(key) or []:
             if not isinstance(entry, dict):
                 continue
-            value = article_number(str(entry.get("article_no", "")))
-            if value:
-                numbers.add(value)
-    return numbers
+            keys.update(article_keys(str(entry.get("article_no", ""))))
+    return keys
 
 
 async def qa_reference_check(
@@ -639,11 +675,7 @@ async def qa_reference_check(
     不写进更新单，避免把其他租户的引用情况带出去。只扫描最近
     `QA_SCAN_LIMIT` 条已作答记录，超出时 `truncated` 为真。
     """
-    wanted = {
-        value: article_no
-        for article_no in removed_nos
-        if (value := article_number(article_no))
-    }
+    wanted = _wanted_keys(removed_nos)
     empty = {"article_nos": [], "qa_records": 0, "scanned": 0, "truncated": False}
     if not wanted or not tenant_id:
         return empty
@@ -662,14 +694,14 @@ async def qa_reference_check(
     truncated = len(rows) > QA_SCAN_LIMIT
     rows = rows[:QA_SCAN_LIMIT]
     hit_records = 0
-    hit_articles: set[int] = set()
+    hit_keys: set[tuple[int, int]] = set()
     for record in rows:
-        hits = _qa_article_numbers(record.result) & wanted.keys()
+        hits = _qa_article_keys(record.result) & wanted.keys()
         if hits:
             hit_records += 1
-            hit_articles.update(hits)
+            hit_keys.update(hits)
     return {
-        "article_nos": [wanted[value] for value in sorted(hit_articles)],
+        "article_nos": _labels(sorted(hit_keys), wanted),
         "qa_records": hit_records,
         "scanned": len(rows),
         "truncated": truncated,
@@ -870,6 +902,37 @@ async def rollback_approvals_map(
     return result
 
 
+async def _withdraw_notices_after_terminal(
+    session: AsyncSession,
+    item: LawCorpusUpdate,
+    *,
+    reason: str,
+    actor_email: str = "",
+    actor_id: str = "",
+    context: AuditContext | None = None,
+) -> None:
+    """更新单已提交为 discarded / rolled_back 后，跨租户撤回未处理提示并审计。
+
+    撤回原先只在 HTTP 路由的四处显式调用；下沉到服务层后，CLI / 后台直接调用
+    `discard_update`、`rollback_update`、`decide_approval` 等也会走同一逻辑。
+    `withdraw_update_notices` 只处理 open / snoozed 并逐租户写审计，重复调用
+    不会重复写审计。撤回失败直接向上抛出：与旧路由路径一样可见（此时更新单
+    终态已提交，提示保持未撤回，需重试或人工补偿），不静默吞掉。
+
+    函数内局部导入避免循环：impact_notices → impact → updates。
+    """
+    from idca.domains.law import impact_notices as notice_service
+
+    await notice_service.withdraw_update_notices(
+        session,
+        item,
+        actor_email=actor_email,
+        actor_id=actor_id,
+        reason=reason,
+        context=context,
+    )
+
+
 async def decide_approval(
     session: AsyncSession,
     item: LawCorpusUpdate,
@@ -877,8 +940,14 @@ async def decide_approval(
     action: str,
     actor_email: str,
     note: str = "",
+    actor_id: str = "",
+    context: AuditContext | None = None,
 ) -> LawCorpusUpdate:
-    """更新单会签：通过只记结论，驳回直接弃用（需重新提交新语料）。"""
+    """更新单会签：通过只记结论，驳回直接弃用（需重新提交新语料）。
+
+    驳回使更新单真正进入 discarded 时，由本函数在提交后撤回未处理提示；
+    `actor_id` / `context` 仅用于撤回审计，HTTP 路由传入请求上下文。
+    """
     if item.status != "pending":
         raise ValueError(f"更新单状态为 {item.status}，不能会签")
     approvers = normalize_approvers(item.approvers)
@@ -904,6 +973,17 @@ async def decide_approval(
         item.note = f"{item.note}\n{reason}".strip()
     await session.commit()
     await session.refresh(item)
+    if action == "reject":
+        from idca.domains.law.impact_notices import REASON_APPROVAL_REJECTED
+
+        await _withdraw_notices_after_terminal(
+            session,
+            item,
+            reason=REASON_APPROVAL_REJECTED,
+            actor_email=actor_email,
+            actor_id=actor_id,
+            context=context,
+        )
     return item
 
 
@@ -1056,15 +1136,30 @@ async def _ensure_rollback_ready(session: AsyncSession, item: LawCorpusUpdate) -
 
 
 async def request_rollback(
-    session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
+    session: AsyncSession,
+    item: LawCorpusUpdate,
+    *,
+    actor_email: str = "",
+    actor_id: str = "",
+    context: AuditContext | None = None,
 ) -> tuple[dict[str, int | str], bool]:
     """发起回滚：未配置会签人时立即执行；配置了会签人则登记申请，达到阈值后自动执行。
 
     返回（回滚结果, 是否已执行）；进入会签时结果为空、`rollback_requested_at` 非空。
+    立即执行时由 `rollback_update` 统一撤回未处理提示；仅进入会签不撤回。
     """
     approvers = normalize_approvers(item.approvers)
     if not approvers:
-        result = await rollback_update(session, item, actor_email=actor_email)
+        from idca.domains.law.impact_notices import REASON_ROLLED_BACK
+
+        result = await rollback_update(
+            session,
+            item,
+            actor_email=actor_email,
+            actor_id=actor_id,
+            context=context,
+            reason=REASON_ROLLED_BACK,
+        )
         return result, True
     if item.rollback_requested_at is not None:
         raise ValueError("该更新单已有回滚申请待会签，不能重复申请")
@@ -1104,11 +1199,15 @@ async def decide_rollback(
     action: str,
     actor_email: str,
     note: str = "",
+    actor_id: str = "",
+    context: AuditContext | None = None,
 ) -> tuple[LawCorpusUpdate, dict[str, int | str] | None]:
     """回滚会签：通过累计到阈值即自动执行回滚；任一驳回取消本次回滚申请。
 
     达到阈值时先重新校验回滚前置条件（如期间是否有更晚的更新单应用），
     校验失败则本次通过不落库，申请保持待定。
+    真正执行回滚时由 `rollback_update` 统一撤回未处理提示（原因 countersign_rolled_back），
+    普通通过未达阈值、驳回取消申请均不撤回。
     """
     if item.status != "applied":
         raise ValueError(f"更新单状态为 {item.status}，不能回滚会签")
@@ -1153,9 +1252,18 @@ async def decide_rollback(
         await session.refresh(item)
         return item, None
 
-    result = await rollback_update(session, item, actor_email=actor_email)
+    from idca.domains.law.impact_notices import REASON_COUNTERSIGN_ROLLED_BACK
+
+    # 与回滚状态在同一事务提交，避免撤回失败时残留待会签申请；撤回由 rollback_update 统一执行
     item.rollback_requested_at = None
-    await session.commit()
+    result = await rollback_update(
+        session,
+        item,
+        actor_email=actor_email,
+        actor_id=actor_id,
+        context=context,
+        reason=REASON_COUNTERSIGN_ROLLED_BACK,
+    )
     await session.refresh(item)
     return item, result
 
@@ -1175,12 +1283,20 @@ async def cancel_rollback(
 
 
 async def rollback_update(
-    session: AsyncSession, item: LawCorpusUpdate, *, actor_email: str = ""
+    session: AsyncSession,
+    item: LawCorpusUpdate,
+    *,
+    actor_email: str = "",
+    actor_id: str = "",
+    context: AuditContext | None = None,
+    reason: str = "",
 ) -> dict[str, int | str]:
     """把已应用的更新单立即回滚到应用前的条文快照。
 
     只允许回滚最近一次应用的更新单：若之后又有更新单生效，直接拒绝，
     避免把后续修订覆盖掉。配置了会签人的更新单应经 `request_rollback` 发起。
+    回滚提交后由本函数统一撤回未处理提示；`reason` 默认 rolled_back，
+    回滚会签执行时由 `decide_rollback` 传入 countersign_rolled_back。
     """
     snapshot = await _ensure_rollback_ready(session, item)
     articles = snapshot.get("articles") or []
@@ -1231,6 +1347,16 @@ async def rollback_update(
     item.rolled_back_at = datetime.now(UTC)
     await session.commit()
     await session.refresh(item)
+    from idca.domains.law.impact_notices import REASON_ROLLED_BACK
+
+    await _withdraw_notices_after_terminal(
+        session,
+        item,
+        reason=reason or REASON_ROLLED_BACK,
+        actor_email=actor_email,
+        actor_id=actor_id,
+        context=context,
+    )
     return {
         "restored": len(restored_nos),
         "deleted": deleted,
@@ -1239,9 +1365,19 @@ async def rollback_update(
 
 
 async def discard_update(
-    session: AsyncSession, item: LawCorpusUpdate, *, note: str = ""
+    session: AsyncSession,
+    item: LawCorpusUpdate,
+    *,
+    note: str = "",
+    actor_email: str = "",
+    actor_id: str = "",
+    context: AuditContext | None = None,
 ) -> LawCorpusUpdate:
-    """弃用待审更新单；语料本身不动，只留弃用原因。"""
+    """弃用待审更新单；语料本身不动，只留弃用原因。
+
+    提交弃用后由本函数撤回该更新单所有租户的未处理提示；`actor_email` /
+    `actor_id` / `context` 仅用于撤回审计（脚本等无 HTTP 调用保持默认）。
+    """
     if item.status != "pending":
         raise ValueError(f"更新单状态为 {item.status}，不能弃用")
     item.status = "discarded"
@@ -1249,4 +1385,14 @@ async def discard_update(
         item.note = f"{item.note}\n{note}".strip()
     await session.commit()
     await session.refresh(item)
+    from idca.domains.law.impact_notices import REASON_DISCARDED
+
+    await _withdraw_notices_after_terminal(
+        session,
+        item,
+        reason=REASON_DISCARDED,
+        actor_email=actor_email,
+        actor_id=actor_id,
+        context=context,
+    )
     return item

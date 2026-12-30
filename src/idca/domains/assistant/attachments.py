@@ -122,7 +122,7 @@ def format_hit_reference(hit: Mapping[str, Any]) -> str:
     segment_index = int(hit.get("segment_index") or 0)
     quote = str(hit.get("quote") or "")
     return (
-        f"· 文件《{filename}》（版本 {version}）第 {segment_index} 段（0 开始）"
+        f"· 文件《{filename}》（版本 {version}）第 {segment_index + 1} 段"
         f" · 标题：{heading}：{quote}"
     )
 

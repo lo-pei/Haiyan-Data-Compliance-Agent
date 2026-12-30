@@ -12,6 +12,8 @@ import {
 
 import KnowledgeGraphView from "@/components/knowledge/KnowledgeGraph";
 import KnowledgeMarkdown from "@/components/knowledge/KnowledgeMarkdown";
+import KnowledgeQaHistoryPanel from "@/components/KnowledgeQaHistoryPanel";
+import KnowledgeQaSnapshotPanel from "@/components/KnowledgeQaSnapshotPanel";
 import { ApiError, fetchMe, getUser } from "@/lib/api";
 import { isCaseLibraryBaseName, isLawLibraryBaseName } from "@/lib/knowledgeModules";
 import {
@@ -47,6 +49,7 @@ import {
   type KnowledgeNoteDetail,
   type KnowledgeNoteInput,
   type KnowledgeNoteSummary,
+  type KnowledgeQaRecordSummary,
   type KnowledgeSearchResult,
 } from "@/lib/knowledge";
 import {
@@ -54,11 +57,13 @@ import {
   createWorkspaceBase,
   createWorkspaceNote,
   deleteWorkspaceBase,
+  deleteWorkspaceQaRecord,
   deleteWorkspaceNote,
   getWorkspaceNote,
   importWorkspaceNotes,
   listWorkspaceBases,
   listWorkspaceNotes,
+  listWorkspaceQaRecords,
   pullWorkspaceBase,
   searchWorkspaceNotes,
   syncWorkspaceBase,
@@ -803,6 +808,18 @@ function AskPanel({
   const [result, setResult] = useState<KnowledgeAskResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // 问答历史与引用快照（独立于上方问答表单：加载/错误/重试只影响本区域）。
+  const [currentRecordId, setCurrentRecordId] = useState("");
+  const [records, setRecords] = useState<KnowledgeQaRecordSummary[]>([]);
+  const [recordsTotal, setRecordsTotal] = useState(0);
+  const [recordsLoading, setRecordsLoading] = useState(true);
+  const [recordsError, setRecordsError] = useState("");
+  const [recordsVersion, setRecordsVersion] = useState(0);
+  const [selectedRecordId, setSelectedRecordId] = useState("");
+  const [deletedNoticeId, setDeletedNoticeId] = useState("");
+  const recordsSeqRef = useRef(0);
+  // 本面板生命周期内已删除的记录 id：避免在途的列表响应把已删除记录重新带回。
+  const deletedRecordIdsRef = useRef<Set<string>>(new Set());
 
   const suggestions = useMemo(() => {
     const items: string[] = [];
@@ -812,6 +829,37 @@ function AskPanel({
     if (notes[1]) items.push(`《${notes[1].title}》主要讲了什么？`);
     return items.slice(0, 3);
   }, [notes]);
+
+  // 最近问答：按当前知识库加载最近 20 条。AskPanel 以 base.id 为 key（切换知识库会重新挂载），
+  // 重新打开问答 tab 也会重新挂载，因此不会保留上一个知识库的历史 / 选择 / 详情。
+  useEffect(() => {
+    let cancelled = false;
+    const seq = recordsSeqRef.current + 1;
+    recordsSeqRef.current = seq;
+    setRecordsLoading(true);
+    setRecordsError("");
+    void listWorkspaceQaRecords({ baseId: base.id, limit: 20 })
+      .then((data) => {
+        if (cancelled || recordsSeqRef.current !== seq) return;
+        const all = Array.isArray(data.items) ? data.items : [];
+        const visible = all.filter((item) => item && !deletedRecordIdsRef.current.has(item.id));
+        const removed = all.length - visible.length;
+        const total =
+          typeof data.total === "number" && Number.isFinite(data.total) ? data.total : all.length;
+        setRecords(visible);
+        setRecordsTotal(Math.max(visible.length, total - removed));
+        setRecordsLoading(false);
+      })
+      .catch((cause) => {
+        if (cancelled || recordsSeqRef.current !== seq) return;
+        setRecordsError(errorText(cause));
+        setRecordsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      if (recordsSeqRef.current === seq) recordsSeqRef.current += 1;
+    };
+  }, [base.id, recordsVersion]);
 
   async function submit() {
     const text = question.trim();
@@ -826,9 +874,42 @@ function AskPanel({
     setLoading(true);
     setError("");
     setResult(null);
+    setCurrentRecordId("");
     try {
       const data = await askWorkspaceBase(base.id, text, 5);
       setResult(data);
+      // 每次成功问答都会保存为账号内问答记录：自动选中它，并刷新最近问答与快照。
+      const recordId = typeof data.record_id === "string" ? data.record_id.trim() : "";
+      if (recordId) {
+        deletedRecordIdsRef.current.delete(recordId);
+        // 先乐观插入，让新记录立即出现在最近问答中；随后由列表请求结果校准（时间 / 引用数等）。
+        const optimistic: KnowledgeQaRecordSummary = {
+          id: recordId,
+          base_id: base.id,
+          base_name: base.name,
+          question:
+            typeof data.question === "string" && data.question.trim() ? data.question : text,
+          status: data.status,
+          engine: data.engine,
+          model: data.model,
+          prompt_version: data.prompt_version,
+          degraded_reason: data.degraded_reason,
+          retrieved_count:
+            typeof data.retrieved_count === "number" && Number.isFinite(data.retrieved_count)
+              ? data.retrieved_count
+              : 0,
+          top_k: 5,
+          citation_count: Array.isArray(data.citations) ? data.citations.length : 0,
+          created_at: new Date().toISOString(),
+        };
+        setRecords((previous) => [optimistic, ...previous.filter((item) => item.id !== recordId)]);
+        setRecordsTotal((previous) => previous + 1);
+        setRecordsError("");
+        setCurrentRecordId(recordId);
+        setSelectedRecordId(recordId);
+        setDeletedNoticeId("");
+        setRecordsVersion((value) => value + 1);
+      }
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -840,6 +921,28 @@ function AskPanel({
     if (!result) return;
     const citation = result.citations.find((item) => item.index === index);
     if (citation) onOpenNote(citation.note_id, citationHeading(citation.heading));
+  }
+
+  function selectQaRecord(recordId: string) {
+    setSelectedRecordId(recordId);
+    setDeletedNoticeId("");
+  }
+
+  // 删除问答记录（只删记录及其引用快照，不改原始笔记）；失败时向上抛出，由列表行 / 快照面板局部提示。
+  async function removeQaRecord(recordId: string): Promise<void> {
+    const wasSelected = selectedRecordId === recordId;
+    const wasCurrent = currentRecordId === recordId;
+    await deleteWorkspaceQaRecord(recordId);
+    deletedRecordIdsRef.current.add(recordId);
+    setRecords((previous) => previous.filter((item) => item.id !== recordId));
+    setRecordsTotal((previous) => Math.max(0, previous - 1));
+    if (wasSelected) {
+      setSelectedRecordId((previous) => (previous === recordId ? "" : previous));
+      setDeletedNoticeId(recordId);
+    }
+    if (wasCurrent) {
+      setCurrentRecordId((previous) => (previous === recordId ? "" : previous));
+    }
   }
 
   const emptyBank = !notesLoading && !notesError && notes.length === 0;
@@ -941,6 +1044,7 @@ function AskPanel({
                   onClick={() => {
                     setResult(null);
                     setError("");
+                    setCurrentRecordId("");
                   }}
                   className="inline-flex h-10 items-center rounded-control border border-line px-3 text-xs text-ink transition-colors duration-150 hover:border-ink"
                 >
@@ -1065,6 +1169,52 @@ function AskPanel({
           ) : null}
         </>
       )}
+
+      <div className="mt-5 border-t border-line pt-4" data-testid="ask-history-area">
+        <KnowledgeQaHistoryPanel
+          items={records}
+          total={recordsTotal}
+          loading={recordsLoading}
+          error={recordsError}
+          selectedId={selectedRecordId}
+          currentId={result ? currentRecordId : ""}
+          onSelect={selectQaRecord}
+          onRetry={() => setRecordsVersion((value) => value + 1)}
+          onDelete={removeQaRecord}
+        />
+
+        {selectedRecordId ? (
+          <KnowledgeQaSnapshotPanel
+            key={`${base.id}:${selectedRecordId}`}
+            recordId={selectedRecordId}
+            baseId={base.id}
+            onDelete={removeQaRecord}
+          />
+        ) : deletedNoticeId ? (
+          <section
+            role="status"
+            aria-label="问答引用快照"
+            data-testid="qa-snapshot-deleted"
+            className="mt-4 min-w-0 rounded-control border border-line bg-paper px-3 py-3 sm:px-4"
+          >
+            <h3 className="text-sm font-normal text-ink">问答引用快照</h3>
+            <p className="mt-1 wrap-anywhere text-xs leading-6 text-ink-muted">
+              这条问答记录已删除，不再显示其回答与引用快照。删除记录不会删除原始笔记。
+            </p>
+          </section>
+        ) : records.length > 0 ? (
+          <section
+            aria-label="问答引用快照"
+            data-testid="qa-snapshot-placeholder"
+            className="mt-4 min-w-0 rounded-control border border-dashed border-line bg-paper/60 px-3 py-3 sm:px-4"
+          >
+            <h3 className="text-sm font-normal text-ink">问答引用快照</h3>
+            <p className="mt-1 wrap-anywhere text-xs leading-6 text-ink-muted">
+              从「最近问答」中选择一条记录，查看保存的问题、回答、引用快照与当前笔记的对比。
+            </p>
+          </section>
+        ) : null}
+      </div>
     </section>
   );
 }

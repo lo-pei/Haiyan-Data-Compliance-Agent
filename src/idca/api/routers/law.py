@@ -1,10 +1,19 @@
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Query, Request, Response
 
-from idca.api.deps import LawReadUser, LawWriteUser, SessionDep, audit_context
+from idca.api.deps import (
+    CurrentUser,
+    LawImpactNoticeActionUser,
+    LawImpactNoticeGenerateUser,
+    LawImpactReadUser,
+    LawReadUser,
+    LawWriteUser,
+    SessionDep,
+    audit_context,
+)
 from idca.api.schemas import (
     ApiResponse,
     LawArticlePage,
@@ -21,6 +30,11 @@ from idca.api.schemas import (
     LawCorpusUpdateCreate,
     LawCorpusUpdatePage,
     LawCorpusUpdateRead,
+    LawImpactNoticeActionRequest,
+    LawImpactNoticeGenerateRead,
+    LawImpactNoticeListRead,
+    LawImpactNoticeRead,
+    LawQaCitationSnapshotRead,
     LawQaFeedbackRequest,
     LawQaFeedbackStatsRead,
     LawQaRecordDetail,
@@ -40,8 +54,11 @@ from idca.api.schemas import (
     LawSourcePage,
     LawSourceRead,
     LawSourceUpdate,
+    LawUpdateImpactRead,
 )
-from idca.domains.law import qa_history, service
+from idca.domains.law import impact as impact_service
+from idca.domains.law import impact_notices as notice_service
+from idca.domains.law import qa_citations, qa_history, service
 from idca.domains.law import updates as update_service
 from idca.domains.law import watch as watch_service
 from idca.domains.settings.service import SettingsService
@@ -63,6 +80,32 @@ def _as_utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _can_read_impact_notices(user) -> bool:
+    """列表读取权限：超级管理员或同时具备法规/审查/整改读权限。
+
+    缺任一权限时由接口返回 200 空列表（不 403、不泄露是否存在），与
+    ``LawImpactReadUser`` 的三权限交集口径一致。
+    """
+    if user.is_superuser:
+        return True
+    granted = {perm for role in user.roles for perm in role.permissions or []}
+    return {"law:read", "review:read", "workflow:read"} <= granted
+
+
+def _qa_record_detail(item) -> LawQaRecordDetail:
+    """问答记录详情的序列化：result.record_id 为空时补当前记录 id。
+
+    记录落库时可能尚未拿到 id（先保存再赋 record_id），导致库里的 result.record_id
+    为空；这里只在响应里补齐，不覆盖已有非空值，也不改动数据库。
+    """
+    data = LawQaRecordDetail.model_validate(item)
+    result = dict(data.result or {})
+    if not str(result.get("record_id") or "").strip():
+        result["record_id"] = data.id
+    data.result = result
+    return data
 
 
 async def _update_read(
@@ -394,7 +437,7 @@ async def get_qa_session(
     return ApiResponse(
         data=LawQaSessionRead(
             session_id=session_id,
-            items=[LawQaRecordDetail.model_validate(item) for item in items],
+            items=[_qa_record_detail(item) for item in items],
             total=len(items),
         ),
         trace_id=getattr(request.state, "trace_id", ""),
@@ -582,7 +625,28 @@ async def get_qa_record(
     if item is None:
         raise NotFoundError("问答记录不存在")
     return ApiResponse(
-        data=LawQaRecordDetail.model_validate(item),
+        data=_qa_record_detail(item),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/qa-records/{record_id}/citations",
+    response_model=ApiResponse[LawQaCitationSnapshotRead],
+)
+async def get_qa_record_citations(
+    request: Request, session: SessionDep, user: LawReadUser, record_id: str
+) -> ApiResponse[LawQaCitationSnapshotRead]:
+    """问答时条文快照与现行语料对比，并核验 basis 引文原句。
+
+    只读接口：按租户取问答记录，不回写快照、不写审计。
+    """
+    item = await qa_history.get_record(session, user.tenant_id, record_id)
+    if item is None:
+        raise NotFoundError("问答记录不存在")
+    data = await qa_citations.citation_snapshot(session, item, record_id=record_id)
+    return ApiResponse(
+        data=LawQaCitationSnapshotRead(**data),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
@@ -762,6 +826,217 @@ async def get_corpus_update(
     )
 
 
+@router.get(
+    "/updates/{update_id}/impact", response_model=ApiResponse[LawUpdateImpactRead]
+)
+async def get_corpus_update_impact(
+    request: Request,
+    session: SessionDep,
+    user: LawImpactReadUser,
+    update_id: str,
+    review_limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    review_offset: Annotated[int, Query(ge=0)] = 0,
+    task_limit: Annotated[int | None, Query(ge=1, le=500)] = None,
+    task_offset: Annotated[int, Query(ge=0)] = 0,
+    possible_limit: Annotated[int | None, Query(ge=1, le=50)] = None,
+    possible_offset: Annotated[int, Query(ge=0)] = 0,
+    finding_limit: Annotated[int | None, Query(ge=1, le=500)] = None,
+) -> ApiResponse[LawUpdateImpactRead]:
+    """更新单对当前租户历史审查/整改任务的只读精确影响清单。
+
+    只按已保存的 citation_snapshot 条文引用匹配（updated + removed，不含 added），
+    不发通知、不建待办、不改任何业务数据、不写审计。``reviews`` / ``tasks`` 与
+    「可能相关」折叠区均支持分页（``review_limit/review_offset``、``task_limit/
+    task_offset``、``possible_limit/possible_offset``，默认 50/200/20）；每审查
+    ``matched_findings`` 最多 ``finding_limit``（默认 100）条并以
+    ``matched_finding_count`` 返回全量。``summary`` 与 ``possible_related`` 计数
+    始终为全量；不传 limit 时读模块常量。
+    """
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    data = await impact_service.build_impact(
+        session,
+        item,
+        user.tenant_id,
+        max_reviews=(
+            review_limit
+            if review_limit is not None
+            else impact_service.IMPACT_REVIEW_LIST_LIMIT
+        ),
+        max_tasks=(
+            task_limit if task_limit is not None else impact_service.IMPACT_TASK_LIST_LIMIT
+        ),
+        review_offset=review_offset,
+        task_offset=task_offset,
+        possible_offset=possible_offset,
+        possible_limit=(
+            possible_limit
+            if possible_limit is not None
+            else impact_service.POSSIBLE_RELATED_REVIEW_LIMIT
+        ),
+        max_findings_per_review=(
+            finding_limit
+            if finding_limit is not None
+            else impact_service.IMPACT_FINDINGS_PER_REVIEW_LIMIT
+        ),
+    )
+    return ApiResponse(
+        data=LawUpdateImpactRead(**data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/updates/{update_id}/impact-notices",
+    response_model=ApiResponse[LawImpactNoticeGenerateRead],
+)
+async def generate_corpus_update_impact_notices(
+    request: Request,
+    session: SessionDep,
+    user: LawImpactNoticeGenerateUser,
+    update_id: str,
+) -> ApiResponse[LawImpactNoticeGenerateRead]:
+    """按更新单为当前租户生成/刷新精确复查提示（同一更新单 + 审查合并去重）。
+
+    复用影响清单的精确匹配结果：每个受影响审查一条提示；open / snoozed 仅在
+    派生字段变化时刷新，review_scheduled / no_action / withdrawn 不重开。
+    已弃用或已回滚的更新单返回 409，不再生成。
+    """
+    item = await update_service.get_update(session, update_id)
+    if item is None:
+        raise NotFoundError("语料更新单不存在")
+    if item.status in notice_service.WITHDRAWN_UPDATE_STATUSES:
+        raise notice_service.ImpactNoticeConflictError(
+            "更新单已弃用或已回滚，不能再生成复查提示"
+        )
+    result = await notice_service.generate_notices(
+        session, item, tenant_id=user.tenant_id, actor_email=user.email
+    )
+    # 仅在本租户确有新建/刷新时写审计；全为 unchanged/skipped 不写
+    if result["created"] + result["refreshed"] > 0:
+        await record_audit(
+            session,
+            event=notice_service.EVENT_GENERATED,
+            context=audit_context(request),
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={
+                "update_id": result["update_id"],
+                "law_code": result["law_code"],
+                "created": result["created"],
+                "refreshed": result["refreshed"],
+                "unchanged": result["unchanged"],
+                "skipped": result["skipped"],
+            },
+        )
+    rows = await notice_service.list_update_notices(
+        session, user.tenant_id, result["update_id"]
+    )
+    payloads = await notice_service.serialize_notices(session, rows)
+    return ApiResponse(
+        data=LawImpactNoticeGenerateRead(
+            update_id=result["update_id"],
+            created=result["created"],
+            refreshed=result["refreshed"],
+            unchanged=result["unchanged"],
+            skipped=result["skipped"],
+            notices=[LawImpactNoticeRead.model_validate(payload) for payload in payloads],
+        ),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/impact-notices",
+    response_model=ApiResponse[LawImpactNoticeListRead],
+)
+async def list_law_impact_notices(
+    request: Request,
+    session: SessionDep,
+    user: CurrentUser,
+    update_id: str = "",
+    scope: Literal["active", "all"] = "active",
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[LawImpactNoticeListRead]:
+    """当前租户的复查提示列表。
+
+    仅当超级管理员或同时具备 law:read + review:read + workflow:read 时返回数据，
+    否则 200 空列表（不 403、不泄露）；始终按当前租户过滤。scope=active 只返回
+    待处理（open）与已到提醒时间（或未设提醒时间）的 snoozed；scope=all 返回全部。
+    """
+    trace_id = getattr(request.state, "trace_id", "")
+    if not _can_read_impact_notices(user):
+        return ApiResponse(
+            data=LawImpactNoticeListRead(items=[], total=0),
+            trace_id=trace_id,
+        )
+    target_update = update_id.strip()
+    if target_update:
+        target = await update_service.get_update(session, target_update)
+        if target is None:
+            raise NotFoundError("语料更新单不存在")
+    rows, total = await notice_service.list_notices(
+        session,
+        user.tenant_id,
+        update_id=target_update,
+        scope=scope,
+        limit=limit,
+        offset=offset,
+    )
+    payloads = await notice_service.serialize_notices(session, rows)
+    return ApiResponse(
+        data=LawImpactNoticeListRead(
+            items=[LawImpactNoticeRead.model_validate(item) for item in payloads],
+            total=total,
+        ),
+        trace_id=trace_id,
+    )
+
+
+@router.post(
+    "/impact-notices/{notice_id}/action",
+    response_model=ApiResponse[LawImpactNoticeRead],
+)
+async def act_law_impact_notice(
+    request: Request,
+    session: SessionDep,
+    user: LawImpactNoticeActionUser,
+    notice_id: str,
+    payload: LawImpactNoticeActionRequest,
+) -> ApiResponse[LawImpactNoticeRead]:
+    """负责人对复查提示做一次性动作：安排复查 / 无需处理（需说明）/ 稍后提醒。
+
+    只更新提示行自身的 status/note/acted_by/acted_at/remind_at，不改更新单、
+    审查、finding 或整改任务；审计只记元数据与 note 长度，不记原文。
+    """
+    notice = await notice_service.act_on_notice(
+        session,
+        tenant_id=user.tenant_id,
+        notice_id=notice_id,
+        action=payload.action,
+        note=payload.note,
+        remind_at=payload.remind_at,
+        actor_email=user.email,
+    )
+    await record_audit(
+        session,
+        event=notice_service.EVENT_ACTION,
+        context=audit_context(request),
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        actor_email=user.email,
+        detail=notice_service.action_audit_detail(notice, payload.action),
+    )
+    data = await notice_service.read_notice_payload(session, notice)
+    return ApiResponse(
+        data=LawImpactNoticeRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
 @router.post("/updates/{update_id}/apply", response_model=ApiResponse[LawCorpusApplyRead])
 async def apply_corpus_update(
     request: Request, session: SessionDep, user: LawWriteUser, update_id: str
@@ -817,11 +1092,14 @@ async def approve_corpus_update(
             action=payload.action,
             actor_email=user.email,
             note=payload.note,
+            actor_id=user.id,
+            context=audit_context(request),
         )
     except update_service.NotUpdateApproverError as exc:
         raise ForbiddenError(str(exc)) from exc
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    # 会签驳回使更新单真正变为 discarded 时，服务层已统一撤回未处理提示并写逐租户审计
     await record_audit(
         session,
         event=(
@@ -859,10 +1137,15 @@ async def rollback_corpus_update(
         raise NotFoundError("语料更新单不存在")
     try:
         result, executed = await update_service.request_rollback(
-            session, item, actor_email=user.email
+            session,
+            item,
+            actor_email=user.email,
+            actor_id=user.id,
+            context=audit_context(request),
         )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    # 直接回滚真正执行成功（rolled_back）时服务层已统一撤回未处理提示；进入会签不撤
     await record_audit(
         session,
         event=(
@@ -915,11 +1198,15 @@ async def approve_corpus_rollback(
             action=payload.action,
             actor_email=user.email,
             note=payload.note,
+            actor_id=user.id,
+            context=audit_context(request),
         )
     except update_service.NotUpdateApproverError as exc:
         raise ForbiddenError(str(exc)) from exc
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    # 回滚会签达到阈值并真正执行回滚（result 非空）时服务层已统一撤回未处理提示；
+    # 普通通过未达阈值、驳回取消申请均不撤
     await record_audit(
         session,
         event=(
@@ -1006,9 +1293,17 @@ async def discard_corpus_update(
     if item is None:
         raise NotFoundError("语料更新单不存在")
     try:
-        item = await update_service.discard_update(session, item, note=payload.note)
+        item = await update_service.discard_update(
+            session,
+            item,
+            note=payload.note,
+            actor_email=user.email,
+            actor_id=user.id,
+            context=audit_context(request),
+        )
     except ValueError as exc:
         raise InvalidPayloadError(str(exc)) from exc
+    # 弃用待审更新单时，服务层已统一跨租户撤回未处理提示并写逐租户审计
     await record_audit(
         session,
         event="law_corpus_update_discarded",

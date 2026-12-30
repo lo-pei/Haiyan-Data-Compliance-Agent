@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import AppShell from "@/components/AppShell";
+import ReportSnapshotPanel from "@/components/ReportSnapshotPanel";
 import {
   ApiError,
   createFindingRemediation,
@@ -2232,6 +2233,14 @@ export default function ReviewPage() {
         </section>
         </>
       )}
+      {!loading && review ? (
+        <ReportSnapshotPanel
+          key={reviewId}
+          reviewId={reviewId}
+          template={template}
+          canFreeze={completed}
+        />
+      ) : null}
     </AppShell>
   );
 }

@@ -8,7 +8,14 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from idca.api.deps import SessionDep, WorkflowReadUser, WorkflowWriteUser, audit_context
+from idca.api.deps import (
+    RevisionCheckReadUser,
+    RevisionCheckWriteUser,
+    SessionDep,
+    WorkflowReadUser,
+    WorkflowWriteUser,
+    audit_context,
+)
 from idca.api.schemas import (
     ApiResponse,
     AttachmentUsageRead,
@@ -26,9 +33,15 @@ from idca.api.schemas import (
     RemediationStatsRead,
     RemediationTransition,
     RemediationUpdate,
+    RevisionCheckConfirm,
+    RevisionCheckCreate,
+    RevisionCheckPage,
+    RevisionCheckRead,
+    RevisionDispositionUpdate,
 )
 from idca.domains.compliance import remediation as service
 from idca.domains.compliance import remediation_notify
+from idca.domains.reviews.revision_checks import RevisionCheckService
 from idca.domains.settings.service import SettingsService
 from idca.platform.audit import record_audit
 from idca.platform.config import get_settings
@@ -853,4 +866,246 @@ async def reject_reopen_request(
     """驳回重开申请：任务保持已关闭，驳回理由必填。"""
     return await _reopen_decision(
         request, session, user, request_id, payload, approve=False
+    )
+
+
+@router.post(
+    "/tasks/{task_id}/revision-checks",
+    response_model=ApiResponse[RevisionCheckRead],
+    status_code=201,
+)
+async def create_revision_check(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckWriteUser,
+    task_id: str,
+    payload: RevisionCheckCreate,
+) -> ApiResponse[RevisionCheckRead]:
+    """关联修订稿的新审查并输出逐项比对线索。
+
+    仅登记关联，不执行规则、不创建审查、不改写整改任务或原复核结论；
+    同一任务对同一新审查重复提交幂等返回已有记录（仍为 201，不重复落行）。
+    """
+    checker = RevisionCheckService(session)
+    check, created = await checker.create(
+        tenant_id=user.tenant_id,
+        task_id=task_id,
+        new_review_id=payload.new_review_id,
+        created_by=user.email,
+    )
+    if created:
+        # 只记关联 id，不写文档名/证据/意见等正文内容
+        await record_audit(
+            session,
+            event="revision_check_created",
+            context=audit_context(request),
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            actor_email=user.email,
+            detail={
+                "task_id": check.task_id,
+                "original_review_id": check.original_review_id,
+                "new_review_id": check.new_review_id,
+                "revision_check_id": check.id,
+            },
+        )
+    data = await checker.read(user.tenant_id, check)
+    return ApiResponse(
+        data=RevisionCheckRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/tasks/{task_id}/revision-checks",
+    response_model=ApiResponse[RevisionCheckPage],
+)
+async def list_revision_checks(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckReadUser,
+    task_id: str,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> ApiResponse[RevisionCheckPage]:
+    """某整改任务的修订稿复查记录，新→旧；状态按新审查实时状态派生。"""
+    checker = RevisionCheckService(session)
+    checks, total = await checker.list_checks(
+        user.tenant_id, task_id, limit=limit
+    )
+    items = [
+        RevisionCheckRead.model_validate(await checker.read(user.tenant_id, check))
+        for check in checks
+    ]
+    return ApiResponse(
+        data=RevisionCheckPage(items=items, total=total),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.get(
+    "/revision-checks/{check_id}",
+    response_model=ApiResponse[RevisionCheckRead],
+)
+async def get_revision_check(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckReadUser,
+    check_id: str,
+) -> ApiResponse[RevisionCheckRead]:
+    """单条修订稿复查记录；不存在或跨租户统一 404。"""
+    checker = RevisionCheckService(session)
+    check = await checker.get(user.tenant_id, check_id)
+    data = await checker.read(user.tenant_id, check)
+    return ApiResponse(
+        data=RevisionCheckRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/revision-checks/{check_id}/confirm",
+    response_model=ApiResponse[RevisionCheckRead],
+)
+async def confirm_revision_check(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckWriteUser,
+    check_id: str,
+    payload: RevisionCheckConfirm,
+) -> ApiResponse[RevisionCheckRead]:
+    """人工确认一条修订稿复查：仅 ready 且未确认过可确认一次。
+
+    确认只写入复查行自身的确认字段，不改整改任务状态、验收字段、原 finding
+    决策/意见或新审查；审计只记元数据，不记录确认意见正文。
+    """
+    tenant_id = user.tenant_id
+    actor_id = user.id
+    actor_email = user.email
+    checker = RevisionCheckService(session)
+    check = await checker.confirm(
+        tenant_id=tenant_id,
+        check_id=check_id,
+        decision=payload.decision,
+        note=payload.note,
+        confirmed_by=actor_email,
+    )
+    # 只记关联 id 与结论元数据，绝不写 note 正文
+    await record_audit(
+        session,
+        event="revision_check_confirmed",
+        context=audit_context(request),
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_email=actor_email,
+        detail={
+            "revision_check_id": check.id,
+            "task_id": check.task_id,
+            "original_review_id": check.original_review_id,
+            "new_review_id": check.new_review_id,
+            "decision": check.confirmed_decision,
+        },
+    )
+    data = await checker.read(tenant_id, check)
+    return ApiResponse(
+        data=RevisionCheckRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.put(
+    "/revision-checks/{check_id}/dispositions/{finding_id}",
+    response_model=ApiResponse[RevisionCheckRead],
+)
+async def set_revision_disposition(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckWriteUser,
+    check_id: str,
+    finding_id: str,
+    payload: RevisionDispositionUpdate,
+) -> ApiResponse[RevisionCheckRead]:
+    """新增或更新一条旧问题的逐项人工处置（upsert）。
+
+    仅 ready 且未整单确认时可写；只写处置表，不改整单确认、任务、finding 或
+    审查；审计只记元数据（是否有说明、说明字数），绝不记录说明原文。
+    """
+    tenant_id = user.tenant_id
+    actor_id = user.id
+    actor_email = user.email
+    checker = RevisionCheckService(session)
+    check, created = await checker.set_disposition(
+        tenant_id=tenant_id,
+        check_id=check_id,
+        finding_id=finding_id,
+        decision=payload.decision,
+        note=payload.note,
+        decided_by=actor_email,
+    )
+    note_text = (payload.note or "").strip()
+    await record_audit(
+        session,
+        event="revision_finding_disposition_saved",
+        context=audit_context(request),
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_email=actor_email,
+        detail={
+            "revision_check_id": check.id,
+            "finding_id": finding_id,
+            "decision": payload.decision,
+            "has_note": bool(note_text),
+            "note_chars": len(note_text),
+            "created": created,
+        },
+    )
+    data = await checker.read(tenant_id, check)
+    return ApiResponse(
+        data=RevisionCheckRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.delete(
+    "/revision-checks/{check_id}/dispositions/{finding_id}",
+    response_model=ApiResponse[RevisionCheckRead],
+)
+async def delete_revision_disposition(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckWriteUser,
+    check_id: str,
+    finding_id: str,
+) -> ApiResponse[RevisionCheckRead]:
+    """清除一条逐项人工处置；本就不存在时幂等成功且不写审计。
+
+    与保存相同的前置校验：仅 ready 且未整单确认时可清；删除只写审计元数据
+    （原结论），不记录说明原文。
+    """
+    tenant_id = user.tenant_id
+    actor_id = user.id
+    actor_email = user.email
+    checker = RevisionCheckService(session)
+    check, removed, previous_decision = await checker.delete_disposition(
+        tenant_id=tenant_id,
+        check_id=check_id,
+        finding_id=finding_id,
+    )
+    if removed:
+        await record_audit(
+            session,
+            event="revision_finding_disposition_removed",
+            context=audit_context(request),
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            actor_email=actor_email,
+            detail={
+                "revision_check_id": check.id,
+                "finding_id": finding_id,
+                "previous_decision": previous_decision,
+            },
+        )
+    data = await checker.read(tenant_id, check)
+    return ApiResponse(
+        data=RevisionCheckRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
     )

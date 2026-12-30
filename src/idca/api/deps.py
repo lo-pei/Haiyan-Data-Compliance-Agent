@@ -74,6 +74,28 @@ SettingsReadUser = Annotated[User, Depends(require("settings:read"))]
 SettingsWriteUser = Annotated[User, Depends(require("settings:write"))]
 WorkflowReadUser = Annotated[User, Depends(require("workflow:read"))]
 WorkflowWriteUser = Annotated[User, Depends(require("workflow:write"))]
+# 修订稿复查跨越审查与整改两个领域：写需 review:write + workflow:write，
+# 读需 review:read + workflow:read（require 要求同时具备全部权限码）
+RevisionCheckReadUser = Annotated[
+    User, Depends(require("review:read", "workflow:read"))
+]
+RevisionCheckWriteUser = Annotated[
+    User, Depends(require("review:write", "workflow:write"))
+]
+# 法规更新影响清单跨越法规、审查与整改三个领域：读取需同时具备
+# law:read + review:read + workflow:read（require 要求同时具备全部权限码）
+LawImpactReadUser = Annotated[
+    User, Depends(require("law:read", "review:read", "workflow:read"))
+]
+# 法规更新复查提示：生成需法规写 + 审查/整改读 + 整改写；负责人动作需
+# 法规/审查读 + 整改写（require 要求同时具备全部权限码）
+LawImpactNoticeGenerateUser = Annotated[
+    User,
+    Depends(require("law:write", "review:read", "workflow:read", "workflow:write")),
+]
+LawImpactNoticeActionUser = Annotated[
+    User, Depends(require("law:read", "review:read", "workflow:write"))
+]
 ApiKeyManageUser = Annotated[User, Depends(require("apikey:manage"))]
 UserManageUser = Annotated[User, Depends(require("admin:user"))]
 

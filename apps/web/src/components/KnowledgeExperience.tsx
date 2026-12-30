@@ -124,6 +124,9 @@ function rememberKnowledgeView(view: KnowledgeView): void {
 export default function KnowledgeExperience() {
   // 首屏先渲染 home 以匹配服务端输出；挂载后立即按 hash / 上次离开的子页恢复，避免 hydration 不一致。
   const [view, setView] = useState<KnowledgeView>("home");
+  // hash / 上次视图恢复完成前不启动 home 的 bases 加载与法规预取，避免直达 /knowledge#law 时
+  // 与 LawLibraryView 各自请求一次 /bases。
+  const [viewRestored, setViewRestored] = useState(false);
   const [bases, setBases] = useState<LocalBaseRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -149,6 +152,7 @@ export default function KnowledgeExperience() {
       rememberKnowledgeView(next);
     };
     syncFromHash();
+    setViewRestored(true);
     window.addEventListener("hashchange", syncFromHash);
     window.addEventListener("popstate", onPopState);
     return () => {
@@ -158,7 +162,8 @@ export default function KnowledgeExperience() {
   }, []);
 
   useEffect(() => {
-    if (view !== "home") return;
+    // 等 hash / 保存视图恢复完成后再加载首页数据；恢复结果为 law 等子页时由子视图自行加载。
+    if (!viewRestored || view !== "home") return;
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -180,7 +185,7 @@ export default function KnowledgeExperience() {
     return () => {
       cancelled = true;
     };
-  }, [view, refreshKey]);
+  }, [view, refreshKey, viewRestored]);
 
   function navigate(next: KnowledgeView) {
     setView(next);

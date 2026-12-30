@@ -75,8 +75,11 @@ async def test_export_tasks_as_excel(client, tokens, session):
     """Excel 导出：与 CSV 同表头、可解析，筛选生效，审计记录格式。"""
     from openpyxl import load_workbook
 
+    export_scope = "excel-export-scope"
     created = await client.post(
-        TASK_PATH, json=_payload(title="Excel-甲"), headers=auth_header(tokens["reviewer"])
+        TASK_PATH,
+        json=_payload(title="Excel-甲", source_id=export_scope),
+        headers=auth_header(tokens["reviewer"]),
     )
     assert created.status_code == 201, created.text
 
@@ -95,13 +98,22 @@ async def test_export_tasks_as_excel(client, tokens, session):
     titles = [row[1] for row in sheet.iter_rows(min_row=2, values_only=True)]
     assert "Excel-甲" in titles
 
-    # 筛选与 CSV 同口径：closed 下无任务，只剩表头
+    # 用本用例唯一的 source_id 限定筛选范围：共享测试库中其它用例可能留下已关闭任务。
+    # closed 下本范围无任务，只剩表头；open 下只有本用例的一条。
     empty = await client.get(
-        f"{TASK_PATH}/export?format=xlsx&status=closed",
+        f"{TASK_PATH}/export?format=xlsx&status=closed&source_id={export_scope}",
         headers=auth_header(tokens["reviewer"]),
     )
     assert empty.status_code == 200
     assert load_workbook(io.BytesIO(empty.content)).active.max_row == 1
+    opened = await client.get(
+        f"{TASK_PATH}/export?format=xlsx&status=open&source_id={export_scope}",
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert opened.status_code == 200
+    opened_sheet = load_workbook(io.BytesIO(opened.content)).active
+    assert opened_sheet.max_row == 2
+    assert list(opened_sheet.iter_rows(min_row=2, values_only=True))[0][1] == "Excel-甲"
 
     rows, total = await list_audit_logs(
         session, TENANT_A, event="remediation_tasks_exported", limit=5
@@ -493,4 +505,3 @@ async def test_reminder_and_escalation_are_idempotent(client, tokens, session):
     stats = await client.get(f"{TASK_PATH}/stats", headers=auth_header(tokens["reviewer"]))
     assert stats.json()["data"]["escalated"] >= 1
     assert stats.json()["data"]["due_soon"] >= 1
-

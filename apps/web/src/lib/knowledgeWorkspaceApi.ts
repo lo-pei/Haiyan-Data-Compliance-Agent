@@ -11,6 +11,9 @@ import type {
   KnowledgeNoteDetail,
   KnowledgeNoteInput,
   KnowledgeNoteSummary,
+  KnowledgeQaDeleteResult,
+  KnowledgeQaRecordDetail,
+  KnowledgeQaRecordList,
   KnowledgeSearchResult,
 } from "@/lib/knowledge";
 
@@ -256,6 +259,7 @@ export async function searchWorkspaceNotes(
  * POST /knowledge/workspace/bases/{id}/ask：本机检索 + 原文摘录，不调用云端模型。
  * 固定 engine="local-extractive"、prompt_version="local-rag-v1"、model=""；
  * 无命中返回 status="insufficient"、citations=[]。
+ * 每次成功问答都会自动保存到当前账号并返回 `record_id`（旧响应 / mock 可能没有）。
  */
 export async function askWorkspaceBase(
   baseId: string,
@@ -266,6 +270,46 @@ export async function askWorkspaceBase(
     method: "POST",
     body: JSON.stringify({ question, top_k: topK }),
   });
+}
+
+/**
+ * GET /knowledge/workspace/qa-records：当前账号的问答历史（created_at desc，仅本人）。
+ * 可选 `base_id` 过滤某个分知识库；`limit` 1..50（默认 20），`offset` 默认 0。
+ */
+export async function listWorkspaceQaRecords(params?: {
+  baseId?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<KnowledgeQaRecordList> {
+  const search = new URLSearchParams();
+  if (params?.baseId) search.set("base_id", params.baseId);
+  if (params?.limit !== undefined) search.set("limit", String(params.limit));
+  if (params?.offset !== undefined) search.set("offset", String(params.offset));
+  const query = search.toString();
+  return apiRequest<KnowledgeQaRecordList>(`${WORKSPACE}/qa-records${query ? `?${query}` : ""}`);
+}
+
+/**
+ * GET /knowledge/workspace/qa-records/{record_id}：保存的问答、引用快照与当前笔记的对比。
+ * 仅本人可读；不存在或非本人返回 404。
+ */
+export async function getWorkspaceQaRecord(recordId: string): Promise<KnowledgeQaRecordDetail> {
+  return apiRequest<KnowledgeQaRecordDetail>(
+    `${WORKSPACE}/qa-records/${encodeURIComponent(recordId)}`,
+  );
+}
+
+/**
+ * DELETE /knowledge/workspace/qa-records/{record_id}：硬删除本人的问答记录。
+ * 只删除问答记录（含引用快照），不会修改 / 删除任何原始笔记。
+ */
+export async function deleteWorkspaceQaRecord(
+  recordId: string,
+): Promise<KnowledgeQaDeleteResult> {
+  return apiRequest<KnowledgeQaDeleteResult>(
+    `${WORKSPACE}/qa-records/${encodeURIComponent(recordId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export type LawHistoryEvent = {

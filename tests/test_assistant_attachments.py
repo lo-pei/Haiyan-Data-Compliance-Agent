@@ -754,7 +754,7 @@ async def test_attached_run_forces_local_even_when_llm_enabled(
         assert docs["a"].sha256[:8] in body
         assert docs["b"].sha256[:8] in body
         assert "蓝鲸出海" in body and "赤兔留痕" in body
-        assert "第 0 段（0 开始）" in body
+        assert "第 1 段" in body
         assert "标题：第一条 总则" in body
         assert "相关度筛选：已启用" in body
         assert result["tool_calls"] == [

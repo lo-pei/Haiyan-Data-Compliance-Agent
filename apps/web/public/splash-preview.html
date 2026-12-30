@@ -8,13 +8,48 @@
 </style>
 </head>
 <body>
-  <iframe id="splash" src="splash-wave.html" title=""></iframe>
+  <iframe id="splash" src="splash-wave.html" title="开机动画预览"></iframe>
   <script>
-    // 个性化预览循环演示完整 5s 开机动画。
-    setInterval(function () {
+    // 个性化预览循环演示完整 5s 开机动画；离开页面、标签隐藏或减少动态时停掉定时器。
+    (function () {
       var frame = document.getElementById("splash");
-      frame.src = "splash-wave.html?t=" + Date.now();
-    }, 5300);
+      var timer = null;
+      var reducedQuery = window.matchMedia
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+
+      function stop() {
+        if (timer !== null) {
+          window.clearInterval(timer);
+          timer = null;
+        }
+      }
+
+      function sync() {
+        var reduced = Boolean(reducedQuery && reducedQuery.matches);
+        if (reduced || document.hidden) {
+          stop();
+          return;
+        }
+        if (timer === null) {
+          timer = window.setInterval(function () {
+            frame.src = "splash-wave.html?t=" + Date.now();
+          }, 5300);
+        }
+      }
+
+      document.addEventListener("visibilitychange", sync);
+      window.addEventListener("pagehide", stop);
+      window.addEventListener("beforeunload", stop);
+      if (reducedQuery) {
+        if (reducedQuery.addEventListener) {
+          reducedQuery.addEventListener("change", sync);
+        } else if (reducedQuery.addListener) {
+          reducedQuery.addListener(sync);
+        }
+      }
+      sync();
+    })();
   </script>
 </body>
 </html>

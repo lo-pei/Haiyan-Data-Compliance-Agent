@@ -1,0 +1,132 @@
+{
+  "schema": "idca-data-manifest/1",
+  "generated_at": "2026-12-30T16:46:25Z",
+  "version": "0.407.3",
+  "migration_head": "0099_revision_finding_dispositions",
+  "rules": {
+    "yaml_files": 11,
+    "obligation_domains": 11,
+    "rules": 45,
+    "categories": 9,
+    "core_laws": 4,
+    "rule_set_versions": [
+      "2026.12.24"
+    ],
+    "categories_list": [
+      "个人权利",
+      "共享与委托",
+      "告知与同意",
+      "安全与留存",
+      "平台治理",
+      "敏感个人信息",
+      "数据跨境",
+      "未成年人保护",
+      "自动化决策"
+    ],
+    "core_law_keys": [
+      "CSL",
+      "DSL",
+      "NDSR",
+      "PIPL"
+    ],
+    "core_law_codes": [
+      "CSL",
+      "DSL",
+      "NDSR",
+      "PIPL"
+    ],
+    "core_law_names": [
+      "中华人民共和国个人信息保护法",
+      "中华人民共和国数据安全法",
+      "中华人民共和国网络安全法",
+      "网络数据安全管理条例"
+    ],
+    "files": [
+      "01_notice.yaml",
+      "02_rights.yaml",
+      "03_sensitive.yaml",
+      "04_sharing.yaml",
+      "05_minor.yaml",
+      "06_crossborder.yaml",
+      "07_automation.yaml",
+      "08_security.yaml",
+      "09_platform.yaml",
+      "10_data_security.yaml",
+      "11_network_security.yaml"
+    ]
+  },
+  "law_library": {
+    "originals": 449,
+    "originals_docx": 441,
+    "originals_doc": 8,
+    "originals_bytes": 14540370,
+    "originals_by_ext": {
+      "doc": 8,
+      "docx": 441
+    },
+    "structured_laws": 3,
+    "structured_articles": 210,
+    "structured_law_codes": [
+      "CSL",
+      "DSL",
+      "PIPL"
+    ]
+  },
+  "cases": {
+    "cases": 42,
+    "data_ai_cases": 32,
+    "full_text_cases": 8,
+    "judgment_point_cases": 20
+  },
+  "knowledge": {
+    "law_notes": 1106,
+    "case_notes": 42,
+    "usage_notes": 7,
+    "unclassified_notes": 0,
+    "local_bases": 12,
+    "local_notes": 1155,
+    "law_bases": 10,
+    "jurisdiction_bases": 7,
+    "original_bases": 3,
+    "jurisdictions": 39,
+    "jurisdiction_subtags": 98,
+    "law_base_names": [
+      "法条查询 · 中国",
+      "法条查询 · 其他国际",
+      "法条查询 · 欧盟人工智能与网络安全",
+      "法条查询 · 欧盟数据与数字规则",
+      "法条查询 · 法律原件（一）",
+      "法条查询 · 法律原件（三）",
+      "法条查询 · 法律原件（二）",
+      "法条查询 · 美国各州隐私与AI法",
+      "法条查询 · 美国联邦与行业规则",
+      "法条查询 · 韩国"
+    ],
+    "local_base_names": [
+      "案例查询 · 典型案例",
+      "法条查询 · 中国",
+      "法条查询 · 其他国际",
+      "法条查询 · 欧盟人工智能与网络安全",
+      "法条查询 · 欧盟数据与数字规则",
+      "法条查询 · 法律原件（一）",
+      "法条查询 · 法律原件（三）",
+      "法条查询 · 法律原件（二）",
+      "法条查询 · 美国各州隐私与AI法",
+      "法条查询 · 美国联邦与行业规则",
+      "法条查询 · 韩国",
+      "默认知识库"
+    ],
+    "cloud_bases": 7,
+    "cloud_notes": 675,
+    "registered_local_bases": 12
+  },
+  "sources": {
+    "rules": "src/idca/rules/builtin/*.yaml；义务域=YAML 规则分册数；分类=规则 category 去重；核心法律/条例=按 law_code（缺省回退 law）去重；逐分册校验 version 一致、规则 id 唯一、分册非空",
+    "knowledge": "knowledge/<tenant>/<user>/<分库>/**/*.md，排除任何 .trash 目录；只读 frontmatter 与正文标题，不解析法规正文语义；本地分库=活动分库目录名去重（含“默认知识库”）；本地笔记=活动 .md 总数；分类须满足 法规+案例+使用说明=本地笔记",
+    "law_library": "本地法规笔记=frontmatter 的 law_metadata_schema 为 idca-law-md-v1；法域类目=jurisdiction 按 / 取首段后去重；细分标签=jurisdiction 完整值去重；法条分库=名称以“法条查询”开头的分库，按名称是否含“法律原件”拆分为法域分库/法律原件库",
+    "cases": "案例 base=案例查询 · 典型案例；数据与人工智能专题=相对 base 路径的目录含“数据与人工智能”；判决全文=正文行首含 ### 本院认为/### 本院查明/### 裁判结果 任一；裁判要点=正文行首含 ### 裁判要点",
+    "database": "var/idca.db（SQLite 只读 mode=ro）；法规原件=law_originals 行数，DOCX/DOC 按 ext 归一化后计数，字节=SUM(size_bytes)；结构化法规/法条=law_articles 的 distinct law_code / 行数；云端分库/笔记=knowledge_bases / knowledge_notes 行数；registered_local_bases=knowledge_local_bases 行数（仅供参考）",
+    "version": "pyproject.toml 的 [project].version 为基准；校验 src/idca/__init__.py、uv.lock 中项目版本、README 版本徽章",
+    "migration": "alembic/ 迁移链的唯一 head（Alembic ScriptDirectory）；--check 同时校验数据库 alembic_version"
+  }
+}

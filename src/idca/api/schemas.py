@@ -1,8 +1,8 @@
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from idca.platform.email import (
     MAX_TEMPLATE_BODY_LENGTH,
@@ -392,6 +392,37 @@ class ReviewSummary(BaseModel):
 
 class ReviewPage(BaseModel):
     items: list[ReviewSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class ReportSnapshotCreate(BaseModel):
+    """冻结报告请求：format 缺省 md；template 为空（None/空串）用租户默认模板。"""
+
+    format: str = "md"
+    template: str | None = None
+
+
+class ReportSnapshotRead(BaseModel):
+    """报告冻结版本元数据；不返回正文 content（下载端点返回保存的原始字节）。"""
+
+    id: str
+    review_id: str
+    version: int
+    format: str
+    template: str
+    template_label: str
+    filename: str
+    media_type: str
+    sha256: str
+    size_bytes: int
+    created_by: str
+    created_at: datetime
+
+
+class ReportSnapshotPage(BaseModel):
+    items: list[ReportSnapshotRead]
     total: int
     limit: int
     offset: int
@@ -1396,6 +1427,80 @@ class LawQaSessionPage(BaseModel):
     offset: int
 
 
+class LawQaCitationCurrentRead(BaseModel):
+    """现行语料里的对应条文；查不到时 available=False，文本字段为空，message 说明原因。"""
+
+    available: bool = False
+    article_id: str = ""
+    content: str = ""
+    topic: str = ""
+    corpus_version: str = ""
+    effective_date: str = ""
+    source_url: str = ""
+    message: str = ""
+
+
+class LawQaCitationArticleRead(BaseModel):
+    """问答时 retrieved 里的条文快照（LawArticleRead 形状，article_id 取自 id）。"""
+
+    article_id: str = ""
+    law_code: str = ""
+    law_name: str = ""
+    article_no: str = ""
+    topic: str = ""
+    content: str = ""
+    corpus_version: str = ""
+    effective_date: str = ""
+    source_url: str = ""
+
+
+class LawQaCitationDiffRead(BaseModel):
+    """单条条文快照与现行语料的对比结果。"""
+
+    law_code: str = ""
+    law_name: str = ""
+    article_no: str = ""
+    snapshot: LawQaCitationArticleRead
+    current: LawQaCitationCurrentRead
+    # 现行条文不存在时为 None（无法判断是否变化）
+    changed: bool | None = None
+    # same / changed / current_unavailable
+    status: Literal["same", "changed", "current_unavailable"] = "same"
+    # 发生变化的字段名，固定顺序：content/topic/corpus_version/effective_date/source_url
+    changes: list[str] = Field(default_factory=list)
+
+
+class LawQaBasisCitationCheckRead(BaseModel):
+    """问答 basis 引用原句在问答时条文快照中的核验结果。"""
+
+    article_no: str = ""
+    law_name: str = ""
+    article_id: str = ""
+    quote: str = ""
+    reason: str = ""
+    snapshot_found: bool = False
+    snapshot_article_no: str = ""
+    quote_verified: bool | None = None
+    note: str = ""
+
+
+class LawQaCitationSnapshotRead(BaseModel):
+    """问答时引用快照与现行法规语料的对比结果。"""
+
+    record_id: str = ""
+    snapshot_available: bool = False
+    # same / changed / snapshot_missing
+    status: Literal["same", "changed", "snapshot_missing"] = "snapshot_missing"
+    total: int = 0
+    # 仅 status=changed 的项数（现行条文缺失不计入）
+    changed_count: int = 0
+    # 仅 status=current_unavailable 的项数
+    unavailable_count: int = 0
+    items: list[LawQaCitationDiffRead] = Field(default_factory=list)
+    basis: list[LawQaBasisCitationCheckRead] = Field(default_factory=list)
+    message: str = ""
+
+
 class LawQaFeedbackLawStat(BaseModel):
     """按法规分组的反馈计数，法规代号为空表示未限定法规的提问。"""
 
@@ -1574,6 +1679,179 @@ class LawCorpusRollbackRead(BaseModel):
     result: dict = Field(default_factory=dict)
     # 是否需要会签：True 表示回滚已登记为申请，等会签达到阈值后自动执行
     pending: bool = False
+
+
+class LawImpactFindingRead(BaseModel):
+    """法规更新影响清单中的一条历史审查结论（只读，来自已保存的引用快照）。"""
+
+    finding_id: str
+    rule_id: str
+    rule_name: str = ""
+    severity: str = ""
+    law: str = ""
+    article: str = ""
+    # Finding.status：pending / accepted / rejected
+    decision_status: str
+    decision_note: str = ""
+    # 审查时引用快照里的条号与快照状态（快照未写状态时为空串）
+    snapshot_article_no: str = ""
+    snapshot_status: str = ""
+
+
+class LawImpactReviewRead(BaseModel):
+    review_id: str
+    document_filename: str = ""
+    review_status: str = ""
+    created_at: datetime
+    # 该审查精确命中的结论总数（matched_findings 可能被展示上限截断，仍为全量计数）
+    matched_finding_count: int = 0
+    # 只包含与本次更新单精确匹配的结论（可能仅前 N 条，见 matched_finding_count）
+    matched_findings: list[LawImpactFindingRead] = Field(default_factory=list)
+
+
+class LawImpactTaskRead(BaseModel):
+    task_id: str
+    title: str
+    status: str
+    owner_email: str = ""
+    due_at: datetime | None = None
+    finding_id: str
+    # 由关联 finding 反查的审查与规则信息
+    review_id: str
+    rule_id: str
+    rule_name: str = ""
+
+
+class LawUpdateImpactSummary(BaseModel):
+    # 仅取 diff.updated + diff.removed 的条号（去重保序），added 不计入
+    changed_articles: list[str] = Field(default_factory=list)
+    affected_review_count: int = 0
+    affected_finding_count: int = 0
+    affected_task_count: int = 0
+    # status 不在 verified / closed 的整改任务数
+    active_task_count: int = 0
+
+
+class LawImpactPossibleFindingRead(BaseModel):
+    """「可能相关」折叠区的一条旧结论（仅线索、未核实）。"""
+
+    finding_id: str
+    rule_id: str = ""
+    rule_name: str = ""
+    severity: str = ""
+    law: str = ""
+    article: str = ""
+    decision_status: str = ""
+    decision_note: str = ""
+    # law_article=法规与条号线索；rule_mapping=命中本次变更的影响规则映射
+    match_reason: str = ""
+    match_detail: str = ""
+    matched_articles: list[str] = Field(default_factory=list)
+
+
+class LawImpactPossibleReviewRead(BaseModel):
+    review_id: str
+    document_filename: str = ""
+    review_status: str = ""
+    created_at: datetime
+    candidates: list[LawImpactPossibleFindingRead] = Field(default_factory=list)
+
+
+class LawUpdateImpactPossibleRelated(BaseModel):
+    """只读「可能相关」折叠区：不进入精确计数、不生成复查提示。"""
+
+    note: str = ""
+    review_count: int = 0
+    finding_count: int = 0
+    truncated: bool = False
+    reviews: list[LawImpactPossibleReviewRead] = Field(default_factory=list)
+
+
+class LawUpdateImpactRead(BaseModel):
+    """法规更新单 → 当前租户历史审查/整改任务的只读精确影响清单。"""
+
+    update_id: str
+    law_code: str
+    law_name: str = ""
+    update_status: str
+    summary: LawUpdateImpactSummary
+    reviews: list[LawImpactReviewRead] = Field(default_factory=list)
+    tasks: list[LawImpactTaskRead] = Field(default_factory=list)
+    possible_related: LawUpdateImpactPossibleRelated = Field(
+        default_factory=LawUpdateImpactPossibleRelated
+    )
+    notes: list[str] = Field(default_factory=list)
+
+
+class LawImpactNoticeRuleRead(BaseModel):
+    """复查提示中的一条规则摘要（来自匹配 finding，按 finding 顺序去重）。"""
+
+    rule_id: str
+    rule_name: str = ""
+    article: str = ""
+
+
+class LawImpactNoticeRead(BaseModel):
+    """一条按「更新单 + 项目（审查）」合并、去重的精确复查提示。
+
+    法规名称、语料版本与更新单状态从当前 LawCorpusUpdate 反查；时间统一输出
+    带时区的 UTC（SQLite 读回的 naive 时间按 UTC 处理）。
+    """
+
+    id: str
+    update_id: str
+    law_code: str = ""
+    law_name: str = ""
+    corpus_version: str = ""
+    previous_version: str = ""
+    update_status: str = ""
+    review_id: str
+    document_filename: str = ""
+    finding_ids: list[str] = Field(default_factory=list)
+    task_ids: list[str] = Field(default_factory=list)
+    rule_summaries: list[LawImpactNoticeRuleRead] = Field(default_factory=list)
+    assignee_emails: list[str] = Field(default_factory=list)
+    # open / review_scheduled / no_action / snoozed / withdrawn
+    status: str
+    note: str = ""
+    acted_by: str = ""
+    acted_at: datetime | None = None
+    remind_at: datetime | None = None
+    created_by: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("acted_at", "remind_at", "created_at", "updated_at")
+    @classmethod
+    def _utc_datetime(cls, value: datetime | None) -> datetime | None:
+        """对外始终输出带时区的 UTC 时间；naive 值（如 SQLite 读回）按 UTC 处理。"""
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+class LawImpactNoticeListRead(BaseModel):
+    items: list[LawImpactNoticeRead] = Field(default_factory=list)
+    total: int = 0
+
+
+class LawImpactNoticeGenerateRead(BaseModel):
+    """生成/刷新结果：计数语义 + 当前租户该更新单的全部提示（新→旧）。"""
+
+    update_id: str
+    created: int = 0
+    refreshed: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    notices: list[LawImpactNoticeRead] = Field(default_factory=list)
+
+
+class LawImpactNoticeActionRequest(BaseModel):
+    action: Literal["schedule_review", "no_action", "snooze"]
+    note: str = Field(default="", max_length=1000)
+    remind_at: datetime | None = None
 
 
 class LawSourceCreate(BaseModel):
@@ -2135,6 +2413,171 @@ class RemediationStatsRead(BaseModel):
     by_source: dict[str, int] = Field(default_factory=dict)
 
 
+class RevisionCheckCreate(BaseModel):
+    """创建修订稿复查：只传修订稿的新审查 id，不在此接口执行规则或创建审查。"""
+
+    new_review_id: str = Field(min_length=1)
+
+
+class RevisionCheckConfirm(BaseModel):
+    """人工确认修订稿复查：note 去除首尾空白后必须非空且不超过 2000 字。"""
+
+    decision: Literal["resolved", "still_open", "insufficient"]
+    note: str
+
+    @field_validator("note")
+    @classmethod
+    def _validate_note(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("确认意见不能为空")
+        if len(text) > 2000:
+            raise ValueError("确认意见不能超过 2000 字")
+        return text
+
+
+class RevisionReviewInfo(BaseModel):
+    """关联的审查摘要：原审查与修订稿新审查共用。"""
+
+    id: str
+    document_filename: str
+    status: str
+    rule_set_version: str
+
+
+class RevisionEvidenceFinding(BaseModel):
+    """新审查中的风险项（matched 与 new_findings 共用），仅带首条证据片段。"""
+
+    finding_id: str
+    rule_id: str
+    rule_name: str
+    category: str
+    severity: str
+    law: str
+    article: str
+    evidence_quote: str = ""
+    segment_index: int | None = None
+
+
+class RevisionOriginalFinding(BaseModel):
+    """原审查中的风险项：保留原复核状态与意见，供人工逐项确认。"""
+
+    finding_id: str
+    rule_id: str
+    rule_name: str
+    category: str
+    severity: str
+    law: str
+    article: str
+    law_code: str = ""
+    status: str
+    decision_note: str = ""
+    evidence_quote: str = ""
+    segment_index: int | None = None
+    is_task_finding: bool = False
+
+
+class RevisionOldFindingResult(BaseModel):
+    """旧问题比对结果：still_present / possibly_resolved / rule_unavailable。"""
+
+    original: RevisionOriginalFinding
+    outcome: Literal["still_present", "possibly_resolved", "rule_unavailable"]
+    outcome_label: str
+    note: str
+    matched: RevisionEvidenceFinding | None = None
+
+
+class RevisionComparisonSummary(BaseModel):
+    original_total: int = 0
+    still_present: int = 0
+    possibly_resolved: int = 0
+    rule_unavailable: int = 0
+    new_total: int = 0
+
+
+class RevisionComparison(BaseModel):
+    """逐项比对清单：只是复查线索，不改变任何整改/复核状态。"""
+
+    rule_set_changed: bool = False
+    rule_set_warning: str = ""
+    summary: RevisionComparisonSummary
+    old_findings: list[RevisionOldFindingResult] = Field(default_factory=list)
+    new_findings: list[RevisionEvidenceFinding] = Field(default_factory=list)
+    disclaimer: str = ""
+
+
+class RevisionConfirmationRead(BaseModel):
+    """已人工确认的复查结论；标签固定，时间带 UTC 时区。"""
+
+    decision: Literal["resolved", "still_open", "insufficient"]
+    decision_label: str
+    note: str
+    confirmed_by: str
+    confirmed_at: datetime
+
+
+class RevisionDispositionUpdate(BaseModel):
+    """逐项人工处置：note 去除首尾空白后可为空且不超过 1000 字。"""
+
+    decision: Literal["resolved", "still_open", "insufficient"]
+    note: str = ""
+
+    @field_validator("note")
+    @classmethod
+    def _validate_note(cls, value: str) -> str:
+        text = value.strip()
+        if len(text) > 1000:
+            raise ValueError("处置说明不能超过 1000 字")
+        return text
+
+
+class RevisionDispositionRead(BaseModel):
+    """单条旧问题的人工处置：标签固定，时间带 UTC 时区。"""
+
+    finding_id: str
+    decision: Literal["resolved", "still_open", "insufficient"]
+    decision_label: str
+    note: str = ""
+    decided_by: str = ""
+    decided_at: datetime
+
+
+class RevisionDispositionSummary(BaseModel):
+    """逐项处置统计：total 为原问题数，undisposed 为尚未处置的原问题数。"""
+
+    total: int = 0
+    resolved: int = 0
+    still_open: int = 0
+    insufficient: int = 0
+    undisposed: int = 0
+
+
+class RevisionCheckRead(BaseModel):
+    id: str
+    task_id: str
+    task_finding_id: str = ""
+    original_review: RevisionReviewInfo
+    new_review: RevisionReviewInfo
+    created_by: str = ""
+    created_at: datetime
+    # 由新审查的实时状态派生：pending / ready / new_review_failed
+    status: Literal["pending", "ready", "new_review_failed"]
+    message: str = ""
+    comparison: RevisionComparison | None = None
+    # 未确认时为 null；已确认时给出结论、标签、完整意见、确认人与 UTC 时间
+    confirmation: RevisionConfirmationRead | None = None
+    # 逐项人工处置：按原问题顺序仅列已保存项；整单确认后只读
+    dispositions: list[RevisionDispositionRead] = Field(default_factory=list)
+    disposition_summary: RevisionDispositionSummary = Field(
+        default_factory=RevisionDispositionSummary
+    )
+
+
+class RevisionCheckPage(BaseModel):
+    items: list[RevisionCheckRead] = Field(default_factory=list)
+    total: int = 0
+
+
 class ApiKeyCreate(BaseModel):
     name: str = Field(default="", max_length=100)
     # 只读权限范围；缺省为 review:read + report:read，只能从开放接口白名单中选
@@ -2477,3 +2920,31 @@ class PromptOptimizeRead(BaseModel):
     context_turns: int = 0
     context_chars: int = 0
     preferences_used: bool = False
+
+
+class WorkbenchContinueItemRead(BaseModel):
+    """工作台「继续处理」的一项：三类待办共用的固定契约。"""
+
+    kind: Literal["review", "remediation", "assistant"]
+    target_id: str
+    title: str
+    detail: str
+    href: str
+    badge: str
+    timestamp: datetime | None = None
+
+    @field_validator("timestamp")
+    @classmethod
+    def _utc_timestamp(cls, value: datetime | None) -> datetime | None:
+        """对外始终输出带时区的 UTC 时间；naive 值（如 SQLite 读回）按 UTC 处理。"""
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+class WorkbenchContinueRead(BaseModel):
+    """固定顺序 review → remediation → assistant，每类最多一项，最多 3 项。"""
+
+    items: list[WorkbenchContinueItemRead] = Field(default_factory=list)

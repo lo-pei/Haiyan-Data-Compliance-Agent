@@ -542,6 +542,8 @@ async def test_note_crud_normalization_validation_and_filters(client, tokens):
         "aliases",
         "excerpt",
         "char_count",
+        "publish_date",
+        "effective_date",
         "links",
         "created_at",
         "updated_at",
