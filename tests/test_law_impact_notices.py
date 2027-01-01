@@ -812,7 +812,9 @@ async def test_generate_idempotent_refresh_and_terminal_skip(client, tokens, ses
             title=f"任务{index}",
             status="open",
             due_at=BASE + timedelta(days=index),
-            owner_email=f"owner{index}@idca.local",
+            # 动作按负责人限制：本用例由 reviewer 执行动作，任务负责人即 reviewer；
+            # 刷新时新增的 owner-new 仍用于验证负责人字段刷新
+            owner_email="reviewer@idca.local",
         )
         reviews.append(review)
     await session.commit()
@@ -1465,6 +1467,104 @@ async def test_action_permissions_and_cross_tenant_404(client, tokens, session):
     assert ok.json()["data"]["status"] == "review_scheduled"
 
 
+async def test_action_restricted_to_assignees_with_superuser_and_empty_fallback(
+    client, tokens, session
+):
+    """动作按负责人限制：指定负责人时仅负责人或超级管理员可处理；未指定负责人时回退为有权成员。"""
+    from idca.domains.auth.service import AuthService
+
+    law_code = "NOTICEACT4"
+    update = await _seed_update(session, law_code, _diff(updated=["第四十五条"]))
+    review = await _seed_review(session, filename="负责人审查.txt")
+    notice = await _seed_notice(
+        session,
+        update,
+        review,
+        notice_id="act-assignee",
+        assignee_emails=["Owner@idca.local", " owner2@idca.local "],
+    )
+    review_free = await _seed_review(session, filename="无负责人审查.txt")
+    notice_free = await _seed_notice(
+        session, update, review_free, notice_id="act-no-assignee"
+    )
+    await session.commit()
+
+    path = f"{NOTICES_PATH}/{notice.id}/action"
+
+    # 有权限但不是负责人：403，提示不变、不写审计
+    denied = await client.post(
+        path,
+        json={"action": "schedule_review", "note": "不应成功"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert denied.status_code == 403, denied.text
+    assert "负责人" in denied.json()["message"]
+    row = await _fetch_notice(session, notice.id)
+    assert row.status == "open"
+    assert row.acted_by == ""
+    assert row.note == ""
+    assert await _audits(session, EVENT_ACTION, update_id=update.id) == []
+
+    # 负责人邮箱匹配大小写与首尾空白不敏感
+    owner_token = await _custom_role_token(
+        client,
+        session,
+        permissions=["law:read", "review:read", "workflow:write"],
+        email="owner2@idca.local",
+    )
+    allowed = await client.post(
+        path,
+        json={"action": "no_action", "note": "负责人确认无需处理"},
+        headers=auth_header(owner_token),
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data"]["status"] == "no_action"
+    assert allowed.json()["data"]["acted_by"] == "owner2@idca.local"
+
+    # 超级管理员不受负责人限制，直接放行
+    super_email = f"super-{uuid.uuid4().hex[:8]}@idca.local"
+    super_password = "Super#12345"
+    await AuthService(session).create_user(
+        tenant_id=TENANT_A,
+        email=super_email,
+        password=super_password,
+        display_name="super",
+        role_codes=(),
+        is_superuser=True,
+    )
+    await session.commit()
+    login = await client.post(
+        "/api/v1/auth/login", json={"email": super_email, "password": super_password}
+    )
+    assert login.status_code == 200, login.text
+    super_token = login.json()["data"]["access_token"]
+    review2 = await _seed_review(session, filename="负责人二号审查.txt")
+    notice2 = await _seed_notice(
+        session,
+        update,
+        review2,
+        notice_id="act-assignee-super",
+        assignee_emails=["someone@idca.local"],
+    )
+    await session.commit()
+    super_ok = await client.post(
+        f"{NOTICES_PATH}/{notice2.id}/action",
+        json={"action": "schedule_review"},
+        headers=auth_header(super_token),
+    )
+    assert super_ok.status_code == 200, super_ok.text
+    assert super_ok.json()["data"]["status"] == "review_scheduled"
+
+    # 未指定负责人：回退为具备权限的成员可处理
+    fallback = await client.post(
+        f"{NOTICES_PATH}/{notice_free.id}/action",
+        json={"action": "schedule_review"},
+        headers=auth_header(tokens["reviewer"]),
+    )
+    assert fallback.status_code == 200, fallback.text
+    assert fallback.json()["data"]["status"] == "review_scheduled"
+
+
 async def test_action_schedule_no_action_audit_and_no_side_effects(
     client, tokens, session
 ):
@@ -1486,7 +1586,7 @@ async def test_action_schedule_no_action_audit_and_no_side_effects(
         title="动作任务",
         status="open",
         due_at=BASE + timedelta(days=1),
-        owner_email="owner@idca.local",
+        owner_email="reviewer@idca.local",
     )
     n_sched = await _seed_notice(
         session,
@@ -1498,7 +1598,7 @@ async def test_action_schedule_no_action_audit_and_no_side_effects(
         rule_summaries=[
             {"rule_id": "R-A", "rule_name": "规则A", "article": "第四十五条"}
         ],
-        assignee_emails=["owner@idca.local"],
+        assignee_emails=["reviewer@idca.local"],
         document_filename="动作审查.txt",
     )
     review_no = await _seed_review(session, filename="无需处理审查.txt")
@@ -1532,7 +1632,7 @@ async def test_action_schedule_no_action_audit_and_no_side_effects(
     assert data["rule_summaries"] == [
         {"rule_id": "R-A", "rule_name": "规则A", "article": "第四十五条"}
     ]
-    assert data["assignee_emails"] == ["owner@idca.local"]
+    assert data["assignee_emails"] == ["reviewer@idca.local"]
     assert data["document_filename"] == "动作审查.txt"
     assert data["update_status"] == "pending"
     assert data["law_name"] == update.law_name
@@ -2130,7 +2230,7 @@ def _alembic(root: Path, database_url: str, *args: str) -> subprocess.CompletedP
     )
 
 
-def test_migration_head_is_0099_and_chain():
+def test_migration_head_is_0102_and_chain():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -2138,10 +2238,19 @@ def test_migration_head_is_0099_and_chain():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
-    head = script.get_revision("0099_revision_finding_dispositions")
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    head = script.get_revision("0102_revision_check_amendments")
     assert head is not None
-    assert head.down_revision == "0098_knowledge_qa_records"
+    assert head.down_revision == "0101_tenant_time_indexes"
+    tenant_time = script.get_revision("0101_tenant_time_indexes")
+    assert tenant_time is not None
+    assert tenant_time.down_revision == "0100_index_hygiene"
+    hygiene = script.get_revision("0100_index_hygiene")
+    assert hygiene is not None
+    assert hygiene.down_revision == "0099_revision_finding_dispositions"
+    dispositions = script.get_revision("0099_revision_finding_dispositions")
+    assert dispositions is not None
+    assert dispositions.down_revision == "0098_knowledge_qa_records"
     qa_feature = script.get_revision("0098_knowledge_qa_records")
     assert qa_feature is not None
     assert qa_feature.down_revision == "0097_law_impact_notices"
@@ -2157,7 +2266,10 @@ def test_migration_head_is_0099_and_chain():
             if revision.down_revision
             else None
         )
-    assert chain[:8] == [
+    assert chain[:11] == [
+        "0102_revision_check_amendments",
+        "0101_tenant_time_indexes",
+        "0100_index_hygiene",
         "0099_revision_finding_dispositions",
         "0098_knowledge_qa_records",
         "0097_law_impact_notices",
@@ -2179,9 +2291,10 @@ def test_migration_0097_upgrade_downgrade_roundtrip(tmp_path):
 
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
-        # head 0099：逐项处置表随迁移创建，0098 问答记录与 0097 复查提示表保留
+        # head 0101：0100 / 0101 只动索引；0099 逐项处置表、0098 问答记录与
+        # 0097 复查提示表仍保留
         assert (
             conn.execute(
                 "select name from sqlite_master "
@@ -2347,7 +2460,7 @@ def test_migration_0097_upgrade_downgrade_roundtrip(tmp_path):
     assert reupgraded.returncode == 0, reupgraded.stderr + reupgraded.stdout
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         assert (
             conn.execute(

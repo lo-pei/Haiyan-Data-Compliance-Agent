@@ -7,6 +7,7 @@ Create Date: 2026-12-27
 
 import sqlalchemy as sa
 
+from alembic import context as alembic_context
 from alembic import op
 
 revision = "0092_data_integrity"
@@ -40,23 +41,25 @@ def upgrade() -> None:
     # segments 的 (document_id, index) 应唯一：证据回跳依赖该序号在文档内唯一。
     # 先查重复并给出可读清单，避免升级时直接抛数据库唯一冲突。
     # 用 Core 构造而不是裸 SQL：列名 index 是保留字，不同方言的引号规则不同。
-    segments = sa.table("segments", sa.column("document_id"), sa.column("index"))
-    duplicates = bind.execute(
-        sa.select(
-            segments.c.document_id,
-            segments.c["index"],
-            sa.func.count().label("n"),
-        )
-        .group_by(segments.c.document_id, segments.c["index"])
-        .having(sa.func.count() > 1)
-        .limit(5)
-    ).fetchall()
-    if duplicates:
-        detail = "；".join(f"{row[0]}#{row[1]}×{row[2]}" for row in duplicates)
-        raise RuntimeError(
-            f"segments 存在重复的 (document_id, index)：{detail}。"
-            "请先清理重复条款后再执行迁移。"
-        )
+    # 离线 --sql 模式没有数据连接，无法预检；此时直接输出 DDL，由执行脚本时的唯一约束报错兜底。
+    if not alembic_context.is_offline_mode():
+        segments = sa.table("segments", sa.column("document_id"), sa.column("index"))
+        duplicates = bind.execute(
+            sa.select(
+                segments.c.document_id,
+                segments.c["index"],
+                sa.func.count().label("n"),
+            )
+            .group_by(segments.c.document_id, segments.c["index"])
+            .having(sa.func.count() > 1)
+            .limit(5)
+        ).fetchall()
+        if duplicates:
+            detail = "；".join(f"{row[0]}#{row[1]}×{row[2]}" for row in duplicates)
+            raise RuntimeError(
+                f"segments 存在重复的 (document_id, index)：{detail}。"
+                "请先清理重复条款后再执行迁移。"
+            )
     with op.batch_alter_table("segments") as batch:
         batch.create_unique_constraint(SEGMENT_UNIQUE, ["document_id", "index"])
 

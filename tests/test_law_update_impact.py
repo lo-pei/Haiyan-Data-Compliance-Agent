@@ -1470,10 +1470,32 @@ def test_possible_related_match_unit_edge_cases():
 
 
 async def test_impact_possible_related_mixed_sources_and_tenant_scope(
-    client, tokens, session
+    client, session
 ):
+    from idca.domains.auth.service import AuthService
     from idca.domains.law.impact_notices import generate_notices
     from idca.platform.models import LawImpactNotice
+
+    # 影响清单按「租户 + 法规代码」全量扫描引用快照。与 conftest 的公共租户共用时，
+    # 其它用例由真实审查链路留下的 PIPL 第四十五条 结论会被算进精确清单，断言随
+    # 文件执行顺序漂移（单跑本文件通过、全量跑失败）。这里为本用例单建租户与管理员，
+    # 让「精确清单只含本用例结论」的断言只受本用例数据影响。
+    tenant_id = f"impact-scope-{uuid.uuid4().hex[:12]}"
+    email = f"{tenant_id}@idca.local"
+    password = "ImpactScope#12345"
+    await AuthService(session).create_user(
+        tenant_id=tenant_id,
+        email=email,
+        password=password,
+        display_name="impact-scope",
+        role_codes=("tenant_admin",),
+    )
+    await session.commit()
+    login = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": password}
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["data"]["access_token"]
 
     law_code = "PIPL"
     update = await _seed_update(
@@ -1483,6 +1505,7 @@ async def test_impact_possible_related_mixed_sources_and_tenant_scope(
     )
     review_a = await _seed_review(
         session,
+        tenant_id=tenant_id,
         filename="可能相关A.txt",
         created_at=datetime(2026, 12, 22, 10, 0, tzinfo=UTC),
     )
@@ -1517,6 +1540,7 @@ async def test_impact_possible_related_mixed_sources_and_tenant_scope(
     # 只有「可能相关」线索的第二个审查：不得因此生成复查提示
     review_possible_only = await _seed_review(
         session,
+        tenant_id=tenant_id,
         filename="只有线索B.txt",
         created_at=datetime(2026, 12, 21, 10, 0, tzinfo=UTC),
     )
@@ -1552,9 +1576,7 @@ async def test_impact_possible_related_mixed_sources_and_tenant_scope(
         tenant_b_old.id,
     )
 
-    response = await client.get(
-        _impact_url(update_id), headers=auth_header(tokens["reviewer"])
-    )
+    response = await client.get(_impact_url(update_id), headers=auth_header(token))
     assert response.status_code == 200, response.text
     data = response.json()["data"]
 
@@ -1607,7 +1629,7 @@ async def test_impact_possible_related_mixed_sources_and_tenant_scope(
 
     # 只有「可能相关」的审查不会生成复查提示：仅精确命中的 review_a 有提示
     result = await generate_notices(
-        session, update, tenant_id=TENANT_A, actor_email="reviewer@idca.local"
+        session, update, tenant_id=tenant_id, actor_email="reviewer@idca.local"
     )
     assert result["created"] == 1
     notice_review_ids = set(

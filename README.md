@@ -8,7 +8,7 @@
 
 面向企业法务、合规与数据治理团队的一体化合规作业台。
 
-[![Version](https://img.shields.io/badge/version-0.407.3-blue?style=flat-square)](docs/changelog/STATE.md)
+[![Version](https://img.shields.io/badge/version-0.410.0-blue?style=flat-square)](docs/changelog/STATE.md)
 [![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](src/idca)
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=nextdotjs&logoColor=white)](apps/web)

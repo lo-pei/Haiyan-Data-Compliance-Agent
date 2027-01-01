@@ -11,6 +11,10 @@
 - ``withdrawn``：更新单被弃用或回滚时，跨租户把 open / snoozed 改为该状态，
   终态保持不变。
 
+动作按负责人限制：``assignee_emails``（关联整改任务负责人）非空时，只有负责人邮箱
+命中（大小写不敏感）的成员或超级管理员可处理，其余 403；未指定负责人（无关联任务或
+任务无负责人）时回退为同时具备 law:read + review:read + workflow:write 的成员可处理。
+
 写审计但不写 note 原文：生成 ``law_impact_notices_generated``、
 动作 ``law_impact_notice_action``、逐租户撤回 ``law_impact_notices_withdrawn``。
 """
@@ -26,7 +30,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from idca.domains.law import impact as impact_service
 from idca.platform.audit import AuditContext, record_audit
-from idca.platform.errors import AppError, InvalidPayloadError, NotFoundError
+from idca.platform.errors import (
+    AppError,
+    ForbiddenError,
+    InvalidPayloadError,
+    NotFoundError,
+)
 from idca.platform.models import LawCorpusUpdate, LawImpactNotice
 
 # 提示状态
@@ -398,6 +407,20 @@ async def read_notice_payload(
     return notice_payload(notice, update)
 
 
+def notice_assignees(notice: LawImpactNotice) -> list[str]:
+    """提示的负责人邮箱列表（去首尾空白、跳过空值，保持存储顺序）。"""
+    raw = notice.assignee_emails if isinstance(notice.assignee_emails, list) else []
+    return [text for item in raw if (text := _as_text(item).strip())]
+
+
+def is_notice_assignee(notice: LawImpactNotice, email: str) -> bool:
+    """操作者邮箱是否属于提示负责人（大小写与首尾空白不敏感）。"""
+    target = (email or "").strip().lower()
+    if not target:
+        return False
+    return any(item.lower() == target for item in notice_assignees(notice))
+
+
 async def act_on_notice(
     session: AsyncSession,
     *,
@@ -407,10 +430,12 @@ async def act_on_notice(
     note: str = "",
     remind_at: datetime | None = None,
     actor_email: str = "",
+    actor_is_superuser: bool = False,
 ) -> LawImpactNotice:
     """负责人对提示做一次性动作；仅写提示行自身字段，不改其他业务表。
 
     更新单已弃用/已回滚、提示已撤回或已终态（review_scheduled / no_action）→ 409；
+    提示指定了负责人而操作者不在其中（且非超级管理员）→ 403；
     no_action 需非空说明、snooze 需晚于当前 UTC 的提醒时间，否则 422。
     """
     notice = await get_notice(session, tenant_id, notice_id)
@@ -419,6 +444,14 @@ async def act_on_notice(
         raise ImpactNoticeConflictError("更新单已弃用或已回滚，复查提示不可再操作")
     if _as_text(notice.status) in TERMINAL_NOTICE_STATUSES:
         raise ImpactNoticeConflictError("复查提示已处理或已撤回，不可重复操作")
+    # 负责人限制：指定了负责人时只有负责人可处理；未指定负责人时回退为具备权限的
+    # 成员处理；超级管理员与权限校验一致地放行。
+    if (
+        notice_assignees(notice)
+        and not actor_is_superuser
+        and not is_notice_assignee(notice, actor_email)
+    ):
+        raise ForbiddenError("仅复查提示的负责人可处理该提示")
     if action not in NOTICE_ACTIONS:
         raise InvalidPayloadError("不支持的复查提示处理动作")
 

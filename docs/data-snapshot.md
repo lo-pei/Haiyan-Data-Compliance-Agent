@@ -4,9 +4,9 @@
 
 > 自动生成，勿手工编辑。数据或规则变化后运行 `python scripts/build_data_manifest.py --generate` 重新生成，并用 `python scripts/build_data_manifest.py --check` 校验与 manifest、README、版本、迁移 head 的一致性。
 
-- 生成时间（UTC）：2026-12-30T16:46:25Z
-- 项目版本：0.407.3
-- 迁移 head：`0099_revision_finding_dispositions`
+- 生成时间（UTC）：2027-01-01T05:23:30Z
+- 项目版本：0.410.0
+- 迁移 head：`0102_revision_check_amendments`
 - 机器可读清单：`docs/data-manifest.json`（schema `idca-data-manifest/1`）
 
 ## 规则

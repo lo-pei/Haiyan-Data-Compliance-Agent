@@ -13,6 +13,11 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
+  /* CR-20261231-018：浅灰中性面 token，深色主题随变量切换；
+     组件不要再写任意十六进制背景类（旧的手写深色兜底选择器清单已删除）。 */
+  --color-soft: var(--soft);
+  --color-chip: var(--chip);
+  --color-chip-hover: var(--chip-hover);
   --color-side: var(--sidebar-bg);
   --color-side-ink: var(--sidebar-ink);
   --color-side-muted: var(--sidebar-muted);
@@ -52,6 +57,9 @@
   --line: #e6e6e4;
   --accent: #252525;
   --accent-weak: #f1f1ef;
+  --soft: #f1f0ed;
+  --chip: #eceae6;
+  --chip-hover: #eceae6;
   --gold: #a8823f;
   --ok: #2f6b3f;
   --warn: #8f6212;
@@ -133,15 +141,47 @@ html[data-idca-electron="true"] .electron-window-controls {
   -webkit-app-region: drag;
 }
 
-.app-drag-region button,
-.app-drag-region a,
-.app-drag-region input,
-.app-drag-region select,
-.app-drag-region textarea,
-.app-drag-region [role="button"],
-.app-drag-region [role="menu"],
-.app-drag-region [role="menuitem"],
-.app-drag-region [contenteditable="true"] {
+/* CR-20261231-019：原豁免清单只有 button/a/input/select/textarea 与 3 个 ARIA 角色，
+   在拖动区放 label、<summary> 折叠标题、role="tab"/"switch" 或带控件的音视频时，
+   点击会被拖动吞掉（审核 #45）。这里收敛为「可交互元素 + 可交互角色」的完整集合，
+   新增控件时一般不需要再回来补选择器。 */
+.app-drag-region
+  :is(
+    a,
+    area,
+    button,
+    input,
+    select,
+    textarea,
+    label,
+    summary,
+    audio[controls],
+    video[controls],
+    [contenteditable]:not([contenteditable="false"]),
+    [tabindex]:not([tabindex="-1"]),
+    [role="button"],
+    [role="link"],
+    [role="checkbox"],
+    [role="radio"],
+    [role="switch"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="slider"],
+    [role="spinbutton"],
+    [role="combobox"],
+    [role="textbox"],
+    [role="searchbox"],
+    [role="menu"],
+    [role="listbox"],
+    [role="tree"],
+    [role="treeitem"],
+    [role="grid"],
+    [role="dialog"],
+    [role="alertdialog"]
+  ) {
   -webkit-app-region: no-drag;
 }
 
@@ -707,6 +747,9 @@ html[data-theme="dark"] {
   --line: #383838;
   --accent: #ededec;
   --accent-weak: #333332;
+  --soft: #303030;
+  --chip: #282828;
+  --chip-hover: #333333;
   --gold: #d4b16a;
   --ok: #7fd49d;
   --warn: #e1b866;
@@ -721,28 +764,8 @@ html[data-theme="dark"] {
   --app-bg-veil: 24, 24, 24;
 }
 
-/* 深色下常见硬编码浅灰面（Tailwind 任意值类）做兜底，避免局部仍是亮色块 */
-html[data-theme="dark"] .bg-\[\#f1f0ed\],
-html[data-theme="dark"] .hover\:bg-\[\#f1f0ed\]:hover {
-  background-color: #303030;
-}
-html[data-theme="dark"] .bg-\[\#eceae6\],
-html[data-theme="dark"] .bg-\[\#e9e8e5\],
-html[data-theme="dark"] .bg-\[\#e2e0db\],
-html[data-theme="dark"] .bg-\[\#f3f2ef\],
-html[data-theme="dark"] .bg-\[\#f5f5f4\],
-html[data-theme="dark"] .bg-white {
-  background-color: #282828;
-}
-/* CR-387：hover 态硬编码浅灰在深色下同样要转深，否则会出现“闪白 + 文字同色不可见”。 */
-html[data-theme="dark"] .hover\:bg-\[\#eceae6\]:hover,
-html[data-theme="dark"] .hover\:bg-\[\#e9e8e5\]:hover,
-html[data-theme="dark"] .hover\:bg-\[\#e2e0db\]:hover,
-html[data-theme="dark"] .hover\:bg-\[\#f3f2ef\]:hover,
-html[data-theme="dark"] .hover\:bg-\[\#f5f5f4\]:hover,
-html[data-theme="dark"] .hover\:bg-white:hover {
-  background-color: #333333;
-}
+/* CR-20261231-018：原「深色下硬编码浅灰面兜底」的手写转义选择器清单已删除，
+   改由 --soft / --chip / --chip-hover token 统一处理（详见文件顶部 @theme inline 与主题变量）。 */
 html[data-theme="dark"] .border-line {
   border-color: var(--line);
 }
@@ -870,10 +893,13 @@ html[data-font-size="xxl"] {
 /* 回答符号一律黑白灰：链接、引用、任务框不使用彩色强调。 */
 .assistant-markdown a {
   color: var(--ink);
-  /* CR-20261227-004：不加下划线时链接与正文同色无法识别（WCAG 1.4.1），恢复下划线。 */
+  /* CR-20261227-004：不加下划线时链接与正文同色无法识别（WCAG 1.4.1），恢复下划线。
+     CR-20261231-019：装饰线由写死的 rgba 浅灰改为按当前文字色的半透明（审核 #49），
+     浅色下不再淡到几乎看不见、深色下也不会与背景糊在一起。 */
   text-decoration: underline;
+  text-decoration-thickness: 1px;
   text-underline-offset: 2px;
-  text-decoration-color: rgba(123, 130, 138, 0.55);
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 
 .assistant-markdown a:hover {

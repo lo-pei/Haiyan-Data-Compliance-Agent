@@ -3,6 +3,13 @@
 Revision ID: 0026_classification_rule_versions
 Revises: 0025_decision_restore
 Create Date: 2026-12-03
+
+审核 low #87：本修订的 revision id 是 33 字符，超过 Alembic 默认的
+`alembic_version.version_num VARCHAR(32)`。处置是**保留原 id、不再改名**：
+id 已写入既有环境的 `alembic_version` 表，改名会让这些库找不到当前版本。
+容纳方式是 `alembic/env.py` 在 PostgreSQL 上预建/加宽版本列到 VARCHAR(255)
+（CR-146，离线 `--sql` 同样输出 VARCHAR(255)）；SQLite 的文本列无长度约束。
+新增修订请保持在 32 字符以内，`tests/test_migration_revision_ids.py` 会拦住超长 id。
 """
 
 import sqlalchemy as sa

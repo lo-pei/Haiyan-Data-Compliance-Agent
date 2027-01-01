@@ -439,7 +439,7 @@ def _alembic(root: Path, database_url: str, *args: str) -> subprocess.CompletedP
     )
 
 
-def test_migration_head_0099_and_chain():
+def test_migration_head_0101_and_chain():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -447,10 +447,19 @@ def test_migration_head_0099_and_chain():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
-    head = script.get_revision("0099_revision_finding_dispositions")
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    head = script.get_revision("0102_revision_check_amendments")
     assert head is not None
-    assert head.down_revision == "0098_knowledge_qa_records"
+    assert head.down_revision == "0101_tenant_time_indexes"
+    tenant_time = script.get_revision("0101_tenant_time_indexes")
+    assert tenant_time is not None
+    assert tenant_time.down_revision == "0100_index_hygiene"
+    hygiene = script.get_revision("0100_index_hygiene")
+    assert hygiene is not None
+    assert hygiene.down_revision == "0099_revision_finding_dispositions"
+    dispositions = script.get_revision("0099_revision_finding_dispositions")
+    assert dispositions is not None
+    assert dispositions.down_revision == "0098_knowledge_qa_records"
     # 0098 → 0093 链保留
     expected = [
         "0098_knowledge_qa_records",
@@ -470,7 +479,13 @@ def test_migration_head_0099_and_chain():
             if revision.down_revision
             else None
         )
-    assert chain[:8] == ["0099_revision_finding_dispositions", *expected]
+    assert chain[:11] == [
+        "0102_revision_check_amendments",
+        "0101_tenant_time_indexes",
+        "0100_index_hygiene",
+        "0099_revision_finding_dispositions",
+        *expected,
+    ]
 
 
 def test_migration_0099_upgrade_downgrade_roundtrip(tmp_path):
@@ -493,12 +508,12 @@ def test_migration_0099_upgrade_downgrade_roundtrip(tmp_path):
             is None
         )
 
-    # 0098 → 0099（head）
+    # 0098 → head（0099 → 0100 → 0101）
     upgraded = _alembic(root, url, "upgrade", "head")
     assert upgraded.returncode == 0, upgraded.stderr + upgraded.stdout
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         info = conn.execute(
             "pragma table_info(revision_finding_dispositions)"
@@ -639,7 +654,7 @@ def test_migration_0099_upgrade_downgrade_roundtrip(tmp_path):
     assert reupgraded.returncode == 0, reupgraded.stderr + reupgraded.stdout
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         assert (
             conn.execute(

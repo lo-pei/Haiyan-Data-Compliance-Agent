@@ -70,8 +70,8 @@ class RevokedToken(Base):
     jti: Mapped[str] = mapped_column(String(36), primary_key=True)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True, default="")
     user_id: Mapped[str] = mapped_column(String(36), index=True, default="")
-    # 与被吊销令牌的 exp 一致，过期后可清理
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # 与被吊销令牌的 exp 一致，过期后可清理（清理按 expires_at 过滤，需索引）
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     revoked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -194,16 +194,19 @@ class UserRole(Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    # 主键 (user_id, role_id) 只覆盖 user_id 前缀；删除角色时的 CASCADE 需要 role_id 单列索引
     role_id: Mapped[str] = mapped_column(
-        ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True, index=True
     )
 
 
 class Document(Base):
     __tablename__ = "documents"
+    # 列表查询为「租户内按 created_at 倒序分页」；复合索引的最左前缀同时覆盖 tenant_id 单列过滤
+    __table_args__ = (Index("ix_documents_tenant_created", "tenant_id", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36))
     filename: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(100), default="")
     size_bytes: Mapped[int] = mapped_column(Integer, default=0)
@@ -261,9 +264,11 @@ class Review(Base):
     """一次审查任务。规则集版本随结果固化，保证结论可复现。"""
 
     __tablename__ = "reviews"
+    # 列表查询为「租户内按 created_at 倒序分页」；复合索引的最左前缀同时覆盖 tenant_id 单列过滤
+    __table_args__ = (Index("ix_reviews_tenant_created", "tenant_id", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36))
     document_id: Mapped[str] = mapped_column(
         ForeignKey("documents.id", ondelete="CASCADE"), index=True
     )
@@ -326,6 +331,15 @@ class ReviewJob(Base):
     """
 
     __tablename__ = "review_jobs"
+    # worker 领取条件为 status + next_run_at、排序为 enqueued_at；单列 status 区分度太低，改为复合索引
+    __table_args__ = (
+        Index(
+            "ix_review_jobs_status_next_run_enqueued",
+            "status",
+            "next_run_at",
+            "enqueued_at",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
@@ -333,7 +347,7 @@ class ReviewJob(Base):
         ForeignKey("reviews.id", ondelete="CASCADE"), index=True
     )
     # queued / running / done / failed
-    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     # 分阶段进度（0–100）：10 领取清场、25 画像、55 规则、85 合并前、100 完成；失败/重排归零
     progress: Mapped[int] = mapped_column(Integer, default=0)
@@ -618,9 +632,8 @@ class DataAsset(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
-    source_id: Mapped[str] = mapped_column(
-        ForeignKey("datasources.id", ondelete="CASCADE"), index=True
-    )
+    # source_id 是唯一约束 (source_id, name) 的最左前缀，单列索引冗余，不再单独建
+    source_id: Mapped[str] = mapped_column(ForeignKey("datasources.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(String(255), default="")
     # 上次内省的表结构指纹（表名/注释/列名/类型/注释），一致则同步时跳过
@@ -638,9 +651,8 @@ class DataField(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
-    asset_id: Mapped[str] = mapped_column(
-        ForeignKey("data_assets.id", ondelete="CASCADE"), index=True
-    )
+    # asset_id 是唯一约束 (asset_id, name) 的最左前缀，单列索引冗余，不再单独建
+    asset_id: Mapped[str] = mapped_column(ForeignKey("data_assets.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(120))
     data_type: Mapped[str] = mapped_column(String(50), default="")
     comment: Mapped[str] = mapped_column(String(255), default="")
@@ -2180,6 +2192,46 @@ class RevisionFindingDisposition(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class RevisionCheckAmendment(Base):
+    """修订稿复查整单确认的追加式更正记录。
+
+    整单确认后仍可「更正」为新的结论/意见：不改写历史行，而是追加一条更正
+    记录并把 revision_checks 上的 confirmed_* 更新为当前有效确认；更正前的
+    结论与意见以本表 previous_* 字段留存，可完整还原。删除复查时随外键级联清理。
+    """
+
+    __tablename__ = "revision_check_amendments"
+    __table_args__ = (
+        # 读取某条复查的更正记录：按租户 + 复查过滤后按时间正序
+        Index(
+            "ix_revision_check_amendments_tenant_check",
+            "tenant_id",
+            "revision_check_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    revision_check_id: Mapped[str] = mapped_column(
+        ForeignKey("revision_checks.id", ondelete="CASCADE"), index=True
+    )
+    # 更正前的确认结论/意见（首次更正时即最初确认值，之后为上一次更正值）
+    previous_decision: Mapped[str] = mapped_column(
+        String(16), default="", server_default=""
+    )
+    previous_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # 更正后的确认结论/意见（同一次更正写入 revision_checks.confirmed_*）
+    decision: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    amended_by: Mapped[str] = mapped_column(
+        String(255), default="", server_default=""
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

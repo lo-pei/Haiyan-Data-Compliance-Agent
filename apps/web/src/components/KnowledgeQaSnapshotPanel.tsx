@@ -8,7 +8,10 @@ import {
   qaRecordStatusLabel,
 } from "@/components/KnowledgeQaHistoryPanel";
 import { formatFolderLabel, type KnowledgeQaCitation, type KnowledgeQaRecordDetail } from "@/lib/knowledge";
-import { getWorkspaceQaRecord } from "@/lib/knowledgeWorkspaceApi";
+import {
+  downloadWorkspaceQaRecordExport,
+  getWorkspaceQaRecord,
+} from "@/lib/knowledgeWorkspaceApi";
 
 /** `changes` 键的中文标签；未识别的键原样显示，避免静默吞掉后端新增的差异项。 */
 const CHANGE_FIELD_LABELS: Record<string, string> = {
@@ -318,6 +321,8 @@ export default function KnowledgeQaSnapshotPanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [exporting, setExporting] = useState<"" | "md" | "json">("");
+  const [exportError, setExportError] = useState("");
 
   const load = useCallback(async () => {
     if (!normalizedId) return;
@@ -351,6 +356,8 @@ export default function KnowledgeQaSnapshotPanel({
     setDeleteError("");
     setConfirmDelete(false);
     setDeleting(false);
+    setExporting("");
+    setExportError("");
     setLoading(Boolean(normalizedId));
     if (!normalizedId) return;
     void load();
@@ -370,6 +377,19 @@ export default function KnowledgeQaSnapshotPanel({
     } catch (cause) {
       setDeleteError(qaRecordErrorText(cause, "删除问答记录失败，请稍后重试。"));
       setDeleting(false);
+    }
+  }
+
+  async function exportRecord(format: "md" | "json") {
+    if (!normalizedId || exporting) return;
+    setExporting(format);
+    setExportError("");
+    try {
+      await downloadWorkspaceQaRecordExport(normalizedId, format);
+    } catch (cause) {
+      setExportError(qaRecordErrorText(cause, "导出问答记录失败，请稍后重试。"));
+    } finally {
+      setExporting("");
     }
   }
 
@@ -428,21 +448,52 @@ export default function KnowledgeQaSnapshotPanel({
             {loading ? "核对中…" : "重新核对"}
           </button>
           {data ? (
-            <button
-              type="button"
-              data-testid="qa-snapshot-delete"
-              onClick={() => {
-                setConfirmDelete(true);
-                setDeleteError("");
-              }}
-              disabled={deleting || confirmDelete}
-              className="inline-flex h-8 shrink-0 items-center rounded-control border border-line bg-surface px-3 text-xs text-ink-muted transition-colors duration-150 hover:border-danger/40 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              删除
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="qa-snapshot-export-md"
+                onClick={() => void exportRecord("md")}
+                disabled={exporting !== "" || deleting || loading}
+                aria-busy={exporting === "md"}
+                className="h-8 shrink-0 rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {exporting === "md" ? "导出中…" : "导出 Markdown"}
+              </button>
+              <button
+                type="button"
+                data-testid="qa-snapshot-export-json"
+                onClick={() => void exportRecord("json")}
+                disabled={exporting !== "" || deleting || loading}
+                aria-busy={exporting === "json"}
+                className="h-8 shrink-0 rounded-control border border-line bg-surface px-3 text-xs text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {exporting === "json" ? "导出中…" : "导出 JSON"}
+              </button>
+              <button
+                type="button"
+                data-testid="qa-snapshot-delete"
+                onClick={() => {
+                  setConfirmDelete(true);
+                  setDeleteError("");
+                }}
+                disabled={deleting || confirmDelete}
+                className="inline-flex h-8 shrink-0 items-center rounded-control border border-line bg-surface px-3 text-xs text-ink-muted transition-colors duration-150 hover:border-danger/40 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                删除
+              </button>
+            </>
           ) : null}
         </div>
       </div>
+
+      {exportError ? (
+        <p
+          role="alert"
+          className="border-b border-line px-3 py-2 text-xs leading-6 text-danger sm:px-4"
+        >
+          导出失败：{exportError}
+        </p>
+      ) : null}
 
       {confirmDelete && data ? (
         <div

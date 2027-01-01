@@ -2,7 +2,7 @@
 // 一个账号一个总知识库（安装根 knowledge/<租户>/<用户>/），下面若干分知识库；笔记是真实 .md 文件。
 // 所有写操作与检索问答都在服务端读取本机文件；开启「同步云端」的分知识库会镜像到当前账号云端副本。
 // 响应沿用 ApiResponse（apiRequest 解包 data）；错误沿用 ApiError（422 / 409 / 502 的 message 直接展示）。
-import { apiRequest, baseUrl } from "@/lib/api";
+import { apiRequest, baseUrl, downloadFile } from "@/lib/api";
 import type {
   KnowledgeAskResult,
   KnowledgeBase,
@@ -309,6 +309,35 @@ export async function deleteWorkspaceQaRecord(
   return apiRequest<KnowledgeQaDeleteResult>(
     `${WORKSPACE}/qa-records/${encodeURIComponent(recordId)}`,
     { method: "DELETE" },
+  );
+}
+
+/**
+ * DELETE /knowledge/workspace/qa-records：批量删除本人问答记录（可传 baseId 只清某个分知识库）。
+ * 只删除问答记录（含引用快照），不会修改 / 删除任何原始笔记；返回删除条数。
+ */
+export async function deleteAllWorkspaceQaRecords(
+  baseId?: string,
+): Promise<{ deleted: number; base_id: string }> {
+  const query = baseId ? `?base_id=${encodeURIComponent(baseId)}` : "";
+  return apiRequest<{ deleted: number; base_id: string }>(`${WORKSPACE}/qa-records${query}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * GET /knowledge/workspace/qa-records/{record_id}/export?format=md|json：
+ * 导出本人一条问答记录（只含保存时的回答与引用快照，不含当前笔记的实时对比）。
+ */
+export async function downloadWorkspaceQaRecordExport(
+  recordId: string,
+  format: "md" | "json" = "md",
+): Promise<void> {
+  const extension = format === "json" ? "json" : "md";
+  await downloadFile(
+    `${WORKSPACE}/qa-records/${encodeURIComponent(recordId)}/export?format=${format}`,
+    `知识库问答-${recordId.slice(0, 8)}.${extension}`,
+    "导出问答记录失败",
   );
 }
 

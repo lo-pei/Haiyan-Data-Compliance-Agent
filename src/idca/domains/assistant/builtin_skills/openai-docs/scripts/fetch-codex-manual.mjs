@@ -8,12 +8,12 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, realpathSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect, promisify } from "node:util";
 
 const DEFAULT_MANUAL_URL =
@@ -60,8 +60,13 @@ const makeResponse = ({ body, headers, status }) => ({
   headers: responseHeaders(headers),
   ok: status >= 200 && status < 300,
   status,
+  // CR-20261231-023：保留响应原始字节。远端 x-content-sha256 是对字节计算的，
+  // 先解码成字符串再哈希会在 BOM / 非 UTF-8 字节上得出不同结果（审核 #112）。
+  async bytes() {
+    return Buffer.isBuffer(body) ? body : Buffer.from(body, "utf8");
+  },
   async text() {
-    return body;
+    return Buffer.isBuffer(body) ? body.toString("utf8") : body;
   },
 });
 
@@ -155,7 +160,7 @@ const requestManualWithCurl = async (url, { cacheDir, method, timeoutMs }) => {
       await execFileAsync(curlName, args, { windowsHide: true });
       const [rawHeaders, body] = await Promise.all([
         readFile(headerPath, "utf8"),
-        readFile(bodyPath, "utf8"),
+        readFile(bodyPath),
       ]);
       const { headers, status } = parseCurlHeaders(rawHeaders);
       return makeResponse({ body, headers, status });
@@ -197,7 +202,7 @@ const requestManualWithFetch = async (url, { method, timeoutMs }) => {
     if (!response.ok || method === "HEAD") return response;
     // Keep body reads inside both the timeout and transport fallback.
     return makeResponse({
-      body: await response.text(),
+      body: Buffer.from(await response.arrayBuffer()),
       headers: response.headers,
       status: response.status,
     });
@@ -236,10 +241,12 @@ const requestManual = async (url, { cacheDir, method, timeoutMs }) => {
   });
 };
 
+// CR-20261231-020：远端没有声明 x-content-sha256（例如 HEAD 被 405/501 拒绝，或 CDN
+// 扣掉该头）时返回 null，由调用方退回「GET 后按正文自身校验」的模式（审核 #72）。
 const readHeaderSha = (response) => {
   const value = response.headers.get(HASH_HEADER);
   if (!value || !/^[a-f0-9]{64}$/i.test(value)) {
-    throw new ManualFetchError(`Manual response is missing ${HASH_HEADER}.`);
+    return null;
   }
   return value.toLowerCase();
 };
@@ -276,6 +283,14 @@ const usableCacheDir = async (cacheDir) => {
   return resolved;
 };
 
+// CR-20261231-020：POSIX 上用 uid 限定默认缓存目录名，避免共享 /tmp 下固定目录名
+// 被其他用户抢先占用（审核 #69）；Windows 的 %TEMP% 已是用户私有目录。
+const defaultCacheDirName = () => {
+  if (process.platform === "win32") return DEFAULT_CACHE_DIR_NAME;
+  const uid = typeof process.getuid === "function" ? process.getuid() : null;
+  return uid === null ? DEFAULT_CACHE_DIR_NAME : `${DEFAULT_CACHE_DIR_NAME}-${uid}`;
+};
+
 const defaultCacheDirCandidates = () => {
   const candidates = [];
   const seen = new Set();
@@ -285,15 +300,20 @@ const defaultCacheDirCandidates = () => {
     candidates.push(candidate);
   };
 
+  // CR-20261231-020：共享临时目录（/tmp、/private/tmp）用固定目录名时，同机其他用户
+  // 可以抢先创建同名目录或预置缓存文件；POSIX 上按 uid 区分，Windows 的 %TEMP% 本身
+  // 已是用户私有目录，保持原名（审核 #69）。
+  const cacheDirName = defaultCacheDirName();
+
   [process.env.TMPDIR, process.env.TEMP, process.env.TMP].forEach((baseDir) => {
     if (baseDir) {
-      pushCandidate(path.join(baseDir, DEFAULT_CACHE_DIR_NAME));
+      pushCandidate(path.join(baseDir, cacheDirName));
     }
   });
 
   if (process.platform !== "win32") {
-    pushCandidate(`/private/tmp/${DEFAULT_CACHE_DIR_NAME}`);
-    pushCandidate(`/tmp/${DEFAULT_CACHE_DIR_NAME}`);
+    pushCandidate(`/private/tmp/${cacheDirName}`);
+    pushCandidate(`/tmp/${cacheDirName}`);
   }
 
   return candidates;
@@ -331,14 +351,22 @@ const sectionTitle = (rawTitle) =>
 const buildOutline = (manual) => {
   const lines = manualLines(manual);
   const headings = [];
-  let inFence = false;
+  // CR-20261231-020：围栏按「字符 + 长度」配对。原实现任何 ``` 或 ~~~ 行都无条件翻转
+  // 状态，混用两种围栏或出现更长的围栏（````）时会把围栏内的 # 当成真标题（审核 #70）。
+  let fence = null;
 
   lines.forEach((line, index) => {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (!fence) {
+        fence = { char: marker[0], length: marker.length };
+      } else if (marker[0] === fence.char && marker.length >= fence.length) {
+        fence = null;
+      }
       return;
     }
-    if (inFence) return;
+    if (fence) return;
 
     const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
     if (!match) return;
@@ -402,10 +430,20 @@ const formatResult = ({ status, outlineText }) =>
     outlineText,
   ].join("\n");
 
+// 远端正文可能带 UTF-8 BOM；哈希按字节算（保留 BOM），但解析大纲前要剥掉，
+// 否则首行的 "# 标题" 会变成 "\uFEFF# 标题" 而漏掉一级标题。
+const decodeManual = (bytes) =>
+  (Buffer.isBuffer(bytes) ? bytes.toString("utf8") : String(bytes)).replace(
+    /^\uFEFF/,
+    "",
+  );
+
 const readCachedManual = async (cacheDir, expectedSha256) => {
   try {
-    const manual = await readFile(cacheFilePath(cacheDir), "utf8");
-    return sha256(manual) === expectedSha256 ? manual : null;
+    // 同样按字节校验：缓存文件是远端正文的原样副本（审核 #112）。
+    const bytes = await readFile(cacheFilePath(cacheDir));
+    if (sha256(bytes) !== expectedSha256) return null;
+    return { text: decodeManual(bytes), bytes };
   } catch {
     return null;
   }
@@ -434,7 +472,8 @@ const writeFileAtomically = async (targetPath, content) => {
   await mkdir(cacheDir, { recursive: true });
   const tmpPath = tempFilePath(cacheDir, `.${path.basename(targetPath)}.tmp`);
   try {
-    await writeFile(tmpPath, content, "utf8");
+    // content 可以是字符串（大纲）或 Buffer（远端正文原件），不强制编码。
+    await writeFile(tmpPath, content);
     await renameIntoPlace(tmpPath, targetPath);
   } finally {
     await rm(tmpPath, { force: true });
@@ -462,39 +501,61 @@ const fetchCodexManual = async ({
   }
   await mkdir(resolvedCacheDir, { recursive: true });
 
-  const headResponse = await requestManual(manualUrl, {
-    cacheDir: resolvedCacheDir,
-    method: "HEAD",
-    timeoutMs,
-  });
-  const expectedSha256 = readHeaderSha(headResponse);
+  // CR-20261231-020：HEAD 被 CDN 拒绝（405/501）或远端没有 x-content-sha256 时都不再
+  // 直接失败，改为尽力取 hash：HEAD → GET header → 仅正文（审核 #72）。
+  let headSha256 = null;
+  try {
+    const headResponse = await requestManual(manualUrl, {
+      cacheDir: resolvedCacheDir,
+      method: "HEAD",
+      timeoutMs,
+    });
+    headSha256 = readHeaderSha(headResponse);
+  } catch {
+    headSha256 = null;
+  }
+
   const manualPath = cacheFilePath(resolvedCacheDir);
   const outlinePath = outlineFilePath(resolvedCacheDir);
   const checkedAt = new Date().toISOString();
 
-  let manualText = await readCachedManual(resolvedCacheDir, expectedSha256);
+  // 没有远端 hash 就无法判断本地缓存是否新鲜，此时直接重新抓取正文。
+  const cachedManual = headSha256
+    ? await readCachedManual(resolvedCacheDir, headSha256)
+    : null;
+  let manualText = cachedManual ? cachedManual.text : null;
+  let manualBytes = cachedManual ? cachedManual.bytes : null;
   const cacheStatus = manualText === null ? "updated" : "hit";
+  let declaredSha256 = headSha256;
+  let hashSource = headSha256 ? "header" : "unverified";
   if (manualText === null) {
     const getResponse = await requestManual(manualUrl, {
       cacheDir: resolvedCacheDir,
       method: "GET",
       timeoutMs,
     });
-    const getHeaderSha256 = readHeaderSha(getResponse);
-    if (getHeaderSha256 !== expectedSha256) {
+    const getSha256 = readHeaderSha(getResponse);
+    if (headSha256 && getSha256 && getSha256 !== headSha256) {
       throw new ManualFetchError(
         `${HASH_HEADER} changed between HEAD and GET for ${manualUrl}.`,
       );
     }
 
-    manualText = await getResponse.text();
-    if (sha256(manualText) !== expectedSha256) {
+    manualBytes = await getResponse.bytes();
+    manualText = decodeManual(manualBytes);
+    declaredSha256 = headSha256 ?? getSha256;
+    if (headSha256) {
+      hashSource = "header";
+    } else if (getSha256) {
+      hashSource = "get-header";
+    }
+    if (declaredSha256 && sha256(manualBytes) !== declaredSha256) {
       throw new ManualFetchError(
         `${HASH_HEADER} did not match the fetched manual body for ${manualUrl}.`,
       );
     }
 
-    await writeCachedManual(resolvedCacheDir, manualText);
+    await writeCachedManual(resolvedCacheDir, manualBytes);
   }
 
   const outline = buildOutline(manualText);
@@ -505,9 +566,10 @@ const fetchCodexManual = async ({
     outlineText,
     status: {
       manualUrl,
-      headerSha256: expectedSha256,
-      fetchedManualSha256: expectedSha256,
-      manualHashMatches: true,
+      headerSha256: headSha256,
+      fetchedManualSha256: sha256(manualBytes),
+      manualHashMatches: Boolean(declaredSha256),
+      hashSource,
       cacheStatus,
       cacheDir: resolvedCacheDir,
       manualPath,
@@ -517,6 +579,16 @@ const fetchCodexManual = async ({
       headingCount: outline.headingCount,
     },
   };
+};
+
+// CR-20261231-020：`--manual-url --status-json` 这类缺值写法原来会把下一个开关当成
+// 值（例如把 "--status-json" 当作缓存目录静默创建），现在显式报错（审核 #73）。
+const takeOptionValue = (argv, index, flag) => {
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) {
+    throw new ManualFetchError(`${flag} requires a value.`);
+  }
+  return value;
 };
 
 const parseArgs = (argv) => {
@@ -530,11 +602,14 @@ const parseArgs = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--manual-url") {
-      args.manualUrl = argv[++index];
+      args.manualUrl = takeOptionValue(argv, index, arg);
+      index += 1;
     } else if (arg === "--cache-dir") {
-      args.cacheDir = argv[++index];
+      args.cacheDir = takeOptionValue(argv, index, arg);
+      index += 1;
     } else if (arg === "--timeout-ms") {
-      args.timeoutMs = Number(argv[++index]);
+      args.timeoutMs = Number(takeOptionValue(argv, index, arg));
+      index += 1;
     } else if (arg === "--status-json") {
       args.statusJson = true;
     } else {
@@ -602,7 +677,19 @@ const isCliEntrypoint = () => {
     return false;
   }
 
-  return pathToFileURL(entrypoint).href === import.meta.url;
+  if (pathToFileURL(entrypoint).href === import.meta.url) {
+    return true;
+  }
+
+  // CR-20261231-020：通过符号链接调用（node_modules/.bin/、软链接安装）时 argv[1] 是
+  // 链接路径，而 import.meta.url 是真实路径，直接比较会让 CLI 静默不执行（审核 #74）。
+  try {
+    return (
+      realpathSync(entrypoint) === realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
 };
 
 if (isCliEntrypoint()) {

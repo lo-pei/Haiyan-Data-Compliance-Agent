@@ -2436,6 +2436,34 @@ class RevisionCheckConfirm(BaseModel):
         return text
 
 
+class RevisionCheckAmend(BaseModel):
+    """更正经整单确认：note 与 reason 去除首尾空白后必须非空（reason 上限 500 字）。"""
+
+    decision: Literal["resolved", "still_open", "insufficient"]
+    note: str
+    reason: str
+
+    @field_validator("note")
+    @classmethod
+    def _validate_note(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("确认意见不能为空")
+        if len(text) > 2000:
+            raise ValueError("确认意见不能超过 2000 字")
+        return text
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("更正理由不能为空")
+        if len(text) > 500:
+            raise ValueError("更正理由不能超过 500 字")
+        return text
+
+
 class RevisionReviewInfo(BaseModel):
     """关联的审查摘要：原审查与修订稿新审查共用。"""
 
@@ -2516,6 +2544,21 @@ class RevisionConfirmationRead(BaseModel):
     confirmed_at: datetime
 
 
+class RevisionCheckAmendmentRead(BaseModel):
+    """整单确认的一次追加式更正：保留更正前后结论、意见与更正理由。"""
+
+    id: str
+    previous_decision: Literal["resolved", "still_open", "insufficient"]
+    previous_decision_label: str
+    previous_note: str = ""
+    decision: Literal["resolved", "still_open", "insufficient"]
+    decision_label: str
+    note: str = ""
+    reason: str = ""
+    amended_by: str = ""
+    created_at: datetime
+
+
 class RevisionDispositionUpdate(BaseModel):
     """逐项人工处置：note 去除首尾空白后可为空且不超过 1000 字。"""
 
@@ -2566,6 +2609,8 @@ class RevisionCheckRead(BaseModel):
     comparison: RevisionComparison | None = None
     # 未确认时为 null；已确认时给出结论、标签、完整意见、确认人与 UTC 时间
     confirmation: RevisionConfirmationRead | None = None
+    # 整单确认的追加式更正记录（按更正时间正序）；无更正时为空列表
+    amendments: list[RevisionCheckAmendmentRead] = Field(default_factory=list)
     # 逐项人工处置：按原问题顺序仅列已保存项；整单确认后只读
     dispositions: list[RevisionDispositionRead] = Field(default_factory=list)
     disposition_summary: RevisionDispositionSummary = Field(

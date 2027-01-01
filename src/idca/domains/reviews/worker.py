@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from idca.domains.reviews.service import ReviewService
 from idca.llm import build_semantic_channel
 from idca.platform.config import get_settings
-from idca.platform.db import get_session_factory
+from idca.platform.db import get_session_factory, tenant_scope
 from idca.platform.models import Review, ReviewJob
 
 logger = logging.getLogger(__name__)
@@ -48,20 +48,26 @@ def worker_identity() -> str:
 
 
 async def run_review_job(tenant_id: str, review_id: str) -> None:
-    """执行一次审查：独立会话，失败把原因写回审查记录。"""
-    try:
-        async with get_session_factory()() as session:
-            await ReviewService(session, semantic=build_semantic_channel()).execute(
-                tenant_id, review_id
-            )
-    except Exception as exc:  # noqa: BLE001 任何失败都必须落到记录上，不能静默丢任务
-        async with get_session_factory()() as session:
-            review = await session.get(Review, review_id)
-            if review is None:
-                return
-            review.status = "failed"
-            review.error = str(exc)[:500]
-            await session.commit()
+    """执行一次审查：独立会话，失败把原因写回审查记录。
+
+    整段执行包在 `tenant_scope` 里：审查链路读 documents / segments 且多次 commit()，
+    事务级租户上下文要在每个新事务里自动重建（PostgreSQL RLS 策略按它过滤），
+    任务结束即恢复，避免下一个租户的任务继承上一个的上下文。
+    """
+    async with tenant_scope(tenant_id):
+        try:
+            async with get_session_factory()() as session:
+                await ReviewService(session, semantic=build_semantic_channel()).execute(
+                    tenant_id, review_id
+                )
+        except Exception as exc:  # noqa: BLE001 任何失败都必须落到记录上，不能静默丢任务
+            async with get_session_factory()() as session:
+                review = await session.get(Review, review_id)
+                if review is None:
+                    return
+                review.status = "failed"
+                review.error = str(exc)[:500]
+                await session.commit()
 
 
 async def claim_next(owner: str | None = None) -> ClaimedJob | None:

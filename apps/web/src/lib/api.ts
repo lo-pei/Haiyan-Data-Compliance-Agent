@@ -2374,7 +2374,7 @@ export function listLawSourceChanges(
   );
 }
 
-async function downloadFile(
+export async function downloadFile(
   path: string,
   filename: string,
   errorMessage = "下载文件失败",
@@ -2876,6 +2876,22 @@ export function confirmRevisionCheck(
   return request<RevisionCheck>(
     `/api/v1/remediation/revision-checks/${encodeURIComponent(checkId)}/confirm`,
     { method: "POST", body: JSON.stringify({ decision, note }) },
+  );
+}
+
+/**
+ * 整单确认的追加式更正：仅已确认且 ready 的复查可更正，必须填写理由；
+ * 每次更正追加一条记录并把当前有效确认更新为最新值，不改任务状态或原结论。
+ */
+export function amendRevisionCheck(
+  checkId: string,
+  decision: RevisionConfirmationDecision,
+  note: string,
+  reason: string,
+): Promise<RevisionCheck> {
+  return request<RevisionCheck>(
+    `/api/v1/remediation/revision-checks/${encodeURIComponent(checkId)}/amend`,
+    { method: "POST", body: JSON.stringify({ decision, note, reason }) },
   );
 }
 

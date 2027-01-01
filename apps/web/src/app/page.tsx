@@ -880,7 +880,7 @@ function ArtifactPreviewBody({
           title={artifact.title || artifact.name || "HTML 预览"}
           srcDoc={artifact.content}
           sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
-          className="h-full min-h-[420px] w-full border-0 bg-white"
+          className="h-full min-h-[420px] w-full border-0 bg-surface"
         />
       );
     }
@@ -890,7 +890,7 @@ function ArtifactPreviewBody({
           title={artifact.title || artifact.name || "HTML 预览"}
           src={fileUrl}
           sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
-          className="h-full min-h-[420px] w-full border-0 bg-white"
+          className="h-full min-h-[420px] w-full border-0 bg-surface"
         />
       );
     }
@@ -902,7 +902,7 @@ function ArtifactPreviewBody({
         <iframe
           title={artifact.title || artifact.name || "PDF 预览"}
           src={fileUrl}
-          className="h-full min-h-[480px] w-full border-0 bg-white"
+          className="h-full min-h-[480px] w-full border-0 bg-surface"
         />
       );
     }
@@ -1042,7 +1042,7 @@ function AssistantMessageFooter({
               return (
                 <div
                   key={artifact.path || artifact.name || index}
-                  className="flex max-w-full items-center overflow-hidden rounded-control border border-line bg-white"
+                  className="flex max-w-full items-center overflow-hidden rounded-control border border-line bg-surface"
                   style={{ borderColor: `${accent}55` }}
                 >
                   <button
@@ -1090,7 +1090,7 @@ function AssistantMessageFooter({
           onClick={() => void handleCopy()}
           aria-label={copied ? "已复制" : "复制回答"}
           title={copied ? "已复制" : "复制回答"}
-          className="flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+          className="flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 hover:bg-soft hover:text-ink"
         >
           {copied ? (
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
@@ -1108,7 +1108,7 @@ function AssistantMessageFooter({
           onClick={() => void handleShare()}
           aria-label="分享"
           title="分享"
-          className="flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+          className="flex h-6 w-6 items-center justify-center rounded-md transition-colors duration-150 hover:bg-soft hover:text-ink"
         >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
             <circle cx="12" cy="3.5" r="1.5" />
@@ -3195,7 +3195,7 @@ export default function ChatPage() {
                         aria-haspopup="menu"
                         aria-expanded={flyout === "skill"}
                         onClick={() => setFlyout("skill")}
-                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-soft"
                       >
                         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
                           <path d="M8 2l1.3 3.2L12.5 6.5 9.3 7.8 8 11 6.7 7.8 3.5 6.5 6.7 5.2z" />
@@ -3215,7 +3215,7 @@ export default function ChatPage() {
                               {skillMenuItems.map((skill) => (
                                 <div
                                   key={skill.id}
-                                  className="flex items-center gap-1 rounded-control pr-1 transition-colors duration-150 hover:bg-[#f1f0ed]"
+                                  className="flex items-center gap-1 rounded-control pr-1 transition-colors duration-150 hover:bg-soft"
                                 >
                                   <button
                                     type="button"
@@ -3237,7 +3237,7 @@ export default function ChatPage() {
                                     }`}
                                   >
                                     <span
-                                      className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                                      className={`absolute top-0.5 h-3 w-3 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${
                                         skill.enabled ? "translate-x-3" : "translate-x-0"
                                       }`}
                                     />
@@ -3263,7 +3263,7 @@ export default function ChatPage() {
                         aria-haspopup="menu"
                         aria-expanded={flyout === "mcp"}
                         onClick={() => setFlyout("mcp")}
-                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-soft"
                       >
                         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
                           <path d="M6.2 9.8l3.6-3.6M5.4 6.8L3.6 8.6a2 2 0 0 0 2.8 2.8l1.8-1.8M9.6 3.6a2 2 0 0 0-2.8 2.8l1.8 1.8" />
@@ -3309,7 +3309,7 @@ export default function ChatPage() {
                                       className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-accent" : "bg-ink-muted/40"}`}
                                     >
                                       <span
-                                        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${on ? "translate-x-3" : "translate-x-0"}`}
+                                        className={`absolute top-0.5 h-3 w-3 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${on ? "translate-x-3" : "translate-x-0"}`}
                                       />
                                     </button>
                                   </div>
@@ -3326,7 +3326,7 @@ export default function ChatPage() {
                                     : "服务端尚未配置 MCP 连接器（由管理员通过 IDCA_ASSISTANT_MCP_SERVERS 配置）。",
                                 )
                               }
-                              className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                              className="flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-soft hover:text-ink"
                             >
                               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
                                 <path d="M5 11L11 5M6.5 5H11v4.5" />
@@ -3350,7 +3350,7 @@ export default function ChatPage() {
                       role="menuitem"
                       disabled={compressable === 0}
                       onClick={compressContext}
-                      className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed] disabled:opacity-40 disabled:hover:bg-transparent"
+                      className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-soft disabled:opacity-40 disabled:hover:bg-transparent"
                     >
                       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
                         <path d="M3 5.5h10M3 10.5h10M6 2.8l2 2 2-2M6 13.2l2-2 2 2" />
@@ -3423,8 +3423,8 @@ export default function ChatPage() {
                                 void chooseModel(item.id);
                                 setModelOpen(false);
                               }}
-                              className={`flex h-8 w-full items-center gap-2 rounded-control px-2.5 text-left text-xs transition-colors duration-150 hover:bg-[#f1f0ed] ${
-                                selected ? "bg-[#f1f0ed]" : ""
+                              className={`flex h-8 w-full items-center gap-2 rounded-control px-2.5 text-left text-xs transition-colors duration-150 hover:bg-soft ${
+                                selected ? "bg-soft" : ""
                               }`}
                             >
                               <span className="min-w-0 flex-1">
@@ -3485,7 +3485,7 @@ export default function ChatPage() {
                               track.addEventListener("pointermove", onMove);
                               track.addEventListener("pointerup", onUp);
                             }}
-                            className="absolute bottom-1 right-0 top-1 w-2 cursor-pointer touch-none select-none rounded-full bg-[#f1f0ed]"
+                            className="absolute bottom-1 right-0 top-1 w-2 cursor-pointer touch-none select-none rounded-full bg-soft"
                           >
                             <div
                               className="absolute left-0 top-0 w-2 rounded-full bg-[#a9a59e] transition-colors duration-150 hover:bg-[#7f7b74]"
@@ -3505,7 +3505,7 @@ export default function ChatPage() {
                             setModelOpen(false);
                             requestOpenModelSettings();
                           }}
-                          className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                          className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs text-ink-muted transition-colors duration-150 hover:bg-soft hover:text-ink"
                         >
                           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
                             <path d="M10.8 2.8l2.4 2.4-7.2 7.2H3.6V10z" />
@@ -3641,7 +3641,7 @@ export default function ChatPage() {
                       setProjectMenuOpen(false);
                       void pickFolder();
                     }}
-                    className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                    className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
                   >
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true">
                       <path d="M2 4.5a1 1 0 0 1 1-1h3L7.5 5H13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
@@ -3660,7 +3660,7 @@ export default function ChatPage() {
                       setProjectMenuOpen(false);
                       requestNewProject();
                     }}
-                    className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                    className="flex w-full items-start gap-2 rounded-control px-2 py-1.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
                   >
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true">
                       <path d="M8 3v10M3 8h10" />
@@ -3725,7 +3725,7 @@ export default function ChatPage() {
                         aria-selected={selected}
                         title={option.effect || option.desc}
                         onClick={() => void chooseApproval(option)}
-                        className="flex w-full items-start gap-2 rounded-control px-2 py-1 text-left text-[12px] leading-[1.45] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+                        className="flex w-full items-start gap-2 rounded-control px-2 py-1 text-left text-[12px] leading-[1.45] text-ink transition-colors duration-150 hover:bg-soft"
                       >
                         <ApprovalIcon
                           name={option.icon}
@@ -3738,7 +3738,7 @@ export default function ChatPage() {
                           </span>
                         </span>
                         {option.exp ? (
-                          <span className="rounded-[4px] bg-[#eceae6] px-1 py-0.5 text-xs leading-none text-ink-muted">
+                          <span className="rounded-[4px] bg-chip px-1 py-0.5 text-xs leading-none text-ink-muted">
                             EXP
                           </span>
                         ) : null}
@@ -3829,7 +3829,7 @@ export default function ChatPage() {
                   <p className="mt-1.5 text-xs text-ink-muted">
                     估算值（未获得服务端 usage）
                   </p>
-                  <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-[#eceae6]">
+                  <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-chip">
                     {contextRows.map((row) => (
                       <span
                         key={row.key}
@@ -3854,7 +3854,7 @@ export default function ChatPage() {
                       </div>
                     ))}
                     <div className="flex items-center gap-2.5 border-t border-line pt-2 text-xs text-ink-muted">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-[4px] bg-[#eceae6]" />
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-[4px] bg-chip" />
                       <span className="flex-1">剩余空间</span>
                       <span className="shrink-0 font-mono text-xs">
                         ~{fmtTokens(Math.max(0, contextWindow - contextUsed))}
@@ -3917,7 +3917,7 @@ export default function ChatPage() {
               role="dialog"
               aria-modal="true"
               aria-label="全局预览产出文件"
-              className="flex h-[92dvh] w-full max-w-6xl flex-col overflow-hidden rounded-card border border-line bg-white shadow-card"
+              className="flex h-[92dvh] w-full max-w-6xl flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5">
@@ -3958,7 +3958,7 @@ export default function ChatPage() {
                     type="button"
                     onClick={closeArtifactPreview}
                     aria-label="关闭产出预览"
-                    className="flex h-8 w-8 items-center justify-center rounded-control text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                    className="flex h-8 w-8 items-center justify-center rounded-control text-ink-muted transition-colors duration-150 hover:bg-soft hover:text-ink"
                   >
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                       <path d="M4 4l8 8M12 4l-8 8" />
@@ -4235,7 +4235,7 @@ export default function ChatPage() {
                 role="tooltip"
                 data-quick-jump-tooltip="true"
                 style={{ left: quickJumpTip.left, top: quickJumpTip.top }}
-                className="pointer-events-none fixed z-[80] max-h-[180px] w-max max-w-[280px] overflow-y-auto rounded-card border border-line bg-white px-3 py-2 text-left text-xs leading-6 text-ink shadow-card"
+                className="pointer-events-none fixed z-[80] max-h-[180px] w-max max-w-[280px] overflow-y-auto rounded-card border border-line bg-surface px-3 py-2 text-left text-xs leading-6 text-ink shadow-card"
               >
                 <span className="block whitespace-pre-wrap break-words">
                   {quickJumpTip.text}
@@ -4266,13 +4266,13 @@ export default function ChatPage() {
         </div>
         {artifactPreview ? (
           artifactPanelCollapsed ? (
-            <div className="fixed right-3 top-1/3 z-40 flex -translate-y-1/2 flex-col gap-1 rounded-full border border-line bg-white p-1 shadow-card">
+            <div className="fixed right-3 top-1/3 z-40 flex -translate-y-1/2 flex-col gap-1 rounded-full border border-line bg-surface p-1 shadow-card">
               <button
                 type="button"
                 onClick={() => setArtifactPanelCollapsed(false)}
                 aria-label="展开预览"
                 title="展开预览"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-soft hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M6 3H3v10h3M9 5l3 3-3 3M12 8H6" />
@@ -4283,7 +4283,7 @@ export default function ChatPage() {
                 onClick={() => setArtifactGlobalPreview(true)}
                 aria-label="全局预览"
                 title="全局预览"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-soft hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M6 3H3v3M10 3h3v3M6 13H3v-3M10 13h3v-3" />
@@ -4294,7 +4294,7 @@ export default function ChatPage() {
                 onClick={closeArtifactPreview}
                 aria-label="关闭预览"
                 title="关闭预览"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#f1f0ed] hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-soft hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />
@@ -4304,7 +4304,7 @@ export default function ChatPage() {
           ) : (
             <aside
               aria-label="产出预览"
-              className="group fixed bottom-4 right-4 top-20 z-40 flex w-[min(420px,calc(100vw-2rem))] min-h-0 flex-col overflow-hidden rounded-card border border-line bg-white shadow-card lg:relative lg:inset-auto lg:z-auto lg:w-[340px] lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:border-line lg:bg-transparent lg:shadow-none xl:w-[420px]"
+              className="group fixed bottom-4 right-4 top-20 z-40 flex w-[min(420px,calc(100vw-2rem))] min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card lg:relative lg:inset-auto lg:z-auto lg:w-[340px] lg:shrink-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:border-l lg:border-line lg:bg-transparent lg:shadow-none xl:w-[420px]"
             >
               <div className="absolute right-2 top-2 z-30 flex items-center gap-0.5 rounded-full border border-line bg-surface/95 p-0.5 shadow-sm backdrop-blur">
                 {artifactEditing ? (

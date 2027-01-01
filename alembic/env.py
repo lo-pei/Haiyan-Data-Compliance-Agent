@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import sqlalchemy as sa
 from alembic.ddl import impl as alembic_impl
@@ -34,7 +35,18 @@ alembic_impl.DefaultImpl.version_table_impl = _widened_version_table_impl
 
 
 def _database_url() -> str:
-    return get_settings().database_url
+    url = get_settings().database_url
+    # CR-20261231-021：默认 SQLite 连接串是相对路径（sqlite+aiosqlite:///./var/idca.db），
+    # 同样按 cwd 解析，从子目录执行 alembic 会指向另一个（不存在的）库文件（审核 #78）。
+    # 这里以 alembic.ini 所在目录为锚点，让命令与 cwd 无关。
+    sqlite_prefix = "sqlite+aiosqlite:///"
+    if url.startswith(sqlite_prefix):
+        raw = url[len(sqlite_prefix) :]
+        is_absolute = raw.startswith("/") or (len(raw) > 1 and raw[1] == ":")
+        if raw and not is_absolute and config.config_file_name:
+            base = Path(config.config_file_name).resolve().parent
+            return sqlite_prefix + (base / raw).resolve().as_posix()
+    return url
 
 
 def _ensure_version_table(connection) -> None:
@@ -42,10 +54,12 @@ def _ensure_version_table(connection) -> None:
         return
     inspector = sa.inspect(connection)
     if not inspector.has_table("alembic_version"):
+        # CR-20261231-021：DDL 里的列宽直接引用 _VERSION_COLUMN_LENGTH，避免常量调整后
+        # 建表/加宽与下面的比较逻辑脱节（审核 #80）。
         connection.execute(
             sa.text(
                 "CREATE TABLE alembic_version ("
-                "version_num VARCHAR(255) NOT NULL, "
+                f"version_num VARCHAR({_VERSION_COLUMN_LENGTH}) NOT NULL, "
                 "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
             )
         )
@@ -58,14 +72,23 @@ def _ensure_version_table(connection) -> None:
             connection.execute(
                 sa.text(
                     "ALTER TABLE alembic_version "
-                    "ALTER COLUMN version_num TYPE VARCHAR(255)"
+                    f"ALTER COLUMN version_num TYPE VARCHAR({_VERSION_COLUMN_LENGTH})"
                 )
             )
 
 
 def run_migrations_offline() -> None:
+    url = _database_url()
+    # SQLite 的 batch 模式需要在线反射表结构，无连接时无法生成脚本（0006 起即失败）；
+    # 与其抛出 Alembic 内部的反射错误，这里直接给出可执行的处置建议。
+    if url.startswith("sqlite"):
+        raise RuntimeError(
+            "离线 --sql 生成需要 PostgreSQL 目标方言：SQLite 的 batch_alter_table "
+            "需要在线反射表结构，无法在无连接时生成脚本。请改用 "
+            "IDCA_DATABASE_URL=postgresql+asyncpg://<user>:<pass>@<host>:5432/<db> 后重试。"
+        )
     context.configure(
-        url=_database_url(),
+        url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

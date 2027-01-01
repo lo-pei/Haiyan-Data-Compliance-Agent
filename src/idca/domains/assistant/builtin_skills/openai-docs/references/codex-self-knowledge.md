@@ -18,11 +18,11 @@ node <skill-dir>/scripts/fetch-codex-manual.mjs
 
 The helper automatically chooses the first usable cache location in this order:
 
-1. `$TMPDIR/openai-docs-cache`
+1. `$TMPDIR/openai-docs-cache-<uid>`
 2. `%TEMP%\openai-docs-cache`
 3. `%TMP%\openai-docs-cache`
-4. `/private/tmp/openai-docs-cache`
-5. `/tmp/openai-docs-cache`
+4. `/private/tmp/openai-docs-cache-<uid>`
+5. `/tmp/openai-docs-cache-<uid>`
 
 Use an explicit override only when the allowed cache must be selected manually:
 

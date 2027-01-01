@@ -2096,6 +2096,23 @@ export type RevisionCheckConfirmation = {
   confirmed_at: string;
 };
 
+/**
+ * 整单确认的一次追加式更正记录（CR-20270101-002）：保留更正前后结论/意见与理由；
+ * 当前有效确认始终看 confirmation，本列表只作追加历史（按更正时间正序）。
+ */
+export type RevisionCheckAmendment = {
+  id: string;
+  previous_decision: RevisionConfirmationDecision;
+  previous_decision_label: string;
+  previous_note: string;
+  decision: RevisionConfirmationDecision;
+  decision_label: string;
+  note: string;
+  reason: string;
+  amended_by: string;
+  created_at: string;
+};
+
 /** 逐项人工处置的结论；与整单确认共用同一枚举（resolved / still_open / insufficient）。 */
 export type RevisionDispositionDecision = RevisionConfirmationDecision;
 
@@ -2138,6 +2155,8 @@ export type RevisionCheck = {
   comparison: RevisionComparison | null;
   /** 人工确认记录；未确认为 null。 */
   confirmation: RevisionCheckConfirmation | null;
+  /** 整单确认的追加式更正记录（按更正时间正序）；无更正时为空数组或缺省。 */
+  amendments?: RevisionCheckAmendment[];
   /** 逐项人工处置（仅已保存项，按原问题顺序）；不改变任务状态或整单 confirmation。 */
   dispositions: RevisionFindingDisposition[];
   /** 逐项处置汇总；已逐项处置数量 = total - undisposed。 */

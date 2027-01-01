@@ -19,6 +19,10 @@ from conftest import TENANT_A, TENANT_B, auth_header
 from sqlalchemy import func, select
 
 from idca.domains.reviews.revision_checks import (
+    AMEND_FAILED_MESSAGE,
+    AMEND_PENDING_MESSAGE,
+    AMEND_REASON_MAX,
+    AMEND_UNCONFIRMED_MESSAGE,
     CONFIRM_ALREADY_MESSAGE,
     CONFIRM_FAILED_MESSAGE,
     CONFIRM_PENDING_MESSAGE,
@@ -58,6 +62,7 @@ UNKNOWN_RULE = "CN-LEGACY-99-001"  # 不在当前内置规则集
 TASK_CHECKS = "/api/v1/remediation/tasks/{task_id}/revision-checks"
 CHECK_DETAIL = "/api/v1/remediation/revision-checks/{check_id}"
 CHECK_CONFIRM = "/api/v1/remediation/revision-checks/{check_id}/confirm"
+CHECK_AMEND = "/api/v1/remediation/revision-checks/{check_id}/amend"
 
 
 def _uuid(prefix: str = "doc") -> str:
@@ -185,6 +190,21 @@ async def _confirm(
     return await client.post(
         CHECK_CONFIRM.format(check_id=check_id),
         json={"decision": decision, "note": note},
+        headers=auth_header(token),
+    )
+
+
+async def _amend(
+    client,
+    token: str,
+    check_id: str,
+    decision: str = DECISION_RESOLVED,
+    note: str = "更正后的确认意见。",
+    reason: str = "补充材料后更正结论。",
+):
+    return await client.post(
+        CHECK_AMEND.format(check_id=check_id),
+        json={"decision": decision, "note": note, "reason": reason},
         headers=auth_header(token),
     )
 
@@ -352,6 +372,7 @@ async def test_create_validates_task_and_reviews(client, tokens, session):
         "message",
         "comparison",
         "confirmation",
+        "amendments",
         "dispositions",
         "disposition_summary",
     }
@@ -1389,6 +1410,7 @@ async def test_confirm_resolved_confirmation_audit_and_no_overwrite(
         "message",
         "comparison",
         "confirmation",
+        "amendments",
         "dispositions",
         "disposition_summary",
     }
@@ -1678,6 +1700,308 @@ async def test_confirm_does_not_mutate_task_findings_or_events(client, tokens, s
 
 
 # ---------------------------------------------------------------------------
+# 6.1) 整单确认的追加式更正（CR-20270101-002）：追加历史、更新有效确认、审计
+# ---------------------------------------------------------------------------
+
+
+async def test_amend_appends_history_updates_effective_and_audits(
+    client, tokens, session
+):
+    token = tokens["reviewer"]
+    original, [old] = await _seed_review(
+        session,
+        [
+            {
+                "rule_id": RULE_17,
+                "status": "accepted",
+                "decision_note": "原复核意见：需要整改",
+                "quote": "旧稿证据",
+            }
+        ],
+    )
+    new_review, _ = await _seed_review(
+        session,
+        [{"rule_id": RULE_17, "quote": "新稿证据"}],
+        filename="修订稿-终版.txt",
+        version="2026.12.31",
+    )
+    task = await _seed_task(session, source_id=original.id, finding_id=old.id)
+    created = await _create_check(client, token, task.id, new_review.id)
+    assert created.status_code == 201, created.text
+    check_id = created.json()["data"]["id"]
+
+    note1 = "确认意见：已核对修订稿，原问题已整改。"
+    confirmed = await _confirm(client, token, check_id, DECISION_RESOLVED, note1)
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["data"]["amendments"] == []
+
+    # 首次更正：结论改为仍需处理，同时替换确认意见并记录理由
+    note2 = "更正意见：补充材料显示新稿仍保留原表述，需继续整改。"
+    reason1 = "收到业务补充说明，重新核对新稿后改判。"
+    amended = await _amend(
+        client, token, check_id, DECISION_STILL_OPEN, note2, reason1
+    )
+    assert amended.status_code == 200, amended.text
+    data = amended.json()["data"]
+    assert set(data) == {
+        "id",
+        "task_id",
+        "task_finding_id",
+        "original_review",
+        "new_review",
+        "created_by",
+        "created_at",
+        "status",
+        "message",
+        "comparison",
+        "confirmation",
+        "amendments",
+        "dispositions",
+        "disposition_summary",
+    }
+    confirmation = data["confirmation"]
+    assert confirmation["decision"] == DECISION_STILL_OPEN == "still_open"
+    assert confirmation["decision_label"] == "仍需处理"
+    assert confirmation["decision_label"] == DECISION_LABELS[DECISION_STILL_OPEN]
+    assert confirmation["note"] == note2
+    assert confirmation["confirmed_by"] == "reviewer@idca.local"
+    confirmed_at = datetime.fromisoformat(
+        confirmation["confirmed_at"].replace("Z", "+00:00")
+    )
+    assert confirmed_at.tzinfo is not None
+    assert confirmed_at.utcoffset().total_seconds() == 0
+
+    amendments = data["amendments"]
+    assert len(amendments) == 1
+    first = amendments[0]
+    assert set(first) == {
+        "id",
+        "previous_decision",
+        "previous_decision_label",
+        "previous_note",
+        "decision",
+        "decision_label",
+        "note",
+        "reason",
+        "amended_by",
+        "created_at",
+    }
+    assert first["previous_decision"] == DECISION_RESOLVED
+    assert first["previous_decision_label"] == DECISION_LABELS[DECISION_RESOLVED]
+    assert first["previous_note"] == note1
+    assert first["decision"] == DECISION_STILL_OPEN
+    assert first["decision_label"] == DECISION_LABELS[DECISION_STILL_OPEN]
+    assert first["note"] == note2
+    assert first["reason"] == reason1
+    assert first["amended_by"] == "reviewer@idca.local"
+    created_at = datetime.fromisoformat(first["created_at"].replace("Z", "+00:00"))
+    assert created_at.tzinfo is not None
+    assert created_at.utcoffset().total_seconds() == 0
+
+    # 详情回读带同一份当前确认与更正记录；更正前结论保存在 previous_*
+    detail = await client.get(
+        CHECK_DETAIL.format(check_id=check_id), headers=auth_header(token)
+    )
+    assert detail.status_code == 200
+    detail_data = detail.json()["data"]
+    assert detail_data["confirmation"] == confirmation
+    assert detail_data["amendments"] == amendments
+    assert detail_data["amendments"][0]["previous_decision"] == DECISION_RESOLVED
+
+    # 第二次更正：改回确认已整改（结论改回允许，仍追加记录、按时间正序）
+    note3 = "再次核对后确认已整改。"
+    reason2 = "附件补齐，确认问题已整改。"
+    again = await _amend(client, token, check_id, DECISION_RESOLVED, note3, reason2)
+    assert again.status_code == 200, again.text
+    again_data = again.json()["data"]
+    assert len(again_data["amendments"]) == 2
+    second = again_data["amendments"][1]
+    assert second["previous_decision"] == DECISION_STILL_OPEN
+    assert second["previous_decision_label"] == "仍需处理"
+    assert second["decision"] == DECISION_RESOLVED
+    assert second["decision_label"] == "确认已整改"
+    assert second["note"] == note3
+    assert second["reason"] == reason2
+    assert again_data["confirmation"]["decision"] == DECISION_RESOLVED
+    assert again_data["confirmation"]["note"] == note3
+    assert again_data["amendments"][0] == first
+
+    # 同一结论只改意见：也允许并追加记录
+    note4 = "确认已整改（意见修订：补充整改证据编号）。"
+    third = await _amend(
+        client, token, check_id, DECISION_RESOLVED, note4, "补充证据编号"
+    )
+    assert third.status_code == 200, third.text
+    third_data = third.json()["data"]
+    assert len(third_data["amendments"]) == 3
+    assert third_data["amendments"][2]["previous_decision"] == DECISION_RESOLVED
+    assert third_data["amendments"][2]["decision"] == DECISION_RESOLVED
+    assert third_data["confirmation"]["note"] == note4
+
+    # 逐项处置仍锁定（已确认状态不变）
+    disposition = await client.put(
+        f"/api/v1/remediation/revision-checks/{check_id}/dispositions/{old.id}",
+        json={"decision": DECISION_RESOLVED, "note": ""},
+        headers=auth_header(token),
+    )
+    assert disposition.status_code == 409, disposition.text
+
+    # 审计：每次更正一条 revision_check_amended，只记元数据与字数，不含意见/理由正文
+    rows, _ = await list_audit_logs(
+        session, TENANT_A, event="revision_check_amended", limit=200
+    )
+    matched = [
+        row for row in rows if (row.detail or {}).get("revision_check_id") == check_id
+    ]
+    assert len(matched) == 3
+    first_audit = next(
+        row for row in matched if (row.detail or {}).get("amendment_id") == first["id"]
+    )
+    audit_detail = first_audit.detail
+    assert audit_detail["task_id"] == task.id
+    assert audit_detail["original_review_id"] == original.id
+    assert audit_detail["new_review_id"] == new_review.id
+    assert audit_detail["previous_decision"] == DECISION_RESOLVED
+    assert audit_detail["decision"] == DECISION_STILL_OPEN
+    assert audit_detail["has_note"] is True
+    assert audit_detail["note_chars"] == len(note2)
+    assert audit_detail["has_reason"] is True
+    assert audit_detail["reason_chars"] == len(reason1)
+    assert set(audit_detail) <= {
+        "revision_check_id",
+        "amendment_id",
+        "task_id",
+        "original_review_id",
+        "new_review_id",
+        "previous_decision",
+        "decision",
+        "has_note",
+        "note_chars",
+        "has_reason",
+        "reason_chars",
+        "trace_id",
+    }
+    serialized = json.dumps(audit_detail, ensure_ascii=False, default=str)
+    assert note2 not in serialized
+    assert reason1 not in serialized
+    assert "补充说明" not in serialized
+    await session.rollback()
+
+
+async def test_amend_validates_state_payload_permissions_and_tenant(
+    client, tokens, session
+):
+    token = tokens["reviewer"]
+    original, [old] = await _seed_review(
+        session, [{"rule_id": RULE_17, "quote": "旧稿证据"}]
+    )
+    new_review, _ = await _seed_review(
+        session,
+        [{"rule_id": RULE_17, "quote": "新稿证据"}],
+        filename="修订稿-校验.txt",
+    )
+    task = await _seed_task(session, source_id=original.id, finding_id=old.id)
+    created = await _create_check(client, token, task.id, new_review.id)
+    assert created.status_code == 201, created.text
+    check_id = created.json()["data"]["id"]
+    url = CHECK_AMEND.format(check_id=check_id)
+
+    # 未确认 → 409，不建立更正
+    unconfirmed = await _amend(client, token, check_id)
+    assert unconfirmed.status_code == 409, unconfirmed.text
+    assert unconfirmed.json()["code"] == 1015
+    assert unconfirmed.json()["message"] == AMEND_UNCONFIRMED_MESSAGE
+
+    # 先完成确认
+    confirmed = await _confirm(client, token, check_id, DECISION_RESOLVED, "原确认意见")
+    assert confirmed.status_code == 200, confirmed.text
+    before = confirmed.json()["data"]
+
+    # 新审查失败 / 运行中（非 ready）→ 409，且不改当前确认
+    new_review.status = "failed"
+    await session.commit()
+    failed = await _amend(client, token, check_id)
+    assert failed.status_code == 409, failed.text
+    assert failed.json()["code"] == 1015
+    assert failed.json()["message"] == AMEND_FAILED_MESSAGE
+    new_review.status = "running"
+    await session.commit()
+    pending = await _amend(client, token, check_id)
+    assert pending.status_code == 409, pending.text
+    assert pending.json()["message"] == AMEND_PENDING_MESSAGE
+    new_review.status = "completed"
+    await session.commit()
+
+    # 入参校验：note 空/超长、reason 空/超长、非法 decision、缺字段 → 422
+    for note in ("", "   "):
+        bad = await _amend(client, token, check_id, DECISION_RESOLVED, note, "理由")
+        assert bad.status_code == 422, bad.text
+        assert "确认意见不能为空" in bad.text
+    too_long_note = await _amend(
+        client, token, check_id, DECISION_RESOLVED, "字" * 2001, "理由"
+    )
+    assert too_long_note.status_code == 422, too_long_note.text
+    assert "2000" in too_long_note.text
+    for reason in ("", "  \t "):
+        bad = await _amend(client, token, check_id, DECISION_RESOLVED, "意见", reason)
+        assert bad.status_code == 422, bad.text
+        assert "更正理由不能为空" in bad.text
+    too_long_reason = await _amend(
+        client,
+        token,
+        check_id,
+        DECISION_RESOLVED,
+        "意见",
+        "理" * (AMEND_REASON_MAX + 1),
+    )
+    assert too_long_reason.status_code == 422, too_long_reason.text
+    assert str(AMEND_REASON_MAX) in too_long_reason.text
+    bad_decision = await _amend(client, token, check_id, "closed", "意见", "理由")
+    assert bad_decision.status_code == 422, bad_decision.text
+    missing_reason = await client.post(
+        url,
+        json={"decision": DECISION_RESOLVED, "note": "意见"},
+        headers=auth_header(token),
+    )
+    assert missing_reason.status_code == 422
+
+    # 权限：缺 workflow:write 的审计员 403；未认证 401
+    payload = {"decision": DECISION_RESOLVED, "note": "意见", "reason": "理由"}
+    auditor = await client.post(
+        url, json=payload, headers=auth_header(tokens["auditor"])
+    )
+    assert auditor.status_code == 403, auditor.text
+    assert "workflow:write" in auditor.json()["message"]
+    anonymous = await client.post(
+        url, json=payload, headers=auth_header("not-a-valid-token")
+    )
+    assert anonymous.status_code == 401
+
+    # 跨租户 / 不存在 → 404（不暴露记录）
+    outsider = await _amend(client, tokens["outsider"], check_id)
+    assert outsider.status_code == 404
+    assert check_id not in outsider.text
+    missing = await _amend(client, token, "check-missing")
+    assert missing.status_code == 404
+
+    # 上述请求均未写入更正记录、未改当前有效确认、未新增更正审计
+    after = await client.get(
+        CHECK_DETAIL.format(check_id=check_id), headers=auth_header(token)
+    )
+    assert after.status_code == 200
+    after_data = after.json()["data"]
+    assert after_data["confirmation"] == before["confirmation"]
+    assert after_data["amendments"] == []
+    rows, _ = await list_audit_logs(
+        session, TENANT_A, event="revision_check_amended", limit=200
+    )
+    assert [
+        row for row in rows if (row.detail or {}).get("revision_check_id") == check_id
+    ] == []
+    await session.rollback()
+
+
+# ---------------------------------------------------------------------------
 # 7) 迁移 0099 / 0098 / 0097 / 0096 / 0095 / 0094 / 0093 链路、head 断言与
 #    downgrade / upgrade
 # ---------------------------------------------------------------------------
@@ -1696,7 +2020,7 @@ def _alembic(root: Path, database_url: str, *args: str) -> subprocess.CompletedP
     )
 
 
-def test_migration_head_0099_chain():
+def test_migration_head_0102_chain():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -1704,10 +2028,19 @@ def test_migration_head_0099_chain():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
-    head = script.get_revision("0099_revision_finding_dispositions")
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    head = script.get_revision("0102_revision_check_amendments")
     assert head is not None
-    assert head.down_revision == "0098_knowledge_qa_records"
+    assert head.down_revision == "0101_tenant_time_indexes"
+    tenant_time = script.get_revision("0101_tenant_time_indexes")
+    assert tenant_time is not None
+    assert tenant_time.down_revision == "0100_index_hygiene"
+    hygiene = script.get_revision("0100_index_hygiene")
+    assert hygiene is not None
+    assert hygiene.down_revision == "0099_revision_finding_dispositions"
+    dispositions = script.get_revision("0099_revision_finding_dispositions")
+    assert dispositions is not None
+    assert dispositions.down_revision == "0098_knowledge_qa_records"
     qa_feature = script.get_revision("0098_knowledge_qa_records")
     assert qa_feature is not None
     assert qa_feature.down_revision == "0097_law_impact_notices"
@@ -1738,9 +2071,10 @@ def test_migration_0096_upgrade_downgrade_roundtrip(tmp_path):
 
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
-        # head 0099：逐项处置表随迁移创建，0098 问答记录与 0097 复查提示表保留
+        # head 0101：0100 只动索引、0101 只换租户时间序复合索引；0099 逐项处置表、
+        # 0098 问答记录与 0097 复查提示表仍保留
         assert (
             conn.execute(
                 "select name from sqlite_master "
@@ -2057,12 +2391,12 @@ def test_migration_0096_upgrade_downgrade_roundtrip(tmp_path):
         }
         assert {"law_code", "citation_snapshot"} <= finding_columns
 
-    # 从 0093 重新升级到 head（0093 → … → 0098 → 0099）
+    # 从 0093 重新升级到 head（0093 → … → 0099 → 0100 → 0101）
     final = _alembic(root, url, "upgrade", "head")
     assert final.returncode == 0, final.stderr + final.stdout
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         for table in (
             "revision_checks",
@@ -2242,3 +2576,116 @@ def test_build_comparison_is_pure_and_never_touches_state():
 def test_revision_check_service_exported():
     """服务类可从 domains.reviews.revision_checks 导入（路由复用同一实现）。"""
     assert RevisionCheckService is not None
+
+
+def test_migration_0102_upgrade_downgrade_roundtrip(tmp_path):
+    """迁移 0102：升级建表（列/默认值/索引/外键），回退清理，再升级可重复。"""
+    root = Path(__file__).resolve().parents[1]
+    db_file = tmp_path / "revision-amendments-migrate.db"
+    url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+
+    # 先升到父版本 0101：更正记录表尚不存在
+    parent = _alembic(root, url, "upgrade", "0101_tenant_time_indexes")
+    assert parent.returncode == 0, parent.stderr + parent.stdout
+    with sqlite3.connect(db_file) as conn:
+        assert conn.execute("select version_num from alembic_version").fetchall() == [
+            ("0101_tenant_time_indexes",)
+        ]
+        assert (
+            conn.execute(
+                "select name from sqlite_master "
+                "where name='revision_check_amendments'"
+            ).fetchone()
+            is None
+        )
+
+    # 0101 → 0102（head）：建表、NOT NULL、默认值、索引与外键
+    upgraded = _alembic(root, url, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr + upgraded.stdout
+    with sqlite3.connect(db_file) as conn:
+        assert conn.execute("select version_num from alembic_version").fetchall() == [
+            ("0102_revision_check_amendments",)
+        ]
+        info = conn.execute("pragma table_info(revision_check_amendments)").fetchall()
+        assert {row[1]: row[2] for row in info} == {
+            "id": "VARCHAR(36)",
+            "tenant_id": "VARCHAR(36)",
+            "revision_check_id": "VARCHAR(36)",
+            "previous_decision": "VARCHAR(16)",
+            "previous_note": "TEXT",
+            "decision": "VARCHAR(16)",
+            "note": "TEXT",
+            "reason": "TEXT",
+            "amended_by": "VARCHAR(255)",
+            "created_at": "DATETIME",
+        }
+        assert all(row[3] == 1 for row in info)  # 全部 NOT NULL
+        defaults = {row[1]: row[4] for row in info}
+        for column in (
+            "previous_decision",
+            "previous_note",
+            "decision",
+            "note",
+            "reason",
+            "amended_by",
+        ):
+            assert defaults[column] == "''", column
+        assert "CURRENT_TIMESTAMP" in (defaults["created_at"] or "").upper()
+        indexes = {
+            row[0]
+            for row in conn.execute(
+                "select name from sqlite_master where type='index' "
+                "and tbl_name='revision_check_amendments'"
+            )
+        }
+        assert {
+            "ix_revision_check_amendments_tenant_id",
+            "ix_revision_check_amendments_revision_check_id",
+            "ix_revision_check_amendments_tenant_check",
+        } <= indexes
+        composite = tuple(
+            item[2]
+            for item in conn.execute(
+                "pragma index_info('ix_revision_check_amendments_tenant_check')"
+            )
+        )
+        assert composite == ("tenant_id", "revision_check_id")
+        fks = conn.execute(
+            "pragma foreign_key_list(revision_check_amendments)"
+        ).fetchall()
+        assert (fks[0][2], fks[0][3], fks[0][4], fks[0][6]) == (
+            "revision_checks",
+            "revision_check_id",
+            "id",
+            "CASCADE",
+        )
+
+    # 回退到 0101：表与索引被清理
+    downgraded = _alembic(root, url, "downgrade", "0101_tenant_time_indexes")
+    assert downgraded.returncode == 0, downgraded.stderr + downgraded.stdout
+    with sqlite3.connect(db_file) as conn:
+        assert conn.execute("select version_num from alembic_version").fetchall() == [
+            ("0101_tenant_time_indexes",)
+        ]
+        assert (
+            conn.execute(
+                "select name from sqlite_master "
+                "where name='revision_check_amendments'"
+            ).fetchone()
+            is None
+        )
+
+    # 再升回 head：可重复升级
+    final = _alembic(root, url, "upgrade", "head")
+    assert final.returncode == 0, final.stderr + final.stdout
+    with sqlite3.connect(db_file) as conn:
+        assert conn.execute("select version_num from alembic_version").fetchall() == [
+            ("0102_revision_check_amendments",)
+        ]
+        assert (
+            conn.execute(
+                "select name from sqlite_master "
+                "where name='revision_check_amendments'"
+            ).fetchone()
+            is not None
+        )

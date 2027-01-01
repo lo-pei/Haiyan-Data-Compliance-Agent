@@ -17,6 +17,16 @@ const fetchSignal = () =>
     ? AbortSignal.timeout(FETCH_TIMEOUT_MS)
     : undefined;
 
+// CR-20261231-020：缺值时原来会把下一个开关当成值（`--source --base-url x` 让
+// source 变成 "--base-url"），现在显式报错（审核 #75）。
+function takeOptionValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) {
+    throw new Error(`${flag} requires a value.`);
+  }
+  return value;
+}
+
 function parseArgs(argv) {
   const args = {
     source: process.env.LATEST_MODEL_URL || DEFAULT_URL,
@@ -26,10 +36,10 @@ function parseArgs(argv) {
   for (let i = 2; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--source" || arg === "--url") {
-      args.source = argv[i + 1];
+      args.source = takeOptionValue(argv, i, arg);
       i += 1;
     } else if (arg === "--base-url") {
-      args.baseUrl = argv[i + 1];
+      args.baseUrl = takeOptionValue(argv, i, arg);
       i += 1;
     }
   }
@@ -130,8 +140,25 @@ function extractLatestModelInfo(markdown) {
   return undefined;
 }
 
+// CR-20261231-020：远端 markdown 里的链接可能带任意 scheme（如 `javascript:`），
+// 只接受 http(s)，避免把不可信协议原样透给下游（审核 #77）。
 function absoluteUrl(baseUrl, value) {
-  return new URL(value, baseUrl).toString();
+  let resolved;
+  try {
+    resolved = new URL(value, baseUrl);
+  } catch {
+    throw new Error(
+      `latestModelInfo URL is not a valid URL: ${value} (base: ${baseUrl})`,
+    );
+  }
+
+  if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+    throw new Error(
+      `latestModelInfo URL must use http(s): ${value} (base: ${baseUrl})`,
+    );
+  }
+
+  return resolved.toString();
 }
 
 function normalizeInfo(info, baseUrl) {
@@ -167,6 +194,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error.message);
+  // CR-20261231-020：非 Error 拒绝（throw "..."）没有 message，直接打印会是 undefined。
+  console.error(error?.message ?? String(error));
   process.exit(1);
 });

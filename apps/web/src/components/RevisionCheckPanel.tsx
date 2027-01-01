@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import {
   ApiError,
+  amendRevisionCheck,
   clearRevisionDisposition,
   confirmRevisionCheck,
   createReview,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/api";
 import type {
   RevisionCheck,
+  RevisionCheckAmendment,
   RevisionCheckConfirmation,
   RevisionConfirmationDecision,
   RevisionDispositionDecision,
@@ -75,12 +77,16 @@ const CONFIRM_DECISION_LABEL: Record<RevisionConfirmationDecision, string> = {
 };
 /** 与后端一致的意见上限；JS 长度按 UTF-16 计数，只会更严格。 */
 const CONFIRM_NOTE_MAX = 2000;
+/** 与后端一致的更正理由上限；理由必填，JS 长度只会更严格。 */
+const AMEND_REASON_MAX = 500;
 /** 逐项处置备注上限；备注可选，后端会 strip，JS 长度只会更严格。 */
 const DISPOSITION_NOTE_MAX = 1000;
 const CONFIRM_SCOPE_NOTE =
   "人工确认仅记录复查结论并写入之后的审查报告；不会自动提交复验、验收或更改整改任务状态，任务状态仍通过现有流程人工操作。逐项处置与整单确认均只记录复查结论，不会自动更改任务状态或验收；未保存的逐项处置草稿不会随整单确认自动保存，如需保留请先逐项保存。";
 const CONFIRM_SAVED_NOTICE =
   "人工确认已保存。确认记录会进入之后的审查报告；不会自动提交复验、验收或更改整改任务状态，任务状态仍通过现有流程人工操作。";
+const AMEND_SAVED_NOTICE =
+  "已追加更正记录并更新当前有效确认。之后的审查报告将使用最新确认并附上更正记录；已冻结的历史报告不会回溯改写。";
 
 type FlowPhase = "" | "uploading" | "review" | "check";
 
@@ -147,6 +153,28 @@ function confirmErrorMessage(err: unknown): string {
     return `保存人工确认失败：${detail || "复查记录不存在或已不可访问。"}`;
   }
   return `保存人工确认失败：${detail || "请稍后重试；本次确认尚未保存。"}`;
+}
+
+/** 更正经整单确认失败文案：403/409 保留服务端可读原因，其余不泄露堆栈。 */
+function amendErrorMessage(err: unknown): string {
+  if (!(err instanceof ApiError)) {
+    return "提交确认更正失败，请检查网络后重试；本次更正尚未保存。";
+  }
+  const detail = (err.message ?? "").trim();
+  if (err.status === 403) {
+    return `无权更正人工确认（需要 review:write 和 workflow:write 权限）：${
+      detail || "请求被拒绝"
+    }`;
+  }
+  if (err.status === 409) {
+    return `无法更正人工确认：${
+      detail || "该复查尚未确认、修订稿审查未完成或已失败。"
+    }`;
+  }
+  if (err.status === 404) {
+    return `提交确认更正失败：${detail || "复查记录不存在或已不可访问。"}`;
+  }
+  return `提交确认更正失败：${detail || "请稍后重试；本次更正尚未保存。"}`;
 }
 
 type DispositionAction = "save" | "clear";
@@ -703,6 +731,10 @@ export default function RevisionCheckPanel({
   const confirmNoteId = useId();
   const confirmNoteHintId = useId();
   const confirmHintId = useId();
+  const amendDecisionId = useId();
+  const amendNoteId = useId();
+  const amendReasonId = useId();
+  const amendHintId = useId();
 
   // 仅由审查结论生成的整改任务支持复查；其它来源只显示说明，不发请求。
   const supported = source === "review" && sourceId.trim().length > 0;
@@ -733,6 +765,16 @@ export default function RevisionCheckPanel({
   const [confirmNotice, setConfirmNotice] = useState("");
   // 整单确认成功时，若仍有未保存的逐项草稿，追加一条独立的提示（不改既有成功文案）。
   const [confirmDraftNotice, setConfirmDraftNotice] = useState("");
+
+  // 更正经整单确认：已确认后追加更正记录（必须填写理由），表单独立于初始确认表单。
+  const [amendDecision, setAmendDecision] = useState<
+    RevisionConfirmationDecision | ""
+  >("");
+  const [amendNote, setAmendNote] = useState("");
+  const [amendReason, setAmendReason] = useState("");
+  const [amending, setAmending] = useState(false);
+  const [amendError, setAmendError] = useState("");
+  const [amendNotice, setAmendNotice] = useState("");
 
   // 逐项处置：草稿/忙碌/错误按 finding_id 独立保存，不写入整单确认表单，避免互相覆盖。
   const [dispositionRows, setDispositionRows] = useState<
@@ -805,6 +847,12 @@ export default function RevisionCheckPanel({
     setConfirmError("");
     setConfirmNotice("");
     setConfirmDraftNotice("");
+    setAmending(false);
+    setAmendDecision("");
+    setAmendNote("");
+    setAmendReason("");
+    setAmendError("");
+    setAmendNotice("");
     dispositionEpochRef.current += 1;
     dispositionQueueRef.current = Promise.resolve();
     dispositionPendingRef.current = {};
@@ -1070,6 +1118,72 @@ export default function RevisionCheckPanel({
     }
   }
 
+  /**
+   * 更正经整单确认：追加一条更正记录并更新当前有效确认；
+   * 仅已确认且 ready 时可提交，必须填写更正理由；不改任务状态或原 finding。
+   */
+  async function amendConfirmation() {
+    if (flowBusyRef.current || confirmBusyRef.current) return;
+    if (hasPendingDispositionOperation()) return;
+    if (!supported || !check || check.status !== "ready" || !check.confirmation) return;
+    if (loadLoading) return;
+    if (!amendDecision) {
+      setAmendError("请先选择更正后的确认结论。");
+      return;
+    }
+    const trimmedNote = amendNote.trim();
+    if (!trimmedNote) {
+      setAmendError("请填写更正后的确认意见（不能只有空白字符）。");
+      return;
+    }
+    if (amendNote.length > CONFIRM_NOTE_MAX || trimmedNote.length > CONFIRM_NOTE_MAX) {
+      setAmendError(`确认意见最多 ${CONFIRM_NOTE_MAX} 字，请精简后再提交。`);
+      return;
+    }
+    const trimmedReason = amendReason.trim();
+    if (!trimmedReason) {
+      setAmendError("请填写更正理由（不能只有空白字符）。");
+      return;
+    }
+    if (
+      amendReason.length > AMEND_REASON_MAX ||
+      trimmedReason.length > AMEND_REASON_MAX
+    ) {
+      setAmendError(`更正理由最多 ${AMEND_REASON_MAX} 字，请精简后再提交。`);
+      return;
+    }
+
+    const seq = confirmSeqRef.current + 1;
+    confirmSeqRef.current = seq;
+    confirmBusyRef.current = true;
+    setAmending(true);
+    setAmendError("");
+    setAmendNotice("");
+    try {
+      const updated = await amendRevisionCheck(
+        check.id,
+        amendDecision,
+        trimmedNote,
+        trimmedReason,
+      );
+      if (confirmSeqRef.current !== seq) return;
+      setCheck(updated);
+      setAmendDecision("");
+      setAmendNote("");
+      setAmendReason("");
+      setAmendNotice(AMEND_SAVED_NOTICE);
+    } catch (err) {
+      if (confirmSeqRef.current !== seq) return;
+      // 失败保留已选结论、意见与理由草稿，便于修改后重试
+      setAmendError(amendErrorMessage(err));
+    } finally {
+      if (confirmSeqRef.current === seq) {
+        confirmBusyRef.current = false;
+        setAmending(false);
+      }
+    }
+  }
+
   function hasPendingDispositionOperation(): boolean {
     return Object.keys(dispositionPendingRef.current).length > 0;
   }
@@ -1310,12 +1424,48 @@ export default function RevisionCheckPanel({
       confirmDisabledReason = `确认意见最多 ${CONFIRM_NOTE_MAX} 字，请精简后再保存。`;
     }
   }
+  const amendments = check?.amendments ?? [];
+  const amendNoteTrimmed = amendNote.trim();
+  const amendReasonTrimmed = amendReason.trim();
+  const amendNoteTooLong = amendNote.length > CONFIRM_NOTE_MAX;
+  const amendReasonTooLong = amendReason.length > AMEND_REASON_MAX;
+  const amendFlowBlocked = loadLoading || phase !== "";
+  const amendSubmitDisabled =
+    amending ||
+    amendFlowBlocked ||
+    dispositionBusy ||
+    !amendDecision ||
+    amendNoteTrimmed.length === 0 ||
+    amendNoteTooLong ||
+    amendReasonTrimmed.length === 0 ||
+    amendReasonTooLong;
+  let amendDisabledReason = "";
+  if (!amending) {
+    if (amendFlowBlocked) {
+      amendDisabledReason = loadLoading
+        ? "正在加载复查记录，暂时不能更正确认。"
+        : "修订稿流程进行中，暂时不能更正确认；请等待其完成或失败后再试。";
+    } else if (dispositionBusy) {
+      amendDisabledReason = "正在保存或清除逐项处置，请等待当前操作完成后再更正确认。";
+    } else if (!amendDecision) {
+      amendDisabledReason = "请选择更正后的确认结论后再提交。";
+    } else if (amendNoteTrimmed.length === 0) {
+      amendDisabledReason = "请填写更正后的确认意见（不能只有空白字符）。";
+    } else if (amendNoteTooLong) {
+      amendDisabledReason = `确认意见最多 ${CONFIRM_NOTE_MAX} 字，请精简后再提交。`;
+    } else if (amendReasonTrimmed.length === 0) {
+      amendDisabledReason = "请填写更正理由（不能只有空白字符）。";
+    } else if (amendReasonTooLong) {
+      amendDisabledReason = `更正理由最多 ${AMEND_REASON_MAX} 字，请精简后再提交。`;
+    }
+  }
   const formLocked =
     loadLoading ||
     Boolean(loadError) ||
     phase !== "" ||
     pending ||
     confirming ||
+    amending ||
     dispositionBusy;
   const submitDisabled = !supported || formLocked || !file;
   const phaseMessage = phase ? PHASE_MESSAGE[phase] : "";
@@ -1691,8 +1841,8 @@ export default function RevisionCheckPanel({
                       </h5>
                       <span className="text-[11px] leading-5 text-ink-muted">
                         {confirmation
-                          ? "已确认 · 只读，不可再次编辑或提交"
-                          : "一次性保存 · 保存后不可再次编辑或提交"}
+                          ? "已确认 · 原确认保留，可追加更正记录"
+                          : "一次性确认 · 之后只能追加更正记录"}
                       </span>
                     </div>
                     <p className="mt-2 max-w-[78ch] text-xs leading-6 text-ink-muted">
@@ -1753,6 +1903,152 @@ export default function RevisionCheckPanel({
                             </time>
                           </span>
                         </div>
+                        {amendments.length > 0 ? (
+                          <div className="mt-2 min-w-0 border-t border-line pt-2">
+                            <p className="text-[11px] leading-5 text-ink-muted">
+                              更正记录（{amendments.length} 次，追加保存，不改写原确认）
+                            </p>
+                            <ol className="mt-1 list-decimal space-y-1 pl-5 text-[11px] leading-5 text-ink">
+                              {amendments.map((item: RevisionCheckAmendment) => (
+                                <li key={item.id} className="wrap-anywhere">
+                                  <span className="font-mono text-ink-muted">
+                                    {formatDateTime(item.created_at)}
+                                  </span>{" "}
+                                  <span>{displayText(item.amended_by, "未记录")}</span>
+                                  ：「
+                                  {displayText(
+                                    item.previous_decision_label,
+                                    item.previous_decision,
+                                  )}
+                                  」→「
+                                  {displayText(item.decision_label, item.decision)}」
+                                  ；更正理由：{displayText(item.reason, "未填写")}
+                                  ；更正后意见：{displayText(item.note, "未记录")}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        ) : null}
+                        <details className="mt-2 min-w-0 border-t border-line pt-2">
+                          <summary className="cursor-pointer select-none text-xs text-accent underline-offset-4 hover:underline">
+                            更正确认结论或意见
+                          </summary>
+                          <form
+                            className="mt-2 min-w-0"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void amendConfirmation();
+                            }}
+                          >
+                            <label
+                              htmlFor={amendDecisionId}
+                              className="flex flex-col gap-1 text-xs text-ink-muted"
+                            >
+                              更正后的确认结论（必选）
+                              <select
+                                id={amendDecisionId}
+                                value={amendDecision}
+                                onChange={(event) => {
+                                  setAmendDecision(
+                                    event.target
+                                      .value as RevisionConfirmationDecision | "",
+                                  );
+                                  setAmendError("");
+                                }}
+                                disabled={amending || amendFlowBlocked}
+                                required
+                                className="h-9 w-full min-w-0 max-w-md border border-line rounded-control bg-surface px-2 text-xs text-ink outline-none focus:border-ink disabled:opacity-40"
+                              >
+                                <option value="" disabled>
+                                  请选择更正后的确认结论
+                                </option>
+                                {CONFIRM_DECISION_OPTIONS.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label
+                              htmlFor={amendNoteId}
+                              className="mt-3 flex flex-col gap-1 text-xs text-ink-muted"
+                            >
+                              更正后的确认意见（必填，最多 {CONFIRM_NOTE_MAX} 字）
+                              <textarea
+                                id={amendNoteId}
+                                value={amendNote}
+                                onChange={(event) => {
+                                  setAmendNote(event.target.value);
+                                  setAmendError("");
+                                }}
+                                rows={3}
+                                maxLength={CONFIRM_NOTE_MAX}
+                                required
+                                disabled={amending || amendFlowBlocked}
+                                placeholder="请填写更正后的完整确认意见（会替换当前确认意见）。"
+                                className="w-full min-w-0 resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink disabled:opacity-40"
+                              />
+                            </label>
+                            <label
+                              htmlFor={amendReasonId}
+                              className="mt-3 flex flex-col gap-1 text-xs text-ink-muted"
+                            >
+                              更正理由（必填，最多 {AMEND_REASON_MAX} 字）
+                              <textarea
+                                id={amendReasonId}
+                                value={amendReason}
+                                onChange={(event) => {
+                                  setAmendReason(event.target.value);
+                                  setAmendError("");
+                                }}
+                                rows={2}
+                                maxLength={AMEND_REASON_MAX}
+                                required
+                                disabled={amending || amendFlowBlocked}
+                                placeholder="请说明为何改判或修改确认意见（会写入更正记录与之后的审查报告）。"
+                                className="w-full min-w-0 resize-y border border-line rounded-control bg-surface px-3 py-2 text-sm leading-6 text-ink outline-none focus:border-ink disabled:opacity-40"
+                              />
+                            </label>
+                            <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                              提交后追加一条更正记录，当前有效确认更新为本次结论与意见；原确认保留可追溯，已冻结的历史报告不会改写。
+                            </p>
+                            {amendNotice ? (
+                              <p
+                                role="status"
+                                className="mt-2 wrap-anywhere border-l-2 border-ok pl-3 text-xs leading-6 text-ok"
+                              >
+                                {amendNotice}
+                              </p>
+                            ) : null}
+                            {amendError ? (
+                              <p
+                                role="alert"
+                                className="mt-2 wrap-anywhere border-l-2 border-danger pl-3 text-xs leading-6 text-danger"
+                              >
+                                {amendError}
+                              </p>
+                            ) : null}
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                              <button
+                                type="submit"
+                                disabled={amendSubmitDisabled}
+                                aria-busy={amending}
+                                aria-describedby={
+                                  amendDisabledReason ? amendHintId : undefined
+                                }
+                                className="h-9 rounded-control border border-line bg-surface px-4 text-sm text-ink transition-colors hover:bg-accent-weak disabled:opacity-40"
+                              >
+                                {amending ? "正在提交更正…" : "提交确认更正"}
+                              </button>
+                              <span
+                                id={amendHintId}
+                                className="wrap-anywhere text-[11px] leading-5 text-ink-muted"
+                              >
+                                {amendDisabledReason}
+                              </span>
+                            </div>
+                          </form>
+                        </details>
                       </div>
                     ) : (
                       <form
@@ -1817,7 +2113,7 @@ export default function RevisionCheckPanel({
                           className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-[11px] leading-5 text-ink-muted"
                         >
                           <span>
-                            意见会完整写入确认记录与之后的审查报告，保存后不可再次编辑。
+                            意见会完整写入确认记录与之后的审查报告；确认后如需修改，只能通过追加更正记录。
                           </span>
                           <span
                             className={`font-mono ${

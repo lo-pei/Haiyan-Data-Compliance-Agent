@@ -329,6 +329,7 @@ export const MAX_BASE_NAME_CHARS = 60;
 export const MAX_BASE_DESCRIPTION_CHARS = 500;
 export const MAX_CHUNK_HEADING_CHARS = 300;
 
+export const LOCAL_ASK_ENGINE = "local-extractive";
 export const LOCAL_ASK_PROMPT_VERSION = "local-rag-v1";
 export const LOCAL_ASK_HEADER =
   "以下为本地知识库中与问题最相关的原文摘录（仅本机检索，未上传内容、未调用模型生成结论）：";
@@ -2079,7 +2080,7 @@ export function buildLocalAskResult(
     question: q,
     status: "insufficient",
     answer: LOCAL_ASK_INSUFFICIENT_ANSWER,
-    engine: "local-extractive",
+    engine: LOCAL_ASK_ENGINE,
     model: "",
     prompt_version: LOCAL_ASK_PROMPT_VERSION,
     citations: [],
@@ -2135,7 +2136,7 @@ export function buildLocalAskResult(
     question: q,
     status: "answered",
     answer: lines.join("\n").trimEnd(),
-    engine: "local-extractive",
+    engine: LOCAL_ASK_ENGINE,
     model: "",
     prompt_version: LOCAL_ASK_PROMPT_VERSION,
     citations,

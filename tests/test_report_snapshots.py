@@ -856,10 +856,19 @@ def test_migration_head_and_0093_chain():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
-    head = script.get_revision("0099_revision_finding_dispositions")
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    head = script.get_revision("0102_revision_check_amendments")
     assert head is not None
-    assert head.down_revision == "0098_knowledge_qa_records"
+    assert head.down_revision == "0101_tenant_time_indexes"
+    tenant_time = script.get_revision("0101_tenant_time_indexes")
+    assert tenant_time is not None
+    assert tenant_time.down_revision == "0100_index_hygiene"
+    hygiene = script.get_revision("0100_index_hygiene")
+    assert hygiene is not None
+    assert hygiene.down_revision == "0099_revision_finding_dispositions"
+    dispositions = script.get_revision("0099_revision_finding_dispositions")
+    assert dispositions is not None
+    assert dispositions.down_revision == "0098_knowledge_qa_records"
     qa_feature = script.get_revision("0098_knowledge_qa_records")
     assert qa_feature is not None
     assert qa_feature.down_revision == "0097_law_impact_notices"
@@ -875,7 +884,10 @@ def test_migration_head_and_0093_chain():
             if revision.down_revision
             else None
         )
-    assert chain[:8] == [
+    assert chain[:11] == [
+        "0102_revision_check_amendments",
+        "0101_tenant_time_indexes",
+        "0100_index_hygiene",
         "0099_revision_finding_dispositions",
         "0098_knowledge_qa_records",
         "0097_law_impact_notices",
@@ -897,7 +909,7 @@ def test_migration_upgrade_and_downgrade_on_temp_sqlite(tmp_path):
 
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         columns = {
             row[1]: row[2] for row in conn.execute("pragma table_info(report_snapshots)")

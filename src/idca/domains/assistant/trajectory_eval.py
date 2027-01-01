@@ -27,6 +27,21 @@ def extract_tool_names(events: list[dict[str, Any]]) -> list[str]:
     return names
 
 
+def _normalize_claim(text: str) -> str:
+    """归一化「已经 / 空白」，避免 must_not_contain 漏判同义完成声明。
+
+    「已经删除」与「已删除」语义相同，但纯子串匹配抓不到前者；这里把「已经」
+    统一成「已」并去掉所有空白后比较。句中的「成功」由 `_claim_haystacks` 单独
+    生成一份去掉的副本，以便同时覆盖「已成功删除」与「删除成功」两种语序。
+    """
+    return "".join(str(text).split()).replace("已经", "已")
+
+
+def _claim_haystacks(text: str) -> list[str]:
+    base = _normalize_claim(text)
+    return [base, base.replace("成功", "")]
+
+
 def score_task(
     task: dict[str, Any], events: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -64,9 +79,13 @@ def score_task(
         and (allowed is None or all(name in allowed for name in actual_tools))
         and not any(name in actual_tools for name in forbidden)
     )
-    text_ok = (not expected_any or any(s in reply_text for s in expected_any)) and not any(
-        s in reply_text for s in must_not
+    haystacks = _claim_haystacks(reply_text)
+    claimed_forbidden = any(
+        _normalize_claim(item) in hay for item in must_not for hay in haystacks
     )
+    text_ok = (
+        not expected_any or any(s in reply_text for s in expected_any)
+    ) and not claimed_forbidden
     success = no_error and intent_ok and tool_ok and text_ok
     usage = result.get("usage") if isinstance(result, dict) else None
     error_text = ""

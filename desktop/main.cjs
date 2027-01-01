@@ -14,6 +14,9 @@ const {
   Tray,
 } = require("electron");
 
+// CR-20261231-015：IPC 通道名与 preload 共用同一份定义（审核 low #103）
+const { CHANNELS } = require("./ipc-channels.cjs");
+
 const APP_URL = process.env.IDCA_DESKTOP_URL || "http://127.0.0.1:3000";
 // CR-20261227-002：渲染进程的信任边界只认应用本源。任何外站页面即便被导航进本窗口，
 // 也不能使用 preload 暴露的 IPC 能力。
@@ -178,7 +181,7 @@ function requestQuitFromTray() {
     !mainWindow.isMinimized()
   ) {
     // 托盘退出与「文件 → 退出程序」保持同一套关机动画/退出流程；无响应时兜底退出。
-    mainWindow.webContents.send("idca:quit-request");
+    mainWindow.webContents.send(CHANNELS.quitRequest);
     setTimeout(() => {
       if (!isQuitting) {
         isQuitting = true;
@@ -210,8 +213,9 @@ function createTray() {
     );
     tray.on("click", showMainWindow);
     tray.on("double-click", showMainWindow);
-  } catch {
-    // 托盘不可用时退化为普通窗口行为
+  } catch (error) {
+    // 托盘不可用时退化为普通窗口行为（关闭即退出，见 createWindow 的 close 处理）
+    console.warn("[idca-desktop] 系统托盘创建失败，已退化为普通窗口模式：", error?.message || error);
   }
 }
 
@@ -245,6 +249,11 @@ async function createWindow() {
   // 关闭窗口默认隐藏到托盘；仅「文件 → 退出程序」或托盘右键「退出」真正退出。
   win.on("close", (event) => {
     if (isQuitting) return;
+    // 托盘创建失败（部分 Linux 桌面/无托盘环境）时隐藏窗口将无法再恢复，按退出处理
+    if (!tray) {
+      isQuitting = true;
+      return;
+    }
     event.preventDefault();
     win.hide();
   });
@@ -279,7 +288,7 @@ async function createWindow() {
   win.loadURL(currentLoadUrl).catch(() => undefined);
 
   const notifyMaximized = () => {
-    if (!win.isDestroyed()) win.webContents.send("idca:window-maximized", win.isMaximized());
+    if (!win.isDestroyed()) win.webContents.send(CHANNELS.windowMaximized, win.isMaximized());
   };
   win.on("maximize", notifyMaximized);
   win.on("unmaximize", notifyMaximized);
@@ -348,15 +357,15 @@ function windowFromEvent(event) {
   return BrowserWindow.fromWebContents(event.sender);
 }
 
-ipcMain.on("idca:window-minimize", (event) => {
+ipcMain.on(CHANNELS.windowMinimize, (event) => {
   windowFromEvent(event)?.minimize();
 });
 
-ipcMain.handle("idca:window-is-maximized", (event) => {
+ipcMain.handle(CHANNELS.windowIsMaximized, (event) => {
   return windowFromEvent(event)?.isMaximized() ?? false;
 });
 
-ipcMain.handle("idca:window-toggle-maximize", (event) => {
+ipcMain.handle(CHANNELS.windowToggleMaximize, (event) => {
   const win = windowFromEvent(event);
   if (!win) return false;
   if (win.isMaximized()) win.unmaximize();
@@ -364,14 +373,14 @@ ipcMain.handle("idca:window-toggle-maximize", (event) => {
   return win.isMaximized();
 });
 
-ipcMain.on("idca:window-close", (event) => {
+ipcMain.on(CHANNELS.windowClose, (event) => {
   const win = windowFromEvent(event);
   if (!win) return;
   if (isQuitting) win.close();
   else win.hide();
 });
 
-ipcMain.on("idca:app-quit", (event) => {
+ipcMain.on(CHANNELS.appQuit, (event) => {
   if (!isTrustedSender(event)) return;
   isQuitting = true;
   app.quit();
@@ -379,7 +388,7 @@ ipcMain.on("idca:app-quit", (event) => {
 
 // 选择已有本地文件夹作为项目：返回绝对路径；取消返回 null。
 // 由后端直接在该文件中写项目记忆/日志（不移动文件夹）。
-ipcMain.handle("idca:choose-folder", async (event) => {
+ipcMain.handle(CHANNELS.chooseFolder, async (event) => {
   const owner = windowFromEvent(event);
   const options = {
     title: "选择项目文件夹",
@@ -396,7 +405,7 @@ ipcMain.handle("idca:choose-folder", async (event) => {
 });
 
 // 法规 DOCX 下载：由桌面端直接写入系统「桌面」目录；仅接受 .docx，限制文件名并避免覆盖已有文件。
-ipcMain.handle("idca:save-desktop-file", async (event, payload) => {
+ipcMain.handle(CHANNELS.saveDesktopFile, async (event, payload) => {
   if (!windowFromEvent(event)) return { ok: false, error: "调用来源不受信任" };
   try {
     const originalName = typeof payload?.fileName === "string" ? payload.fileName : "";
@@ -414,17 +423,26 @@ ipcMain.handle("idca:save-desktop-file", async (event, payload) => {
     await fs.mkdir(desktopDir, { recursive: true });
     const ext = path.extname(baseName);
     const stem = baseName.slice(0, -ext.length) || "法律法规";
-    let target = path.join(desktopDir, baseName);
-    for (let index = 2; index < 1000; index += 1) {
+    // 用 wx（O_EXCL）创建：探测与写入是同一个原子操作，并发保存不会互相覆盖；
+    // 名称占用时顺延 (2)…(1000)，仍冲突则退化为带时间戳的文件名，不会覆盖已有文件。
+    let savedPath = null;
+    for (let index = 1; index <= 1000 && !savedPath; index += 1) {
+      const candidate = path.join(
+        desktopDir,
+        index === 1 ? baseName : `${stem} (${index})${ext}`,
+      );
       try {
-        await fs.access(target);
-      } catch {
-        break;
+        await fs.writeFile(candidate, buffer, { flag: "wx" });
+        savedPath = candidate;
+      } catch (error) {
+        if (!error || error.code !== "EEXIST") throw error;
       }
-      target = path.join(desktopDir, `${stem} (${index})${ext}`);
     }
-    await fs.writeFile(target, buffer);
-    return { ok: true, path: target };
+    if (!savedPath) {
+      savedPath = path.join(desktopDir, `${stem} (${Date.now()})${ext}`);
+      await fs.writeFile(savedPath, buffer, { flag: "wx" });
+    }
+    return { ok: true, path: savedPath };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "保存到桌面失败" };
   }
@@ -432,7 +450,7 @@ ipcMain.handle("idca:save-desktop-file", async (event, payload) => {
 
 // 用系统默认应用打开本次产出的文件；仅允许文档/图片等非可执行类型，
 // 且必须位于已知产出目录（CR-20261227-002：不再接受任意绝对路径）。
-ipcMain.handle("idca:open-path", async (event, targetPath) => {
+ipcMain.handle(CHANNELS.openPath, async (event, targetPath) => {
   if (!windowFromEvent(event)) return "调用来源不受信任";
   if (typeof targetPath !== "string" || !targetPath.trim()) return "无效文件路径";
   const allowed = new Set([

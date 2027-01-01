@@ -525,7 +525,17 @@ def test_migration_head_is_knowledge_qa_records():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    # head 只含索引类迁移（0100 索引卫生、0101 租户时间序），结论引用快照链不变
+    head = script.get_revision("0102_revision_check_amendments")
+    assert head is not None
+    assert head.down_revision == "0101_tenant_time_indexes"
+    tenant_time = script.get_revision("0101_tenant_time_indexes")
+    assert tenant_time is not None
+    assert tenant_time.down_revision == "0100_index_hygiene"
+    hygiene = script.get_revision("0100_index_hygiene")
+    assert hygiene is not None
+    assert hygiene.down_revision == "0099_revision_finding_dispositions"
     revision = script.get_revision("0099_revision_finding_dispositions")
     assert revision is not None
     assert revision.down_revision == "0098_knowledge_qa_records"

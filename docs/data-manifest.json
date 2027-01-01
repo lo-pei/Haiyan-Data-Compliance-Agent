@@ -1,8 +1,8 @@
 {
   "schema": "idca-data-manifest/1",
-  "generated_at": "2026-12-30T16:46:25Z",
-  "version": "0.407.3",
-  "migration_head": "0099_revision_finding_dispositions",
+  "generated_at": "2027-01-01T05:23:30Z",
+  "version": "0.410.0",
+  "migration_head": "0102_revision_check_amendments",
   "rules": {
     "yaml_files": 11,
     "obligation_domains": 11,

@@ -7,6 +7,7 @@ Create Date: 2026-12-05
 
 import sqlalchemy as sa
 
+from alembic import context as alembic_context
 from alembic import op
 
 revision = "0060_audit_log_trace_id"
@@ -70,6 +71,14 @@ def upgrade() -> None:
         )
     # 按追踪 ID 精确检索是排障主路径（响应头 X-Trace-Id → 审计流水）
     op.create_index("ix_audit_logs_trace_id", "audit_logs", ["trace_id"])
+    if alembic_context.is_offline_mode():
+        # 离线 --sql 模式没有数据库连接，无法逐批读取 detail 回填；
+        # 输出提示，由运维在应用迁移后按需执行 scripts 侧的回填或忽略（缺失仅影响历史行检索）
+        op.execute(
+            "-- audit_logs.trace_id 回填跳过：离线 SQL 模式无数据连接，"
+            "请在应用迁移后按需回填 detail.trace_id"
+        )
+        return
     _backfill_trace_ids()
 
 

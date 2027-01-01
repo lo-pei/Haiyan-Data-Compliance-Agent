@@ -565,7 +565,7 @@ function LineSelect({
                 }}
                 className={`flex w-full items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs leading-5 transition-colors duration-150 ${
                   selected
-                    ? "bg-[#f1f0ed] text-ink"
+                    ? "bg-soft text-ink"
                     : "text-ink-muted hover:bg-paper hover:text-ink"
                 }`}
               >

@@ -5,6 +5,9 @@
   "private": true,
   "description": "IDCA desktop shell around the local web UI",
   "main": "main.cjs",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "electron ."
   },

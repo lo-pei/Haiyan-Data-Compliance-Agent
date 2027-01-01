@@ -528,6 +528,67 @@ async def get_local_qa_record(
     return ApiResponse(data=data, trace_id=_trace(request))
 
 
+@router.get("/qa-records/{record_id}/export")
+async def export_local_qa_record(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    record_id: str,
+    format: Literal["md", "json"] = Query(
+        default="md", description="导出格式：md（Markdown）或 json"
+    ),
+) -> Response:
+    """导出本人一条问答记录（Markdown / JSON）：只输出保存时的回答与引用快照。
+
+    不读取当前笔记、不做实时对比、不修改数据；写审计
+    `knowledge_qa_record_exported`（只记记录标识、格式与引用数，不含问答原文）。
+    """
+
+    actor = _actor(user)
+    content, media_type, detail = await local_store.export_qa_record(
+        session, user=user, record_id=record_id, fmt=format
+    )
+    await _audit(
+        session,
+        request,
+        actor=actor,
+        event="knowledge_qa_record_exported",
+        detail=detail,
+    )
+    extension = "json" if format == "json" else "md"
+    filename = quote(f"知识库问答-{record_id[:8]}.{extension}")
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
+
+
+@router.delete("/qa-records", response_model=ApiResponse[dict])
+async def delete_local_qa_records(
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    base_id: str | None = Query(
+        default=None, description="只删除该分知识库的记录（不传 / 空串为全部）"
+    ),
+) -> ApiResponse[dict]:
+    """批量删除本人问答记录（可按分知识库限定），返回删除条数；审计只记范围与条数。"""
+
+    actor = _actor(user)
+    data, detail = await local_store.delete_qa_records(
+        session, user=user, base_id=base_id
+    )
+    await _audit(
+        session,
+        request,
+        actor=actor,
+        event="knowledge_qa_records_deleted",
+        detail=detail,
+    )
+    return ApiResponse(data=data, trace_id=_trace(request))
+
+
 @router.delete("/qa-records/{record_id}", response_model=ApiResponse[dict])
 async def delete_local_qa_record(
     request: Request,

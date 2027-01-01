@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { ApiError, actLawImpactNotice, listLawImpactNotices } from "@/lib/api";
+import { ApiError, actLawImpactNotice, getUser, listLawImpactNotices } from "@/lib/api";
 import type {
   LawImpactNotice,
   LawImpactNoticeAction,
@@ -103,6 +103,15 @@ function NoticeCard({
   const assignees = (Array.isArray(notice.assignee_emails) ? notice.assignee_emails : [])
     .map((email) => email.trim())
     .filter(Boolean);
+  // 动作按负责人限制（与后端一致）：指定了负责人时仅负责人或超级管理员可处理；
+  // 未指定负责人时由具备权限的成员处理。
+  const viewer = getUser();
+  const viewerEmail = (viewer?.email ?? "").trim().toLowerCase();
+  const canAct =
+    assignees.length === 0 ||
+    Boolean(viewer?.is_superuser) ||
+    (viewerEmail !== "" &&
+      assignees.some((email) => email.trim().toLowerCase() === viewerEmail));
   const rules = Array.isArray(notice.rule_summaries) ? notice.rule_summaries : [];
   const taskIds = (Array.isArray(notice.task_ids) ? notice.task_ids : [])
     .map((id) => (typeof id === "string" ? id.trim() : ""))
@@ -306,153 +315,159 @@ function NoticeCard({
         </p>
       ) : null}
 
-      <details className="mt-3">
-        <summary className="cursor-pointer select-none text-xs font-medium text-accent underline-offset-4 hover:underline">
-          处理这条提示
-          <span className="sr-only">（{lawHeading}）</span>
-        </summary>
-        <div className="mt-2.5 border-t border-line pt-3">
-          <fieldset disabled={busy} className="min-w-0">
-            <legend className="text-xs text-ink-muted">选择处理方式</legend>
-            <div className="mt-1.5 flex flex-wrap gap-2">
-              {ACTIONS.map((action) => {
-                const active = mode === action;
-                return (
-                  <label
-                    key={action}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 border rounded-control px-2.5 py-1.5 text-xs transition-colors ${
-                      active
-                        ? "border-accent/40 bg-accent-weak text-accent"
-                        : "border-line bg-surface text-ink-muted hover:border-ink/40 hover:text-ink"
-                    } ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name={`${baseId}-action`}
-                      value={action}
-                      checked={active}
-                      onChange={() => {
-                        setMode(action);
-                        setActionError("");
-                      }}
-                      disabled={busy}
-                      className="h-3.5 w-3.5 accent-[var(--ink)]"
-                    />
-                    <span>{ACTION_LABEL[action]}</span>
+      {canAct ? (
+          <details className="mt-3">
+            <summary className="cursor-pointer select-none text-xs font-medium text-accent underline-offset-4 hover:underline">
+              处理这条提示
+              <span className="sr-only">（{lawHeading}）</span>
+            </summary>
+            <div className="mt-2.5 border-t border-line pt-3">
+              <fieldset disabled={busy} className="min-w-0">
+                <legend className="text-xs text-ink-muted">选择处理方式</legend>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {ACTIONS.map((action) => {
+                    const active = mode === action;
+                    return (
+                      <label
+                        key={action}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 border rounded-control px-2.5 py-1.5 text-xs transition-colors ${
+                          active
+                            ? "border-accent/40 bg-accent-weak text-accent"
+                            : "border-line bg-surface text-ink-muted hover:border-ink/40 hover:text-ink"
+                        } ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name={`${baseId}-action`}
+                          value={action}
+                          checked={active}
+                          onChange={() => {
+                            setMode(action);
+                            setActionError("");
+                          }}
+                          disabled={busy}
+                          className="h-3.5 w-3.5 accent-[var(--ink)]"
+                        />
+                        <span>{ACTION_LABEL[action]}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+                {mode === "schedule_review"
+                  ? "标记为已安排复查；不会自动修改原审查、整改结论或整改任务。"
+                  : mode === "no_action"
+                    ? "需填写无需处理的理由；提交后该提示从待处理列表移除。"
+                    : "到期后重新出现在本列表，不发送站外通知。"}
+              </p>
+
+              {mode === "schedule_review" ? (
+                <div className="mt-2">
+                  <label htmlFor={scheduleNoteId} className="block text-xs text-ink-muted">
+                    备注（可选，最多 {NOTE_MAX_LENGTH} 字）
                   </label>
-                );
-              })}
-            </div>
-          </fieldset>
+                  <textarea
+                    id={scheduleNoteId}
+                    value={scheduleNote}
+                    onChange={(event) => setScheduleNote(event.target.value)}
+                    maxLength={NOTE_MAX_LENGTH}
+                    rows={2}
+                    disabled={busy}
+                    placeholder="例如：已安排复核人于本周内复查"
+                    className="mt-1 w-full resize-y border border-line rounded-control bg-surface px-2.5 py-2 text-xs leading-5 text-ink outline-none focus:border-ink disabled:opacity-60"
+                  />
+                </div>
+              ) : null}
 
-          <p className="mt-2 text-[11px] leading-5 text-ink-muted">
-            {mode === "schedule_review"
-              ? "标记为已安排复查；不会自动修改原审查、整改结论或整改任务。"
-              : mode === "no_action"
-                ? "需填写无需处理的理由；提交后该提示从待处理列表移除。"
-                : "到期后重新出现在本列表，不发送站外通知。"}
-          </p>
+              {mode === "no_action" ? (
+                <div className="mt-2">
+                  <label htmlFor={noActionNoteId} className="block text-xs text-ink-muted">
+                    无需处理的理由（必填，最多 {NOTE_MAX_LENGTH} 字）
+                  </label>
+                  <textarea
+                    id={noActionNoteId}
+                    value={noActionNote}
+                    onChange={(event) => setNoActionNote(event.target.value)}
+                    maxLength={NOTE_MAX_LENGTH}
+                    rows={2}
+                    required
+                    aria-required="true"
+                    disabled={busy}
+                    placeholder="请说明判断依据或后续安排"
+                    className="mt-1 w-full resize-y border border-line rounded-control bg-surface px-2.5 py-2 text-xs leading-5 text-ink outline-none focus:border-ink disabled:opacity-60"
+                  />
+                </div>
+              ) : null}
 
-          {mode === "schedule_review" ? (
-            <div className="mt-2">
-              <label htmlFor={scheduleNoteId} className="block text-xs text-ink-muted">
-                备注（可选，最多 {NOTE_MAX_LENGTH} 字）
-              </label>
-              <textarea
-                id={scheduleNoteId}
-                value={scheduleNote}
-                onChange={(event) => setScheduleNote(event.target.value)}
-                maxLength={NOTE_MAX_LENGTH}
-                rows={2}
-                disabled={busy}
-                placeholder="例如：已安排复核人于本周内复查"
-                className="mt-1 w-full resize-y border border-line rounded-control bg-surface px-2.5 py-2 text-xs leading-5 text-ink outline-none focus:border-ink disabled:opacity-60"
-              />
-            </div>
-          ) : null}
+              {mode === "snooze" ? (
+                <>
+                  <div className="mt-2">
+                    <label htmlFor={snoozeRemindId} className="block text-xs text-ink-muted">
+                      提醒时间（必填）
+                    </label>
+                    <input
+                      id={snoozeRemindId}
+                      type="datetime-local"
+                      value={snoozeRemindAt}
+                      onChange={(event) => setSnoozeRemindAt(event.target.value)}
+                      required
+                      aria-required="true"
+                      disabled={busy}
+                      className="mt-1 h-9 w-full max-w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink disabled:opacity-60 sm:w-auto"
+                    />
+                    <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+                      到期后重新出现在本列表，不发送站外通知。
+                    </p>
+                  </div>
+                  <div className="mt-2">
+                    <label htmlFor={snoozeNoteId} className="block text-xs text-ink-muted">
+                      备注（可选，最多 {NOTE_MAX_LENGTH} 字）
+                    </label>
+                    <textarea
+                      id={snoozeNoteId}
+                      value={snoozeNote}
+                      onChange={(event) => setSnoozeNote(event.target.value)}
+                      maxLength={NOTE_MAX_LENGTH}
+                      rows={2}
+                      disabled={busy}
+                      placeholder="例如：待更新单正式施行后再复查"
+                      className="mt-1 w-full resize-y border border-line rounded-control bg-surface px-2.5 py-2 text-xs leading-5 text-ink outline-none focus:border-ink disabled:opacity-60"
+                    />
+                  </div>
+                </>
+              ) : null}
 
-          {mode === "no_action" ? (
-            <div className="mt-2">
-              <label htmlFor={noActionNoteId} className="block text-xs text-ink-muted">
-                无需处理的理由（必填，最多 {NOTE_MAX_LENGTH} 字）
-              </label>
-              <textarea
-                id={noActionNoteId}
-                value={noActionNote}
-                onChange={(event) => setNoActionNote(event.target.value)}
-                maxLength={NOTE_MAX_LENGTH}
-                rows={2}
-                required
-                aria-required="true"
-                disabled={busy}
-                placeholder="请说明判断依据或后续安排"
-                className="mt-1 w-full resize-y border border-line rounded-control bg-surface px-2.5 py-2 text-xs leading-5 text-ink outline-none focus:border-ink disabled:opacity-60"
-              />
-            </div>
-          ) : null}
-
-          {mode === "snooze" ? (
-            <>
-              <div className="mt-2">
-                <label htmlFor={snoozeRemindId} className="block text-xs text-ink-muted">
-                  提醒时间（必填）
-                </label>
-                <input
-                  id={snoozeRemindId}
-                  type="datetime-local"
-                  value={snoozeRemindAt}
-                  onChange={(event) => setSnoozeRemindAt(event.target.value)}
-                  required
-                  aria-required="true"
-                  disabled={busy}
-                  className="mt-1 h-9 w-full max-w-full border border-line rounded-control bg-surface px-2 font-mono text-xs text-ink outline-none focus:border-ink disabled:opacity-60 sm:w-auto"
-                />
-                <p className="mt-1 text-[11px] leading-5 text-ink-muted">
-                  到期后重新出现在本列表，不发送站外通知。
+              {actionError ? (
+                <p
+                  role="alert"
+                  className="wrap-anywhere mt-2 border-l-2 border-danger pl-2 text-xs leading-5 text-danger"
+                >
+                  {actionError}
                 </p>
-              </div>
-              <div className="mt-2">
-                <label htmlFor={snoozeNoteId} className="block text-xs text-ink-muted">
-                  备注（可选，最多 {NOTE_MAX_LENGTH} 字）
-                </label>
-                <textarea
-                  id={snoozeNoteId}
-                  value={snoozeNote}
-                  onChange={(event) => setSnoozeNote(event.target.value)}
-                  maxLength={NOTE_MAX_LENGTH}
-                  rows={2}
-                  disabled={busy}
-                  placeholder="例如：待更新单正式施行后再复查"
-                  className="mt-1 w-full resize-y border border-line rounded-control bg-surface px-2.5 py-2 text-xs leading-5 text-ink outline-none focus:border-ink disabled:opacity-60"
-                />
-              </div>
-            </>
-          ) : null}
+              ) : null}
 
-          {actionError ? (
-            <p
-              role="alert"
-              className="wrap-anywhere mt-2 border-l-2 border-danger pl-2 text-xs leading-5 text-danger"
-            >
-              {actionError}
-            </p>
-          ) : null}
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <button
-              type="button"
-              onClick={() => void submitAction()}
-              disabled={busy || missingRequired}
-              className="h-8 shrink-0 border border-line rounded-control bg-surface px-3 text-xs text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {busy ? "正在提交…" : ACTION_CONFIRM_LABEL[mode]}
-            </button>
-            <span className="text-[11px] leading-5 text-ink-muted">
-              提交后不可重复处理；提示将从待处理列表移除。
-            </span>
-          </div>
-        </div>
-      </details>
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <button
+                  type="button"
+                  onClick={() => void submitAction()}
+                  disabled={busy || missingRequired}
+                  className="h-8 shrink-0 border border-line rounded-control bg-surface px-3 text-xs text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {busy ? "正在提交…" : ACTION_CONFIRM_LABEL[mode]}
+                </button>
+                <span className="text-[11px] leading-5 text-ink-muted">
+                  提交后不可重复处理；提示将从待处理列表移除。
+                </span>
+              </div>
+            </div>
+          </details>
+      ) : (
+        <p className="mt-3 max-w-[78ch] text-xs leading-5 text-ink-muted">
+          仅负责人可处理本提示；当前账号可查看内容，处理结论需由负责人提交。
+        </p>
+      )}
     </li>
   );
 }

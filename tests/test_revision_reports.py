@@ -644,6 +644,119 @@ async def test_frozen_snapshot_before_and_after_confirmation(
     assert page.json()["data"]["total"] == 6
 
 
+async def test_amended_confirmation_in_report_and_frozen_snapshot_unchanged(
+    client, tokens, session, monkeypatch
+):
+    """整单确认更正后：旧冻结快照字节不变；实时报告用最新有效确认并追加更正记录。"""
+    _require_font()
+    _freeze_report_clock(monkeypatch)
+    token = tokens["reviewer"]
+    original, old_findings = await _seed_review(
+        session,
+        [
+            {
+                "rule_id": RULE_PRESENT,
+                "rule_name": "未告知处理目的",
+                "severity": "high",
+                "quote": "旧证据：我们会收集您的姓名与手机号。",
+            }
+        ],
+    )
+    task = await _seed_task(session, original, finding_id=old_findings[0].id)
+    new_review, _ = await _seed_review(
+        session,
+        [{"rule_id": RULE_PRESENT, "quote": "新证据：用于服务改进。"}],
+        filename="更正修订稿.txt",
+        version="2026.12.25",
+    )
+    created = await _create_check(client, token, task.id, new_review.id)
+    assert created.status_code == 201, created.text
+    check_id = created.json()["data"]["id"]
+    note = "CONFIRM-NOTE-原确认：已核对修订稿，同意确认。"
+    confirmed = await _confirm(client, token, check_id, "resolved", note)
+    assert confirmed.status_code == 200, confirmed.text
+
+    # 更正前冻结 md 快照（v1）：含原确认，不含更正记录
+    frozen = await client.post(
+        _snapshots_path(original.id),
+        json={"format": "md", "template": "standard"},
+        headers=auth_header(token),
+    )
+    assert frozen.status_code == 201, frozen.text
+    before_meta = frozen.json()["data"]
+    before_bytes = (
+        await client.get(
+            f"{_snapshots_path(original.id)}/{before_meta['id']}/download",
+            headers=auth_header(token),
+        )
+    ).content
+    before_text = _compact(before_bytes.decode("utf-8"))
+    assert _compact(note) in before_text
+    assert "确认更正记录" not in before_text
+
+    # 更正经整单确认：结论改为仍需处理
+    new_note = "CONFIRM-NOTE-更正意见：补充材料显示原结论不成立，需继续整改。"
+    reason = "REASON-补充材料后重新核对改判"
+    amended = await client.post(
+        f"/api/v1/remediation/revision-checks/{check_id}/amend",
+        json={"decision": "still_open", "note": new_note, "reason": reason},
+        headers=auth_header(token),
+    )
+    assert amended.status_code == 200, amended.text
+
+    # 旧冻结快照字节不变，仍保留原确认、不含新意见/理由
+    downloaded = await client.get(
+        f"{_snapshots_path(original.id)}/{before_meta['id']}/download",
+        headers=auth_header(token),
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == before_bytes
+    old_text = _compact(downloaded.content.decode("utf-8"))
+    assert _compact(new_note) not in old_text
+    assert _compact(reason) not in old_text
+    assert "确认更正记录" not in old_text
+
+    # 实时报告三模板三格式：当前有效确认=更正后结论与意见，并追加更正记录
+    for template in ("standard", "executive", "audit"):
+        for fmt in ("md", "docx", "pdf"):
+            live = await _get_report(client, token, original.id, fmt, template)
+            assert live.status_code == 200, live.text
+            text = _compact(_report_text(fmt, live.content))
+            assert "人工确认结论：仍需处理" in text, (fmt, template)
+            assert _compact(new_note) in text, (fmt, template)
+            assert _compact("确认更正记录：共 1 次") in text, (fmt, template)
+            assert _compact("将「确认已整改」更正为「仍需处理」") in text, (fmt, template)
+            assert _compact(reason) in text, (fmt, template)
+            # 原确认意见不再作为当前确认意见出现（仍保留在更正前快照中）
+            assert _compact(note) not in text, (fmt, template)
+
+    # 更正后新冻结快照（v2）包含最新确认与更正记录，v1 仍不变
+    frozen2 = await client.post(
+        _snapshots_path(original.id),
+        json={"format": "md", "template": "standard"},
+        headers=auth_header(token),
+    )
+    assert frozen2.status_code == 201, frozen2.text
+    meta2 = frozen2.json()["data"]
+    assert meta2["version"] == 2
+    new_bytes = (
+        await client.get(
+            f"{_snapshots_path(original.id)}/{meta2['id']}/download",
+            headers=auth_header(token),
+        )
+    ).content
+    new_text = _compact(new_bytes.decode("utf-8"))
+    assert "人工确认结论：仍需处理" in new_text
+    assert _compact(new_note) in new_text
+    assert _compact("确认更正记录：共 1 次") in new_text
+    assert (
+        await client.get(
+            f"{_snapshots_path(original.id)}/{before_meta['id']}/download",
+            headers=auth_header(token),
+        )
+    ).content == before_bytes
+
+
 def _assert_confirmed_bits(compact: str) -> None:
     assert "确认已整改" in compact
     assert "确认人：reviewer@idca.local" in compact

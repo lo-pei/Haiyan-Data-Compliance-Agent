@@ -429,17 +429,34 @@ function createFakeIndexedDB() {
 /*                              注入 window / indexedDB                        */
 /* -------------------------------------------------------------------------- */
 
-const fakeIdb = createFakeIndexedDB();
-globalThis.indexedDB = fakeIdb.idb;
+// 本地适配层测试共享可变 fixture：一个 fake IndexedDB、一个 window.showDirectoryPicker、一个预置 vaultRoot。
+// 审核 medium #42 指出这些状态被所有本地用例共享，任一用例中途失败会污染后续用例；因此这里集中提供安装/重置入口，
+// 运行器在用例失败后调用 rebuildLocalFixture() 把 fixture 恢复到基线，失败不再级联。
 const pickerState = { root: null, mode: "ok", calls: [] };
-globalThis.window = {
-  showDirectoryPicker: async (options) => {
-    pickerState.calls.push(options);
-    if (pickerState.mode === "abort") throw domError("AbortError", "user cancelled");
-    if (pickerState.mode === "notallowed") throw domError("NotAllowedError", "not allowed");
-    return pickerState.root;
-  },
-};
+
+function installFakeIndexedDb() {
+  globalThis.indexedDB = createFakeIndexedDB().idb;
+}
+
+function installFakeWindow() {
+  globalThis.window = {
+    showDirectoryPicker: async (options) => {
+      pickerState.calls.push(options);
+      if (pickerState.mode === "abort") throw domError("AbortError", "user cancelled");
+      if (pickerState.mode === "notallowed") throw domError("NotAllowedError", "not allowed");
+      return pickerState.root;
+    },
+  };
+}
+
+function resetPickerState() {
+  pickerState.root = null;
+  pickerState.mode = "ok";
+  pickerState.calls.length = 0;
+}
+
+installFakeIndexedDb();
+installFakeWindow();
 
 async function expectLocalError(promise, code) {
   let caught = null;
@@ -1370,58 +1387,76 @@ test("Fake IndexedDB / File System 保真度：深拷贝、store 数量、版本
 /*                              knowledgeLocal.ts 测试                         */
 /* ========================================================================== */
 
-const fsx = createFakeFs();
+let fsx = createFakeFs();
 const USER_A = "user-a";
 const USER_B = "user-b";
 
 // 预置本地文件夹内容
-const vaultRoot = fsx.createRoot("我的合规知识库");
-fsx.write(
-  vaultRoot,
-  "数据安全.md",
-  [
-    "---",
-    "tags:",
-    "  - 数据安全",
-    "  - 制度",
-    "aliases:",
-    "  - 数安规范",
-    "owner: 法务部",
-    "---",
-    "# 数据安全规范",
-    "",
-    "本规范规定了数据分类分级、加密存储与访问控制要求。",
-    "",
-    "参见 [[个保法#第二章|个人信息保护法]] 与 [[合规手册]]。",
-    "",
-  ].join("\n"),
-);
-fsx.write(
-  vaultRoot,
-  "合规/个保法.md",
-  [
-    "---",
-    "tags: [个人信息, 法律]",
-    "aliases: 个人信息保护法",
-    "---",
-    "个人信息处理者应当取得个人同意。",
-    "另见 [[数据安全]] 与 `[[数据安全]]` 以及 [[数据安全#访问控制|访问控制要求]]。",
-    "",
-  ].join("\n"),
-);
-fsx.write(vaultRoot, "合规/手册.md", "# 合规手册\n\n本手册汇总合规要求，引用 [[数据安全]]。\n");
-fsx.write(vaultRoot, "重复.md", "根目录重复标题。\n");
-fsx.write(vaultRoot, "sub/重复.md", "子目录重复标题。\n");
-fsx.write(vaultRoot, "readme.md", "说明文档，引用 [[重复]]。\n");
-fsx.write(vaultRoot, "notes.txt", "文本文件不应被扫描。\n");
-fsx.write(vaultRoot, ".obsidian/隐藏.md", "隐藏目录不应被扫描 [[数据安全]]。\n");
-fsx.write(vaultRoot, "node_modules/包.md", "依赖目录不应被扫描。\n");
-fsx.write(vaultRoot, "sub/.hidden.md", "隐藏目录内文件不应被扫描。\n");
-fsx.write(vaultRoot, ".hidden.md", "隐藏文件？按契约仅忽略点目录。\n");
-fsx.write(vaultRoot, "sub/other.md", "## 子目录其他笔记\n\n子目录正文。\n");
+function seedVaultFiles(fs, root) {
+  fs.write(
+    root,
+    "数据安全.md",
+    [
+      "---",
+      "tags:",
+      "  - 数据安全",
+      "  - 制度",
+      "aliases:",
+      "  - 数安规范",
+      "owner: 法务部",
+      "---",
+      "# 数据安全规范",
+      "",
+      "本规范规定了数据分类分级、加密存储与访问控制要求。",
+      "",
+      "参见 [[个保法#第二章|个人信息保护法]] 与 [[合规手册]]。",
+      "",
+    ].join("\n"),
+  );
+  fs.write(
+    root,
+    "合规/个保法.md",
+    [
+      "---",
+      "tags: [个人信息, 法律]",
+      "aliases: 个人信息保护法",
+      "---",
+      "个人信息处理者应当取得个人同意。",
+      "另见 [[数据安全]] 与 `[[数据安全]]` 以及 [[数据安全#访问控制|访问控制要求]]。",
+      "",
+    ].join("\n"),
+  );
+  fs.write(root, "合规/手册.md", "# 合规手册\n\n本手册汇总合规要求，引用 [[数据安全]]。\n");
+  fs.write(root, "重复.md", "根目录重复标题。\n");
+  fs.write(root, "sub/重复.md", "子目录重复标题。\n");
+  fs.write(root, "readme.md", "说明文档，引用 [[重复]]。\n");
+  fs.write(root, "notes.txt", "文本文件不应被扫描。\n");
+  fs.write(root, ".obsidian/隐藏.md", "隐藏目录不应被扫描 [[数据安全]]。\n");
+  fs.write(root, "node_modules/包.md", "依赖目录不应被扫描。\n");
+  fs.write(root, "sub/.hidden.md", "隐藏目录内文件不应被扫描。\n");
+  fs.write(root, ".hidden.md", "隐藏文件？按契约仅忽略点目录。\n");
+  fs.write(root, "sub/other.md", "## 子目录其他笔记\n\n子目录正文。\n");
+}
+
+let vaultRoot = fsx.createRoot("我的合规知识库");
+seedVaultFiles(fsx, vaultRoot);
 
 let baseA = null;
 let rootA = null;
+
+// 把本地 fixture 恢复到基线（新 fake IndexedDB + 新预置文件夹 + 已登记的 baseA），供失败后隔离使用。
+async function rebuildLocalFixture() {
+  installFakeIndexedDb();
+  fsx = createFakeFs();
+  vaultRoot = fsx.createRoot("我的合规知识库");
+  seedVaultFiles(fsx, vaultRoot);
+  resetPickerState();
+  baseA = null;
+  rootA = null;
+  pickerState.root = vaultRoot;
+  baseA = await L.createLocalBase(USER_A, "我的合规知识库", "本地文件夹模式测试");
+  rootA = vaultRoot;
+}
 
 test("isFileSystemAccessSupported / pickLocalDirectory：参数、取消、不支持", async () => {
   const originalWindow = globalThis.window;
@@ -2105,12 +2140,28 @@ test("本地扫描深度上限：超过 8 层目录的文件不加载", async ()
 /* -------------------------------------------------------------------------- */
 
 try {
+  // 用例失败后把共享本地 fixture 恢复到基线，避免后续用例因脏状态产生级联失败（审核 medium #42）
+  let fixtureDirty = false;
   for (const { name, fn } of tests) {
+    if (fixtureDirty) {
+      try {
+        await rebuildLocalFixture();
+        fixtureDirty = false;
+        console.log("      已重建本地 fixture 基线");
+      } catch (error) {
+        console.log(`      本地 fixture 重建失败：${error && error.message}`);
+      }
+    } else {
+      // 用例之间不共享 picker 模式与调用记录（root 由各用例按需设置）
+      pickerState.mode = "ok";
+      pickerState.calls.length = 0;
+    }
     try {
       await fn();
       passed += 1;
       console.log(`  ok  ${name}`);
     } catch (error) {
+      fixtureDirty = true;
       failures.push({ name, error });
       console.log(`FAIL  ${name}`);
       console.log(`      ${error && error.stack ? error.stack.split("\n").slice(0, 6).join("\n      ") : error}`);

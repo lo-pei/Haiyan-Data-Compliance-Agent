@@ -1,6 +1,9 @@
-# IDCA desktop trial launcher (Windows): start local API/web if needed, then open
+﻿# IDCA desktop trial launcher (Windows): start local API/web if needed, then open
 # the app in a dedicated Edge/Chrome app-mode window with its own profile.
 # This is a lightweight desktop window, not an offline installer.
+# NOTE: this file contains non-ASCII literals (e.g. the 海晏 window title) and must be
+# saved as UTF-8 **with BOM**; Windows PowerShell 5.1 reads BOM-less scripts as ANSI
+# (GBK on zh-CN) and would garble those literals (review #109).
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $LogDir = Join-Path $Root "var"
@@ -30,7 +33,12 @@ function Test-Url([string]$Url, [int]$TimeoutSec = 2) {
     $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
     return $response.StatusCode -ge 200 -and $response.StatusCode -lt 500
   } catch {
-    return $false
+    # 审核 #106：PS 5.1 下 -ErrorAction Stop 对任何非 2xx 都抛异常，上一行只在 2xx 时执行。
+    # 服务端已应答（状态码 < 500）说明端口已在提供服务，不能判成“还没起来”而空等 90/150 秒。
+    $statusCode = $null
+    try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { $statusCode = $null }
+    if ($null -eq $statusCode) { return $false }
+    return $statusCode -ge 200 -and $statusCode -lt 500
   }
 }
 
@@ -94,11 +102,19 @@ function Set-AppWindowWhite {
   }
   $deadline = (Get-Date).AddSeconds(20)
   while ((Get-Date) -lt $deadline) {
-    $windows = @(Get-Process -ErrorAction SilentlyContinue |
-      Where-Object {
-        $_.MainWindowHandle -ne 0 -and
-        ($_.MainWindowTitle -like '*IDCA*' -or $_.MainWindowTitle -like '*海晏*')
-      })
+    # 审核 #107：窗口描边只是锦上添花，进程枚举（含 MainWindowTitle 访问）可能因权限/进程
+    # 已退出而抛错；不能让它的异常中断真正的启动流程。
+    $windows = @()
+    try {
+      $windows = @(Get-Process -ErrorAction SilentlyContinue |
+        Where-Object {
+          $_.MainWindowHandle -ne 0 -and
+          ($_.MainWindowTitle -like '*IDCA*' -or $_.MainWindowTitle -like '*海晏*')
+        })
+    } catch {
+      Write-Log ("Window enumeration failed: " + $_.Exception.Message)
+      return
+    }
     if ($windows.Count -gt 0) {
       foreach ($window in $windows) {
         try {
@@ -127,9 +143,15 @@ try {
       throw "Python venv not found: $Python"
     }
     Write-Log "Starting API server..."
-    Start-Process -FilePath $Python `
+    # 审核 #108：原来输出全部丢弃且不记录 PID，uvicorn 起不来时无从排查；改为落到
+    # var\api-server.*.log 并记录 PID（stdout/stderr 不能指向同一个文件）。
+    $ApiOut = Join-Path $LogDir "api-server.out.log"
+    $ApiErr = Join-Path $LogDir "api-server.err.log"
+    $apiProcess = Start-Process -FilePath $Python `
       -ArgumentList @("-m", "uvicorn", "idca.api.main:app", "--host", "127.0.0.1", "--port", "8000") `
-      -WorkingDirectory $Root -WindowStyle Hidden | Out-Null
+      -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
+      -RedirectStandardOutput $ApiOut -RedirectStandardError $ApiErr
+    Write-Log ("API server started (pid {0}); logs: {1} / {2}" -f $apiProcess.Id, $ApiOut, $ApiErr)
   } else {
     Write-Log "API server already running."
   }
@@ -140,9 +162,14 @@ try {
       throw "Web directory not found: $WebDir"
     }
     Write-Log "Starting web dev server..."
-    Start-Process -FilePath "cmd.exe" `
+    # 审核 #108：同 API，保留 npm 输出与 PID，便于定位 next dev 启动失败。
+    $WebOut = Join-Path $LogDir "web-server.out.log"
+    $WebErr = Join-Path $LogDir "web-server.err.log"
+    $webProcess = Start-Process -FilePath "cmd.exe" `
       -ArgumentList @("/c", "npm run dev") `
-      -WorkingDirectory $WebDir -WindowStyle Hidden | Out-Null
+      -WorkingDirectory $WebDir -WindowStyle Hidden -PassThru `
+      -RedirectStandardOutput $WebOut -RedirectStandardError $WebErr
+    Write-Log ("Web dev server started (pid {0}); logs: {1} / {2}" -f $webProcess.Id, $WebOut, $WebErr)
   } else {
     Write-Log "Web server already running."
   }

@@ -1,4 +1,4 @@
-"""本地知识库问答记录（迁移 0098）：持久化快照 / 历史列表 / 实时对比 / 删除。
+"""本地知识库问答记录（迁移 0098）：持久化快照 / 历史列表 / 实时对比 / 删除 / 导出 / 留存清理。
 
 覆盖：
 - ask 自动保存记录并返回 record_id：answered / insufficient / 无引用都保存，
@@ -11,7 +11,13 @@
   重命名 / 删除笔记 → note_missing；删除分知识库 / 目录不可用 → base_missing；
   无引用 → no_citations；快照字段不随当前笔记变化；changes 固定顺序；只读不写审计不改文件；
 - 删除：本人硬删除、他人 / 跨租户 404、审计只记元数据（无问答原文）、再取 404、total 减少；
-- 迁移：head 升至 0099（含 0098）、0097→0098 升级与降级回 0097、SQLite 结构 / 默认值 / 索引 / 无外键、
+- 导出：Markdown / JSON 附件响应（记录标识、引用快照原文与指纹、不读当前笔记不做实时对比）、
+  无引用记录、删除分知识库后仍可导出；审计 `knowledge_qa_record_exported` 只记元数据；
+  他人 / 跨租户 / 不存在 404、未认证 401、非法格式 422；
+- 留存清理：`purge_qa_records` dry-run 只按租户统计、按 created_at 删除过期记录、保留近期记录、
+  按租户写 `knowledge_qa_records_purged` 审计（只记保留天数与条数，无问答原文）、
+  `days <= 0` 抛 ValueError；
+- 迁移：head 升至 0102、0097→0098 升级与降级回 0097、SQLite 结构 / 默认值 / 索引 / 无外键、
   PostgreSQL 离线 DDL。
 """
 
@@ -24,15 +30,16 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from conftest import TENANT_A, auth_header
+from conftest import TENANT_A, TENANT_B, auth_header
 from sqlalchemy import delete, select
 
+from idca.domains.knowledge.qa_retention import purge_qa_records
 from idca.platform.config import get_settings
 from idca.platform.db import get_session_factory, init_db
 from idca.platform.models import (
@@ -220,6 +227,42 @@ async def _mutate_record_citations(record_id: str, mutate) -> None:
         mutate(citations)
         row.citations = citations
         await db.commit()
+
+
+async def _seed_qa_record(
+    *,
+    tenant_id: str,
+    user_id: str,
+    created_at: datetime,
+    question: str,
+    answer: str = "留存测试回答原文",
+) -> str:
+    """直接落一条问答记录，便于精确控制租户 / 用户与创建时间。"""
+
+    record_id = str(uuid4())
+    async with get_session_factory()() as db:
+        db.add(
+            KnowledgeQaRecord(
+                id=record_id,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                base_id="base-retention",
+                base_name="留存测试库",
+                question=question,
+                answer=answer,
+                status="answered",
+                engine="local-extractive",
+                model="",
+                prompt_version="local-rag-v1",
+                degraded_reason=LOCAL_REASON,
+                top_k=3,
+                retrieved_count=0,
+                citations=[],
+                created_at=created_at,
+            )
+        )
+        await db.commit()
+    return record_id
 
 
 # ---------------------------------------------------------------------------
@@ -1075,7 +1118,394 @@ async def test_delete_record_isolation_audit_and_list_total(ws_root, client, tok
 
 
 # ---------------------------------------------------------------------------
-# 5. 迁移 0098：head / 链 / SQLite 升级降级 / PostgreSQL 离线 DDL
+# 5. 导出（Markdown / JSON）与留存清理
+# ---------------------------------------------------------------------------
+
+
+async def test_export_record_markdown_json_and_audit(ws_root, client, tokens):
+    token = tokens["reviewer"]
+    base = await _create_base(client, token, name=_uniq("导出库"))
+    title = "导出快照笔记"
+    folder = "法规"
+    quote_marker = "引文标记-EXPORT-3d91"
+    question_marker = "问题标记-EXPORT-8a4c"
+    content = (
+        "# 适用条件\n\n"
+        f"数据出境需要满足以下条件：通过安全评估。{quote_marker}\n"
+    )
+    note = await _create_note(
+        client, token, base["id"], title=title, folder=folder, content=content
+    )
+    question = f"数据出境需要满足哪些条件？ {question_marker}"
+    answer = await _ask_ok(client, token, base["id"], question, top_k=2)
+    record_id = answer["record_id"]
+    citation = answer["citations"][0]
+    assert citation["note_id"] == note["id"]
+
+    # Markdown 导出：附件响应 + 保存时的回答与引用快照原文，不做实时对比
+    md = await client.get(f"{WS}/qa-records/{record_id}/export", headers=_h(token))
+    assert md.status_code == 200, md.text
+    assert md.headers["content-type"].startswith("text/markdown")
+    disposition = md.headers["content-disposition"]
+    assert disposition.startswith("attachment;")
+    assert "filename*=UTF-8''" in disposition
+    assert disposition.endswith(".md")
+    text = md.text
+    assert "# 知识库问答记录" in text
+    assert f"- 记录编号：{record_id}" in text
+    assert base["name"] in text
+    assert "## 问题" in text and question in text
+    assert "## 回答" in text and answer["answer"] in text
+    assert "## 引用快照（问答时保存，不随当前笔记变化）" in text
+    assert f"### 1. {title}" in text
+    assert folder in text
+    assert citation["quote"] in text
+    assert "笔记指纹（SHA-256）" in text and _sha256(content) in text
+    assert "不包含当前笔记的实时对比结果" in text
+    assert "与当前笔记一致" not in text
+    assert "当前标题" not in text
+
+    # JSON 导出：字段与引用快照结构固定
+    js = await client.get(
+        f"{WS}/qa-records/{record_id}/export?format=json", headers=_h(token)
+    )
+    assert js.status_code == 200, js.text
+    assert js.headers["content-type"].startswith("application/json")
+    assert js.headers["content-disposition"].endswith(".json")
+    payload = js.json()
+    assert set(payload) == {
+        "id",
+        "base_id",
+        "base_name",
+        "question",
+        "answer",
+        "status",
+        "engine",
+        "model",
+        "prompt_version",
+        "degraded_reason",
+        "top_k",
+        "retrieved_count",
+        "created_at",
+        "citations",
+    }
+    assert payload["id"] == record_id
+    assert payload["base_id"] == base["id"]
+    assert payload["base_name"] == base["name"]
+    assert payload["question"] == question
+    assert payload["answer"] == answer["answer"]
+    assert payload["status"] == "answered"
+    assert payload["engine"] == "local-extractive"
+    assert payload["model"] == ""
+    assert payload["prompt_version"] == "local-rag-v1"
+    assert payload["degraded_reason"] == LOCAL_REASON
+    assert payload["top_k"] == 2
+    assert payload["retrieved_count"] == answer["retrieved_count"]
+    assert _parse_dt(payload["created_at"])
+    assert len(payload["citations"]) == len(answer["citations"])
+    first = payload["citations"][0]
+    assert set(first) == {
+        "index",
+        "note_id",
+        "note_title",
+        "folder",
+        "heading",
+        "quote",
+        "score",
+        "chunk_index",
+        "note_sha256",
+        "note_char_count",
+    }
+    assert first["note_id"] == note["id"]
+    assert first["note_title"] == title
+    assert first["folder"] == folder
+    assert first["quote"] == citation["quote"]
+    assert first["note_sha256"] == _sha256(content)
+    assert first["note_char_count"] == len(content)
+    assert isinstance(first["score"], float)
+
+    # 导出审计：只记元数据，不含问题 / 回答 / 引文原文
+    export_rows = [
+        row for row in await _audit_rows() if row.event == "knowledge_qa_record_exported"
+    ]
+    assert [row.detail["format"] for row in export_rows] == ["md", "json"]
+    for row in export_rows:
+        assert row.tenant_id == TENANT_A
+        assert row.actor_email == REVIEWER_EMAIL
+        detail = row.detail or {}
+        assert set(detail) - {"trace_id"} == {
+            "record_id",
+            "base_id",
+            "status",
+            "format",
+            "citation_count",
+        }
+        assert detail["record_id"] == record_id
+        assert detail["base_id"] == base["id"]
+        assert detail["status"] == "answered"
+        assert detail["citation_count"] == len(answer["citations"])
+        serialized = json.dumps(detail, ensure_ascii=False)
+        for marker in (question_marker, quote_marker, question, answer["answer"]):
+            assert marker not in serialized
+
+    # 他人 / 跨租户 / 不存在 404、未认证 401、非法格式 422，均不写导出审计
+    for attacker in (tokens["admin"], tokens["outsider"]):
+        denied = await client.get(
+            f"{WS}/qa-records/{record_id}/export", headers=_h(attacker)
+        )
+        assert denied.status_code == 404, denied.text
+        assert denied.json()["code"] == 2001
+    for suffix in ("", "?format=json"):
+        missing = await client.get(
+            f"{WS}/qa-records/{uuid4().hex}{suffix}", headers=_h(token)
+        )
+        assert missing.status_code == 404, missing.text
+    client.cookies.clear()  # tokens fixture 登录时写入浏览器 Cookie，先清掉再验证无凭证
+    unauth = await client.get(f"{WS}/qa-records/{record_id}/export")
+    assert unauth.status_code == 401, unauth.text
+    bad_format = await client.get(
+        f"{WS}/qa-records/{record_id}/export?format=pdf", headers=_h(token)
+    )
+    assert bad_format.status_code == 422, bad_format.text
+    assert (
+        len(
+            [
+                row
+                for row in await _audit_rows()
+                if row.event == "knowledge_qa_record_exported"
+            ]
+        )
+        == 2
+    )
+
+    # 无引用的问答同样可导出：Markdown 显式说明无快照，JSON citations 为空
+    miss = await _ask_ok(client, token, base["id"], "量子纠缠与火星殖民的预算", top_k=3)
+    miss_id = miss["record_id"]
+    miss_md = await client.get(f"{WS}/qa-records/{miss_id}/export", headers=_h(token))
+    assert miss_md.status_code == 200, miss_md.text
+    assert "本次问答没有保存引用快照。" in miss_md.text
+    miss_js = await client.get(
+        f"{WS}/qa-records/{miss_id}/export?format=json", headers=_h(token)
+    )
+    assert miss_js.status_code == 200, miss_js.text
+    miss_payload = miss_js.json()
+    assert miss_payload["status"] == "insufficient"
+    assert miss_payload["citations"] == []
+
+    # 删除分知识库后仍可导出原记录的保存快照（导出不读取当前笔记）
+    deleted_base = await client.delete(f"{WS}/bases/{base['id']}", headers=_h(token))
+    assert deleted_base.status_code == 200, deleted_base.text
+    after_removal = await client.get(
+        f"{WS}/qa-records/{record_id}/export?format=json", headers=_h(token)
+    )
+    assert after_removal.status_code == 200, after_removal.text
+    exported_after = after_removal.json()
+    assert exported_after["question"] == question
+    assert exported_after["citations"][0]["quote"] == citation["quote"]
+
+
+async def test_purge_qa_records_dry_run_retention_and_audit(
+    ws_root, client, tokens, session
+):
+    now = datetime.now(UTC)
+    old = now - timedelta(days=300)
+    recent = now - timedelta(days=30)
+    old_a1 = await _seed_qa_record(
+        tenant_id=TENANT_A,
+        user_id="user-old-a1",
+        created_at=old,
+        question="旧问题标记-OLD-A1",
+    )
+    old_a2 = await _seed_qa_record(
+        tenant_id=TENANT_A,
+        user_id="user-old-a2",
+        created_at=old,
+        question="旧问题标记-OLD-A2",
+    )
+    old_b = await _seed_qa_record(
+        tenant_id=TENANT_B,
+        user_id="user-old-b",
+        created_at=old,
+        question="旧问题标记-OLD-B",
+    )
+    keep_a = await _seed_qa_record(
+        tenant_id=TENANT_A,
+        user_id="user-old-a1",
+        created_at=recent,
+        question="保留问题标记-NEW-A",
+    )
+    keep_b = await _seed_qa_record(
+        tenant_id=TENANT_B,
+        user_id="user-old-b",
+        created_at=recent,
+        question="保留问题标记-NEW-B",
+    )
+
+    # dry-run：只按租户统计，不删除也不写审计
+    preview = await purge_qa_records(session, days=180, dry_run=True)
+    assert preview.deleted == 3
+    assert preview.tenants == {TENANT_A: 2, TENANT_B: 1}
+    for record_id in (old_a1, old_a2, old_b, keep_a, keep_b):
+        assert await _load_record_row(record_id) is not None
+    assert not [
+        row for row in await _audit_rows() if row.event == "knowledge_qa_records_purged"
+    ]
+    assert not [
+        row
+        for row in await _audit_rows(tenant_id=TENANT_B)
+        if row.event == "knowledge_qa_records_purged"
+    ]
+
+    # 实际清理：过期记录删除、近期记录保留、按租户写审计（无问答原文）
+    report = await purge_qa_records(session, days=180)
+    assert report.deleted == 3
+    assert report.tenants == {TENANT_A: 2, TENANT_B: 1}
+    for record_id in (old_a1, old_a2, old_b):
+        assert await _load_record_row(record_id) is None
+    for record_id in (keep_a, keep_b):
+        assert await _load_record_row(record_id) is not None
+
+    rows_a = [
+        row
+        for row in await _audit_rows(tenant_id=TENANT_A)
+        if row.event == "knowledge_qa_records_purged"
+    ]
+    rows_b = [
+        row
+        for row in await _audit_rows(tenant_id=TENANT_B)
+        if row.event == "knowledge_qa_records_purged"
+    ]
+    assert len(rows_a) == 1 and len(rows_b) == 1
+    assert rows_a[0].actor_email == "ops-script"
+    assert rows_b[0].actor_email == "ops-script"
+    assert rows_a[0].detail == {"retention_days": 180, "deleted": 2}
+    assert rows_b[0].detail == {"retention_days": 180, "deleted": 1}
+    serialized = json.dumps(rows_a[0].detail, ensure_ascii=False)
+    assert "旧问题标记" not in serialized
+    assert "留存测试回答原文" not in serialized
+
+    # 再次清理：没有新命中、不重复写审计
+    again = await purge_qa_records(session, days=180)
+    assert again.deleted == 0 and again.tenants == {}
+    for tenant_id in (TENANT_A, TENANT_B):
+        assert (
+            len(
+                [
+                    row
+                    for row in await _audit_rows(tenant_id=tenant_id)
+                    if row.event == "knowledge_qa_records_purged"
+                ]
+            )
+            == 1
+        )
+
+    # 保留天数必须为正
+    for days in (0, -1):
+        with pytest.raises(ValueError):
+            await purge_qa_records(session, days=days)
+    assert await _load_record_row(keep_a) is not None
+    assert await _load_record_row(keep_b) is not None
+
+
+async def test_delete_all_qa_records_scope_isolation_and_audit(
+    ws_root, client, tokens
+):
+    token = tokens["reviewer"]
+    outsider = tokens["outsider"]
+    content = "# 适用条件\n\n数据出境需要满足以下条件：通过安全评估。"
+    base1 = await _create_base(client, token, name=_uniq("批量删除库A"))
+    base2 = await _create_base(client, token, name=_uniq("批量删除库B"))
+    await _create_note(client, token, base1["id"], title="A 笔记", content=content)
+    await _create_note(client, token, base2["id"], title="B 笔记", content=content)
+    a1 = (await _ask_ok(client, token, base1["id"], "数据出境需要什么条件？", top_k=2))[
+        "record_id"
+    ]
+    a2 = (await _ask_ok(client, token, base1["id"], "安全评估怎么走？", top_k=2))[
+        "record_id"
+    ]
+    b1 = (await _ask_ok(client, token, base2["id"], "标准合同怎么备案？", top_k=2))[
+        "record_id"
+    ]
+    # 另一租户的记录：跨租户删除全部不得命中
+    other_base = await _create_base(client, outsider, name=_uniq("外部库"))
+    await _create_note(client, outsider, other_base["id"], title="外部笔记", content=content)
+    other_id = (
+        await _ask_ok(client, outsider, other_base["id"], "数据出境需要什么条件？", top_k=2)
+    )["record_id"]
+
+    # 未认证 401
+    client.cookies.clear()
+    unauthorized = await client.delete(f"{WS}/qa-records")
+    assert unauthorized.status_code == 401, unauthorized.text
+
+    # 按分知识库删除：只删 base1 的 2 条
+    scoped = await client.delete(
+        f"{WS}/qa-records", params={"base_id": base1["id"]}, headers=_h(token)
+    )
+    assert scoped.status_code == 200, scoped.text
+    assert scoped.json()["data"] == {"deleted": 2, "base_id": base1["id"]}
+    assert await _load_record_row(a1) is None
+    assert await _load_record_row(a2) is None
+    assert await _load_record_row(b1) is not None
+    assert await _load_record_row(other_id) is not None
+    assert (await _list_records(client, token, base_id=base1["id"]))["total"] == 0
+    assert (await _list_records(client, token, base_id=base2["id"]))["total"] == 1
+
+    # 跨租户：outsider 删除全部只删自己那 1 条，不碰 reviewer / TENANT_A
+    other_deleted = await client.delete(f"{WS}/qa-records", headers=_h(outsider))
+    assert other_deleted.status_code == 200, other_deleted.text
+    assert other_deleted.json()["data"] == {"deleted": 1, "base_id": ""}
+    assert await _load_record_row(other_id) is None
+    assert await _load_record_row(b1) is not None
+
+    # 本人删除全部：剩 1 条被删，再删 0 条
+    everything = await client.delete(f"{WS}/qa-records", headers=_h(token))
+    assert everything.status_code == 200, everything.text
+    assert everything.json()["data"] == {"deleted": 1, "base_id": ""}
+    assert await _load_record_row(b1) is None
+    assert (
+        await _list_records(client, token)
+    )["total"] == 0
+    again = await client.delete(f"{WS}/qa-records", headers=_h(token))
+    assert again.status_code == 200, again.text
+    assert again.json()["data"] == {"deleted": 0, "base_id": ""}
+
+    # 审计：按租户各一条，只记范围与条数，不含问答原文
+    scoped_rows = [
+        row
+        for row in await _audit_rows()
+        if row.event == "knowledge_qa_records_deleted"
+        and (row.detail or {}).get("scope") == "base"
+    ]
+    assert len(scoped_rows) == 1
+    assert scoped_rows[0].tenant_id == TENANT_A
+    assert scoped_rows[0].actor_email == REVIEWER_EMAIL
+    assert set(scoped_rows[0].detail) - {"trace_id"} == {"scope", "base_id", "deleted"}
+    assert scoped_rows[0].detail["base_id"] == base1["id"]
+    assert scoped_rows[0].detail["deleted"] == 2
+
+    all_rows_a = [
+        row
+        for row in await _audit_rows()
+        if row.event == "knowledge_qa_records_deleted"
+        and (row.detail or {}).get("scope") == "all"
+    ]
+    all_rows_b = [
+        row
+        for row in await _audit_rows(tenant_id=TENANT_B)
+        if row.event == "knowledge_qa_records_deleted"
+    ]
+    # reviewer 删两次（第二次 0 条）：两次都写审计，条数如实记录
+    assert sorted(row.detail["deleted"] for row in all_rows_a) == [0, 1]
+    assert len(all_rows_b) == 1
+    assert all_rows_b[0].detail["deleted"] == 1
+    serialized = json.dumps([row.detail for row in all_rows_a], ensure_ascii=False)
+    assert "数据出境" not in serialized
+    assert "标准合同" not in serialized
+
+
+# ---------------------------------------------------------------------------
+# 6. 迁移 0098：head / 链 / SQLite 升级降级 / PostgreSQL 离线 DDL
 # ---------------------------------------------------------------------------
 
 
@@ -1092,7 +1522,7 @@ def _alembic(root: Path, database_url: str, *args: str) -> subprocess.CompletedP
     )
 
 
-def test_migration_head_is_0099_and_chain():
+def test_migration_head_is_0102_and_chain():
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -1100,10 +1530,19 @@ def test_migration_head_is_0099_and_chain():
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
-    head = script.get_revision("0099_revision_finding_dispositions")
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    head = script.get_revision("0102_revision_check_amendments")
     assert head is not None
-    assert head.down_revision == "0098_knowledge_qa_records"
+    assert head.down_revision == "0101_tenant_time_indexes"
+    tenant_time = script.get_revision("0101_tenant_time_indexes")
+    assert tenant_time is not None
+    assert tenant_time.down_revision == "0100_index_hygiene"
+    hygiene = script.get_revision("0100_index_hygiene")
+    assert hygiene is not None
+    assert hygiene.down_revision == "0099_revision_finding_dispositions"
+    dispositions = script.get_revision("0099_revision_finding_dispositions")
+    assert dispositions is not None
+    assert dispositions.down_revision == "0098_knowledge_qa_records"
     qa_feature = script.get_revision("0098_knowledge_qa_records")
     assert qa_feature is not None
     assert qa_feature.down_revision == "0097_law_impact_notices"
@@ -1119,7 +1558,10 @@ def test_migration_head_is_0099_and_chain():
             if revision.down_revision
             else None
         )
-    assert chain[:8] == [
+    assert chain[:11] == [
+        "0102_revision_check_amendments",
+        "0101_tenant_time_indexes",
+        "0100_index_hygiene",
         "0099_revision_finding_dispositions",
         "0098_knowledge_qa_records",
         "0097_law_impact_notices",
@@ -1156,12 +1598,12 @@ def test_migration_0098_upgrade_downgrade_roundtrip(tmp_path):
             is not None
         )
 
-    # 0097 → head（0098 → 0099）
+    # 0097 → head（0098 → 0099 → 0100 → 0101）
     upgraded = _alembic(root, url, "upgrade", "head")
     assert upgraded.returncode == 0, upgraded.stderr + upgraded.stdout
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         info = conn.execute("pragma table_info(knowledge_qa_records)").fetchall()
         assert {row[1]: row[2] for row in info} == {
@@ -1320,12 +1762,12 @@ def test_migration_0098_upgrade_downgrade_roundtrip(tmp_path):
             is not None
         )
 
-    # 再次升级到 head（0098 → 0099）
+    # 再次升级到 head（0098 → 0099 → 0100 → 0101）
     reupgraded = _alembic(root, url, "upgrade", "head")
     assert reupgraded.returncode == 0, reupgraded.stderr + reupgraded.stdout
     with sqlite3.connect(db_file) as conn:
         assert conn.execute("select version_num from alembic_version").fetchall() == [
-            ("0099_revision_finding_dispositions",)
+            ("0102_revision_check_amendments",)
         ]
         assert (
             conn.execute(

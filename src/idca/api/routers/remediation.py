@@ -33,6 +33,7 @@ from idca.api.schemas import (
     RemediationStatsRead,
     RemediationTransition,
     RemediationUpdate,
+    RevisionCheckAmend,
     RevisionCheckConfirm,
     RevisionCheckCreate,
     RevisionCheckPage,
@@ -1003,6 +1004,65 @@ async def confirm_revision_check(
             "original_review_id": check.original_review_id,
             "new_review_id": check.new_review_id,
             "decision": check.confirmed_decision,
+        },
+    )
+    data = await checker.read(tenant_id, check)
+    return ApiResponse(
+        data=RevisionCheckRead.model_validate(data),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+
+
+@router.post(
+    "/revision-checks/{check_id}/amend",
+    response_model=ApiResponse[RevisionCheckRead],
+)
+async def amend_revision_check(
+    request: Request,
+    session: SessionDep,
+    user: RevisionCheckWriteUser,
+    check_id: str,
+    payload: RevisionCheckAmend,
+) -> ApiResponse[RevisionCheckRead]:
+    """追加式更正已保存的整单人工确认：仅已确认且 ready 的复查可更正。
+
+    每次更正追加一条 revision_check_amendments 记录（保留更正前结论/意见与更正
+    理由），并把复查行上的 confirmed_* 更新为当前有效确认；不改整改任务状态、
+    验收字段、原 finding 决策/意见或新审查。审计只记元数据与字数，不记录正文。
+    """
+    tenant_id = user.tenant_id
+    actor_id = user.id
+    actor_email = user.email
+    checker = RevisionCheckService(session)
+    check, amendment = await checker.amend(
+        tenant_id=tenant_id,
+        check_id=check_id,
+        decision=payload.decision,
+        note=payload.note,
+        reason=payload.reason,
+        amended_by=actor_email,
+    )
+    note_text = (amendment.note or "").strip()
+    reason_text = (amendment.reason or "").strip()
+    await record_audit(
+        session,
+        event="revision_check_amended",
+        context=audit_context(request),
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_email=actor_email,
+        detail={
+            "revision_check_id": check.id,
+            "amendment_id": amendment.id,
+            "task_id": check.task_id,
+            "original_review_id": check.original_review_id,
+            "new_review_id": check.new_review_id,
+            "previous_decision": amendment.previous_decision,
+            "decision": check.confirmed_decision,
+            "has_note": bool(note_text),
+            "note_chars": len(note_text),
+            "has_reason": bool(reason_text),
+            "reason_chars": len(reason_text),
         },
     )
     data = await checker.read(tenant_id, check)

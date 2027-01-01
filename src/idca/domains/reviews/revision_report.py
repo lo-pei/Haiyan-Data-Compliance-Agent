@@ -4,6 +4,8 @@
    未确认、pending、new_review_failed 不进入报告；
 - 已确认复查若存在逐项处置，追加逐项处置摘要与每个旧问题下的人工处置；
    没有任何逐项处置时输出与之前完全一致（不追加任何行/段落）；
+- 已确认复查若存在整单确认的追加式更正，追加「确认更正记录」（仅在有更正时
+   输出，无更正的既有报告字节保持不变）；
 - 没有已确认复查时不输出任何内容，既有报告字节保持不变；
 - 复查只是比对线索，不自动结案，也不改变整改任务状态或原结论。
 """
@@ -112,6 +114,33 @@ def _disposition_index(check) -> dict[str, dict]:
         str(item.get("finding_id") or ""): item
         for item in _disposition_list(check)
     }
+
+
+def _amendment_list(check) -> list[dict]:
+    """整单确认的追加式更正记录（按更正时间正序，兼容 dict / Pydantic 载荷）。"""
+    raw = _as_dict(check).get("amendments")
+    if not isinstance(raw, list):
+        return []
+    items = [_as_dict(entry) for entry in raw]
+    return [item for item in items if item.get("id")]
+
+
+def _amendment_line(number: int, item: dict) -> str:
+    """单条更正的报告文本：更正前后结论、时间、操作者、理由与更正后意见。"""
+    previous = (
+        item.get("previous_decision_label")
+        or item.get("previous_decision")
+        or "（未记录）"
+    )
+    current = item.get("decision_label") or item.get("decision") or "（未记录）"
+    amended_by = item.get("amended_by") or "（未记录）"
+    reason = item.get("reason") or "（未填写）"
+    note = item.get("note") or "（未记录）"
+    first_seen = _time_text(item.get("created_at"))
+    return (
+        f"确认更正 #{number}：{first_seen} 由 {amended_by} 将「{previous}」更正为"
+        f"「{current}」；更正理由：{reason}；更正后确认意见：{note}"
+    )
 
 
 def _disposition_summary_line(check: dict, dispositions: list[dict]) -> str:
@@ -229,6 +258,14 @@ def _info_lines(check: dict) -> list[str]:
             new_total=summary.get("new_total", 0),
         ),
     ]
+    amendments = _amendment_list(check)
+    if amendments:
+        lines.append(
+            f"确认更正记录：共 {len(amendments)} 次（原确认保留，以下按更正时间正序；"
+            "此后以最新有效确认与更正记录为准）"
+        )
+        for number, item in enumerate(amendments, start=1):
+            lines.append(_amendment_line(number, item))
     dispositions = _disposition_list(check)
     if dispositions:
         lines.append(_disposition_summary_line(check, dispositions))

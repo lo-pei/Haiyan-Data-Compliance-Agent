@@ -27,7 +27,8 @@
 param(
     [string]$Repo = "",
     [string]$Branch = "main",
-    [int]$Approvals = 1,
+    # 审核 #110：GitHub 只接受 0-6，参数绑定阶段就拦住 -Approvals -1 / 7 这类笔误
+    [ValidateRange(0, 6)][int]$Approvals = 1,
     [string[]]$Contexts = @("变更日志校验"),
     [string]$Token = "",
     [switch]$NoEnforceAdmins,
@@ -82,7 +83,14 @@ function Resolve-Token {
 }
 
 $repoPath = Resolve-Repo
-$apiBase = "https://api.github.com/repos/$repoPath/branches/$Branch/protection"
+if ($repoPath -notmatch '^[^/\s]+/[^/\s]+$') {
+    throw "仓库名应为 owner/name 形式：$repoPath"
+}
+# 审核 #111：分支名合法包含 '/'（如 feature/login），直接插进 URL 会拼出不存在的路径
+# 而得到 404；GitHub API 要求把整段分支名编码（'/' → %2F）。仓库名里的 '/' 是分隔符，
+# 不能编码，因此只对分支名转义。
+$branchPath = [Uri]::EscapeDataString($Branch)
+$apiBase = "https://api.github.com/repos/$repoPath/branches/$branchPath/protection"
 
 function New-ProtectionBody($Restrictions) {
     return [ordered]@{
@@ -147,18 +155,25 @@ try {
     Write-Host "`n保护规则已应用。" -ForegroundColor Green
 }
 catch {
-    $code = $_.Exception.Response.StatusCode.value__
+    # 审核 #66：DNS 失败 / 连接超时 / TLS 握手失败时 Response 为 $null，直接访问
+    # $_.Exception.Response.StatusCode 会再抛一个异常，把真实原因盖掉。
+    $status = $null
+    try { $status = $_.Exception.Response.StatusCode.value__ } catch { $status = $null }
     $detail = $_.ErrorDetails.Message
-    Write-Host "`n应用失败：HTTP $code" -ForegroundColor Red
-    Write-Host $detail
+    if ($status) {
+        Write-Host "`n应用失败：HTTP $status" -ForegroundColor Red
+    } else {
+        Write-Host ("`n应用失败（未收到 HTTP 响应）：" + $_.Exception.Message) -ForegroundColor Red
+    }
+    if ($detail) { Write-Host $detail }
     if ($detail -match "Upgrade to GitHub Pro") {
         Write-Host "原因：GitHub 免费账号的私有仓库不支持分支保护。"
         Write-Host "处理：申请 GitHub Student Developer Pack 或升级 Pro 后重跑本脚本；或改用公开仓库。"
     }
-    elseif ($code -eq 403) {
+    elseif ($status -eq 403) {
         Write-Host "提示：令牌需具备该仓库的 Administration 写权限（经典令牌需 repo 范围，且为仓库管理员）。"
     }
-    elseif ($code -eq 404) {
+    elseif ($status -eq 404) {
         Write-Host "提示：仓库、分支或权限不可见。确认分支已推送且令牌可访问该仓库。"
     }
     exit 1

@@ -757,7 +757,7 @@ export default function AccountSettings({
                     onClick={() => startProfileFieldEdit(row.label, row.value)}
                     disabled={profileBusy}
                     aria-label={`编辑${row.label}`}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-[#f1f0ed] hover:text-ink"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-ink-muted transition-colors hover:bg-soft hover:text-ink"
                   >
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
                       <path d="M10.8 2.8l2.4 2.4-7.2 7.2H3.6V10z" />
@@ -900,7 +900,7 @@ export default function AccountSettings({
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${
                           splashEnabled ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
@@ -984,7 +984,7 @@ export default function AccountSettings({
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${
                           shutdownEnabled ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
@@ -1092,7 +1092,7 @@ export default function AccountSettings({
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${
                       uiPrefs.tool_content_guard ? "translate-x-5" : "translate-x-0"
                     }`}
                   />

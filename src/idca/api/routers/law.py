@@ -1009,6 +1009,8 @@ async def act_law_impact_notice(
 ) -> ApiResponse[LawImpactNoticeRead]:
     """负责人对复查提示做一次性动作：安排复查 / 无需处理（需说明）/ 稍后提醒。
 
+    提示指定了负责人（关联整改任务 owner_email）时仅负责人或超级管理员可执行，
+    其余 403；未指定负责人时由具备 law:read + review:read + workflow:write 的成员处理。
     只更新提示行自身的 status/note/acted_by/acted_at/remind_at，不改更新单、
     审查、finding 或整改任务；审计只记元数据与 note 长度，不记原文。
     """
@@ -1020,6 +1022,7 @@ async def act_law_impact_notice(
         note=payload.note,
         remind_at=payload.remind_at,
         actor_email=user.email,
+        actor_is_superuser=user.is_superuser,
     )
     await record_audit(
         session,

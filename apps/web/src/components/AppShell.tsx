@@ -590,7 +590,7 @@ function AccountMenu({
   className: string;
 }) {
   const item =
-    "flex w-full items-center gap-1.5 rounded-control px-2 py-2 text-left text-sm text-ink transition-colors duration-150 hover:bg-[#f1f0ed]";
+    "flex w-full items-center gap-1.5 rounded-control px-2 py-2 text-left text-sm text-ink transition-colors duration-150 hover:bg-soft";
   return (
     <div
       role="menu"
@@ -609,7 +609,7 @@ function AccountMenu({
         type="button"
         role="menuitem"
         onClick={onLogout}
-        className="flex w-full items-center gap-1.5 rounded-control px-2 py-0.5 text-left text-[12px] text-danger transition-colors duration-150 hover:bg-[#f1f0ed]"
+        className="flex w-full items-center gap-1.5 rounded-control px-2 py-0.5 text-left text-[12px] text-danger transition-colors duration-150 hover:bg-soft"
       >
         <svg
           viewBox="0 0 16 16"
@@ -2503,7 +2503,7 @@ export default function AppShell({
                   startRename(contextMenu.kind, contextMenu.id, contextMenu.label);
                 }
               }}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
             >
               重命名
             </button>
@@ -2511,7 +2511,7 @@ export default function AppShell({
               type="button"
               role="menuitem"
               onClick={() => togglePinned(contextMenu.kind, contextMenu.id)}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
             >
               {contextPinned ? "取消置顶" : "置顶"}
             </button>
@@ -2523,7 +2523,7 @@ export default function AppShell({
                   toggleUnread(contextMenu.kind, contextMenu.id);
                 }
               }}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
             >
               {contextUnread ? "标记为已读" : "标记为未读"}
             </button>
@@ -2535,7 +2535,7 @@ export default function AppShell({
                   void shareSidebarItem(contextMenu.kind, contextMenu.id, contextMenu.label);
                 }
               }}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
             >
               分享
             </button>
@@ -2547,7 +2547,7 @@ export default function AppShell({
                   void copySidebarItem(contextMenu.kind, contextMenu.id);
                 }
               }}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
             >
               复制
             </button>
@@ -2559,7 +2559,7 @@ export default function AppShell({
                   toggleArchived(contextMenu.kind, contextMenu.id);
                 }
               }}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-ink transition-colors duration-150 hover:bg-soft"
             >
               {contextArchived ? "取消归档" : "Archive"}
             </button>
@@ -2572,7 +2572,7 @@ export default function AppShell({
                 setContextMenu(null);
                 requestDelete(target.kind, target.id, target.label);
               }}
-              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-danger transition-colors duration-150 hover:bg-[#f1f0ed]"
+              className="flex w-full items-center rounded-[6px] px-2 py-0.5 text-left text-[12px] text-danger transition-colors duration-150 hover:bg-soft"
             >
               永久删除
             </button>
@@ -2741,7 +2741,7 @@ export default function AppShell({
                 type="button"
                 onClick={() => setAccountModalOpen(false)}
                 aria-label="关闭账号设置"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#eceae6] hover:text-ink"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-chip-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />

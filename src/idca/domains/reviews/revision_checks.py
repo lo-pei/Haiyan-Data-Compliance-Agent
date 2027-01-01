@@ -11,6 +11,9 @@
 - 同一 (tenant, task, new_review) 唯一，重复提交幂等返回已有记录。
 - 人工确认（第二阶段）只在复查行上写入 confirmed_* 字段：仅 ready 可确认、
    一次性不可覆盖；确认写入不改整改任务、验收字段或原 finding 决策。
+- 整单确认的更正（第四阶段）只针对已确认且仍 ready 的复查：追加一条
+   `revision_check_amendments` 记录（保留更正前结论/意见与更正理由），并把
+  confirmed_* 更新为当前有效确认；不删除历史，也不改任务或原 finding。
 - 逐项人工处置（第三阶段）只针对原审查的旧问题逐条保存结论与说明；仅 ready
    且未整单确认时可写/可清，整单确认后只读；不改整单确认、任务、finding 或审查。
 """
@@ -32,6 +35,7 @@ from idca.platform.models import (
     RemediationTask,
     Review,
     RevisionCheck,
+    RevisionCheckAmendment,
     RevisionFindingDisposition,
 )
 from idca.rules.engine import load_rules
@@ -85,6 +89,13 @@ CONFIRM_FAILED_MESSAGE = "修订稿审查失败，不能人工确认。"
 CONFIRM_ALREADY_MESSAGE = "该修订稿复查已人工确认，不能重复确认。"
 CONFIRM_EMPTY_NOTE_MESSAGE = "确认意见不能为空"
 CONFIRM_NOTE_TOO_LONG_MESSAGE = f"确认意见不能超过 {CONFIRMATION_NOTE_MAX} 字"
+
+AMEND_REASON_MAX = 500
+AMEND_UNCONFIRMED_MESSAGE = "该修订稿复查尚未人工确认，不能更正。"
+AMEND_PENDING_MESSAGE = "修订稿审查尚未完成，不能更正人工确认，请等待审查完成后再操作。"
+AMEND_FAILED_MESSAGE = "修订稿审查失败，不能更正人工确认。"
+AMEND_REASON_REQUIRED_MESSAGE = "更正理由不能为空"
+AMEND_REASON_TOO_LONG_MESSAGE = f"更正理由不能超过 {AMEND_REASON_MAX} 字"
 
 DISPOSITION_NOTE_MAX = 1000
 DISPOSITION_DECISION_MESSAGE = "逐项处置结论不合法"
@@ -152,6 +163,24 @@ def disposition_payload(row: RevisionFindingDisposition) -> dict:
         "note": row.note or "",
         "decided_by": row.decided_by or "",
         "decided_at": _as_utc(row.decided_at or row.created_at),
+    }
+
+
+def amendment_payload(row: RevisionCheckAmendment) -> dict:
+    """单条整单确认更正的读模型：前后结论都带固定标签，时间统一为 UTC。"""
+    previous = (row.previous_decision or "").strip()
+    decision = (row.decision or "").strip()
+    return {
+        "id": row.id,
+        "previous_decision": previous,
+        "previous_decision_label": DECISION_LABELS.get(previous, previous),
+        "previous_note": row.previous_note or "",
+        "decision": decision,
+        "decision_label": DECISION_LABELS.get(decision, decision),
+        "note": row.note or "",
+        "reason": row.reason or "",
+        "amended_by": row.amended_by or "",
+        "created_at": _as_utc(row.created_at),
     }
 
 
@@ -514,6 +543,71 @@ class RevisionCheckService:
         await self.session.refresh(check)
         return check
 
+    async def amend(
+        self,
+        *,
+        tenant_id: str,
+        check_id: str,
+        decision: str,
+        note: str,
+        reason: str,
+        amended_by: str,
+    ) -> tuple[RevisionCheck, RevisionCheckAmendment]:
+        """追加式更正已保存的整单人工确认；不删除历史，不改任务/finding/审查。
+
+        仅「已确认且新审查当前 ready」的复查可更正；追加一条更正记录并同步更新
+        revision_checks.confirmed_* 为当前有效确认。未确认、审查未完成/失败 → 409；
+        结论不合法、意见或理由为空/超长 → 422（由 AppError 层处理）。
+        """
+        if decision not in DECISION_LABELS:
+            raise AppError("人工确认结论不合法")
+        text = (note or "").strip()
+        if not text:
+            raise AppError(CONFIRM_EMPTY_NOTE_MESSAGE)
+        if len(text) > CONFIRMATION_NOTE_MAX:
+            raise AppError(CONFIRM_NOTE_TOO_LONG_MESSAGE)
+        why = (reason or "").strip()
+        if not why:
+            raise AppError(AMEND_REASON_REQUIRED_MESSAGE)
+        if len(why) > AMEND_REASON_MAX:
+            raise AppError(AMEND_REASON_TOO_LONG_MESSAGE)
+
+        check = await self.get(tenant_id, check_id)
+        previous_decision = (check.confirmed_decision or "").strip()
+        if not previous_decision:
+            raise RevisionCheckConflictError(AMEND_UNCONFIRMED_MESSAGE)
+        task = await self._get_task(tenant_id, check.task_id)
+        reviews = ReviewService(self.session)
+        original = await reviews.get(tenant_id, check.original_review_id)
+        new = await reviews.get(tenant_id, check.new_review_id)
+        status, _, _ = derive_status(original, new, task.finding_id or "")
+        if status == "pending":
+            raise RevisionCheckConflictError(AMEND_PENDING_MESSAGE)
+        if status != "ready":
+            raise RevisionCheckConflictError(AMEND_FAILED_MESSAGE)
+
+        now = datetime.now(UTC)
+        amendment = RevisionCheckAmendment(
+            tenant_id=tenant_id,
+            revision_check_id=check.id,
+            previous_decision=previous_decision,
+            previous_note=check.confirmed_note or "",
+            decision=decision,
+            note=text,
+            reason=why,
+            amended_by=amended_by,
+            created_at=now,
+        )
+        self.session.add(amendment)
+        check.confirmed_decision = decision
+        check.confirmed_note = text
+        check.confirmed_by = amended_by
+        check.confirmed_at = now
+        await self.session.commit()
+        await self.session.refresh(check)
+        await self.session.refresh(amendment)
+        return check, amendment
+
     async def _disposition(
         self, tenant_id: str, check_id: str, finding_id: str
     ) -> RevisionFindingDisposition | None:
@@ -652,6 +746,19 @@ class RevisionCheckService:
         dispositions, disposition_summary = await self._disposition_read(
             tenant_id, check.id, comparison
         )
+        amendments = list(
+            await self.session.scalars(
+                select(RevisionCheckAmendment)
+                .where(
+                    RevisionCheckAmendment.tenant_id == tenant_id,
+                    RevisionCheckAmendment.revision_check_id == check.id,
+                )
+                .order_by(
+                    RevisionCheckAmendment.created_at.asc(),
+                    RevisionCheckAmendment.id.asc(),
+                )
+            )
+        )
         return {
             "id": check.id,
             "task_id": check.task_id,
@@ -664,6 +771,7 @@ class RevisionCheckService:
             "message": message,
             "comparison": comparison,
             "confirmation": confirmation_payload(check) or None,
+            "amendments": [amendment_payload(row) for row in amendments],
             "dispositions": dispositions,
             "disposition_summary": disposition_summary,
         }

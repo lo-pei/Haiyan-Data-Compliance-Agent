@@ -335,7 +335,7 @@ export default function TopBar({
                           if (item.preserveFocus) event.preventDefault();
                         }}
                         onClick={item.action}
-                        className="flex w-full items-center justify-between gap-3 rounded-[6px] px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-[#f1f0ed] disabled:opacity-40"
+                        className="flex w-full items-center justify-between gap-3 rounded-[6px] px-2 py-1.5 text-left text-xs text-ink transition-colors duration-150 hover:bg-soft disabled:opacity-40"
                       >
                         <span>{item.label}</span>
                         {item.shortcut ? (
@@ -429,7 +429,7 @@ export default function TopBar({
               {SHORTCUTS.map(([label, shortcut]) => (
                 <div key={label} className="flex items-center justify-between gap-4 text-sm text-ink-muted">
                   <dt>{label}</dt>
-                  <dd className="rounded-[6px] bg-[#f1f0ed] px-2 py-0.5 font-mono text-xs text-ink">{shortcut}</dd>
+                  <dd className="rounded-[6px] bg-soft px-2 py-0.5 font-mono text-xs text-ink">{shortcut}</dd>
                 </div>
               ))}
             </dl>

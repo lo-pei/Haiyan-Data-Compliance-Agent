@@ -129,7 +129,7 @@ function Toggle({
       }`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+        className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${
           checked ? "translate-x-5" : "translate-x-0"
         }`}
       />
@@ -455,7 +455,7 @@ export default function PreferencesPage() {
                     aria-selected={selected}
                     onClick={() => setActive(section.id)}
                     className={`block w-full rounded-control px-3 py-2 text-left text-sm transition-colors duration-150 ${
-                      selected ? "bg-[#eceae6] font-normal text-ink" : "text-ink hover:bg-[#f1f0ed]"
+                      selected ? "bg-chip font-normal text-ink" : "text-ink hover:bg-soft"
                     }`}
                   >
                     <span className="block">{section.label}</span>

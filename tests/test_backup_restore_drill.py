@@ -441,5 +441,11 @@ def test_alembic_heads_parsing_and_repo_head(drill):
     config = Config(str(ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(ROOT / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == [drill.EXPECTED_HEAD_FOR_FEATURE]
-    assert script.get_heads() == ["0099_revision_finding_dispositions"]
+    assert script.get_heads() == ["0102_revision_check_amendments"]
+    # 内置特征检查锚在 0099（0096→0099 升级新增 revision_finding_dispositions），
+    # 它是历史锚点而不是当前 head：head 推进后脚本按「不适用」处理并给出告警，
+    # 因此这里只要求它仍在迁移链上
+    assert drill.EXPECTED_HEAD_FOR_FEATURE == "0099_revision_finding_dispositions"
+    assert drill.EXPECTED_HEAD_FOR_FEATURE in {
+        revision.revision for revision in script.walk_revisions()
+    }

@@ -37,6 +37,8 @@ import {
   MAX_NOTE_CHARS,
   MAX_TAGS,
   MAX_TAG_CHARS,
+  LOCAL_ASK_ENGINE,
+  LOCAL_ASK_PROMPT_VERSION,
   parseImportedFiles,
   sanitizeFilename,
   validateFolder,
@@ -57,6 +59,7 @@ import {
   createWorkspaceBase,
   createWorkspaceNote,
   deleteWorkspaceBase,
+  deleteAllWorkspaceQaRecords,
   deleteWorkspaceQaRecord,
   deleteWorkspaceNote,
   getWorkspaceNote,
@@ -329,7 +332,7 @@ function legacyPermissionLabel(permission: string | undefined): string {
 }
 
 function engineLabel(result: KnowledgeAskResult): string {
-  if (result.engine === "local-extractive") return "本机检索 · 原文摘录";
+  if (result.engine === LOCAL_ASK_ENGINE) return "本机检索 · 原文摘录";
   if (result.engine === "llm") return "模型回答 · 引用已核验";
   return "摘录式回答 · 未调用模型";
 }
@@ -566,7 +569,7 @@ function ModalShell({
             type="button"
             onClick={onClose}
             aria-label={`关闭${title}`}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-[#eceae6] hover:text-ink"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-chip-hover hover:text-ink"
           >
             <CloseMark />
           </button>
@@ -789,6 +792,9 @@ function AnswerBody({
   return <div className="text-sm leading-7 text-ink">{blocks}</div>;
 }
 
+/** 问答历史每页条数（与后端 limit 上限 50 兼容，取 20 与既有交互一致）。 */
+const QA_RECORD_PAGE_SIZE = 20;
+
 function AskPanel({
   base,
   notes,
@@ -817,6 +823,12 @@ function AskPanel({
   const [recordsVersion, setRecordsVersion] = useState(0);
   const [selectedRecordId, setSelectedRecordId] = useState("");
   const [deletedNoticeId, setDeletedNoticeId] = useState("");
+  // 历史范围（当前知识库 / 全部知识库）与分页：默认只看当前知识库最近 20 条。
+  const [recordScope, setRecordScope] = useState<"base" | "all">("base");
+  const [recordOffset, setRecordOffset] = useState(0);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [deleteAllError, setDeleteAllError] = useState("");
+  const [deleteAllNotice, setDeleteAllNotice] = useState("");
   const recordsSeqRef = useRef(0);
   // 本面板生命周期内已删除的记录 id：避免在途的列表响应把已删除记录重新带回。
   const deletedRecordIdsRef = useRef<Set<string>>(new Set());
@@ -830,15 +842,20 @@ function AskPanel({
     return items.slice(0, 3);
   }, [notes]);
 
-  // 最近问答：按当前知识库加载最近 20 条。AskPanel 以 base.id 为 key（切换知识库会重新挂载），
-  // 重新打开问答 tab 也会重新挂载，因此不会保留上一个知识库的历史 / 选择 / 详情。
+  // 问答历史：按范围（当前知识库 / 全部知识库）分页加载，每页 QA_RECORD_PAGE_SIZE 条。
+  // AskPanel 以 base.id 为 key（切换知识库会重新挂载），重新打开问答 tab 也会重新挂载，
+  // 因此不会保留上一个知识库的历史 / 选择 / 详情。
   useEffect(() => {
     let cancelled = false;
     const seq = recordsSeqRef.current + 1;
     recordsSeqRef.current = seq;
     setRecordsLoading(true);
     setRecordsError("");
-    void listWorkspaceQaRecords({ baseId: base.id, limit: 20 })
+    void listWorkspaceQaRecords({
+      baseId: recordScope === "base" ? base.id : undefined,
+      limit: QA_RECORD_PAGE_SIZE,
+      offset: recordOffset,
+    })
       .then((data) => {
         if (cancelled || recordsSeqRef.current !== seq) return;
         const all = Array.isArray(data.items) ? data.items : [];
@@ -846,8 +863,17 @@ function AskPanel({
         const removed = all.length - visible.length;
         const total =
           typeof data.total === "number" && Number.isFinite(data.total) ? data.total : all.length;
+        const effectiveTotal = Math.max(visible.length, total - removed);
+        // 删除后当前页可能变空而更早还有记录：回退到最后一页，避免停在空白页。
+        if (visible.length === 0 && recordOffset > 0 && effectiveTotal > 0) {
+          const lastStart = Math.floor((effectiveTotal - 1) / QA_RECORD_PAGE_SIZE) * QA_RECORD_PAGE_SIZE;
+          if (lastStart !== recordOffset) {
+            setRecordOffset(lastStart);
+            return;
+          }
+        }
         setRecords(visible);
-        setRecordsTotal(Math.max(visible.length, total - removed));
+        setRecordsTotal(effectiveTotal);
         setRecordsLoading(false);
       })
       .catch((cause) => {
@@ -859,7 +885,7 @@ function AskPanel({
       cancelled = true;
       if (recordsSeqRef.current === seq) recordsSeqRef.current += 1;
     };
-  }, [base.id, recordsVersion]);
+  }, [base.id, recordScope, recordOffset, recordsVersion]);
 
   async function submit() {
     const text = question.trim();
@@ -878,11 +904,11 @@ function AskPanel({
     try {
       const data = await askWorkspaceBase(base.id, text, 5);
       setResult(data);
-      // 每次成功问答都会保存为账号内问答记录：自动选中它，并刷新最近问答与快照。
+      // 每次成功问答都会保存为账号内问答记录：自动选中它，并刷新问答记录与快照。
       const recordId = typeof data.record_id === "string" ? data.record_id.trim() : "";
       if (recordId) {
         deletedRecordIdsRef.current.delete(recordId);
-        // 先乐观插入，让新记录立即出现在最近问答中；随后由列表请求结果校准（时间 / 引用数等）。
+        // 先乐观插入，让新记录立即出现在问答记录中；随后由列表请求结果校准（时间 / 引用数等）。
         const optimistic: KnowledgeQaRecordSummary = {
           id: recordId,
           base_id: base.id,
@@ -908,7 +934,13 @@ function AskPanel({
         setCurrentRecordId(recordId);
         setSelectedRecordId(recordId);
         setDeletedNoticeId("");
-        setRecordsVersion((value) => value + 1);
+        setDeleteAllNotice("");
+        if (recordOffset !== 0) {
+          // 不在第一页时回到第一页，让新记录出现在列表最前（offset 变化会触发重新加载）。
+          setRecordOffset(0);
+        } else {
+          setRecordsVersion((value) => value + 1);
+        }
       }
     } catch (cause) {
       setError(errorText(cause));
@@ -942,6 +974,52 @@ function AskPanel({
     }
     if (wasCurrent) {
       setCurrentRecordId((previous) => (previous === recordId ? "" : previous));
+    }
+    setDeleteAllNotice("");
+    // 重新加载一次：校准 total 与分页（当前页删空时自动回退到最后一页）。
+    setRecordsVersion((value) => value + 1);
+  }
+
+  // 切换历史范围：回到第一页并清空选择，避免跨知识库串详情。
+  function changeRecordScope(next: "base" | "all") {
+    if (next === recordScope) return;
+    setRecordScope(next);
+    setRecordOffset(0);
+    setSelectedRecordId("");
+    setDeletedNoticeId("");
+    setDeleteAllError("");
+    setDeleteAllNotice("");
+  }
+
+  function changeRecordPage(nextOffset: number) {
+    setRecordOffset(Math.max(0, nextOffset));
+    setDeleteAllError("");
+    setDeleteAllNotice("");
+  }
+
+  // 删除当前范围内的全部问答记录；失败由历史面板局部提示，不影响上方问答表单。
+  async function removeAllQaRecords(): Promise<void> {
+    if (deletingAll) return;
+    setDeletingAll(true);
+    setDeleteAllError("");
+    setDeleteAllNotice("");
+    try {
+      const data = await deleteAllWorkspaceQaRecords(
+        recordScope === "base" ? base.id : undefined,
+      );
+      const deleted = data && typeof data.deleted === "number" ? data.deleted : 0;
+      setRecords([]);
+      setRecordsTotal(0);
+      setSelectedRecordId("");
+      setCurrentRecordId("");
+      setDeletedNoticeId("");
+      setRecordOffset(0);
+      setDeleteAllNotice(`已删除 ${deleted} 条问答记录，原始笔记未受影响。`);
+      setRecordsVersion((value) => value + 1);
+    } catch (cause) {
+      setDeleteAllError(errorText(cause));
+    } finally {
+      setDeletingAll(false);
     }
   }
 
@@ -1113,7 +1191,7 @@ function AskPanel({
                   以上回答仅由本机检索到的原文摘录组成，不调用云端模型；请点击引用回到原文核对。
                 </p>
                 <p className="mt-1 font-mono text-[12px] leading-6 text-ink-muted">
-                  engine={result.engine} · prompt_version={result.prompt_version || "local-rag-v1"}
+                  engine={result.engine} · prompt_version={result.prompt_version || LOCAL_ASK_PROMPT_VERSION}
                   {result.model ? ` · model=${result.model}` : " · model=（未调用）"}
                 </p>
               </div>
@@ -1178,6 +1256,15 @@ function AskPanel({
           error={recordsError}
           selectedId={selectedRecordId}
           currentId={result ? currentRecordId : ""}
+          scope={recordScope}
+          onScopeChange={changeRecordScope}
+          pageSize={QA_RECORD_PAGE_SIZE}
+          offset={recordOffset}
+          onPageChange={changeRecordPage}
+          deletingAll={deletingAll}
+          deleteAllError={deleteAllError}
+          deleteAllNotice={deleteAllNotice}
+          onDeleteAll={removeAllQaRecords}
           onSelect={selectQaRecord}
           onRetry={() => setRecordsVersion((value) => value + 1)}
           onDelete={removeQaRecord}
@@ -1187,7 +1274,7 @@ function AskPanel({
           <KnowledgeQaSnapshotPanel
             key={`${base.id}:${selectedRecordId}`}
             recordId={selectedRecordId}
-            baseId={base.id}
+            baseId={recordScope === "base" ? base.id : ""}
             onDelete={removeQaRecord}
           />
         ) : deletedNoticeId ? (
@@ -1210,7 +1297,7 @@ function AskPanel({
           >
             <h3 className="text-sm font-normal text-ink">问答引用快照</h3>
             <p className="mt-1 wrap-anywhere text-xs leading-6 text-ink-muted">
-              从「最近问答」中选择一条记录，查看保存的问题、回答、引用快照与当前笔记的对比。
+              从「问答记录」中选择一条记录，查看保存的问题、回答、引用快照与当前笔记的对比。
             </p>
           </section>
         ) : null}

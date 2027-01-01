@@ -452,7 +452,7 @@ function SlidingSwitch({
       }`}
     >
       <span
-        className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm left-0.5 transition-transform duration-150 ${
+        className={`absolute top-0.5 h-3 w-3 rounded-full bg-surface shadow-sm left-0.5 transition-transform duration-150 ${
           checked ? "translate-x-3" : "translate-x-0"
         }`}
       />
@@ -1289,7 +1289,7 @@ export default function PluginsPage() {
                           <span
                             className={`rounded-full px-2 py-0.5 text-xs ${
                               item.custom
-                                ? "bg-[#f1f0ed] text-ink-muted"
+                                ? "bg-soft text-ink-muted"
                                 : "bg-accent-weak text-accent"
                             }`}
                           >
@@ -1378,7 +1378,7 @@ export default function PluginsPage() {
                 type="button"
                 onClick={closeMcpDialog}
                 aria-label="关闭添加 MCP 服务器"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-[#eceae6] hover:text-ink"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-chip-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />
@@ -1417,7 +1417,7 @@ export default function PluginsPage() {
                   ② 需要鉴权时在此登记 Bearer Token，服务端加密保存且接口不回显；
                   ③ 仅暴露查询类工具（不提供写入）；④ 保存后在上方连接器卡片点击「+」启用。
                 </p>
-                <pre className="max-h-60 overflow-auto rounded-control bg-[#f5f5f4] p-3 font-mono text-[12px] leading-relaxed text-ink">
+                <pre className="max-h-60 overflow-auto rounded-control bg-chip p-3 font-mono text-[12px] leading-relaxed text-ink">
                   {MCP_STANDARD_EXAMPLE}
                 </pre>
                 <p>
@@ -1571,7 +1571,7 @@ export default function PluginsPage() {
                 type="button"
                 onClick={closeSkillDialog}
                 aria-label="关闭添加技能"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-[#eceae6] hover:text-ink"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-chip-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />
@@ -1738,7 +1738,7 @@ export default function PluginsPage() {
                 type="button"
                 onClick={closePluginDialog}
                 aria-label="关闭添加插件"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-[#eceae6] hover:text-ink"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-chip-hover hover:text-ink"
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
                   <path d="M4 4l8 8M12 4l-8 8" />

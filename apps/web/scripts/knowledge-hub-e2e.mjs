@@ -14,12 +14,44 @@
 //   CHROME_PATH（默认 C:/Program Files/Google/Chrome/Application/chrome.exe）、OUT_DIR、IDCA_E2E_SKIP_FS（=1 跳过服务端本机文件检查）
 import fs from "node:fs/promises";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import puppeteer from "puppeteer-core";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
+const nodeRequire = createRequire(import.meta.url);
+const fsSync = nodeRequire("node:fs");
+const ts = nodeRequire(path.join(REPO_ROOT, "apps", "web", "node_modules", "typescript"));
+
+// 契约值统一从被测源码读取，避免 E2E 里再维护一份重复常量（审核 medium #22）
+function loadKnowledgeContract() {
+  const source = fsSync.readFileSync(
+    path.join(REPO_ROOT, "apps", "web", "src", "lib", "knowledge.ts"),
+    "utf8",
+  );
+  const output = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+      isolatedModules: true,
+    },
+    fileName: "knowledge.ts",
+  });
+  const module = { exports: {} };
+  const evaluate = new Function("exports", "require", "module", output.outputText);
+  evaluate(
+    module.exports,
+    () => {
+      throw new Error("knowledge.ts 不应包含运行时 require");
+    },
+    module,
+  );
+  return module.exports;
+}
+const K = loadKnowledgeContract();
 const CHROME =
   process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const BASE = process.env.IDCA_WEB_BASE || "http://127.0.0.1:3000";
@@ -98,6 +130,8 @@ const serverErrors = [];
 const askUrls = [];
 const createdBaseIds = [];
 const createdBaseDirs = [];
+// 本次 E2E 可能写入旧 IndexedDB 的登记 id（仅按精确 id 清理，避免误删同名/同前缀数据）
+const createdIdbIds = new Set([LEGACY_OLD_ID]);
 const e2eTrashDirs = [];
 let stepNo = 0;
 let browser = null;
@@ -719,8 +753,13 @@ check(
     typeof meta.account_dir === "string" &&
     meta.account_dir.length > 0 &&
     meta.limits &&
-    meta.limits.max_import_notes === 100,
-  JSON.stringify({ root: meta.root, account_dir: meta.account_dir, storage_mode: meta.storage_mode }),
+    meta.limits.max_import_notes === K.MAX_IMPORT_NOTES,
+  JSON.stringify({
+    root: meta.root,
+    account_dir: meta.account_dir,
+    storage_mode: meta.storage_mode,
+    max_import_notes: meta.limits?.max_import_notes,
+  }),
 );
 accountDir = meta.account_dir;
 defaultBaseName = meta.default_base_name || "默认知识库";
@@ -1125,7 +1164,17 @@ await page.waitForFunction(
   { timeout: 20000 },
   NOTE1,
 );
-check("别名搜索命中《合规评估笔记》", true);
+const aliasRows = await page.evaluate(() =>
+  Array.from(document.querySelectorAll('[data-testid="search-result-row"]')).map((el) => ({
+    title: el.getAttribute("data-note-title") || "",
+    text: (el.innerText || "").replace(/\s+/g, " "),
+  })),
+);
+check(
+  "别名搜索命中《合规评估笔记》",
+  aliasRows.length > 0 && aliasRows.every((row) => row.title === NOTE1),
+  JSON.stringify(aliasRows).slice(0, 220),
+);
 await page.evaluate(() => document.querySelector('[data-testid="search-result-row"]')?.click());
 await page.waitForFunction(
   (wanted) => (document.querySelector('[data-testid="note-title"]')?.textContent || "").trim() === wanted,
@@ -1143,7 +1192,12 @@ await page.waitForFunction(
   () => (document.querySelector('[data-testid="notes-panel"]')?.innerText || "").includes("没有找到匹配"),
   { timeout: 20000 },
 );
-check("无匹配搜索展示空态提示", true);
+const emptySearchPanel = normalizeText(await textOf('[data-testid="notes-panel"]'));
+check(
+  "无匹配搜索展示空态提示",
+  emptySearchPanel.includes("没有找到匹配"),
+  emptySearchPanel.slice(0, 180),
+);
 await page.click('button[aria-label="清空搜索"]');
 await sleep(350);
 
@@ -1224,10 +1278,10 @@ const askDom = await page.evaluate(() => {
 });
 check(
   "workspace ask 返回 local-extractive / local-rag-v1 / 不调用云端模型",
-  askData.engine === "local-extractive" &&
+  askData.engine === K.LOCAL_ASK_ENGINE &&
     askData.model === "" &&
-    askData.prompt_version === "local-rag-v1" &&
-    askData.degraded_reason === "本地知识库仅在本机检索，不调用云端模型" &&
+    askData.prompt_version === K.LOCAL_ASK_PROMPT_VERSION &&
+    askData.degraded_reason === K.LOCAL_ASK_DEGRADED_REASON &&
     askData.status === "answered" &&
     askData.retrieved_count > 0 &&
     askData.citations.length > 0,
@@ -1242,12 +1296,12 @@ check(
 );
 check(
   "问答结果卡显示「本机检索 · 原文摘录」、engine 标识与不调用云端模型提示",
-  askDom.engine === "local-extractive" &&
+  askDom.engine === K.LOCAL_ASK_ENGINE &&
     askDom.status === "answered" &&
     askDom.engineLabel.includes("本机检索 · 原文摘录") &&
-    askDom.engineCode === "local-extractive" &&
+    askDom.engineCode === K.LOCAL_ASK_ENGINE &&
     askDom.text.includes("引用来源") &&
-    askDom.text.includes("不调用云端模型") &&
+    askDom.text.includes(K.LOCAL_ASK_DEGRADED_REASON) &&
     askDom.text.includes(askData.citations[0].quote.slice(0, 18)) &&
     askDom.citations === askData.citations.length,
   JSON.stringify({ ...askDom, text: askDom.text.slice(0, 160) }),
@@ -1290,7 +1344,7 @@ await page.waitForFunction(
 const insufficientDom = await textOf('[data-testid="ask-result"]');
 check(
   "无命中时展示「未找到足够依据」，engine 仍为 local-extractive",
-  insufficientDom.includes("未找到足够依据") && insufficientDom.includes("local-extractive"),
+  insufficientDom.includes("未找到足够依据") && insufficientDom.includes(K.LOCAL_ASK_ENGINE),
 );
 await screenshot("ask-insufficient");
 check(
@@ -1579,20 +1633,16 @@ const folderPayload = [
 ];
 await page.evaluate(({ files }) => {
   // 无头环境无法操作真实 OS 文件夹选择器：用 DataTransfer 构造带 webkitRelativePath 的文件夹上传（等价于选择文件夹后的 FileList）。
-  window.__idcaE2eRel = Object.fromEntries(files.map((item) => [item.name, item.rel]));
-  try {
-    Object.defineProperty(File.prototype, "webkitRelativePath", {
-      configurable: true,
-      get() {
-        return window.__idcaE2eRel?.[this.name] ?? "";
-      },
-    });
-  } catch {
-    // 原型不可改写时，仅文件名参与解析
-  }
+  // 只在各 File 实例上定义 webkitRelativePath，不改 File.prototype，也不向 window 挂全局映射（审核 medium #24）。
   const transfer = new DataTransfer();
   for (const item of files) {
-    transfer.items.add(new File([item.text], item.name, { type: "text/markdown" }));
+    const file = new File([item.text], item.name, { type: "text/markdown" });
+    Object.defineProperty(file, "webkitRelativePath", {
+      configurable: true,
+      enumerable: true,
+      value: item.rel,
+    });
+    transfer.items.add(file);
   }
   const input = document.querySelector("#knowledge-import-folder");
   input.files = transfer.files;
@@ -1877,6 +1927,7 @@ await page.waitForFunction(
   OPFS_PICK_TARGET,
 );
 const pickOldRecordIds = await legacyIndexedDbIds();
+for (const id of pickOldRecordIds) createdIdbIds.add(id);
 check(
   "「选择其他旧文件夹」登记为旧 IndexedDB 记录并列出（默认名 旧本地-<文件夹名>）",
   (await page.$eval("#knowledge-legacy-target-name", (el) => el.value)) === OPFS_PICK_TARGET &&
@@ -2112,7 +2163,11 @@ check(
   finalWs.items.map((item) => item.name).join(" | "),
 );
 const finalIdsLeft = await legacyIndexedDbIds();
-check("清理完成：旧 IndexedDB 无本次 E2E 登记残留", finalIdsLeft.every((id) => !String(id).includes(STAMP) && id !== LEGACY_OLD_ID), JSON.stringify(finalIdsLeft));
+check(
+  "清理完成：旧 IndexedDB 无本次 E2E 登记残留",
+  finalIdsLeft.every((id) => !createdIdbIds.has(id) && !String(id).includes(STAMP)),
+  JSON.stringify(finalIdsLeft),
+);
 if (fsReadable) {
   for (const dir of e2eTrashDirs) {
     try {
@@ -2199,7 +2254,7 @@ async function cleanupTestData() {
     }
   }
   try {
-    await page.evaluate(async (stamp) => {
+    await page.evaluate(async (ids) => {
       const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open("idca-knowledge-local", 1);
         request.onupgradeneeded = () => {
@@ -2221,12 +2276,7 @@ async function cleanupTestData() {
         request.onsuccess = () => resolve(request.result || []);
         request.onerror = () => reject(request.error);
       });
-      const mine = all.filter(
-        (record) =>
-          String(record.id || "").includes(stamp) ||
-          String(record.name || "").includes(stamp) ||
-          String(record.folder_name || "").includes(stamp),
-      );
+      const mine = all.filter((record) => ids.includes(record.id));
       if (mine.length > 0) {
         await new Promise((resolve, reject) => {
           const tx = db.transaction("vaults", "readwrite");
@@ -2236,7 +2286,7 @@ async function cleanupTestData() {
         });
       }
       db.close();
-    }, STAMP);
+    }, Array.from(createdIdbIds));
   } catch (error) {
     failures.push(`清理旧 IndexedDB 失败：${error}`);
   }

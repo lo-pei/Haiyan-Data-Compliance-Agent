@@ -8,17 +8,21 @@
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c" role="img" aria-label="海晏开机动画：点阵字符汇聚成浪花的 5 秒动画"></canvas>
+<noscript><p style="position:fixed;inset:0;margin:0;display:flex;align-items:center;justify-content:center;background:#05070a;color:#eef2f7;font-family:sans-serif">该动画需要启用 JavaScript；静态终帧见 docs/design/splash 下的预览图。</p></noscript>
 
 <script>
 const c = document.getElementById('c');
 const ctx = c.getContext('2d');
 let W, H;
+// 设备像素比（resize 时更新，上限 2 倍）
+let DPR = 1;
 
 const DURATION = 5.0;
 // 减少动态偏好：不逐帧播放，直接渲染终帧（静态）
 const REDUCE_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const start = performance.now() - (REDUCE_MOTION ? DURATION * 1000 : 0);
+// 计时起点在首帧前（resize 栅格化之后）才写入：否则点阵层构建耗时会吃掉开头几帧
+let start = 0;
 const isFinished = () => (performance.now() - start) / 1000 >= DURATION;
 
 // 字符网格：小而密
@@ -65,7 +69,8 @@ function inCheck(x, y, cx, cy, s){
 // 整数哈希，比 sin 快
 function hash2(x, y){
   let h = (x * 374761393 + y * 668265263) | 0;
-  h = (h ^ (h >>> 13)) * 1274126177;
+  // 必须用 Math.imul：普通乘法结果可达 2^61，越过 2^53 精确整数范围后低位被截断
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 function vnoise(x, y){
@@ -92,25 +97,28 @@ function foamField(i, j, t, patch){
 function resize(){
   W = innerWidth;
   H = innerHeight;
-  c.width = W;
-  c.height = H;
+  // HiDPI：备份存储按设备像素放大（上限 2 倍控制开销），绘制坐标仍是 CSS 像素
+  DPR = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+  c.width = Math.floor(W * DPR);
+  c.height = Math.floor(H * DPR);
   c.style.width = W + 'px';
   c.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
   cols = Math.ceil(W / PITCH);
   rows = Math.ceil(H / PITCH);
 
-  // 静态点阵层：白色小方点，之后用遮罩调亮度与颜色
+  // 静态点阵层：白色小方点，之后用遮罩调亮度与颜色；按设备像素绘制避免 retina 发虚
   charCanvas = document.createElement('canvas');
-  charCanvas.width = W;
-  charCanvas.height = H;
+  charCanvas.width = c.width;
+  charCanvas.height = c.height;
   const g = charCanvas.getContext('2d');
   g.fillStyle = '#ffffff';
   const off = (PITCH - DOT) / 2;
   for (let j = 0; j < rows; j++){
-    const y = j * PITCH + off;
+    const y = (j * PITCH + off) * DPR;
     for (let i = 0; i < cols; i++){
-      g.fillRect(i * PITCH + off, y, DOT, DOT);
+      g.fillRect((i * PITCH + off) * DPR, y, DOT * DPR, DOT * DPR);
     }
   }
 
@@ -153,12 +161,31 @@ function draw(){
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  // 1) 铺静态字符层
-  ctx.drawImage(charCanvas, 0, 0);
+  // 1) 铺静态字符层（charCanvas 是设备像素尺寸，按 CSS 尺寸贴回）
+  ctx.drawImage(charCanvas, 0, 0, W, H);
 
   // 2) 生成亮度/颜色遮罩
   const d = maskData.data;
   let k = 0;
+  // 整帧常量提到循环外，避免每格重复计算（4K 下约 33 万格）
+  const baseL = 0.05 + 0.95 * Math.pow(p, 0.9);
+  const blueHump = smoothstep(0.12, 0.62, p) * (1 - smoothstep(0.78, 1.0, p));
+  const whiten = smoothstep(0.55, 0.98, p);
+  const cr0 = 150 * (1 - blueHump) + 70 * blueHump;
+  const cg0 = 156 * (1 - blueHump) + 132 * blueHump;
+  const cb0 = 162 * (1 - blueHump) + 240 * blueHump;
+  const fr0 = 238 * (1 - blueHump) + 172 * blueHump;
+  const fg0 = 242 * (1 - blueHump) + 212 * blueHump;
+  const fb0 = 247 * (1 - blueHump) + 255 * blueHump;
+  const cr = cr0 + (255 - cr0) * whiten;
+  const cg = cg0 + (255 - cg0) * whiten;
+  const cb = cb0 + (255 - cb0) * whiten;
+  const fr = fr0 + (255 - fr0) * whiten;
+  const fg = fg0 + (255 - fg0) * whiten;
+  const fb = fb0 + (255 - fb0) * whiten;
+  const refreshPatch = frameNo % 2 === 0;
+  const patchX = elapsed * 0.050;
+  const patchY = elapsed * 0.040;
   for (let j = 0; j < rows; j++){
     const y = j * PITCH;
     for (let i = 0; i < cols; i++){
@@ -167,8 +194,8 @@ function draw(){
       // 浪块（成片泡沫出现的大范围区域）：每两帧更新一次以提速
       const cellIdx = j * cols + i;
       let patch;
-      if (frameNo % 2 === 0){
-        patch = vnoise(i * 0.170 + elapsed * 0.050, j * 0.520 - elapsed * 0.040);
+      if (refreshPatch){
+        patch = vnoise(i * 0.170 + patchX, j * 0.520 - patchY);
         patchGrid[cellIdx] = patch;
       } else {
         patch = patchGrid[cellIdx];
@@ -176,9 +203,7 @@ function draw(){
       // 浪块之外不起泡，直接跳过细碎噪声计算
       const foam = patch > 0.42 ? foamField(i, j, elapsed, patch) : 0;
 
-      // 亮度：字符底色很暗，泡沫处突然变亮
-      // 亮度随进度持续上升，最后整体变白
-      const baseL = 0.05 + 0.95 * Math.pow(p, 0.9);
+      // 亮度：字符底色很暗，泡沫处突然变亮；亮度随进度持续上升，最后整体变白
       let L = baseL + 0.03 * patch + foam * 1.05;
 
       const sh = inShield(x, y, cx, cy, s);
@@ -188,26 +213,6 @@ function draw(){
       if (ck) L += 0.16 * breath;
 
       L = clamp(L, 0.02, 0.995);
-
-      // 白灰黑 → 蓝 → 全白：亮度与色彩随进度一起推进
-      const blueHump = smoothstep(0.12, 0.62, p) * (1 - smoothstep(0.78, 1.0, p));
-      const whiten = smoothstep(0.55, 0.98, p);
-
-      const cr0 = 150 * (1 - blueHump) + 70 * blueHump;
-      const cg0 = 156 * (1 - blueHump) + 132 * blueHump;
-      const cb0 = 162 * (1 - blueHump) + 240 * blueHump;
-
-      const fr0 = 238 * (1 - blueHump) + 172 * blueHump;
-      const fg0 = 242 * (1 - blueHump) + 212 * blueHump;
-      const fb0 = 247 * (1 - blueHump) + 255 * blueHump;
-
-      const cr = cr0 + (255 - cr0) * whiten;
-      const cg = cg0 + (255 - cg0) * whiten;
-      const cb = cb0 + (255 - cb0) * whiten;
-
-      const fr = fr0 + (255 - fr0) * whiten;
-      const fg = fg0 + (255 - fg0) * whiten;
-      const fb = fb0 + (255 - fb0) * whiten;
 
       const m = clamp(0.10 + 0.90 * foam, 0, 1);
 
@@ -257,12 +262,20 @@ function draw(){
   if (p < 1) requestAnimationFrame(draw);
 }
 
+// resize 用 rAF 合并：拖动窗口时每次 resize 都会重建点阵层与多张画布，必须节流
+let resizePending = false;
 addEventListener('resize', () => {
-  resize();
-  // 已停止调度时补一帧终帧，否则 resize 清空画布后不再重绘
-  if (isFinished()) draw();
+  if (resizePending) return;
+  resizePending = true;
+  requestAnimationFrame(() => {
+    resizePending = false;
+    resize();
+    // 已停止调度时补一帧终帧，否则 resize 清空画布后不再重绘
+    if (isFinished()) draw();
+  });
 });
 resize();
+start = performance.now() - (REDUCE_MOTION ? DURATION * 1000 : 0);
 draw();
 </script>
 </body>

@@ -653,7 +653,7 @@ export default function ModelUsageSettings() {
                   : "助手每日 Token 配额未设置上限"}
               </div>
               {usage && usage.quota_tokens > 0 ? (
-                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#eceae6]">
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-chip">
                   <div
                     className={`h-full rounded-full ${quotaPct <= 10 ? "bg-[#ef4444]" : quotaPct <= 33 ? "bg-[#f59e0b]" : "bg-accent"}`}
                     style={{ width: `${quotaPct}%` }}
